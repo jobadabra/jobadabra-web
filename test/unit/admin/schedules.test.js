@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {PAGES} from '../../../admin/admin.js';
 import {HEADLINES} from '../../../admin/headlines.js';
-import {collect} from '../../../jobs/schedules-snapshot.mjs';
+import {collect, github} from '../../../jobs/schedules-snapshot.mjs';
 import {AREAS, areaOf, billedWeight, missed, nextOf, parseWorkerCrons, parseWorkflow, prevOf, stateOf, words, whenWords} from '../../../shared/schedules-model.js';
 import {clean, counts, decorate, page} from '../../../admin/schedules.js';
 
@@ -57,6 +57,78 @@ const gh = fakeGh({'jobadabra/jobadabra': {private: false, files: [files[0]], co
 gh.raw = true;
 const realGh = (path, raw) => (path.endsWith('app-core/src/scheduler.js') ? SCHEDULER : gh(path, raw));
 
+test('the GitHub reader retries the logged 502, transport timeout and truncated JSON once', async () => {
+  for (const failure of ['gh: Server Error (HTTP 502)', 'read: connection timed out', 'dial tcp 192.0.2.1:443: i/o timeout', 'unexpected EOF', 'Client.Timeout exceeded while awaiting headers', 'network is unreachable', 'Temporary failure in name resolution', 'connection refused', 'unexpected end of JSON input', null]) {
+    const calls = [], waits = [];
+    const result = await github('repos/o/r/actions/workflows/7/runs', false, {
+      deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
+      run: (command, args, options) => {
+        calls.push({command, args, timeout: options.timeout});
+        if (calls.length === 1) {
+          if (failure === null) return '{"workflow_runs":[';
+          throw Object.assign(new Error('gh failed'), {stderr: failure});
+        }
+        return '{"workflow_runs":[]}';
+      },
+    });
+    assert.deepEqual(result, {workflow_runs: []});
+    assert.equal(calls.length, 2);
+    assert.deepEqual(calls[1], calls[0], 'retry the same request and keep its timeout');
+    assert.deepEqual(waits, [10000]);
+  }
+});
+
+test('a second GitHub failure stays red; permission errors do not retry', async () => {
+  for (const [status, expected] of [[503, 2], [401, 1], [403, 1], [404, 1]]) {
+    let calls = 0;
+    const waits = [];
+    await assert.rejects(github('repos/o/r', true, {
+      deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
+      run: () => { calls++; throw Object.assign(new Error('gh failed'), {stderr: `gh: HTTP ${status}: refused`}); },
+    }), new RegExp(`GitHub snapshot read.*HTTP ${status}`));
+    assert.equal(calls, expected);
+    assert.equal(waits.length, expected - 1);
+  }
+});
+
+test('a caught GitHub read failure still leaves its diagnostic in the job log', async () => {
+  const logs = [], stderr = 'gh: HTTP 404: workflow file was deleted';
+  await assert.rejects(github('repos/o/r/contents/.github/workflows/old.yml', true, {
+    deadline: 60000, clock: () => 0, log: line => logs.push(line),
+    run: () => { throw Object.assign(new Error('gh failed'), {stderr}); },
+  }), /HTTP 404/);
+  assert.ok(logs.some(line => line.includes(stderr) && line.includes('old.yml')));
+});
+
+test('a raw workflow read preserves its Accept header and YAML after a retry', async () => {
+  let calls = 0;
+  const text = await github('repos/o/r/contents/.github/workflows/example.yml', true, {
+    deadline: 60000, clock: () => 0, wait: async () => {}, log: () => {},
+    run: (command, args) => {
+      assert.equal(command, 'gh');
+      assert.deepEqual(args.slice(-2), ['-H', 'Accept: application/vnd.github.raw']);
+      if (++calls === 1) throw Object.assign(new Error('gh failed'), {stderr: 'HTTP 503'});
+      return WORKFLOW;
+    },
+  });
+  assert.equal(text, WORKFLOW);
+  assert.equal(calls, 2);
+});
+
+test('the GitHub read and its retry share the remaining job clock', async () => {
+  let clock = 0, calls = 0;
+  await assert.rejects(github('repos/o/r', false, {
+    deadline: 12000, clock: () => clock, wait: async () => assert.fail('the retry does not fit'), log: () => {},
+    run: (_command, _args, options) => {
+      calls++;
+      assert.equal(options.timeout, 12000);
+      clock = 6000;
+      throw Object.assign(new Error('gh failed'), {stderr: 'gh: Server Error (HTTP 502)'});
+    },
+  }), /GitHub snapshot read.*not enough time.*HTTP 502/);
+  assert.equal(calls, 1);
+});
+
 test('a workflow file gives its name, first comment, crons, hand-run flag, runner and AI use', () => {
   const parsed = parseWorkflow(WORKFLOW);
   assert.deepEqual([parsed.name, parsed.crons, parsed.manual, parsed.runner, parsed.ai], ['CI · Ops overview', ['17 * * * *'], true, 'macos-14', true]);
@@ -99,7 +171,7 @@ test('areas, state and missed runs', () => {
 });
 
 test('the collector reads each repo, merges the Worker cron, weighs minutes, and survives a repo it cannot read', async () => {
-  const snapshot = await collect({gh: realGh, repos: ['jobadabra/jobadabra', 'jobadabra/jobadabra-web', 'jobadabra/gone'], now});
+  const snapshot = await collect({gh: async (path, raw) => realGh(path, raw), repos: ['jobadabra/jobadabra', 'jobadabra/jobadabra-web', 'jobadabra/gone'], now});
   assert.deepEqual(snapshot.repos.map(repo => [repo.name, repo.ok, repo.private]), [['jobadabra/jobadabra', true, false], ['jobadabra/jobadabra-web', true, true], ['jobadabra/gone', false, true]]);
   const pub = snapshot.jobs.find(job => job.repo === 'jobadabra/jobadabra'), site = snapshot.jobs.find(job => job.repo === 'jobadabra/jobadabra-web' && job.file === 'ops-overview.yml');
   assert.deepEqual([pub.source, pub.crons, pub.billedMin, pub.weeklyMin], ['both', ['17 * * * *', '40 */3 * * *'], 0, 60], 'a public repo is free');
