@@ -58,7 +58,7 @@ gh.raw = true;
 const realGh = (path, raw) => (path.endsWith('app-core/src/scheduler.js') ? SCHEDULER : gh(path, raw));
 
 test('the GitHub reader retries the logged 502, transport timeout and truncated JSON once', async () => {
-  for (const failure of ['gh: Server Error (HTTP 502)', 'read: connection timed out', 'unexpected end of JSON input', null]) {
+  for (const failure of ['gh: Server Error (HTTP 502)', 'read: connection timed out', 'dial tcp 192.0.2.1:443: i/o timeout', 'unexpected EOF', 'Client.Timeout exceeded while awaiting headers', 'network is unreachable', 'Temporary failure in name resolution', 'connection refused', 'unexpected end of JSON input', null]) {
     const calls = [], waits = [];
     const result = await github('repos/o/r/actions/workflows/7/runs', false, {
       deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
@@ -89,6 +89,15 @@ test('a second GitHub failure stays red; permission errors do not retry', async 
     assert.equal(calls, expected);
     assert.equal(waits.length, expected - 1);
   }
+});
+
+test('a caught GitHub read failure still leaves its diagnostic in the job log', async () => {
+  const logs = [], stderr = 'gh: HTTP 404: workflow file was deleted';
+  await assert.rejects(github('repos/o/r/contents/.github/workflows/old.yml', true, {
+    deadline: 60000, clock: () => 0, log: line => logs.push(line),
+    run: () => { throw Object.assign(new Error('gh failed'), {stderr}); },
+  }), /HTTP 404/);
+  assert.ok(logs.some(line => line.includes(stderr) && line.includes('old.yml')));
 });
 
 test('a raw workflow read preserves its Accept header and YAML after a retry', async () => {

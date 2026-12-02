@@ -15,7 +15,7 @@ const base = process.env.SCHEDULES_URL || 'https://www.jobpilotto.top/ops/data?k
 const WEEK = 7 * 86400000;
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const RETRY_MS = 10000, READ_MS = 30000;
-const transient = error => `${error?.stderr || ''} ${error?.message || ''} ${error?.code || ''}`.match(/HTTP\s+5\d\d\b|ETIMEDOUT|ECONNRESET|ENETUNREACH|EAI_AGAIN|connection (?:timed out|reset)|TLS handshake timeout|unexpected end of JSON input|unterminated string/i)?.[0];
+const transient = error => `${error?.stderr || ''} ${error?.message || ''} ${error?.code || ''}`.match(/HTTP\s+5\d\d\b|ETIMEDOUT|ECONNRESET|ENETUNREACH|EAI_AGAIN|i\/o timeout|unexpected EOF|Client\.Timeout exceeded|network is unreachable|temporary failure in name resolution|connection (?:timed out|reset|refused)|TLS handshake timeout|unexpected end of JSON input|unterminated string/i)?.[0];
 
 /** Reads one GitHub response, retrying a transient failure once within the remaining job clock; permanent errors still reject. */
 export async function github(path, raw = false, {run = execFileSync, wait = pause, clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
@@ -27,6 +27,7 @@ export async function github(path, raw = false, {run = execFileSync, wait = paus
       return raw ? out : JSON.parse(out);
     } catch (error) {
       const retry = transient(error), reason = retry || `${error?.stderr || ''} ${error?.message || ''}`.match(/HTTP\s+\d{3}\b/)?.[0] || 'unreadable GitHub response';
+      log(`GitHub snapshot read ${path} failed: ${String(error?.stderr || error?.message || reason).trim()}`);
       if (!retry || attempt === 1) throw new Error(`GitHub snapshot read ${path} failed: ${reason}`, {cause: error});
       if (deadline - clock() <= RETRY_MS) throw new Error(`GitHub snapshot read ${path}: not enough time to retry ${reason}`, {cause: error});
       // Why (2 Dec 2026, owner): 502s, TCP timeouts and truncated JSON aborted the entire hourly snapshot; repeat only that read, never the collection.
