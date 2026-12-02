@@ -30,7 +30,7 @@ async function finish(e, matches, at, slotHours = 0) {
   const run = await startRun(e, {...sched, next_run_at: later(slotHours).toISOString()}, at);
   return (await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${run.token}`}, body: JSON.stringify({matches})}), e, at)).json();
 }
-const matches = n => Array.from({length: n}, (_, i) => ({job: `j${i}-${Math.random()}`, title: `Job ${i}`, company: 'Acme', url: `https://a/${i}`, fit: i}));
+const matches = n => Array.from({length: n}, (_, i) => ({job: `j${i}-${Math.random()}`, title: `Job ${i}`, company: 'Acme', url: `https://a/${i}`, fit: 50 + i}));
 
 test('a run with new matches sends one digest with the top five; an empty run sends nothing', async () => {
   const e = await setup();
@@ -80,4 +80,17 @@ test('an unscored match shows no score chip and keeps no score; a scored one sho
   assert.doesNotMatch(text.split('\n').find(line => line.includes('Unscored role')), /\b0\b/, 'no 0 beside the unscored job in the text twin');
   const stored = Object.fromEntries(e.STATS.db.prepare('SELECT job, payload FROM hosted_inbox').all().map(r => [r.job, JSON.parse(r.payload).fit]));
   assert.deepEqual(stored, {'j-un': null, 'j-sc': 72}, 'the Mac gets no score for it, never 0 (jobadabra src/hosted_run.py merge)');
+});
+
+test('jobs scored below the app\'s digest bar (50) are not mailed as matches; the inbox still stores them', async () => {
+  const e = await setup();
+  const low = [0, 15, 20, 49].map((fit, i) => ({job: `low${i}`, title: `Low ${i}`, company: 'Acme', url: `https://a/l${i}`, fit}));
+  const done = await finish(e, low, later(1));
+  assert.deepEqual([done.ok, done.stored, done.mailed], [true, 4, false]);
+  assert.equal(e.sent.length, 0);
+  const mixed = [...low.map(m => ({...m, job: `${m.job}b`})), {job: 'good', title: 'Good one', company: 'Acme', url: 'https://a/g', fit: 72}];
+  assert.equal((await finish(e, mixed, later(6), 5)).mailed, true);
+  assert.match(e.sent[0].subject, /^1 new job match$/);
+  assert.match(e.sent[0].text, /Good one/);
+  assert.doesNotMatch(e.sent[0].text, /Low \d/);
 });
