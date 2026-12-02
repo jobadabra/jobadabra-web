@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {PAGES} from '../../../admin/admin.js';
 import {HEADLINES} from '../../../admin/headlines.js';
-import {collect} from '../../../jobs/schedules-snapshot.mjs';
+import {collect, github} from '../../../jobs/schedules-snapshot.mjs';
 import {AREAS, areaOf, billedWeight, missed, nextOf, parseWorkerCrons, parseWorkflow, prevOf, stateOf, words, whenWords} from '../../../shared/schedules-model.js';
 import {clean, counts, decorate, page} from '../../../admin/schedules.js';
 
@@ -56,6 +56,80 @@ const SCHEDULER = `  if (cron === '40 */3 * * *') return [{workflow: 'ops-overvi
 const gh = fakeGh({'jobadabra/jobadabra': {private: false, files: [files[0]], code: {'app-core/src/scheduler.js': SCHEDULER}}, 'jobadabra/jobadabra-web': {private: true, files}});
 gh.raw = true;
 const realGh = (path, raw) => (path.endsWith('app-core/src/scheduler.js') ? SCHEDULER : gh(path, raw));
+
+const githubReply = (status, headers, body) => [`HTTP/2.0 ${status}`, ...Object.entries(headers).map(([key, value]) => `${key}: ${value}`), '', body].join('\r\n');
+const quotaError = (headers = {}, status = 403, message = 'API rate limit exceeded') => Object.assign(new Error(`gh: ${message} (HTTP ${status})`), {stdout: githubReply(status, headers, JSON.stringify({message})), stderr: `gh: ${message} (HTTP ${status})`});
+
+test('GitHub quota waits for its primary reset then returns the same raw workflow', async () => {
+  let time = Date.parse('2026-11-14T00:00:00Z');
+  const start = time, calls = [], waits = [];
+  const result = await github('repos/example/repo/contents/.github/workflows/hourly.yml', true, {
+    clock: () => time, deadline: time + 120000, log: () => {}, wait: async ms => { waits.push(ms); time += ms; },
+    run: (command, args) => {
+      calls.push({command, args});
+      if (calls.length === 1) throw quotaError({'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': (start + 20000) / 1000});
+      return githubReply(200, {'Content-Type': 'text/plain'}, WORKFLOW);
+    },
+  });
+  assert.equal(result, WORKFLOW);
+  assert.deepEqual(waits, [20000]);
+  assert.deepEqual(calls[1], calls[0]);
+  assert.ok(calls[0].args.includes('--include'));
+  assert.ok(calls[0].args.includes('Accept: application/vnd.github.raw'));
+});
+
+test('GitHub secondary quota honors Retry-After seconds or a date before parsing JSON', async () => {
+  for (const retryAfter of ['3', 'Sat, 14 Nov 2026 00:00:03 GMT']) {
+    let time = Date.parse('2026-11-14T00:00:00Z'), calls = 0;
+    const waits = [];
+    const result = await github('repos/example/repo', false, {
+      clock: () => time, deadline: time + 120000, log: () => {}, wait: async ms => { waits.push(ms); time += ms; },
+      run: () => {
+        if (++calls === 1) throw quotaError({'Retry-After': retryAfter}, 429, 'You have exceeded a secondary rate limit');
+        return githubReply(200, {}, '{"private":true}');
+      },
+    });
+    assert.deepEqual(result, {private: true});
+    assert.deepEqual(waits, [3000]);
+    assert.equal(calls, 2);
+  }
+});
+
+test('quota recovery stops after one wait, while ordinary permission refusals never wait', async () => {
+  for (const [error, expectedCalls, expectedWaits] of [[quotaError(), 2, [60000]], [quotaError({}, 403, 'Resource not accessible by integration'), 1, []]]) {
+    let calls = 0;
+    const waits = [];
+    await assert.rejects(github('repos/example/repo', false, {
+      clock: () => 0, deadline: 120000, log: () => {}, wait: async ms => waits.push(ms), run: () => { calls++; throw error; },
+    }), /GitHub snapshot read/);
+    assert.equal(calls, expectedCalls);
+    assert.deepEqual(waits, expectedWaits);
+  }
+});
+
+test('a quota reset outside the remaining clock fails without another request or wait', async () => {
+  let calls = 0;
+  await assert.rejects(github('repos/example/repo', false, {
+    clock: () => 0, deadline: 20000, log: () => {}, wait: async () => assert.fail('reset cannot fit'),
+    run: () => { calls++; throw quotaError({'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': '30'}); },
+  }), error => error.code === 'GITHUB_QUOTA' && /not enough time/.test(error.message));
+  assert.equal(calls, 1);
+});
+
+test('exhausted quota stops collection at worker, repo or workflow-file reads', async () => {
+  for (const boundary of ['worker', 'repo', 'workflow']) {
+    const calls = [];
+    const exhausted = Object.assign(new Error('GitHub snapshot quota exhausted'), {code: 'GITHUB_QUOTA'});
+    const reader = async (path, raw) => {
+      calls.push(path);
+      if (boundary === 'worker' || boundary === 'repo' && path === 'repos/jobadabra/jobadabra-web' || boundary === 'workflow' && path.endsWith('ops-overview.yml')) throw exhausted;
+      return realGh(path, raw);
+    };
+    await assert.rejects(collect({gh: reader, repos: ['jobadabra/jobadabra-web', 'jobadabra/gone'], now}), error => error === exhausted);
+    assert.equal(calls.filter(path => path.includes('jobadabra/gone')).length, 0);
+    assert.equal(calls.at(-1), boundary === 'worker' ? 'repos/jobadabra/jobadabra/contents/app-core/src/scheduler.js' : boundary === 'repo' ? 'repos/jobadabra/jobadabra-web' : 'repos/jobadabra/jobadabra-web/contents/.github/workflows/ops-overview.yml');
+  }
+});
 
 test('a workflow file gives its name, first comment, crons, hand-run flag, runner and AI use', () => {
   const parsed = parseWorkflow(WORKFLOW);
