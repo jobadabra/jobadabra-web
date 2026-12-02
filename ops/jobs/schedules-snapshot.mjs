@@ -65,12 +65,12 @@ export async function publishSnapshot(snapshot, key, {fetcher = fetch, url = bas
     try {
       const response = await fetcher(url, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body, signal: AbortSignal.timeout(Math.min(30000, left))});
       const text = await response.text();
-      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), {status: response.status});
+      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), {status: response.status, text: text.slice(0, 300)});
       return {status: response.status, text};
     } catch (error) {
       const cause = error?.cause || error;
       const retry = error?.status >= 500 && error.status < 600 || ['TimeoutError', 'AbortError'].includes(error?.name) || ['ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(cause?.code);
-      const reason = error?.status ? `HTTP ${error.status}` : cause?.code || error?.name || 'no response';
+      const reason = error?.status ? `HTTP ${error.status}${error.text ? ` ${error.text}` : ''}` : cause?.code || error?.name || 'no response';
       if (!retry || attempt === 1) throw new Error(`Cloudflare snapshot publish failed: ${reason}`, {cause: error});
       if (deadline - clock() <= 10000) throw new Error(`Cloudflare snapshot publish: not enough time to retry ${reason}`, {cause: error});
       // Why (2 Dec 2026, supervisor): four snapshots collected successfully but their Cloudflare connection timed out; this PUT replaces one row, so the same snapshot is safe to send once more.

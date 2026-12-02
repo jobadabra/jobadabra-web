@@ -100,6 +100,16 @@ test('a publish whose response body times out is retried before being acknowledg
   assert.equal(calls, 2);
 });
 
+test('a rejected publish retains the Worker explanation within a bounded named failure', async () => {
+  for (const body of ['bad schedules payload', 'x'.repeat(500)]) {
+    let calls = 0;
+    await assert.rejects(publishSnapshot({jobs: []}, 'test-publish-key', {
+      fetcher: async () => { calls++; return new Response(body, {status: 400}); },
+    }), error => error.message === `Cloudflare snapshot publish failed: HTTP 400 ${body.slice(0, 300)}`);
+    assert.equal(calls, 1);
+  }
+});
+
 test('publish does not wait or send again when the recovery cannot fit its clock', async () => {
   let clock = 0, calls = 0;
   await assert.rejects(publishSnapshot({jobs: []}, 'test-publish-key', {
