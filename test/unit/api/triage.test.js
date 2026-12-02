@@ -27,6 +27,31 @@ test('the report and problem workflows are queued, not pushed to GitHub; others 
   assert.match(calls[0], /api\.github\.com\/repos\/o\/r\/actions\/workflows\/product-brain\.yml/);
 });
 
+test('a GitHub dispatch HTTP 500 is retried once after a delay; a second failure is still reported', async () => {
+  const calls = [], waits = [], answers = [500, 204];
+  await dispatch({...env(), GITHUB_REPO: 'o/r', GITHUB_TOKEN: 't'}, {x: '1'}, 'product-brain.yml', async (url, init) => {
+    calls.push({url, init});
+    return new Response(null, {status: answers.shift()});
+  }, async ms => waits.push(ms));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waits, [1000]);
+  assert.deepEqual(calls[1], calls[0], 'the same workflow and inputs are retried');
+
+  const stillFailing = [], failedWaits = [];
+  await assert.rejects(dispatch({...env(), GITHUB_REPO: 'o/r', GITHUB_TOKEN: 't'}, {}, 'product-brain.yml', async () => {
+    stillFailing.push(1);
+    return new Response(null, {status: 500});
+  }, async ms => failedWaits.push(ms)), /GitHub dispatch failed: 500/);
+  assert.deepEqual([stillFailing.length, failedWaits], [2, [1000]]);
+
+  let forbiddenCalls = 0;
+  await assert.rejects(dispatch({...env(), GITHUB_REPO: 'o/r', GITHUB_TOKEN: 't'}, {}, 'product-brain.yml', async () => {
+    forbiddenCalls++;
+    return new Response(null, {status: 403});
+  }, async () => assert.fail('403 is not retried')), /GitHub dispatch failed: 403/);
+  assert.equal(forbiddenCalls, 1);
+});
+
 test('only the owner reads the queue; items are taken once and old taken ones are dropped', async () => {
   const e = env();
   await queue(e, {problems: '[1]'}, 'telemetry-triage.yml');
