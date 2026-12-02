@@ -75,7 +75,7 @@ test('snapshot publish recovers the logged Cloudflare connect timeout with the s
 });
 
 test('publish retries a 503 once, but a second failure and auth refusal stay red', async () => {
-  for (const statuses of [[503, 200], [503, 503], [401]]) {
+  for (const statuses of [[503, 200], [503, 503], [401], [403], [400]]) {
     let calls = 0;
     const waits = [], send = () => publishSnapshot({jobs: []}, 'test-publish-key', {
       deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
@@ -86,6 +86,18 @@ test('publish retries a 503 once, but a second failure and auth refusal stay red
     assert.equal(calls, statuses.length);
     assert.equal(waits.length, statuses.length - 1);
   }
+});
+
+test('a publish whose response body times out is retried before being acknowledged', async () => {
+  let calls = 0;
+  const result = await publishSnapshot({jobs: []}, 'test-publish-key', {
+    deadline: 60000, clock: () => 0, wait: async () => {}, log: () => {},
+    fetcher: async () => ++calls === 1
+      ? new Response(new ReadableStream({start: controller => controller.error(new DOMException('body read aborted', 'AbortError'))}))
+      : new Response('stored'),
+  });
+  assert.deepEqual(result, {status: 200, text: 'stored'});
+  assert.equal(calls, 2);
 });
 
 test('publish does not wait or send again when the recovery cannot fit its clock', async () => {

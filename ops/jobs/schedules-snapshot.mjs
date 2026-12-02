@@ -56,12 +56,28 @@ export async function collect({gh = realGh, repos = REPOS, now = new Date()} = {
   return {schema: 1, at: now.toISOString(), repos: parts.map(part => part.repo), jobs: parts.flatMap(part => part.jobs)};
 }
 
-/** Publishes the one collected snapshot; rejects when Cloudflare does not acknowledge it. */
-export async function publishSnapshot(snapshot, key, {fetcher = fetch, url = base} = {}) {
-  const response = await fetcher(url, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body: JSON.stringify(snapshot)});
-  const text = await response.text();
-  if (!response.ok) throw new Error(`Cloudflare snapshot publish failed: HTTP ${response.status}`);
-  return {status: response.status, text};
+/** Publishes the same collected snapshot with one transient retry; the request and response body share the publish clock. */
+export async function publishSnapshot(snapshot, key, {fetcher = fetch, url = base, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
+  const body = JSON.stringify(snapshot);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const left = deadline - clock();
+    if (left <= 0) throw new Error('Cloudflare snapshot publish: clock expired');
+    try {
+      const response = await fetcher(url, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body, signal: AbortSignal.timeout(Math.min(30000, left))});
+      const text = await response.text();
+      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), {status: response.status});
+      return {status: response.status, text};
+    } catch (error) {
+      const cause = error?.cause || error;
+      const retry = error?.status >= 500 && error.status < 600 || ['TimeoutError', 'AbortError'].includes(error?.name) || ['ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(cause?.code);
+      const reason = error?.status ? `HTTP ${error.status}` : cause?.code || error?.name || 'no response';
+      if (!retry || attempt === 1) throw new Error(`Cloudflare snapshot publish failed: ${reason}`, {cause: error});
+      if (deadline - clock() <= 10000) throw new Error(`Cloudflare snapshot publish: not enough time to retry ${reason}`, {cause: error});
+      // Why (2 Dec 2026, supervisor): four snapshots collected successfully but their Cloudflare connection timed out; this PUT replaces one row, so the same snapshot is safe to send once more.
+      log(`Cloudflare snapshot publish: ${reason}; retrying once in 10 s`);
+      await wait(10000);
+    }
+  }
 }
 
 async function main() {
