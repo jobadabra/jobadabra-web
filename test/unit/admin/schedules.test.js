@@ -131,6 +131,26 @@ test('exhausted quota stops collection at worker, repo or workflow-file reads', 
   }
 });
 
+test('an expired collection clock never returns a partial snapshot from any catch boundary', async () => {
+  for (const boundary of ['worker', 'repo', 'workflow']) for (const mode of ['expired', 'timeout', 'late reply']) {
+    let time = mode === 'expired' ? 10 : 0;
+    const calls = [];
+    const reader = async (path, raw) => {
+      calls.push(path);
+      const target = boundary === 'worker' ? path.endsWith('app-core/src/scheduler.js') : boundary === 'repo' ? path === 'repos/jobadabra/jobadabra-web' : path.endsWith('ops-overview.yml');
+      if (!target) return realGh(path, raw);
+      return github(path, raw, {clock: () => time, deadline: 10, log: () => {}, run: () => {
+        time = 10;
+        if (mode === 'timeout') throw Object.assign(new Error('gh read timed out'), {code: 'ETIMEDOUT'});
+        return githubReply(200, {}, raw ? WORKFLOW : '{"private":true}');
+      }});
+    };
+    await assert.rejects(collect({gh: reader, repos: ['jobadabra/jobadabra-web', 'jobadabra/gone'], now}), error => error.code === 'GITHUB_CLOCK' && /clock expired/.test(error.message));
+    assert.equal(calls.filter(path => path.includes('jobadabra/gone')).length, 0);
+    assert.equal(calls.at(-1), boundary === 'worker' ? 'repos/jobadabra/jobadabra/contents/app-core/src/scheduler.js' : boundary === 'repo' ? 'repos/jobadabra/jobadabra-web' : 'repos/jobadabra/jobadabra-web/contents/.github/workflows/ops-overview.yml');
+  }
+});
+
 test('a workflow file gives its name, first comment, crons, hand-run flag, runner and AI use', () => {
   const parsed = parseWorkflow(WORKFLOW);
   assert.deepEqual([parsed.name, parsed.crons, parsed.manual, parsed.runner, parsed.ai], ['CI · Ops overview', ['17 * * * *'], true, 'macos-14', true]);

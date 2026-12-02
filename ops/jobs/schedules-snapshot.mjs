@@ -15,6 +15,8 @@ const base = process.env.SCHEDULES_URL || 'https://www.jobpilotto.top/ops/data?k
 const WEEK = 7 * 86400000;
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+/** Failures shared by the whole collection must survive its unreadable-file/repo catches. */
+const stopsCollection = error => ['GITHUB_QUOTA', 'GITHUB_CLOCK'].includes(error?.code);
 
 /** Splits gh's --include output without altering a raw workflow body. */
 function githubResponse(output = '') {
@@ -29,14 +31,19 @@ function githubResponse(output = '') {
 
 /** Reads one response, honoring GitHub's quota delay once within the collection clock. */
 export async function github(path, raw = false, {run = execFileSync, wait = pause, clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
+  const expired = cause => Object.assign(new Error(`GitHub snapshot read ${path}: job clock expired`, {cause}), {code: 'GITHUB_CLOCK'});
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - clock();
-    if (left <= 0) throw new Error(`GitHub snapshot read ${path}: job clock expired`);
+    if (left <= 0) throw expired();
     try {
       const out = run('gh', ['api', '--include', path, ...(raw ? ['-H', 'Accept: application/vnd.github.raw'] : [])], {encoding: 'utf8', maxBuffer: 1 << 27, timeout: Math.min(30000, left), stdio: ['ignore', 'pipe', 'pipe']});
       const {body} = githubResponse(out);
-      return raw ? body : JSON.parse(body);
+      const result = raw ? body : JSON.parse(body);
+      if (clock() >= deadline) throw expired();
+      return result;
     } catch (error) {
+      if (stopsCollection(error)) throw error;
+      if (clock() >= deadline) throw expired(error);
       const {status, headers, body} = githubResponse(error?.stdout);
       const detail = `${error?.stderr || ''} ${error?.message || ''} ${body}`;
       const quota = status === 429 || status === 403 && (headers['x-ratelimit-remaining'] === '0' || /rate limit|abuse detection/i.test(detail));
@@ -66,14 +73,14 @@ export const onMain = run => run.head_branch === 'main' && run.event !== 'pull_r
 // One repo: workflow files, newest runs and weekly minutes. An inaccessible repo is {ok: false}; exhausted shared quota stops the collection.
 export async function collectRepo(repo, {gh = github, workerCrons = {}, now = new Date()} = {}) {
   let info, workflows;
-  try { info = await gh(`repos/${repo}`); workflows = (await gh(`repos/${repo}/actions/workflows?per_page=100`)).workflows; } catch (error) { if (error.code === 'GITHUB_QUOTA') throw error; return {repo: {name: repo, private: true, ok: false}, jobs: []}; }
+  try { info = await gh(`repos/${repo}`); workflows = (await gh(`repos/${repo}/actions/workflows?per_page=100`)).workflows; } catch (error) { if (stopsCollection(error)) throw error; return {repo: {name: repo, private: true, ok: false}, jobs: []}; }
   const isPrivate = Boolean(info.private), since = new Date(now.getTime() - WEEK).toISOString().slice(0, 10);
   const jobs = [];
   for (const workflow of workflows) {
     if (!/^\.github\/workflows\//.test(workflow.path)) continue;
     const file = workflow.path.split('/').pop();
     let parsed;
-    try { parsed = parseWorkflow(await gh(`repos/${repo}/contents/${workflow.path}`, true)); } catch (error) { if (error.code === 'GITHUB_QUOTA') throw error; continue; }
+    try { parsed = parseWorkflow(await gh(`repos/${repo}/contents/${workflow.path}`, true)); } catch (error) { if (stopsCollection(error)) throw error; continue; }
     const week = await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?per_page=100&created=%3E%3D${since}`), weekRuns = week.workflow_runs || [];
     const recentRuns = weekRuns.length >= RUN_DOTS ? weekRuns : (await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?per_page=${RUN_DOTS}`)).workflow_runs || [];
     const mainRuns = (recentRuns.every(onMain) ? recentRuns : (await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?branch=main&exclude_pull_requests=true&per_page=${MAIN_RUNS}`)).workflow_runs || []).filter(onMain).slice(0, MAIN_RUNS);
@@ -88,7 +95,7 @@ export async function collectRepo(repo, {gh = github, workerCrons = {}, now = ne
 
 export async function collect({gh = github, repos = REPOS, now = new Date()} = {}) {
   let workerCrons = {};
-  for (const file of WORKER_FILES) { try { workerCrons = parseWorkerCrons(await gh(`repos/${WORKER_REPO}/contents/${file}`, true)); break; } catch (error) { if (error.code === 'GITHUB_QUOTA') throw error; /* try the next path; none readable: the Worker's own starts are not listed */ } }
+  for (const file of WORKER_FILES) { try { workerCrons = parseWorkerCrons(await gh(`repos/${WORKER_REPO}/contents/${file}`, true)); break; } catch (error) { if (stopsCollection(error)) throw error; /* try the next path; none readable: the Worker's own starts are not listed */ } }
   const parts = [];
   for (const repo of repos) parts.push(await collectRepo(repo, {gh, workerCrons, now}));
   return {schema: 1, at: now.toISOString(), repos: parts.map(part => part.repo), jobs: parts.flatMap(part => part.jobs)};
