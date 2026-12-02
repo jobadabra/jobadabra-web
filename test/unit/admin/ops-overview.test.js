@@ -62,7 +62,8 @@ test('a PR gets the category of most changed non-test lines; tests alone are "te
   assert.deepEqual([row.category, row.hours, row.ciMinutes, row.lines], ['site', 3.5, 12.3, 3]);
 });
 
-test('the ingest needs the key, stores each PR once, rebuilds one snapshot row, and the page reads only that row', async () => {
+test('the ingest needs the key, stores each PR once, rebuilds one snapshot row, and the page reads only that row', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = env();
   assert.equal((await put(e, {prs: []}, 'wrong')).status, 404);
   assert.equal((await call(e, '/ops/data')).status, 404);
@@ -85,6 +86,8 @@ test('the ingest needs the key, stores each PR once, rebuilds one snapshot row, 
   assert.match(html, /Where our time goes/);
   assert.match(html, /How is engineering doing/);   // the question under the menu
   assert.match(html, /#1<\/a> PR 1/);
+  t.mock.timers.setTime(now.getTime() + 36 * 86400000);
+  assert.deepEqual((await (await call(e, '/ops/data', {headers: {Authorization: 'Bearer pub'}})).json()).have, [], 'the real route still excludes PRs outside its 35-day window');
 });
 
 test('the page: first entry of Agent Coding, owner only, and every state renders', async () => {
@@ -137,7 +140,8 @@ function barsThin() {   // a 1-in-20 segment hides its count (shown on hover thr
   return bars({daily: [{day: '2026-10-15', category: 'forms', prs: 1}, {day: '2026-10-15', category: 'ci', prs: 19}]}, '7d', now);
 }
 
-test('a new rules version re-reads stored PRs and replaces their category; the same version changes nothing', async () => {
+test('a new rules version re-reads stored PRs and replaces their category; the same version changes nothing', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = env(), auth = {headers: {Authorization: 'Bearer pub'}};
   await put(e, {rules: 1, prs: [pr(1, 'ci', '2026-10-15T08:00:00Z', {hours: 1}), pr(2, 'ci')]});
   assert.deepEqual((await (await call(e, '/ops/data?v=1', auth)).json()).have.sort(), [1, 2]);

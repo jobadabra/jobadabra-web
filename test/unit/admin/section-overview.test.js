@@ -44,7 +44,8 @@ test('every loader returns well-formed tiles on an empty database, and a missing
   }
 });
 
-test('Agents and Testing loaders read the rows their pages keep', async () => {
+test('Agents and Testing loaders read the rows their pages keep', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = env(), {db} = e.STATS;
   db.prepare('INSERT INTO selfheal_snapshots (day, at, body) VALUES (?, ?, ?)').run('2026-10-15', '2026-10-15T09:00:00Z', JSON.stringify({totals: {real: 73, judged: 181, precision: 40}, fixer: {landed: 21, opened: 24, open: 0}, recall: {caught: 21, planted: 22, missed: ['dead-button']}}));
   db.prepare('INSERT INTO digest_days (day, groups, open_line, numbers, drafts, usd, updated_at) VALUES (?, ?, ?, ?, 1, 0, ?)').run('2026-10-15', '[{"t":1},{"t":2}]', '', '[1,2,3]', '2026-10-15T10:00:00Z');
@@ -53,6 +54,8 @@ test('Agents and Testing loaders read the rows their pages keep', async () => {
   assert.deepEqual([heal.value, heal.status, heal.sub.includes('dead-button'), fixer.value], ['40%', 'warn', true, '21']);
   assert.deepEqual((await HEADLINES['/admin/agents/build-log'](e, now))[0].sub, '2 goals');
   assert.equal((await HEADLINES['/admin/ai/costs'](e, now))[0].value, '$8.15');
+  t.mock.timers.setTime(now.getTime() + 8 * 86400000);
+  assert.equal((await HEADLINES['/admin/ai/costs'](e, new Date()))[0].value, '$0.00', 'an earlier day\'s cost does not count as today\'s spend');
 });
 
 test('the E2E tile counts reds and runs of the last 7 days and names the top cause', async () => {
