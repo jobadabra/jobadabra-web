@@ -56,6 +56,14 @@ export async function collect({gh = realGh, repos = REPOS, now = new Date()} = {
   return {schema: 1, at: now.toISOString(), repos: parts.map(part => part.repo), jobs: parts.flatMap(part => part.jobs)};
 }
 
+/** Publishes the one collected snapshot; rejects when Cloudflare does not acknowledge it. */
+export async function publishSnapshot(snapshot, key, {fetcher = fetch, url = base} = {}) {
+  const response = await fetcher(url, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body: JSON.stringify(snapshot)});
+  const text = await response.text();
+  if (!response.ok) throw new Error(`Cloudflare snapshot publish failed: HTTP ${response.status}`);
+  return {status: response.status, text};
+}
+
 async function main() {
   const key = process.env.SELFHEAL_PUBLISH_KEY, dry = process.argv.includes('--dry');
   if (!key && !dry) { console.log('::warning::SELFHEAL_PUBLISH_KEY is not set: nothing published.'); return; }
@@ -66,8 +74,7 @@ async function main() {
   if (out > 0) writeFileSync(process.argv[out + 1], JSON.stringify(snapshot));
   if (dry) return;
   if (bad.length === snapshot.repos.length) { console.log('::error::no repo could be read (is SCHEDULES_READ_TOKEN set?)'); process.exitCode = 1; return; }
-  const response = await fetch(base, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body: JSON.stringify(snapshot)});
-  console.log(`published: HTTP ${response.status} ${await response.text()}`);
-  if (!response.ok) process.exitCode = 1;
+  const response = await publishSnapshot(snapshot, key);
+  console.log(`published: HTTP ${response.status} ${response.text}`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) await main();
