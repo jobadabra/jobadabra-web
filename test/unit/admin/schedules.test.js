@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {PAGES} from '../../../admin/admin.js';
 import {HEADLINES} from '../../../admin/headlines.js';
-import {collect} from '../../../jobs/schedules-snapshot.mjs';
+import {collect, publishSnapshot} from '../../../jobs/schedules-snapshot.mjs';
 import {AREAS, areaOf, billedWeight, missed, nextOf, parseWorkerCrons, parseWorkflow, prevOf, stateOf, words, whenWords} from '../../../shared/schedules-model.js';
 import {clean, counts, decorate, page} from '../../../admin/schedules.js';
 
@@ -56,6 +56,71 @@ const SCHEDULER = `  if (cron === '40 */3 * * *') return [{workflow: 'ops-overvi
 const gh = fakeGh({'jobadabra/jobadabra': {private: false, files: [files[0]], code: {'app-core/src/scheduler.js': SCHEDULER}}, 'jobadabra/jobadabra-web': {private: true, files}});
 gh.raw = true;
 const realGh = (path, raw) => (path.endsWith('app-core/src/scheduler.js') ? SCHEDULER : gh(path, raw));
+
+test('snapshot publish recovers the logged Cloudflare connect timeout with the same PUT', async () => {
+  const calls = [], waits = [], snapshot = {schema: 1, at: now.toISOString(), jobs: []};
+  const result = await publishSnapshot(snapshot, 'test-publish-key', {
+    url: 'https://example.test/ops/data', deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
+    fetcher: async (url, init) => {
+      calls.push({url, method: init.method, body: init.body, authorization: init.headers.Authorization});
+      assert.ok(init.signal instanceof AbortSignal);
+      if (calls.length === 1) throw new TypeError('fetch failed', {cause: Object.assign(new Error('connect ETIMEDOUT'), {code: 'ETIMEDOUT'})});
+      return new Response('stored');
+    },
+  });
+  assert.deepEqual(result, {status: 200, text: 'stored'});
+  assert.deepEqual(calls[1], calls[0]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(waits, [10000]);
+});
+
+test('publish retries a 503 once, but a second failure and auth refusal stay red', async () => {
+  for (const statuses of [[503, 200], [503, 503], [401], [403], [400]]) {
+    let calls = 0;
+    const waits = [], send = () => publishSnapshot({jobs: []}, 'test-publish-key', {
+      deadline: 60000, clock: () => 0, wait: async ms => waits.push(ms), log: () => {},
+      fetcher: async () => new Response('reply', {status: statuses[calls++]}),
+    });
+    if (statuses.at(-1) === 200) assert.equal((await send()).status, 200);
+    else await assert.rejects(send(), new RegExp(`Cloudflare snapshot publish.*HTTP ${statuses.at(-1)}`));
+    assert.equal(calls, statuses.length);
+    assert.equal(waits.length, statuses.length - 1);
+  }
+});
+
+test('a publish whose response body times out is retried before being acknowledged', async () => {
+  let calls = 0;
+  const result = await publishSnapshot({jobs: []}, 'test-publish-key', {
+    deadline: 60000, clock: () => 0, wait: async () => {}, log: () => {},
+    fetcher: async () => ++calls === 1
+      ? new Response(new ReadableStream({start: controller => controller.error(new DOMException('body read aborted', 'AbortError'))}))
+      : new Response('stored'),
+  });
+  assert.deepEqual(result, {status: 200, text: 'stored'});
+  assert.equal(calls, 2);
+});
+
+test('a rejected publish retains the Worker explanation within a bounded named failure', async () => {
+  for (const body of ['bad schedules payload', 'x'.repeat(500)]) {
+    let calls = 0;
+    await assert.rejects(publishSnapshot({jobs: []}, 'test-publish-key', {
+      fetcher: async () => { calls++; return new Response(body, {status: 400}); },
+    }), error => error.message === `Cloudflare snapshot publish failed: HTTP 400 ${body.slice(0, 300)}`);
+    assert.equal(calls, 1);
+  }
+});
+
+test('publish does not wait or send again when the recovery cannot fit its clock', async () => {
+  let clock = 0, calls = 0;
+  await assert.rejects(publishSnapshot({jobs: []}, 'test-publish-key', {
+    deadline: 5000, clock: () => clock, wait: async () => assert.fail('no remaining time'), log: () => {},
+    fetcher: async () => {
+      calls++; clock = 3000;
+      throw new TypeError('fetch failed', {cause: Object.assign(new Error('connect timeout'), {code: 'UND_ERR_CONNECT_TIMEOUT'})});
+    },
+  }), /Cloudflare snapshot publish.*not enough time/);
+  assert.equal(calls, 1);
+});
 
 test('a workflow file gives its name, first comment, crons, hand-run flag, runner and AI use', () => {
   const parsed = parseWorkflow(WORKFLOW);
