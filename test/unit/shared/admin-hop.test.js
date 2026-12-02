@@ -64,7 +64,8 @@ test('only an owner cookie on an old host, asking for a page, is hopped; no or a
   assert.equal(await hopOut(page('www.jobpilotto.top', '/api/index', c), e, now), null);
 });
 
-test('through the worker: a non-owner on the old host is sent to the same page there, an owner through the hop', async () => {
+test('through the worker: a non-owner on the old host is sent to the same page there, an owner through the hop', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = {...env(), ASSETS: {fetch: async () => new Response('page')}};
   const plain = await worker.fetch(page('www.jobpilotto.top', '/admin'), e, {});
   assert.equal(plain.status, 302);
@@ -74,6 +75,10 @@ test('through the worker: a non-owner on the old host is sent to the same page t
   const real = await worker.fetch(page('www.jobpilotto.top', '/admin', await owner(e)), e, {});
   assert.equal(real.status, 302);
   assert.match(real.headers.get('Location'), /^https:\/\/www\.jobadabra\.top\/admin\/hop\?t=/);
+  const cookie = await owner(e);
+  t.mock.timers.setTime(now + 31 * 86400000);
+  const expired = await worker.fetch(page('www.jobpilotto.top', '/admin', cookie), e, {});
+  assert.equal(expired.headers.get('Location'), 'https://www.jobadabra.top/admin', 'the real route still refuses the expired owner session');
 });
 
 test('the used-token marker never shows in the waitlist listing, and no URL with a token is logged', async () => {

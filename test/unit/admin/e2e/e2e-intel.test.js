@@ -36,12 +36,16 @@ test('a run and its red suites are stored once; a later cause for the same red r
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM e2e_runs').get().n, 1);
 });
 
-test('GET lists the settled runs and the pending ones (a red still open or unknown)', async () => {
+test('GET lists the settled runs and the pending ones (a red still open or unknown)', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = env();
   await put(e, {rules: 1, runs: [run(1), run(2), run(3, 'success')], fails: [fail(1, 'apply', 'mac', 'test'), fail(2, 'quality', 'mac', 'open'), fail(2, 'quality', 'windows', 'unknown')]});
   const body = await (await call(e, {method: 'GET', headers: {Authorization: 'Bearer pub'}}, '/e2e/data?v=1')).json();
   assert.deepEqual(body.have.sort(), [1, 3]);
   assert.deepEqual(body.pending, [2]);
+  t.mock.timers.setTime(now.getTime() + 36 * 86400000);
+  const expired = await (await call(e, {method: 'GET', headers: {Authorization: 'Bearer pub'}}, '/e2e/data?v=1')).json();
+  assert.deepEqual([expired.have, expired.pending], [[], []], 'the real route still excludes records outside its 35-day window');
 });
 
 test('a cancelled run is stored and counted as a cancelled try, not as a finished run', async () => {
@@ -165,7 +169,8 @@ test('beta runs\' suite counts are validated, kept in the snapshot, replaced on 
 });
 
 // 2 Nov 2026 (owner: "has this caught bug been counted?"): apply-1of3 stored as runner (#2986's window answer); #2988 names the run id and says product.
-test('a red a fix names by run id is rewritten once to that fix, though it was settled; the same word again changes nothing; GET lists the stored reds', async () => {
+test('a red a fix names by run id is rewritten once to that fix, though it was settled; the same word again changes nothing; GET lists the stored reds', async t => {
+  t.mock.timers.enable({apis: ['Date'], now});
   const e = env();
   await put(e, {rules: 3, runs: [run(41412195017, 'failure', {kind: 'scheduled'})], fails: [fail(41412195017, 'apply-1of3', 'mac', 'runner', {kind: 'scheduled', fix: '0f360260'})]});
   await put(e, {rules: 3, runs: [run(41412195017, 'failure', {kind: 'scheduled'})], fails: [fail(41412195017, 'apply-1of3', 'mac', 'test', {kind: 'scheduled', fix: 'zzz'})]});
