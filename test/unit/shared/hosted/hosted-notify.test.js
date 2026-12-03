@@ -131,3 +131,29 @@ test('an unreadable config names the digest failure; results are still stored', 
   assert.equal(e.sent.length, 0);
   assert.deepEqual(errors, ['hosted digest: R2 unavailable']);
 });
+
+test('the hosted fixture saved search names its legacy keyword roles in the digest', async () => {
+  const e = await setup();
+  const search = JSON.parse(readFileSync(new URL('../../../../jobs/hosted-e2e/fixtures/search.json', import.meta.url), 'utf8'));
+  await saveSearch(e, search);
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) assert.match(body, /Searched for: site reliability, sre, platform engineer \+1 · zurich, zürich, switzerland/);
+});
+
+test('a saved persona search names its plain board queries first', async () => {
+  const e = await setup();
+  const search = JSON.parse(readFileSync(new URL('../../../../media/personas/nurse-lyon/config/search.json', import.meta.url), 'utf8'));
+  await saveSearch(e, search);
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) assert.match(body, /Searched for: registered nurse, infirmier, ICU nurse \+3 · lyon, villeurbanne, rhône/);
+});
+
+test('stored target role objects supply their titles instead of stale derived queries', async () => {
+  const e = await setup();
+  await saveSearch(e, {target_roles: [{title: 'Pilot', also: ['captain']}, {title: 'Instructor', also: []}, {title: 'Aviation engineer', also: []}, {title: 'First officer', also: []}], jobs_board_search_queries: ['Old search'], locations: {top_tier: ['Geneva']}});
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) {
+    assert.match(body, /Searched for: Pilot, Instructor, Aviation engineer \+1 · Geneva/);
+    assert.doesNotMatch(body, /Old search/);
+  }
+});

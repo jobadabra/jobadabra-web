@@ -1,5 +1,6 @@
 // The mails we send, by name. shared/mail.js puts each through the frame (shared/mail-frame.js: logo, title, button, footer with the unsubscribe and settings links) and adds the headers. A template says its list
 // ('service', 'releases' or 'tips': shared/mail-lists.js), whether it is `essential` (a sign-in code: not stopped by an unsubscribe), and builds subject, title, content (text and html) and an optional one `button` from plain data. Guard: test/unit/shared/mail/mail.test.js.
+import {titlesOf} from '../desktop/lib/target-roles.js';
 import {mailText} from './mail-copy.js';
 import {appButton} from './app-needs.js';
 import {purchaseCreditWords} from './credit-purchase-words.js';
@@ -21,7 +22,7 @@ const muted = text => `<p class="jp-muted" style="margin:0 0 14px;color:${C.mute
 
 const strings = values => Array.isArray(values) ? values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()) : [];
 const digestSearch = (search, locale) => {
-  const roles = strings(search?.target_roles);
+  const roles = strings(titlesOf(search || {}));
   const where = ['top_tier', 'country_wide', 'abroad'].flatMap(tier => strings(search?.locations?.[tier])).join(', ');
   const firstRoles = roles.slice(0, 3).join(', ') + (roles.length > 3 ? ` +${roles.length - 3}` : '');
   const description = [firstRoles, where].filter(Boolean).join(' · ');
