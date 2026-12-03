@@ -19,6 +19,15 @@ const first = (buttons = [], app, locale) => (buttons[0] ? appButton({label: but
 const SITE = 'https://www.jobadabra.top';
 const muted = text => `<p class="jp-muted" style="margin:0 0 14px;color:${C.muted};font-size:13.5px">${esc(text)}</p>`;
 
+const strings = values => Array.isArray(values) ? values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()) : [];
+const digestSearch = (search, locale) => {
+  const roles = strings(search?.target_roles);
+  const where = ['top_tier', 'country_wide', 'abroad'].flatMap(tier => strings(search?.locations?.[tier])).join(', ');
+  const firstRoles = roles.slice(0, 3).join(', ') + (roles.length > 3 ? ` +${roles.length - 3}` : '');
+  const description = [firstRoles, where].filter(Boolean).join(' · ');
+  return description ? mailText(locale, 'digestSearch', {search: description}) : '';
+};
+
 export const TEMPLATES = {
   message: {list: 'service',
     subject: ({subject} = {}) => String(subject || 'Jobadabra').slice(0, 150),
@@ -52,8 +61,11 @@ export const TEMPLATES = {
     subject: ({total, matches = [], locale} = {}) => mailText(locale, 'digestSubject', {count: total ?? matches.length}),
     title: ({total, matches = [], locale} = {}) => mailText(locale, 'digestTitle', {count: total ?? matches.length}),
     button: ({openUrl, appVersion, locale} = {}) => appButton({label: mailText(locale, 'openInApp'), url: openUrl || `${SITE}/open?view=jobs`}, appVersion, locale),
-    text: ({matches = [], locale} = {}) => jobText(matches, locale),
-    html: ({matches = [], total, locale} = {}) => `${(total ?? matches.length) > matches.length ? muted(mailText(locale, 'topMatches', {shown: matches.length, total})) : ''}${jobRows(matches, locale)}`},
+    text: ({matches = [], search, locale} = {}) => [digestSearch(search, locale), jobText(matches, locale)].filter(Boolean).join('\n\n'),
+    html: ({matches = [], total, search, locale} = {}) => {
+      const searched = digestSearch(search, locale);
+      return `${searched ? muted(searched) : ''}${(total ?? matches.length) > matches.length ? muted(mailText(locale, 'topMatches', {shown: matches.length, total})) : ''}${jobRows(matches, locale)}`;
+    }},
   'trial-left': {list: 'service',
     subject: ({left, locale} = {}) => mailText(locale, 'trialLeft', {count: left}),
     title: ({left, locale} = {}) => mailText(locale, 'trialLeft', {count: left}),
