@@ -6,6 +6,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {result, schedule, startRun} from '../../../../shared/hosted.js';
 import {addrOf} from '../../../../shared/mail.js';
+import {config} from '../../../../api/hosted-state.js';
 
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
@@ -80,4 +81,79 @@ test('an unscored match shows no score chip and keeps no score; a scored one sho
   assert.doesNotMatch(text.split('\n').find(line => line.includes('Unscored role')), /\b0\b/, 'no 0 beside the unscored job in the text twin');
   const stored = Object.fromEntries(e.STATS.db.prepare('SELECT job, payload FROM hosted_inbox').all().map(r => [r.job, JSON.parse(r.payload).fit]));
   assert.deepEqual(stored, {'j-un': null, 'j-sc': 72}, 'the Mac gets no score for it, never 0 (jobadabra src/hosted_run.py merge)');
+});
+
+// The real config route seals the app's search before the digest reads it back.
+async function saveSearch(e, search) {
+  const objects = new Map();
+  e.HOSTED_KEK = 'fictional-test-kek';
+  e.HOSTED_STATE = {
+    put: async (key, value) => objects.set(key, new Uint8Array(value)),
+    get: async key => objects.has(key) ? {arrayBuffer: async () => objects.get(key).buffer} : null,
+  };
+  const response = await config(new Request('https://x/api/hosted/config', {method: 'PUT', headers: {'x-api-key': await keyOf('install-aaaa1')}, body: JSON.stringify({search, profile: 'Private profile must never enter the digest'})}), e, t0);
+  assert.equal(response.status, 200);
+}
+
+test('a digest names the roles and all saved location tiers from the encrypted app config', async () => {
+  const e = await setup();
+  await saveSearch(e, {target_roles: ['Pilot', 'Flight instructor'], locations: {top_tier: ['Geneva'], country_wide: ['Switzerland'], abroad: ['Europe']}});
+  assert.equal((await finish(e, matches(2), later(1))).mailed, true);
+  for (const body of [e.sent[0].text, e.sent[0].html]) {
+    assert.match(body, /Searched for: Pilot, Flight instructor · Geneva, Switzerland, Europe/);
+    assert.doesNotMatch(body, /Private profile/);
+  }
+});
+
+test('a missing saved config sends the digest without a search line', async () => {
+  const e = await setup();
+  e.HOSTED_STATE = {get: async () => null};
+  assert.equal((await finish(e, matches(2), later(1))).mailed, true);
+  assert.doesNotMatch(e.sent[0].html + e.sent[0].text, /Searched for:/);
+});
+
+test('a long role list shows the first three and +N, with config text escaped in HTML', async () => {
+  const e = await setup();
+  await saveSearch(e, {target_roles: ['Pilot <captain>', 'Instructor', 'Engineer', 'Fourth role', 'Fifth role'], locations: {top_tier: ['Geneva & Lausanne']}});
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  assert.match(e.sent[0].text, /Searched for: Pilot <captain>, Instructor, Engineer \+2 · Geneva & Lausanne/);
+  assert.match(e.sent[0].html, /Pilot &lt;captain&gt;, Instructor, Engineer \+2 · Geneva &amp; Lausanne/);
+  assert.doesNotMatch(e.sent[0].html + e.sent[0].text, /Fourth role|Fifth role/);
+});
+
+test('an unreadable config names the digest failure; results are still stored', async t => {
+  const errors = [];
+  t.mock.method(console, 'error', message => errors.push(message));
+  const e = await setup();
+  e.HOSTED_STATE = {get: async () => { throw new Error('R2 unavailable'); }};
+  const done = await finish(e, matches(1), later(1));
+  assert.deepEqual([done.ok, done.stored, done.mailed], [true, 1, false]);
+  assert.equal(e.sent.length, 0);
+  assert.deepEqual(errors, ['hosted digest: R2 unavailable']);
+});
+
+test('the hosted fixture saved search names its legacy keyword roles in the digest', async () => {
+  const e = await setup();
+  const search = JSON.parse(readFileSync(new URL('../../../../jobs/hosted-e2e/fixtures/search.json', import.meta.url), 'utf8'));
+  await saveSearch(e, search);
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) assert.match(body, /Searched for: site reliability, sre, platform engineer \+1 · zurich, zürich, switzerland/);
+});
+
+test('a saved persona search names its plain board queries first', async () => {
+  const e = await setup();
+  const search = JSON.parse(readFileSync(new URL('../../../../media/personas/nurse-lyon/config/search.json', import.meta.url), 'utf8'));
+  await saveSearch(e, search);
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) assert.match(body, /Searched for: registered nurse, infirmier, ICU nurse \+3 · lyon, villeurbanne, rhône/);
+});
+
+test('stored target role objects supply their titles instead of stale derived queries', async () => {
+  const e = await setup();
+  await saveSearch(e, {target_roles: [{title: 'Pilot', also: ['captain']}, {title: 'Instructor', also: []}, {title: 'Aviation engineer', also: []}, {title: 'First officer', also: []}], jobs_board_search_queries: ['Old search'], locations: {top_tier: ['Geneva']}});
+  assert.equal((await finish(e, matches(1), later(1))).mailed, true);
+  for (const body of [e.sent[0].html, e.sent[0].text]) {
+    assert.match(body, /Searched for: Pilot, Instructor, Aviation engineer \+1 · Geneva/);
+    assert.doesNotMatch(body, /Old search/);
+  }
 });

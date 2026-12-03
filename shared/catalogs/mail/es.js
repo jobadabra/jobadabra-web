@@ -42,6 +42,7 @@ export const messages = {
     "other": "{count} nuevas coincidencias",
     "many": "{count} nuevas coincidencias"
   },
+  "digestSearch": "Búsqueda: {search}",
   "openInApp": "Abrir en Jobadabra",
   "topMatches": "Las {shown} mejores de {total}.",
   "digestFit": "compatibilidad",
