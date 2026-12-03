@@ -70,8 +70,8 @@ export const TEMPLATES = {
     subject: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedSubjectInactive' : 'pausedSubjectExpired'),
     title: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedTitleInactive' : 'pausedTitleExpired'),
     button: ({reason, pricingUrl, pro, locale} = {}) => (reason !== 'inactive' && pro ? {label: mailText(locale, 'keepRunning'), url: pricingUrl} : null),
-    text: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS}),
-    html: ({reason, locale} = {}) => `<p>${mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS})}</p>`},
+    text: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS, count: INACTIVE_DAYS}),
+    html: ({reason, locale} = {}) => `<p>${mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS, count: INACTIVE_DAYS})}</p>`},
   'always-on-test': {list: 'service', heldByStops: true,   // Why (review of hr-32): it measures whether alerts reach the person, so every stop alerts obey holds it too
     subject: ({locale} = {}) => mailText(locale, 'testSubject'),
     title: ({locale} = {}) => mailText(locale, 'testTitle'),
