@@ -79,7 +79,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on приостановлен: бесплатный пробный период завершён",
   "pausedTitleInactive": "Always on приостановлен",
   "pausedTitleExpired": "Always on приостановлен: бесплатный пробный период завершён",
-  "pausedBodyInactive": "Вы не открывали Jobadabra 14 дней, поэтому ежедневный поиск остановлен. Откройте приложение, чтобы продолжить.",
+  "pausedBodyInactive": "Вы не открывали Jobadabra {days} дней, поэтому ежедневный поиск остановлен. Откройте приложение, чтобы продолжить.",
   "pausedBodyExpired": "Бесплатный пробный период завершён, поэтому ежедневный поиск остановлен.",
   "keepRunning": "Перейти на Pro, чтобы продолжить",
   "testSubject": "Тест Always on: уведомления доходят до вас",

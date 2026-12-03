@@ -174,11 +174,11 @@ async function main() {
     assert.deepEqual(trip.hits, [], 'still nothing reached Notion or Telegram');
     log(`6 trial-over paused, notice "${notice.subject}"`);
 
-    // 7. 14 days without the app: the schedule pauses, the notice says to open the app, and opening it resumes (the card's Resume does the same).
+    // 7. 3 days without the app: the schedule pauses, the notice says to open the app, and opening it resumes (the card's Resume does the same).
     const third = await app(cloud, 'e2e-install-0003');
     await turnOn(third.storage, {email: 'kim@example.com', marketing: false}, third.options);
     const kim = rows(cloud, "SELECT id FROM pro_accounts WHERE email = 'kim@example.com'")[0];
-    cloud.env.STATS.db.prepare("UPDATE hosted_schedules SET last_seen_at = ? WHERE account = ?").run(new Date(Date.now() - 15 * 864e5).toISOString(), kim.id);
+    cloud.env.STATS.db.prepare("UPDATE hosted_schedules SET last_seen_at = ? WHERE account = ?").run(new Date(Date.now() - 4 * 864e5).toISOString(), kim.id);
     due(cloud, kim.id);
     assert.deepEqual((await tick(cloud.env, new Date())).paused, {inactive: 1});
     const sentBefore = cloud.sent.length;

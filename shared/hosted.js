@@ -8,7 +8,7 @@ import {digest} from './hosted-notify.js';
 import {recordNews} from './mail-lists.js';
 
 export const hostedOn = env => env.HOSTED_ALWAYS_ON === 'on';
-export const RUN_TOKEN_MINUTES = 30, INACTIVE_DAYS = 14, INBOX_MAX = 200, TRIAL_FREQ_HOURS = 24, MIN_FREQ_HOURS = 4;
+export const RUN_TOKEN_MINUTES = 30, INACTIVE_DAYS = 3, INBOX_MAX = 200, TRIAL_FREQ_HOURS = 24, MIN_FREQ_HOURS = 4;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
 const iso = ms => new Date(ms).toISOString();
@@ -130,14 +130,14 @@ export async function result(request, env, now = new Date()) {
   return Response.json({ok: true, stored: matches.length, mailed: mailed.sent});
 }
 
-// GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the 14-day pause clock and resumes a pause that clock caused).
+// GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the 3-day pause clock and resumes a pause that clock caused).
 export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
   const account = await accountOf(env, install);
   if (!account) return Response.json({ok: true, matches: []});
-  // Opening the app wakes a schedule the 14-day pause stopped (the pause mail says "Open the app to resume"); a trial-over or guard pause stays.
+  // Opening the app wakes a schedule the 3-day pause stopped (the pause mail says "Open the app to resume"); a trial-over or guard pause stays.
   await env.STATS.prepare(`UPDATE hosted_schedules SET last_seen_at = ?,
     state = CASE WHEN state = 'paused' AND pause_reason = 'inactive' THEN 'on' ELSE state END,
     pause_reason = CASE WHEN state = 'paused' AND pause_reason = 'inactive' THEN NULL ELSE pause_reason END WHERE account = ?`).bind(now.toISOString(), account.id).run();

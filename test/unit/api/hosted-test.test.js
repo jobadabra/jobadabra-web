@@ -224,7 +224,9 @@ test('the same guards as the tick: a spent trial, a pause, the Free AI stop and 
   assert.deepEqual([a.status, (await a.json()).reason], [402, 'trial-over']);
   const paused = env(); await turnOn(paused);
   paused.STATS.db.prepare("UPDATE hosted_schedules SET state = 'paused', pause_reason = 'inactive'").run();
-  assert.equal((await call(paused, 'POST', later(5))).status, 409);
+  const pausedReply = await call(paused, 'POST', later(5));
+  assert.equal(pausedReply.status, 409);
+  assert.match(JSON.stringify(await pausedReply.json()), /3 days/);
   const stopped = env(); await turnOn(stopped);
   stopped.WAITLIST.m.set('freeai:usd:2026-11-05', String(10_000_000));
   assert.equal((await call(stopped, 'POST', later(5))).status, 503);
