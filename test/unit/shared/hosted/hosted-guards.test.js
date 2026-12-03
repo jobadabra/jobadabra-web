@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {freeAi} from '../../../../shared/free-ai.js';
 import {digestOf, tokenFor} from '../../../../shared/guard.js';
-import {result, schedule, startRun} from '../../../../shared/hosted.js';
+import {inbox, result, schedule, startRun} from '../../../../shared/hosted.js';
 import {consume} from '../../../../api/hosted-consume.js';
 import {tick} from '../../../../api/hosted-tick.js';
 
@@ -47,13 +47,18 @@ test('the switch off enqueues nothing; no Queue binding holds the run', async ()
   assert.equal(rows(f, 'SELECT COUNT(*) AS n FROM hosted_runs')[0].n, 0);
 });
 
-test('14 days with no app contact pauses the schedule; the inbox pull (app contact) keeps it going', async () => {
+test('four days without app contact pauses; opening the app two days ago keeps searches running', async () => {
   const e = env();
   await on(e, 'install-aaaa1', 'a@example.com');
-  e.STATS.db.exec("UPDATE hosted_schedules SET next_run_at = '2026-10-31T00:00:00.000Z'");
-  const out = await tick(e, new Date('2026-10-31T06:00:00Z'));
-  assert.deepEqual([out.enqueued, out.paused], [0, {inactive: 1}]);
-  assert.deepEqual(rows(e, 'SELECT state, pause_reason FROM hosted_schedules'), [{state: 'paused', pause_reason: 'inactive'}]);
+  await on(e, 'install-bbbb2', 'b@example.com');
+  await inbox(new Request('https://x/api/hosted/inbox', {headers: {'x-api-key': await keyOf('install-bbbb2')}}), e, later(48));
+  const out = await tick(e, later(96));
+  assert.deepEqual([out.enqueued, out.paused], [1, {inactive: 1}]);
+  assert.deepEqual(rows(e, 'SELECT install, state, pause_reason FROM hosted_schedules ORDER BY install'), [
+    {install: 'install-aaaa1', state: 'paused', pause_reason: 'inactive'},
+    {install: 'install-bbbb2', state: 'on', pause_reason: null},
+  ]);
+  assert.equal(e.HOSTED_QUEUE.sent.length, 1);
 });
 
 test('the trial budget used up pauses it; the monthly compute guard pauses it; the global caps hold runs for the next tick', async () => {

@@ -71,7 +71,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on in pausa: la tua prova gratuita è terminata",
   "pausedTitleInactive": "Always on è in pausa",
   "pausedTitleExpired": "Always on è in pausa: la tua prova gratuita è terminata",
-  "pausedBodyInactive": "Non apri Jobadabra da 14 giorni, quindi le ricerche giornaliere si sono fermate. Apri l’app per riprendere.",
+  "pausedBodyInactive": "Non apri Jobadabra da {days} giorni, quindi le ricerche giornaliere si sono fermate. Apri l’app per riprendere.",
   "pausedBodyExpired": "La tua prova gratuita è terminata, quindi le ricerche giornaliere si sono fermate.",
   "keepRunning": "Passa a Pro per continuare",
   "testSubject": "Test di Always on: ricevi gli avvisi",
