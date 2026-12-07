@@ -42,6 +42,7 @@ export const messages = {
     "other": "{count} nuevas coincidencias",
     "many": "{count} nuevas coincidencias"
   },
+  "digestSearch": "Búsqueda: {search}",
   "openInApp": "Abrir en Jobadabra",
   "topMatches": "Las {shown} mejores de {total}.",
   "digestFit": "compatibilidad",
@@ -71,7 +72,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on en pausa: tu prueba gratuita ha terminado",
   "pausedTitleInactive": "Always on está en pausa",
   "pausedTitleExpired": "Always on está en pausa: tu prueba gratuita ha terminado",
-  "pausedBodyInactive": "No has abierto Jobadabra en 14 días, por lo que las búsquedas diarias se han detenido. Abre la aplicación para continuar.",
+  "pausedBodyInactive": "No has abierto Jobadabra en {days} días, por lo que las búsquedas diarias se han detenido. Abre la aplicación para continuar.",
   "pausedBodyExpired": "Tu prueba gratuita ha terminado, por lo que las búsquedas diarias se han detenido.",
   "keepRunning": "Consigue Pro para mantenerlo activo",
   "testSubject": "Prueba de Always on: recibes los avisos",

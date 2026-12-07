@@ -38,6 +38,7 @@ export const messages = {
     "one": "{count} new match",
     "other": "{count} new matches"
   },
+  "digestSearch": "Searched for: {search}",
   "openInApp": "Open in Jobadabra",
   "topMatches": "The top {shown} of {total}.",
   "digestFit": "fit",
@@ -63,7 +64,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on paused: your free trial has ended",
   "pausedTitleInactive": "Always on is paused",
   "pausedTitleExpired": "Always on is paused: your free trial has ended",
-  "pausedBodyInactive": "You haven't opened Jobadabra for 14 days, so the daily searches stopped. Open the app to resume.",
+  "pausedBodyInactive": "You haven't opened Jobadabra for {days} days, so the daily searches stopped. Open the app to resume.",
   "pausedBodyExpired": "Your free trial has ended, so the daily searches stopped.",
   "keepRunning": "Get Pro to keep it running",
   "testSubject": "Always on test: your alerts reach you",

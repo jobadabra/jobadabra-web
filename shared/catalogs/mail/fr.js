@@ -42,6 +42,7 @@ export const messages = {
     "other": "{count} nouvelles correspondances",
     "many": "{count} nouvelles correspondances"
   },
+  "digestSearch": "Recherche : {search}",
   "openInApp": "Ouvrir dans Jobadabra",
   "topMatches": "Les {shown} premières sur {total}.",
   "digestFit": "adéquation",
@@ -71,7 +72,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on en pause : votre essai gratuit est terminé",
   "pausedTitleInactive": "Always on est en pause",
   "pausedTitleExpired": "Always on est en pause : votre essai gratuit est terminé",
-  "pausedBodyInactive": "Vous n’avez pas ouvert Jobadabra depuis 14 jours ; les recherches quotidiennes sont donc arrêtées. Ouvrez l’application pour reprendre.",
+  "pausedBodyInactive": "Vous n’avez pas ouvert Jobadabra depuis {days} jours ; les recherches quotidiennes sont donc arrêtées. Ouvrez l’application pour reprendre.",
   "pausedBodyExpired": "Votre essai gratuit est terminé ; les recherches quotidiennes sont donc arrêtées.",
   "keepRunning": "Passer à Pro pour continuer",
   "testSubject": "Test Always on : vos alertes vous parviennent",

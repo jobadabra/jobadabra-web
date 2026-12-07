@@ -79,6 +79,30 @@ export async function collect({gh = github, repos = REPOS, now = new Date()} = {
   return {schema: 1, at: now.toISOString(), repos: parts.map(part => part.repo), jobs: parts.flatMap(part => part.jobs)};
 }
 
+/** Publishes the same collected snapshot with one transient retry; the request and response body share the publish clock. */
+export async function publishSnapshot(snapshot, key, {fetcher = fetch, url = base, wait = ms => new Promise(resolve => setTimeout(resolve, ms)), clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
+  const body = JSON.stringify(snapshot);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const left = deadline - clock();
+    if (left <= 0) throw new Error('Cloudflare snapshot publish: clock expired');
+    try {
+      const response = await fetcher(url, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body, signal: AbortSignal.timeout(Math.min(30000, left))});
+      const text = await response.text();
+      if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), {status: response.status, text: text.slice(0, 300)});
+      return {status: response.status, text};
+    } catch (error) {
+      const cause = error?.cause || error;
+      const retry = error?.status >= 500 && error.status < 600 || ['TimeoutError', 'AbortError'].includes(error?.name) || ['ETIMEDOUT', 'ECONNRESET', 'ENETUNREACH', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(cause?.code);
+      const reason = error?.status ? `HTTP ${error.status}${error.text ? ` ${error.text}` : ''}` : cause?.code || error?.name || 'no response';
+      if (!retry || attempt === 1) throw new Error(`Cloudflare snapshot publish failed: ${reason}`, {cause: error});
+      if (deadline - clock() <= 10000) throw new Error(`Cloudflare snapshot publish: not enough time to retry ${reason}`, {cause: error});
+      // Why (2 Dec 2026, supervisor): four snapshots collected successfully but their Cloudflare connection timed out; this PUT replaces one row, so the same snapshot is safe to send once more.
+      log(`Cloudflare snapshot publish: ${reason}; retrying once in 10 s`);
+      await wait(10000);
+    }
+  }
+}
+
 async function main() {
   const key = process.env.SELFHEAL_PUBLISH_KEY, dry = process.argv.includes('--dry');
   if (!key && !dry) { console.log('::warning::SELFHEAL_PUBLISH_KEY is not set: nothing published.'); return; }
@@ -90,8 +114,7 @@ async function main() {
   if (out > 0) writeFileSync(process.argv[out + 1], JSON.stringify(snapshot));
   if (dry) return;
   if (bad.length === snapshot.repos.length) { console.log('::error::no repo could be read (is SCHEDULES_READ_TOKEN set?)'); process.exitCode = 1; return; }
-  const response = await fetch(base, {method: 'PUT', headers: {Authorization: `Bearer ${key}`, 'Content-Type': 'application/json'}, body: JSON.stringify(snapshot)});
-  console.log(`published: HTTP ${response.status} ${await response.text()}`);
-  if (!response.ok) process.exitCode = 1;
+  const response = await publishSnapshot(snapshot, key);
+  console.log(`published: HTTP ${response.status} ${response.text}`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1] || '').href) await main();
