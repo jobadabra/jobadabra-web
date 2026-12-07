@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {PAGES} from '../../../admin/admin.js';
 import {CATEGORIES, CATEGORY_IDS, RULES_VERSION, TOP_LEVEL, categoryOfFile, classify, prRow} from '../../../admin/ops-categories.js';
-import {RANGES, bars, bucketsOf, buildSnapshot, page, rangeOf, windowOf} from '../../../admin/ops-overview.js';
+import {RANGES, bars, bucketsOf, buildSnapshot, ingest, page, rangeOf, windowOf} from '../../../admin/ops-overview.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -23,6 +23,8 @@ const owner = {headers: {Cookie: 'jp_stats=k3y'}};
 const call = (e, path, init = {}) => worker.fetch(new Request(`https://www.jobpilotto.top${path}`, init), e, {});
 const put = (e, body, key = 'pub') => call(e, '/ops/data', {method: 'PUT', headers: {Authorization: `Bearer ${key}`}, body: JSON.stringify(body)});
 const now = new Date('2026-10-15T12:00:00Z');
+// Why (8 Dec 2026): through the worker the GET counted back 35 days from the real clock, so the 15 Oct PRs aged out and two tests went red every day from 20 Nov.
+const read = (e, path) => ingest(new Request(`https://www.jobpilotto.top${path}`, {headers: {Authorization: 'Bearer pub'}}), e, now).then(r => r.json());
 const pr = (number, category, at = '2026-10-15T08:00:00Z', extra = {}) => ({number, title: `PR ${number}`, mergedAt: at, category, mixed: false, lines: 100, hours: 2, ciMinutes: 10, ...extra});
 
 test('every tracked file has a category, and every top-level path of the repo is named (add a new one to TOP_LEVEL)', () => {
@@ -73,7 +75,7 @@ test('the ingest needs the key, stores each PR once, rebuilds one snapshot row, 
   await put(e, {prs: [pr(1, 'ci', '2026-10-15T08:00:00Z', {lines: 9999})]});   // a repeat changes nothing
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ops_prs').get().n, 3);
   assert.equal(e.STATS.db.prepare('SELECT category FROM ops_prs WHERE number = 1').get().category, 'forms');
-  const have = await (await call(e, '/ops/data', {headers: {Authorization: 'Bearer pub'}})).json();
+  const have = await read(e, '/ops/data');
   assert.deepEqual(have.have.sort(), [1, 2, 3]);
   e.STATS.reads.rows = 0; e.STATS.reads.queries = 0; e.STATS.reads.sqls = [];
   const response = await call(e, '/admin/agents/overview', owner);
@@ -138,15 +140,15 @@ function barsThin() {   // a 1-in-20 segment hides its count (shown on hover thr
 }
 
 test('a new rules version re-reads stored PRs and replaces their category; the same version changes nothing', async () => {
-  const e = env(), auth = {headers: {Authorization: 'Bearer pub'}};
+  const e = env();
   await put(e, {rules: 1, prs: [pr(1, 'ci', '2026-10-15T08:00:00Z', {hours: 1}), pr(2, 'ci')]});
-  assert.deepEqual((await (await call(e, '/ops/data?v=1', auth)).json()).have.sort(), [1, 2]);
-  assert.deepEqual((await (await call(e, '/ops/data?v=2', auth)).json()).have, []);   // CI reads both again
+  assert.deepEqual((await read(e, '/ops/data?v=1')).have.sort(), [1, 2]);
+  assert.deepEqual((await read(e, '/ops/data?v=2')).have, []);   // CI reads both again
   await put(e, {rules: 1, prs: [pr(1, 'forms')]});   // same version: ignored
   assert.equal(e.STATS.db.prepare('SELECT category FROM ops_prs WHERE number = 1').get().category, 'ci');
   await put(e, {rules: 2, prs: [pr(1, 'forms', '2026-10-15T08:00:00Z', {hours: 3})]});
   assert.deepEqual({...e.STATS.db.prepare('SELECT category, hours, rules FROM ops_prs WHERE number = 1').get()}, {category: 'forms', hours: 3, rules: 2});
-  assert.deepEqual((await (await call(e, '/ops/data?v=2', auth)).json()).have, [1]);
+  assert.deepEqual((await read(e, '/ops/data?v=2')).have, [1]);
   assert.ok(RULES_VERSION >= 3);
   assert.equal(categoryOfFile('.dependency-cruiser.cjs'), 'ci');
   assert.ok(RULES_VERSION >= 4, 'a rule change re-reads the stored PRs: the root file moved from mixed to ci, so #2444\'s row must be rebuilt');

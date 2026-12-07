@@ -88,7 +88,7 @@ test('measuring starts at AI_COST_SINCE: older rows are not read, and the first 
   assert.equal(since({}), '');
   const bound = [];
   const env = {AI_COST_SINCE: '2099-01-01', STATS: {prepare: () => ({bind: from => { bound.push(from); return {all: async () => ({results: []})}; }})}};
-  await read(env);
+  await read(env, new Date('2026-10-12T10:00:00Z'));
   assert.deepEqual(bound, ['2099-01-01', '2099-01-01', '2099-01-01', '2099-01-01'], 'runs, billed, per-key and Free AI rows all start there');
   const now = new Date('2026-10-12T10:00:00Z');
   assert.match(page([], [], [], '2026-10-09', now), /Since 2026-10-09/);
@@ -248,7 +248,7 @@ test('guarded admin read shows broker fallback spend, holds and caps from its se
       freeAiCap: 2, held: {freeAi: 0.03}},
       chain: [{name: 'codex', configured: true, answeredToday: 0, ranOutToday: 436}, {name: 'claude', configured: true, state: 'ready', answeredToday: 350, failedToday: 3, avgMs: 18394}]});
   }}};
-  const data = await read(env);
+  const data = await read(env, new Date());
   assert.equal(data.fallback.freeAi, 0.12);
   assert.deepEqual(data.chain.map(item => item.name), ['codex', 'claude'], 'one health read gives the spend and the engines');
   const request = new Request('https://x.dev/admin/ai/costs', {headers: {cookie: 'stats_key=fixture-key'}});
@@ -286,4 +286,5 @@ test('the AI cost page shows the limits rings from the broker health, above who 
 // Why (6 Nov 2026): the 2nd time a dated test aged out of the window because page() fell back to the real clock (3 Nov, then 6 Nov: red for every PR). No clock is an error now.
 test('the cost page and its sums refuse to run without a clock, so no test can lean on today\'s date', () => {
   for (const call of [() => page([], []), () => summarize([], []), () => byKey([]), () => page([], [], [], '', 'yesterday')]) assert.throws(call, /pass `now`/);
+  return assert.rejects(read({STATS: null}), /pass `now`/);   // 8 Dec 2026: the rows' reader too (the 3rd time, the AI cost tile)
 });
