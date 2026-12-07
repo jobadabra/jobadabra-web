@@ -13,8 +13,10 @@ const REPOS = (process.env.SCHEDULES_REPOS || [PUBLIC_REPO, WEB_REPO, LAB_REPO].
 const WORKER_REPO = PUBLIC_REPO, WORKER_FILES = ['app-core/src/scheduler.js', 'worker/src/scheduler.js'];   // Why (1 Nov 2026, owner: jobadabra is desktop + extension only): the Worker's code moved to app-core/; the old path answers until the public move is on main
 const base = process.env.SCHEDULES_URL || 'https://www.jobpilotto.top/ops/data?kind=schedules';
 const WEEK = 7 * 86400000;
-
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const RETRY_MS = 10000, READ_MS = 30000;
+const transient = error => `${error?.stderr || ''} ${error?.message || ''} ${error?.code || ''}`.match(/HTTP\s+5\d\d\b|ETIMEDOUT|ECONNRESET|ENETUNREACH|EAI_AGAIN|i\/o timeout|unexpected EOF|Client\.Timeout exceeded|network is unreachable|temporary failure in name resolution|connection (?:timed out|reset|refused)|TLS handshake timeout|unexpected end of JSON input|unterminated string/i)?.[0];
+
 /** Failures shared by the whole collection must survive its unreadable-file/repo catches. */
 const stopsCollection = error => ['GITHUB_QUOTA', 'GITHUB_CLOCK'].includes(error?.code);
 
@@ -29,14 +31,14 @@ function githubResponse(output = '') {
   })), body: separator ? String(output).slice(separator.index + separator[0].length) : ''};
 }
 
-/** Reads one response, honoring GitHub's quota delay once within the collection clock. */
+/** Reads one GitHub response within the remaining job clock: a transient failure is retried once, an exhausted quota waits for GitHub's reset once; permanent errors still reject. */
 export async function github(path, raw = false, {run = execFileSync, wait = pause, clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
   const expired = cause => Object.assign(new Error(`GitHub snapshot read ${path}: job clock expired`, {cause}), {code: 'GITHUB_CLOCK'});
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - clock();
     if (left <= 0) throw expired();
     try {
-      const out = run('gh', ['api', '--include', path, ...(raw ? ['-H', 'Accept: application/vnd.github.raw'] : [])], {encoding: 'utf8', maxBuffer: 1 << 27, timeout: Math.min(30000, left), stdio: ['ignore', 'pipe', 'pipe']});
+      const out = run('gh', ['api', '--include', path, ...(raw ? ['-H', 'Accept: application/vnd.github.raw'] : [])], {encoding: 'utf8', maxBuffer: 1 << 27, timeout: Math.min(READ_MS, left), stdio: ['ignore', 'pipe', 'pipe']});
       const {body} = githubResponse(out);
       const result = raw ? body : JSON.parse(body);
       if (clock() >= deadline) throw expired();
@@ -48,18 +50,26 @@ export async function github(path, raw = false, {run = execFileSync, wait = paus
       const detail = `${error?.stderr || ''} ${error?.message || ''} ${body}`;
       const quota = status === 429 || status === 403 && (headers['x-ratelimit-remaining'] === '0' || /rate limit|abuse detection/i.test(detail));
       log(`GitHub snapshot read ${path} failed: ${String(error?.stderr || error?.message).trim()}`);
-      if (!quota) throw new Error(`GitHub snapshot read ${path} failed: ${error.message}`, {cause: error});
-      const exhausted = reason => Object.assign(new Error(`GitHub snapshot read ${path}: quota ${reason}`, {cause: error}), {code: 'GITHUB_QUOTA'});
-      if (attempt === 1) throw exhausted('still exhausted after one retry');
-      const retryAfter = headers['retry-after'];
-      const afterMs = retryAfter === undefined ? NaN : /^\d+(?:\.\d+)?$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - clock();
-      const resetMs = headers['x-ratelimit-remaining'] === '0' && headers['x-ratelimit-reset'] ? Number(headers['x-ratelimit-reset']) * 1000 - clock() : NaN;
-      const delay = Math.max(1000, Number.isFinite(afterMs) ? afterMs : Number.isFinite(resetMs) ? resetMs : 60000);
-      if (deadline - clock() <= delay) throw exhausted('not enough time to wait for reset');
-      // Why (2 Dec 2026, supervisor): two snapshots exhausted GitHub's shared read quota; wait for its reset once, and stop other reads if recovery cannot complete.
-      log(`GitHub snapshot read ${path}: quota exhausted; retrying once in ${delay / 1000} s`);
-      await wait(delay);
-      if (clock() >= deadline) throw exhausted('reset exceeded the job clock');
+      if (quota) {
+        const exhausted = reason => Object.assign(new Error(`GitHub snapshot read ${path}: quota ${reason}`, {cause: error}), {code: 'GITHUB_QUOTA'});
+        if (attempt === 1) throw exhausted('still exhausted after one retry');
+        const retryAfter = headers['retry-after'];
+        const afterMs = retryAfter === undefined ? NaN : /^\d+(?:\.\d+)?$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - clock();
+        const resetMs = headers['x-ratelimit-remaining'] === '0' && headers['x-ratelimit-reset'] ? Number(headers['x-ratelimit-reset']) * 1000 - clock() : NaN;
+        const delay = Math.max(1000, Number.isFinite(afterMs) ? afterMs : Number.isFinite(resetMs) ? resetMs : 60000);
+        if (deadline - clock() <= delay) throw exhausted('not enough time to wait for reset');
+        // Why (2 Dec 2026, supervisor): two snapshots exhausted GitHub's shared read quota; wait for its reset once, and stop other reads if recovery cannot complete.
+        log(`GitHub snapshot read ${path}: quota exhausted; retrying once in ${delay / 1000} s`);
+        await wait(delay);
+        if (clock() >= deadline) throw exhausted('reset exceeded the job clock');
+        continue;
+      }
+      const retry = transient(error), reason = retry || `${error?.stderr || ''} ${error?.message || ''}`.match(/HTTP\s+\d{3}\b/)?.[0] || 'unreadable GitHub response';
+      if (!retry || attempt === 1) throw new Error(`GitHub snapshot read ${path} failed: ${reason}`, {cause: error});
+      if (deadline - clock() <= RETRY_MS) throw new Error(`GitHub snapshot read ${path}: not enough time to retry ${reason}`, {cause: error});
+      // Why (2 Dec 2026, owner): 502s, TCP timeouts and truncated JSON aborted the entire hourly snapshot; repeat only that read, never the collection.
+      log(`GitHub snapshot read ${path}: ${reason}; retrying once in ${RETRY_MS / 1000} s`);
+      await wait(RETRY_MS);
     }
   }
 }
