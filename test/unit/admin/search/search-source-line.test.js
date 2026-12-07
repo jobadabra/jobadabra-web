@@ -67,7 +67,7 @@ test('the owner\'s case from 27 Oct: job boards at 0 on 14 nights tells on each 
 test('a second upload of the same night is held; a night that did not read the source keeps the count; a night with right jobs says nothing and starts over', async () => {
   const run = await setup();
   await upload(0, {...OK, job_boards: 0}, run);
-  assert.equal((await upload(0, {...OK, job_boards: 0}, run)).zeroAlert, 'same-state', 'a re-run of the same night: the same words are not sent twice');
+  assert.equal((await upload(0, {...OK, job_boards: 0}, run)).zeroAlert, 'cause-already-told', 'a re-run of the same night: the same cause is not sent twice');
   assert.equal((await upload(1, {employer_sites: 1}, run)).zeroAlert, null, 'no row for job boards: not read, neither fires nor counts');
   await upload(2, {...OK, job_boards: 0}, run);
   assert.match(run.tg.sends().at(-1).body.text, /night 2 in a row/, 'the not-read night did not break the run');
