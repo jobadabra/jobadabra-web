@@ -1,35 +1,15 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person). Guard: test/unit/api/hosted-state.test.js.
+import {keyOf, read, write} from '../shared/hosted-storage.js';
+export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
 const notFound = () => new Response('Not found', {status: 404});
 const deny = () => Response.json({ok: false, error: 'unauthorized'}, {status: 401});
-const keyOf = (account, name) => `hosted/${account}/${name}`;
 
-// secret: the Worker secret the key derives from (Hosted Always on: HOSTED_KEK; Ready to send has its own, READY_KEK, so the two never share a key).
-async function aesKey(env, account, secret = 'HOSTED_KEK') {
-  if (!env[secret]) throw new Error(`${secret} is not set`);
-  const mac = await crypto.subtle.importKey('raw', new TextEncoder().encode(env[secret]), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
-  const raw = await crypto.subtle.sign('HMAC', mac, new TextEncoder().encode(`hosted-state:${account}`));
-  return crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-}
-export async function seal(env, account, bytes, secret) {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const out = new Uint8Array(await crypto.subtle.encrypt({name: 'AES-GCM', iv}, await aesKey(env, account, secret), bytes));
-  const joined = new Uint8Array(12 + out.length); joined.set(iv); joined.set(out, 12);
-  return joined;
-}
-export async function open(env, account, bytes, secret) {
-  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.slice(0, 12)}, await aesKey(env, account, secret), bytes.slice(12)));
-}
-async function read(env, account, name) {
-  const object = await env.HOSTED_STATE.get(keyOf(account, name));
-  return object ? open(env, account, new Uint8Array(await object.arrayBuffer())) : null;
-}
-const write = async (env, account, name, bytes) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes));
 
 // The container: GET gives back its state (404 on the first run), PUT keeps the new one. Only while its run is open.
 export async function state(request, env, now = new Date()) {

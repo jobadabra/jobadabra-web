@@ -46,6 +46,7 @@ export const messages = {
     "many": "{count} новых вакансий",
     "other": "{count} новой вакансии"
   },
+  "digestSearch": "Поиск: {search}",
   "openInApp": "Открыть в Jobadabra",
   "topMatches": "Лучшие {shown} из {total}.",
   "digestFit": "соответствие",

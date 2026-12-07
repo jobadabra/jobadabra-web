@@ -8,7 +8,7 @@ import worker from '../../../workers/www/index.js';
 import {GROUPS, PAGES, groupSlug, nav} from '../../../admin/admin.js';
 import {load, page, view} from '../../../admin/notifications.js';
 import {ALERTS, CHANNELS} from '../../../shared/notify-registry.js';
-import {readSettings, saveSetting} from '../../../shared/notify.js';
+import {notify, readSettings, saveSetting} from '../../../shared/notify.js';
 
 const ORIGIN = 'https://www.jobpilotto.top', NOW = new Date('2026-11-05T10:00:00Z'), TOKEN = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
 function d1() {
@@ -167,4 +167,24 @@ test('the shared failure alert has a switch on every Scheduled job: pressing it 
   assert.deepEqual([res.status, res.headers.get('Location')], [303, '/admin/operations/scheduled']);
   assert.match(await (await get(e, '/admin/operations/scheduled')).text(), /aria-label="Failure alert for board-discovery\.yml: off"/);
   assert.equal((await post(e, {action: 'job-toggle', job: '../x', on: '0'})).status, 400, 'a job key of another shape is refused');
+});
+
+test('the last 30 days of alerts: one row each, newest first, its text folded and escaped; only the super admin reads the text (owner, 8 Dec 2026)', async () => {
+  const e = env(), tg = telegram();
+  await post(e, {action: 'connect', channel: 'engineering', token: TOKEN, chat: ''}, {fetcher: tg.fetcher});
+  const at = hours => new Date(NOW.getTime() - hours * 3600000);
+  await notify(e, {event: 'beta-published', text: 'Beta 0.9.1 is out <script>x</script>\nsecond line from demo@example.com'}, {fetcher: tg.fetcher, now: at(2)});
+  await notify(e, {event: 'release-failed', text: '🔴 <b>Beta 0.9.2</b> did not ship &amp; stopped', html: true}, {fetcher: tg.fetcher, now: at(1)});
+  await notify(e, {event: 'stable-promoted', text: 'too old'}, {fetcher: tg.fetcher, now: at(31 * 24)});
+  await notify(e, {event: 'main-red', text: 'plain a &amp; <b>b</b>', state: 'red'}, {fetcher: tg.fetcher, now: at(3)});
+  const data = await load(e, tg.fetcher, NOW), write = page(data, {canEdit: true, now: NOW}), read = page(data, {canEdit: false, now: NOW});
+  const list = write.slice(write.indexOf('id="nt-sent"'));
+  assert.ok(list.includes('Sent in the last 30 days'));
+  assert.equal((list.match(/<details class="nt-msg"/g) || []).length, 3, 'three alerts, the 31-day-old one is gone');
+  assert.ok(list.includes('plain a &amp;amp; &lt;b&gt;b&lt;/b&gt;'), 'a plain-text alert is shown as Telegram showed it, tags and entities untouched (Gitar on web#675)');
+  assert.ok(list.indexOf('did not ship') < list.indexOf('Beta 0.9.1 is out'), 'newest first');
+  assert.ok(list.includes('Beta 0.9.1 is out &lt;script&gt;x&lt;/script&gt;') && !list.includes('<script>x'), 'the text is escaped');
+  assert.ok(list.includes('second line from [e-mail]') && !write.includes('demo@example.com'));
+  assert.ok(list.includes('🔴 Beta 0.9.2 did not ship &amp; stopped') && !list.includes('&lt;b&gt;Beta'), 'Telegram HTML reads as the chat shows it');
+  assert.ok(read.includes('id="nt-sent"') && !read.includes('Beta 0.9.1 is out') && !read.includes('<details class="nt-msg"'), 'an invited admin sees when and where, not the text');
 });

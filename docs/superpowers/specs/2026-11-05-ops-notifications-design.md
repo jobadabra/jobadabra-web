@@ -11,7 +11,7 @@
 - **When:** *Every time*, *Changes only* (sender passes `state`), *Only problems* (sender may pass `level: 'ok'` for an all-clear), *Once a day*; Sentry also max 20 an hour.
 - **Senders must pass the fields their mode needs** (PRs 2–4): `state` for *Changes only* (without it the alert sends every time), `level: 'ok'` on an all-clear for *Only problems*. Known limits (parked, low impact for one owner): dedupe and the hourly ceiling are check-then-send, so two simultaneous posts can both go; a failed send is not counted against the ceiling.
 - **Fail-open:** on a non-2xx or no answer the sender posts with its old bot, then (best effort) posts `fallback: true`; Admin shows "N sent without switchboard (7 d)". A red main is never lost.
-- **Privacy:** the text is never stored (log keeps event, time, channel, ok, reason, state); an e-mail address in a text is replaced; alerts link to the Admin page.
+- **Privacy:** an e-mail address in a text is replaced before sending; alerts link to the Admin page. ~~The text is never stored~~: changed on 8 Dec 2026, owner: "Let's store all the messages/notifications/alerts sent to Telegram … in the db". The log now keeps event, time, channel, ok, reason, state and the text exactly as Telegram got it (migration 0162). Rows and their text are still deleted after 30 days, and only the super admin reads the text in Admin → Operations → Notifications → "Sent in the last 30 days".
 - **`wired`:** a registry flag per alert, false until its sender posts through the switchboard (PRs 2–4). The page says "N of 30 senders moved over" and "sender not moved yet", so a stored switch is never mistaken for a working one.
 - Out of scope: the 12 notifications each user gets about their own search.
 

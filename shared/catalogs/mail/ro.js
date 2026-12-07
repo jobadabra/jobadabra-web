@@ -42,6 +42,7 @@ export const messages = {
     "few": "{count} potriviri noi",
     "other": "{count} de potriviri noi"
   },
+  "digestSearch": "Căutare: {search}",
   "openInApp": "Deschide în Jobadabra",
   "topMatches": "Primele {shown} din {total}.",
   "digestFit": "potrivire",

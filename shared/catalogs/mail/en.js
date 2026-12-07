@@ -38,6 +38,7 @@ export const messages = {
     "one": "{count} new match",
     "other": "{count} new matches"
   },
+  "digestSearch": "Searched for: {search}",
   "openInApp": "Open in Jobadabra",
   "topMatches": "The top {shown} of {total}.",
   "digestFit": "fit",
