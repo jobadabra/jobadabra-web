@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {connect, saveSetting} from '../../../../shared/notify.js';
+import {connect, notify, saveSetting} from '../../../../shared/notify.js';
+import {searchCard, sendOptions} from '../../../../desktop/e2e/search-alert.mjs';
 import {ingestRoute} from '../../../../admin/search-night.js';
 import {sourceZeroCard} from '../../../../shared/owner-cards.js';
 import {checkCard} from '../../../../shared/tg-card.js';
@@ -82,4 +83,15 @@ test('EURES off and LinkedIn never tell; switched off in Notifications it says "
   await saveSetting(run.env, 'search-source-zero', {enabled: false}, at(0));
   assert.equal((await upload(1, {...OK, job_boards: 0}, run)).zeroAlert, 'off');
   assert.equal(run.tg.sends().length, 0);
+});
+
+test('the upload followed seconds later by CI names the zero source in one message', async () => {
+  const run = await setup();
+  assert.equal((await upload(0, {...OK, employer_sites: 0}, run)).zeroAlert, 'sent');
+  const lost = {tell: [{kind: 'gone', what: 'employer_sites', red: true, detail: '0 right now, 238 / 215 / 234 on the last 3 runs'}], back: [], merges: []};
+  const now = new Date(at(0).getTime() + 8000);
+  const out = await notify(run.env, {...searchCard(lost, 'https://github.com/jobadabra/jobadabra/actions/runs/123'), ...sendOptions(lost, now), html: true}, {now, fetcher: run.tg.fetcher});
+  assert.equal(out.body.why, 'cause-already-told');
+  assert.equal(run.tg.sends().length, 1);
+  assert.match(run.tg.sends()[0].body.text, /Employer sites/);
 });

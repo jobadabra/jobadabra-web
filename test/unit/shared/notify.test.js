@@ -7,6 +7,8 @@ import {test} from 'node:test';
 import {ALERTS, CHANNELS, GROUPS, MODES, alertOf, alertsForJob, effective} from '../../../shared/notify-registry.js';
 import {open, seal} from '../../../shared/notify-vault.js';
 import {botOf, channelStatus, connect, notify, readSettings, recent, saveSetting, sendTest, stats, words} from '../../../shared/notify.js';
+import {sourceZeroCard} from '../../../shared/owner-cards.js';
+import {searchCard, sendOptions} from '../../../desktop/e2e/search-alert.mjs';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -215,6 +217,106 @@ test('search-night: the Find jobs night check tells Engineering on a change only
   const lost = {event: 'search-night', text: 'Find jobs · employer sites lost', level: 'problem', state: 'red:abc:2026-11-10'};
   assert.equal((await notify(e, lost, {fetcher: tg.fetcher, now: NOW})).body.sent, true);
   assert.equal((await notify(e, lost, {fetcher: tg.fetcher, now: NOW})).body.sent, false, 'the same lost source the same day is told once');
+});
+
+const zeroSource = (label = 'Employer sites') => ({label, readers: 18, total: 18, run: 1});
+const goneSource = (what = 'employer_sites') => ({kind: 'gone', what, red: true, detail: '0 right now, 238 / 215 / 234 on the last 3 runs'});
+const sourcePayload = (lines = [zeroSource()], now = NOW) => ({event: 'search-source-zero', ...sourceZeroCard(lines), html: true, level: 'problem', state: `${now.toISOString().slice(0, 10)} employer_sites:1`});
+const nightPayload = (tell = [goneSource()], back = [], now = NOW) => {
+  const lost = {tell, back, causes: tell, merges: []};
+  return {...searchCard(lost, 'https://github.com/jobadabra/jobadabra/actions/runs/123'), ...sendOptions(lost, now), html: true};
+};
+const messages = tg => tg.calls.filter(call => call.method === 'sendMessage').map(call => call.body.text);
+
+for (const order of ['source-first', 'night-first']) test(`one source cause reaches Telegram once with both real senders (${order}); either sender alone still tells it`, async () => {
+  for (const both of [true, false]) {
+    const e = env(), tg = await withBot(e);
+    const pair = order === 'source-first' ? [sourcePayload(), nightPayload()] : [nightPayload(), sourcePayload()];
+    for (const payload of both ? pair : pair.slice(0, 1)) {
+      const out = await notify(e, payload, {fetcher: tg.fetcher, now: NOW});
+      assert.equal(out.status, 200);
+    }
+    assert.equal(messages(tg).length, 1, 'the owner gets the cause in one message');
+    assert.match(messages(tg)[0], /Employer sites/);
+  }
+});
+
+test('a mixed Find jobs card keeps floors and recovery, but removes the already-told source and corrects its headline', async () => {
+  const e = env(), tg = await withBot(e);
+  await notify(e, sourcePayload(), {fetcher: tg.fetcher, now: NOW});
+  const tell = [goneSource(), {kind: 'unread', what: 'employer_sites', red: true, detail: 'no job from it for any of the 18 measured persons'},
+    {kind: 'floor', what: 'p14 first_s', red: true, people: [14], detail: '67 under its floor 32 two nights in a row'}];
+  await notify(e, nightPayload(tell, ['floor:p18 first_s']), {fetcher: tg.fetcher, now: NOW});
+  assert.equal(messages(tg).length, 2);
+  assert.doesNotMatch(messages(tg)[1], /Employer sites|3 causes red/);
+  assert.match(messages(tg)[1], /Find jobs · 1 cause red/);
+  assert.match(messages(tg)[1], /p18 first_s: back/);
+  assert.equal((await recent(e, NOW))[0].text, messages(tg)[1], 'the log keeps the filtered text actually delivered');
+});
+
+test('a mixed source card still tells the source that Find jobs has not named', async () => {
+  const e = env(), tg = await withBot(e);
+  await notify(e, nightPayload(), {fetcher: tg.fetcher, now: NOW});
+  await notify(e, sourcePayload([zeroSource(), zeroSource('Job boards')]), {fetcher: tg.fetcher, now: NOW});
+  assert.equal(messages(tg).length, 2);
+  assert.match(messages(tg)[1], /Night search: Job boards brought no right job/);
+  assert.doesNotMatch(messages(tg)[1], /Employer sites|2 sources/);
+});
+
+test('yesterday, a failed delivery and a switched-off sender do not silence tonight; a fallback with source text does', async () => {
+  for (const earlier of ['yesterday', 'failed', 'off', 'fallback']) {
+    const e = env(), tg = await withBot(e);
+    const before = earlier === 'yesterday' ? new Date(NOW.getTime() - 86400000) : NOW;
+    if (earlier === 'off') await saveSetting(e, 'search-source-zero', {enabled: false}, NOW);
+    await notify(e, {...sourcePayload(undefined, before), fallback: earlier === 'fallback'}, {fetcher: earlier === 'failed' ? telegram({down: true}).fetcher : tg.fetcher, now: before});
+    const out = await notify(e, nightPayload(), {fetcher: tg.fetcher, now: NOW});
+    assert.equal(out.body.sent, earlier !== 'fallback', earlier);
+  }
+});
+
+test('truncated cards preserve hidden causes and their counts when a visible duplicate is removed', async () => {
+  const e = env(), tg = await withBot(e);
+  await notify(e, sourcePayload(), {fetcher: tg.fetcher, now: NOW});
+  const tell = [goneSource(), ...Array.from({length: 5}, (_, i) => ({kind: 'floor', what: `p${i + 1} first_s`, red: true, detail: 'under its floor two nights in a row'}))];
+  await notify(e, nightPayload(tell), {fetcher: tg.fetcher, now: NOW});
+  assert.match(messages(tg)[1], /Find jobs · 5 causes red/);
+  assert.match(messages(tg)[1], /… \+3 more/);
+  assert.doesNotMatch(messages(tg)[1], /Employer sites/);
+});
+
+test('a source named only in the Find jobs headline still counts as told when its row is truncated', async () => {
+  const tell = [...Array.from({length: 4}, (_, i) => ({kind: 'not-run', what: `p${i + 1}`, red: false, people: [i + 1], detail: 'AI did not answer'})), goneSource()];
+  for (const sourceFirst of [true, false]) {
+    const e = env(), tg = await withBot(e);
+    const pair = sourceFirst ? [sourcePayload(), nightPayload(tell)] : [nightPayload(tell), sourcePayload()];
+    for (const payload of pair) await notify(e, payload, {fetcher: tg.fetcher, now: NOW});
+    assert.equal(messages(tg).filter(text => text.includes('Employer sites')).length, 1);
+    assert.ok(messages(tg).some(text => text.includes('AI did not answer')), 'the other news is preserved');
+  }
+});
+
+test('cause history is channel-specific, ignores stale-night rows, and has no recent-200 cutoff', async () => {
+  for (const earlier of ['other-channel', 'stale-night', 'older-than-200']) {
+    const e = env(), tg = await withBot(e);
+    await notify(e, sourcePayload(), {fetcher: tg.fetcher, now: NOW});
+    if (earlier === 'other-channel') e.STATS.db.exec("UPDATE notify_log SET channel = 'users'");
+    if (earlier === 'stale-night') e.STATS.db.exec("UPDATE notify_log SET state = '2026-11-04 employer_sites:1'");
+    if (earlier === 'older-than-200') {
+      const insert = e.STATS.db.prepare("INSERT INTO notify_log(event, at, channel, sent, state) VALUES ('beta-published', ?, 'engineering', 1, '')");
+      for (let i = 0; i < 201; i++) insert.run(NOW.toISOString());
+    }
+    assert.equal((await notify(e, nightPayload(), {fetcher: tg.fetcher, now: NOW})).body.sent, earlier !== 'older-than-200', earlier);
+  }
+});
+
+test('an unreadable cause history returns a named failure for the sender to fail open', async () => {
+  const e = env(), tg = await withBot(e);
+  await saveSetting(e, 'search-source-zero', {mode: 'every'}, NOW);
+  e.STATS.db.exec('DROP TABLE notify_log');
+  const out = await notify(e, sourcePayload(), {fetcher: tg.fetcher, now: NOW});
+  assert.equal(out.status, 503);
+  assert.match(out.body.why, /night-search history/);
+  assert.equal(messages(tg).length, 0);
 });
 
 test('search-profiles: a by-hand run of the 30 Trello profiles tells Engineering every time it ends, from search-profiles.yml (13 Nov 2026, owner via sa)', async () => {

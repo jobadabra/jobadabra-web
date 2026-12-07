@@ -3,7 +3,7 @@
 //   POST /ops/notify   Bearer SELFHEAL_PUBLISH_KEY (the key every CI upload uses)   body {event, text, link?, state?, level?, html?, fallback?}   (html: the text is Telegram HTML)
 //     200 {ok:true, sent:true}              sent
 //     200 {ok:true, sent:true, outcome:'unknown', why}    Telegram timed out; it may have delivered, so the sender must not post again
-//     200 {ok:true, sent:false, why}        held back on purpose (off, same state, not a problem, already today, rate): the sender does nothing more
+//     200 {ok:true, sent:false, why}        held back on purpose (off, same state, not a problem, already today, rate, cause-already-told): the sender does nothing more
 //     200 {ok:true, logged:true}            `fallback:true`: the sender posted with its old bot because this was unreachable; only Admin's "sent without switchboard" count is told
 //     400 {why:'unknown-event'}             not in the registry: it cannot send
 //     503 {ok:false, why}                   could not deliver (channel without a bot, Telegram refused): the sender posts with its old bot (fail-open: a red main is never lost)
@@ -13,6 +13,7 @@ import {open, seal} from './notify-vault.js';
 import {botName, chatTitle, lastChat, sendMessage} from './notify-telegram.js';
 import {alertOf, channelOf, effective} from './notify-registry.js';
 import {testCard} from './owner-cards.js';
+import {untoldSearchText} from './notify-search.js';
 
 const CLAIM_MS = 60000;   // Why (8 Dec 2026, nd): a dead Worker's pending send must expire; Telegram's request is bounded to 4 seconds (notify-telegram.js).
 const KEEP_DAYS = 30, MAX_TEXT = 3500, MAX_HTML = 3750, TELEGRAM_MAX = 4096;   // Why (5 Nov 2026, code review): feedback HTML is ~3000 text + header + link, and escaping grows it; Telegram allows 4096 with the link
@@ -140,7 +141,9 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     if (mine.mode === 'problems' && payload.level === 'ok') return held('not-a-problem');
     const state = String(payload.state || '').slice(0, 60);
     if (alert.maxPerHour && await sentSince(env, alert.id, new Date(now.getTime() - 3600000)) >= alert.maxPerHour) return held('rate');
-    const text = words(payload.text, payload.link, payload.html);
+    const untold = await untoldSearchText(env, payload, mine.channel, now);
+    if (untold === null) return held('cause-already-told');
+    const text = words(untold, payload.link, payload.html);
     const row = {event: alert.id, at: now, channel: mine.channel, state, text, html: payload.html};
     if (mine.mode === 'daily' || (mine.mode === 'changes' && state)) {
       const claim = await claimSend(env, alert, mine, row);
