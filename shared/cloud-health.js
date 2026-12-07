@@ -84,7 +84,7 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
       for (const {app, memory, cpu, disk} of await containerLoad(env, {now, fetcher})) {
         const who = `${label(app)} (${app})`;
         if (memory != null) await check(cap(`health-memory:${app}`, `${who}: memory`, 'cloud-resources', 80, 95, 'past 100% the container is killed and its run or night is lost', 'a bigger instance_type in its wrangler.jsonc, or find what holds the memory'), memory, memory >= 95);
-        if (cpu != null) await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100, 'at 100% every run on it is slowed down', 'more vCPU (instance_type) or less work per container'), cpu, cpu >= 100);
+        if (cpu != null) await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100, 'every run on it is slowed down', 'more vCPU (instance_type) or less work per container'), cpu, cpu >= 100);
         if (disk != null) await check(cap(`health-disk:${app}`, `${who}: disk`, 'cloud-resources', 80, 95, 'a full disk fails the next file write of the run', 'a bigger disk (instance_type) or clean the work folder'), disk, disk >= 95);
       }
     });

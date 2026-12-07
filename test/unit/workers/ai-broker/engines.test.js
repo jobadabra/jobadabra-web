@@ -266,6 +266,7 @@ test('Codex failing half its last calls moves behind Claude for 30 minutes, the 
   assert.equal(sent[0].state, 'codex', 'the switchboard daily key identifies the engine');
   assert.match(sent[0].text, /^🟠 /);
   assert.equal(sent[0].html, true);
+  assert.match(sent[0].text, /href="https:\/\/www\.jobadabra\.top\/admin\/ai\/costs"/);
   const health = await (await broker.health()).json();
   assert.ok(health.chain.find(e => e.name === 'codex').demotedUntil);
   const next = await (await broker.call('pr', body)).json();

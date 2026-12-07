@@ -55,6 +55,31 @@ test('memory, CPU, disk: nothing under 80%, 🟠 past it, 🔴 at the critical l
   assert.equal(c.sent.length, 3, 'the next day tells again');
 });
 
+test('every health cap says its consequence once at both levels, including the reported 97.9% CPU warning', async () => {
+  const e = env({STATS: stats({n: 4, bad: 1}, {n: 4, bad: 2})});
+  const consequences = [
+    ['95%', 'past 100% the container is killed and its run or night is lost'],
+    ['100%', 'every run on it is slowed down'],
+    ['95%', 'a full disk fails the next file write of the run'],
+    ['10%', 'people get errors from it'],
+    ['50%', 'those people got no new jobs from that run'],
+    ['100%', 'those jobs were not prepared for the person'],
+  ];
+  for (const reached of [false, true]) {
+    if (reached) e.STATS = stats({n: 4, bad: 2}, {n: 4, bad: 4});
+    const c = cloud({containers: [box('aaaa-1', (reached ? 3.9 : 3.4) * GIB, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
+      hour: calls('www', reached ? 850 : 980, reached ? 150 : 20), week: calls('www', 64000, 26)});
+    const result = await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
+    assert.deepEqual(result.skipped, []);
+    assert.deepEqual(result.told, ['health-memory:find-jobs-runner-engine', 'health-cpu:find-jobs-runner-engine',
+      'health-disk:find-jobs-runner-engine', 'health-errors:www', 'health-runs:always-on', 'health-runs:apply']);
+    assert.equal(c.sent.length, consequences.length);
+    for (const [i, [line, sees]] of consequences.entries()) {
+      assert.ok(c.sent[i].includes(`⚠️ ${reached ? 'Now' : `At ${line}`} ${sees}.`), c.sent[i]);
+    }
+  }
+});
+
 test('a Worker\'s failed replies: judged against its own normal week, 10 failures an hour at least, our Workers only', async () => {
   const week = [...calls('www', 64000, 26), ...calls('jobadabra-ai-broker', 87000, 1150), ...calls('personal-finance-monitor', 100, 7, 'scriptThrewException'), ...calls('www-staging', 30, 30)];
   let c = cloud({week, hour: [...calls('www', 980, 20), ...calls('jobadabra-ai-broker', 1470, 30), ...calls('personal-finance-monitor', 10, 90, 'scriptThrewException'), ...calls('www-staging', 0, 50), ...calls('find-jobs-runner', 1, 9)]});
