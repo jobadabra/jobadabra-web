@@ -7,7 +7,8 @@ const page = readFileSync(new URL('../../../web/public/privacy.html', import.met
 
 test('the privacy page has the Google data section Google asks for', () => {
   assert.match(page, /<h2>Google data: Gmail and Calendar<\/h2>/);
-  assert.match(page, /gmail\.readonly/);
+  assert.doesNotMatch(page, /gmail\.readonly/);   // Gmail is read over IMAP with an app password; Google sign-in is Calendar only (owner, 8 Dec 2026: "IMAP only (Recommended)")
+  assert.match(page, /app password[^]*IMAP[^]*read-only/);
   assert.match(page, /calendar\.events\.readonly/);
   assert.doesNotMatch(page, /calendar\.readonly/);   // the page, the console and the app name the same narrow scope (30 Oct 2026)
   assert.match(page, /api-services-user-data-policy#limited-use/);
