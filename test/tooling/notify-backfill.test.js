@@ -1,7 +1,10 @@
 // tools/notify-backfill.mjs: a Telegram export's messages fill the empty text of the log rows sent the same second (owner, 8 Dec 2026), never a row that has a text, never a new row.
 // The export below is made up in the shape of Telegram Desktop's messages.html; no real alert, person or address.
 import assert from 'node:assert/strict';
-import {readFileSync, readdirSync} from 'node:fs';
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {match, readExport, sql} from '../../tools/notify-backfill.mjs';
@@ -50,4 +53,16 @@ test('the SQL only fills an empty text: run twice it changes nothing, a row with
   assert.equal(rows.find(row => row.id === 443).text, '');
   assert.ok(rows.filter(row => row.text).every(row => row.html === 0));
   assert.match(rows.find(row => row.id === 410).text, /^🔴 Find jobs/);
+});
+
+test('the command runs from a folder whose path has a space: it prints the SQL and the counts, never a silent nothing (Gitar on web#678)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'notify backfill ')), tools = join(dir, 'tools');
+  mkdirSync(tools);
+  copyFileSync(new URL('../../tools/notify-backfill.mjs', import.meta.url), join(tools, 'notify-backfill.mjs'));
+  symlinkSync(new URL('../../shared/', import.meta.url).pathname, join(dir, 'shared'));
+  writeFileSync(join(dir, 'messages.html'), EXPORT); writeFileSync(join(dir, 'rows.json'), JSON.stringify([{results: ROWS}]));
+  const run = spawnSync(process.execPath, [join(tools, 'notify-backfill.mjs'), join(dir, 'messages.html'), join(dir, 'rows.json'), '--offset=8'], {encoding: 'utf8'});
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal((run.stdout.match(/^UPDATE notify_log/gm) || []).length, 5);
+  assert.match(run.stderr, /5 rows get a text · 1 messages without a row · 1 empty rows without a message/);
 });

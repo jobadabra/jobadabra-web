@@ -5,7 +5,8 @@
 //   node tools/notify-backfill.mjs <messages.html> rows.json --offset=8 > fill.sql      (offset: hours the export's clock is ahead of UTC)
 //   wrangler d1 execute www-stats --remote --file fill.sql
 // The text is the chat's text as the export shows it (a link as "label: url"), scrubbed like a new alert (shared/notify.js words()), stored as plain text (html = 0).
-import {readFileSync} from 'node:fs';
+import {readFileSync, realpathSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
 import {words} from '../shared/notify.js';
 
 const SLACK_S = 6;   // a log row is written within a few seconds of the send (a Telegram round trip, or a sender's fail-open post)
@@ -42,7 +43,7 @@ export function match(messages, rows, offsetHours = 0) {
 /** The SQL: one UPDATE per fill, each only where the text is still empty (running it twice changes nothing). */
 export const sql = fills => fills.map(({id, text}) => `UPDATE notify_log SET text = '${text.replace(/'/g, "''")}', html = 0 WHERE id = ${Number(id)} AND text = '';`).join('\n');
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {   // Why (Gitar on web#678): import.meta.url is percent-encoded and the real path (macOS /var is /private/var); a raw file:// string skipped the run silently
   const [htmlFile, rowsFile] = process.argv.slice(2).filter(arg => !arg.startsWith('--')), offset = Number((process.argv.find(arg => arg.startsWith('--offset=')) || '--offset=0').slice(9));
   if (!htmlFile || !rowsFile) { console.error('usage: node tools/notify-backfill.mjs <messages.html> <rows.json> [--offset=<hours>] > fill.sql'); process.exit(2); }
   const raw = JSON.parse(readFileSync(rowsFile, 'utf8')), rows = Array.isArray(raw) && raw[0]?.results ? raw[0].results : raw;
