@@ -181,14 +181,20 @@ export async function waitlist(request, env) {
 // Form-structure reports from every Jobadabra app (desktop/lib/reports.js; app-core/src/report.js checks them): a failure that
 // recurs is queued for the private repo's triage (api/triage.js). Secrets GITHUB_TOKEN (the product brain's dispatch) and
 // REPORT_TOKEN (the owner's app, trusted); GITHUB_REPO in wrangler.toml.
-export async function dispatch(env, inputs, workflow, fetcher = fetch) {
+export async function dispatch(env, inputs, workflow, fetcher = fetch, pause = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   // Recurring failures and problems are queued for the private repo's triage to pull (api/triage.js); other workflows (the
   // product brain's) are still started on GitHub.
   if (triageQueue.queued(workflow)) return triageQueue.queue(env, inputs, workflow);
-  const response = await fetcher(`https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${workflow}/dispatches`, {
+  const url = `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/${workflow}/dispatches`, init = {
     method: 'POST', body: JSON.stringify({ref: 'main', inputs}),
     headers: {Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'jobadabra-web',
-      'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json'}});
+      'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json'}};
+  let response = await fetcher(url, init);
+  if (response.status === 500) {
+    // Why (2 Dec 2026, owner): GitHub's transient 500s skipped a scheduled day; give that dispatch one later attempt.
+    await pause(1000);
+    response = await fetcher(url, init);
+  }
   if (response.status !== 204) throw new Error(`GitHub dispatch failed: ${response.status}`);
 }
 

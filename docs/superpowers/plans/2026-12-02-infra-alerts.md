@@ -24,10 +24,10 @@ suppress an alert.
 ## Progress
 
 ### 1. Dated CI fixtures
-- [ ] Land the fixed clock and expiry controls (local proof: the four affected test files; owner merge pending).
+- [x] Done by web #674 (merged 8 Dec 2026; #668 closed as its duplicate).
 
 ### 2. CI dispatch HTTP 500
-- [ ] Rebase and land #666 (local proof: `test/unit/api/triage.test.js`).
+- [x] #666 merged (8 Dec 2026).
 
 ### 3. Snapshot GitHub transport failures
 - [ ] Land a single retry at the failed read, bounded by the snapshot clock (local proof: `test/unit/admin/schedules.test.js`).
