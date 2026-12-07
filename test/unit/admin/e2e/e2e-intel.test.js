@@ -4,7 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import worker from '../../../../workers/www/index.js';
-import {buildSnapshot} from '../../../../admin/e2e-intel.js';
+import {buildSnapshot, ingest} from '../../../../admin/e2e-intel.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -19,6 +19,8 @@ const put = (e, body, key = 'pub') => call(e, {method: 'PUT', headers: {Authoriz
 const run = (runId, conclusion = 'failure', extra = {}) => ({runId, createdAt: '2026-10-17T20:01:00Z', kind: 'beta', conclusion, minutes: 26, ...extra});
 const fail = (runId, suite, platform, cause, extra = {}) => ({runId, suite, platform, cause, minutes: 12, day: '2026-10-17', ...extra});
 const now = new Date('2026-10-18T12:00:00Z');
+// Why (8 Dec 2026): through the worker the GET counted back 35 days from the real clock, so the 17 Oct rows aged out and two tests went red every day from 22 Nov.
+const read = (e, v) => ingest(new Request(`https://www.jobpilotto.top/e2e/data?v=${v}`, {headers: {Authorization: 'Bearer pub'}}), e, now).then(r => r.json());
 
 test('the publish key is needed; without it the address does not exist', async () => {
   const e = env();
@@ -39,7 +41,7 @@ test('a run and its red suites are stored once; a later cause for the same red r
 test('GET lists the settled runs and the pending ones (a red still open or unknown)', async () => {
   const e = env();
   await put(e, {rules: 1, runs: [run(1), run(2), run(3, 'success')], fails: [fail(1, 'apply', 'mac', 'test'), fail(2, 'quality', 'mac', 'open'), fail(2, 'quality', 'windows', 'unknown')]});
-  const body = await (await call(e, {method: 'GET', headers: {Authorization: 'Bearer pub'}}, '/e2e/data?v=1')).json();
+  const body = await read(e, 1);
   assert.deepEqual(body.have.sort(), [1, 3]);
   assert.deepEqual(body.pending, [2]);
 });
@@ -175,10 +177,10 @@ test('a red a fix names by run id is rewritten once to that fix, though it was s
   assert.deepEqual({...stored()}, {cause: 'product', fix: '9d511a1c', caught: 1}, 'a named fix rewrites it');
   await put(e, {rules: 3, runs: [], fails: [fail(41412195017, 'apply-1of3', 'mac', 'runner', {kind: 'scheduled', fix: '0f360260'})]});
   assert.equal(stored().cause, 'product', 'and a later window answer does not undo it');
-  const body = await (await call(e, {method: 'GET', headers: {Authorization: 'Bearer pub'}}, '/e2e/data?v=3')).json();
+  const body = await read(e, 3);
   assert.deepEqual(body.reds, [[41412195017, 'apply-1of3', 'product', '9d511a1c', 'scheduled']], 'each stored red with its cause and fix: the collector decides which a trailer would change');
   await put(e, {rules: 3, runs: [run(7, 'failure', {kind: 'pr', pr: 5})], fails: [fail(7, 'apply', 'mac', 'test', {kind: 'pr'})]});
-  assert.equal((await (await call(e, {method: 'GET', headers: {Authorization: 'Bearer pub'}}, '/e2e/data?v=3')).json()).reds.length, 1, 'a pull-request red is left out: a main commit never names it');
+  assert.equal((await read(e, 3)).reds.length, 1, 'a pull-request red is left out: a main commit never names it');
 });
 
 test('"caught" is every red whose cause is the product, on any run kind, with the kind it was caught in; the stored flag does not decide', async () => {

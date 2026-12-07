@@ -38,7 +38,7 @@ async function sentry(env) {
 
 // AI cost: today, the 30-day total and per day (the page's own summary); warn when today is over 1.5x the daily average and more than $1 above it.
 async function aiCost(env, now) {
-  const {runs, billed} = await read(env), s = summarize(runs, billed, now, '30d');
+  const {runs, billed} = await read(env, now), s = summarize(runs, billed, now, '30d');
   const weekly = byWeek(runs, now, sum('usd'));
   const over = s.perDay > 0 && s.today > 1.5 * s.perDay && s.today - s.perDay > 1;
   return [{label: 'AI cost today', value: `$${s.today.toFixed(2)}`, sub: `$${s.total.toFixed(2)} in 30 days · $${s.perDay.toFixed(2)} a day${s.billedTotal ? ` · billed $${s.billedTotal.toFixed(2)}${s.covered != null ? ` (jobs explain ${s.covered}%)` : ''}` : ''}`,
