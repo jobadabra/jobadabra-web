@@ -27,6 +27,7 @@ test('every cap: 🟠 once when approaching, 🔴 once when the line refuses, no
     assert.equal(sent.length, 1, `${name}: a count at or past the line refused nothing: no critical card`);
     await capCheck(e, name, line, {now: DAY, fetcher, reached: true}); await capCheck(e, name, null, {now: DAY, fetcher, reached: true});
     assert.equal(sent.length, 2, `${name}: one critical card`); assert.match(sent[1], /^🔴/, `${name}: critical is red\n${sent[1]}`);
+    for (const text of sent) assert.doesNotMatch(text, /⚠️ At (.+?) at \1(?:\s|\.)/i, `${name}: the card supplies the threshold once`);
     assert.match(sent[1], new RegExp(cap.fix.split(' ')[1]), `${name}: the card says what to raise`);
     await capCheck(e, name, line, {now: cap.period === 'day' ? NEXT_DAY : NEXT_MONTH, fetcher, reached: true});
     assert.equal(sent.length, 3, `${name}: a new period tells again`); assert.match(sent[2], /^🔴/);

@@ -64,7 +64,7 @@ export async function forgetNote(storage, day, marker) {
   await storage.transaction(async tx => { const key = `fallback:${day}`, state = await tx.get(key); if (state?.notified?.[marker]) { delete state.notified[marker]; await tx.put(key, state); } });
 }
 
-export const ADMIN_COSTS = 'https://www.jobpilotto.top/admin/ai/costs';
+export const ADMIN_COSTS = 'https://www.jobadabra.top/admin/ai/costs';
 // The fallback's day line on the one cap alert (lib/cap-notes.mjs): 🔴 at the line, 🟠 at 80% (owner, 13 Nov 2026: "Telegram alerts to all the caps/limits/stops").
 const notifyCap = (storage, env) => brokerCap(storage, env, 'broker-free-ai-day', null, {reached: true});
 const tellSpent = (storage, env, state) => brokerCap(storage, env, 'broker-free-ai-day', state.spent['free-ai'] + state.held['free-ai']);
