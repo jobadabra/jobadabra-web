@@ -263,6 +263,17 @@ test('a mixed source card still tells the source that Find jobs has not named', 
   assert.doesNotMatch(messages(tg)[1], /Employer sites|2 sources/);
 });
 
+test('an unfamiliar source row is preserved and counted after a known duplicate is removed', async () => {
+  const e = env(), tg = await withBot(e);
+  await notify(e, nightPayload(), {fetcher: tg.fetcher, now: NOW});
+  const payload = sourcePayload([zeroSource(), zeroSource('Job boards')]);
+  payload.text = payload.text.replace('Job boards: 0 right jobs', 'Job boards: no right jobs');
+  await notify(e, payload, {fetcher: tg.fetcher, now: NOW});
+  assert.match(messages(tg)[1], /Night search: 1 source brought no right job/);
+  assert.match(messages(tg)[1], /Job boards: no right jobs/);
+  assert.doesNotMatch(messages(tg)[1], /Employer sites|0 sources|1 sources/);
+});
+
 test('yesterday, a failed delivery and a switched-off sender do not silence tonight; a fallback with source text does', async () => {
   for (const earlier of ['yesterday', 'failed', 'off', 'fallback']) {
     const e = env(), tg = await withBot(e);

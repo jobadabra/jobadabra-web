@@ -1,4 +1,6 @@
 // Why (8 Dec 2026, owner [nc]): the upload and CI tell the same source loss seconds apart under different event IDs. The first delivered card owns that source for the UTC night.
+import {plural} from './tg-card.js';
+
 const EVENTS = ['search-source-zero', 'search-night'];
 const sourceOf = (event, line) => (event === 'search-source-zero'
   ? /^🔻 (.+?): 0 right jobs /.exec(line)
@@ -28,8 +30,8 @@ function withoutTold(card, event, told, original) {
   if (event === 'search-source-zero') {
     const more = kept.some(line => /^… \+\d+ more$/.test(line));
     // A hidden source's identity is unavailable; preserve its count and never infer that it was delivered.
-    const total = kept.filter(line => sourceOf(event, line)).length + Number(/… \+(\d+) more/.exec(kept.join('\n'))?.[1] || 0);
-    const label = !more && total === 1 ? sourceOf(event, kept[0]) : `${total} sources`;
+    const total = kept.length - Number(more) + Number(/… \+(\d+) more/.exec(kept.join('\n'))?.[1] || 0);
+    const label = !more && total === 1 && sourceOf(event, kept[0]) || plural(total, 'source');
     parts[0] = `🟠 <b>Night search: ${label} brought no right job</b>`;
     parts[at] = kept.join('\n');
   } else {
