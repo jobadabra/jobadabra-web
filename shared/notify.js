@@ -2,6 +2,7 @@
 // Every owner-facing alert is posted here as {event, text, link}; this checks the registry (shared/notify-registry.js), the owner's switch and its "when", picks the channel's bot and sends.
 //   POST /ops/notify   Bearer SELFHEAL_PUBLISH_KEY (the key every CI upload uses)   body {event, text, link?, state?, level?, html?, fallback?}   (html: the text is Telegram HTML)
 //     200 {ok:true, sent:true}              sent
+//     200 {ok:true, sent:true, outcome:'unknown', why}    Telegram timed out; it may have delivered, so the sender must not post again
 //     200 {ok:true, sent:false, why}        held back on purpose (off, same state, not a problem, already today, rate): the sender does nothing more
 //     200 {ok:true, logged:true}            `fallback:true`: the sender posted with its old bot because this was unreachable; only Admin's "sent without switchboard" count is told
 //     400 {why:'unknown-event'}             not in the registry: it cannot send
@@ -13,6 +14,7 @@ import {botName, chatTitle, lastChat, sendMessage} from './notify-telegram.js';
 import {alertOf, channelOf, effective} from './notify-registry.js';
 import {testCard} from './owner-cards.js';
 
+const CLAIM_MS = 60000;   // Why (8 Dec 2026, nd): a dead Worker's pending send must expire; Telegram's request is bounded to 4 seconds (notify-telegram.js).
 const KEEP_DAYS = 30, MAX_TEXT = 3500, MAX_HTML = 3750, TELEGRAM_MAX = 4096;   // Why (5 Nov 2026, code review): feedback HTML is ~3000 text + header + link, and escaping grows it; Telegram allows 4096 with the link
 const answer = (status, body) => ({status, body});
 
@@ -75,6 +77,12 @@ export async function sendTest(env, id, fetcher = fetch, now = new Date()) {
 // Why (8 Dec 2026, Gitar on web#675): the 30-day delete ran only after a send through a bot, so with nothing sent for weeks old texts stayed; every log write deletes first.
 async function log(env, row) {
   await env.STATS.prepare('DELETE FROM notify_log WHERE at < ?').bind(new Date(row.at.getTime() - KEEP_DAYS * 86400000).toISOString()).run().catch(() => {});
+  if (row.claimId) {
+    try {
+      const settled = await env.STATS.prepare('UPDATE notify_log SET sent = ?, reason = ? WHERE id = ? RETURNING id').bind(row.sent, String(row.reason || '').slice(0, 200), row.claimId).first();
+      if (settled) return;
+    } catch { console.error('notify: could not settle delivery log; recording result separately'); }
+  }
   await env.STATS.prepare('INSERT INTO notify_log (event, at, channel, sent, reason, state, via, text, html) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(row.event, row.at.toISOString(), row.channel || '', row.sent, String(row.reason || '').slice(0, 200), row.state || '', row.via || 'switchboard', row.text || '', row.html ? 1 : 0).run().catch(() => {});
 }
@@ -95,8 +103,21 @@ export async function stats(env, now = new Date()) {
   } catch { /* the page draws without numbers */ }
   return out;
 }
-// Why (10 Nov 2026, owner: the same alert came twice while a channel was down): a message the owner got through the sender's old bot counts as sent, with its state, for "changes only", "daily" and the hourly limit. Admin's "sent without switchboard" count still reads via.
-const lastSent = (env, event) => env.STATS.prepare('SELECT at, state FROM notify_log WHERE event = ? AND sent = 1 ORDER BY id DESC LIMIT 1').bind(event).first();
+// Why (8 Dec 2026, nd): as in shared/mail.js, one D1 INSERT claims before Telegram is called; a check followed by a send let both concurrent requests through.
+// Fallback deliveries count too (owner, 10 Nov 2026). Failed sends release the claim; a Worker that dies leaves only a short lease.
+async function claimSend(env, alert, mine, row) {
+  const live = "(sent = 1 OR (sent = 0 AND reason = 'sending' AND at >= ?))";
+  const fresh = new Date(row.at.getTime() - CLAIM_MS).toISOString();
+  const daily = mine.mode === 'daily', day = row.at.toISOString().slice(0, 10);
+  const condition = daily
+    ? `NOT EXISTS (SELECT 1 FROM notify_log WHERE event = ? AND ${live} AND at >= ? AND at < ? AND (? = 0 OR state = ?))`
+    : `COALESCE((SELECT state FROM notify_log WHERE event = ? AND ${live} ORDER BY id DESC LIMIT 1), '') <> ?`;
+  const args = daily
+    ? [alert.id, fresh, `${day}T00:00:00.000Z`, new Date(Date.parse(`${day}T00:00:00.000Z`) + 86400000).toISOString(), alert.dailyPerState ? 1 : 0, row.state]
+    : [alert.id, fresh, row.state];
+  return env.STATS.prepare(`INSERT INTO notify_log (event, at, channel, sent, reason, state, via, text, html) SELECT ?, ?, ?, 0, 'sending', ?, 'switchboard', ?, ? WHERE ${condition} RETURNING id`)
+    .bind(alert.id, row.at.toISOString(), mine.channel, row.state, row.text, row.html ? 1 : 0, ...args).first();
+}
 const sentSince = async (env, event, since) => Number((await env.STATS.prepare('SELECT COUNT(*) AS n FROM notify_log WHERE event = ? AND sent = 1 AND at >= ?').bind(event, since.toISOString()).first())?.n) || 0;
 
 /** The text as sent: an e-mail address replaced (an alert never carries personal data), cut to Telegram's size, the Admin link last. */
@@ -117,15 +138,21 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     const held = why => answer(200, {ok: true, sent: false, why});
     if (!mine.on) return held('off');
     if (mine.mode === 'problems' && payload.level === 'ok') return held('not-a-problem');
-    const state = String(payload.state || '').slice(0, 60), before = mine.mode === 'changes' || mine.mode === 'daily' || alert.maxPerHour ? await lastSent(env, alert.id) : null;
-    if (mine.mode === 'changes' && state && before?.state === state) return held('same-state');
-    if (mine.mode === 'daily' && before && before.at.slice(0, 10) === now.toISOString().slice(0, 10)) return held('already-today');
+    const state = String(payload.state || '').slice(0, 60);
     if (alert.maxPerHour && await sentSince(env, alert.id, new Date(now.getTime() - 3600000)) >= alert.maxPerHour) return held('rate');
-    const bot = await botOf(env, mine.channel);
-    if (!bot) { await log(env, {event: alert.id, at: now, channel: mine.channel, sent: 0, reason: 'channel-not-connected', state}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
     const text = words(payload.text, payload.link, payload.html);
+    const row = {event: alert.id, at: now, channel: mine.channel, state, text, html: payload.html};
+    if (mine.mode === 'daily' || (mine.mode === 'changes' && state)) {
+      const claim = await claimSend(env, alert, mine, row);
+      if (!claim) return held(mine.mode === 'daily' ? 'already-today' : 'same-state');
+      row.claimId = claim.id;
+    }
+    const bot = await botOf(env, mine.channel);
+    if (!bot) { await log(env, {...row, sent: 0, reason: 'channel-not-connected'}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
     const sent = await sendMessage(fetcher, bot.token, bot.chat, text, payload.html ? {parse_mode: 'HTML'} : {});
-    await log(env, {event: alert.id, at: now, channel: mine.channel, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, state, text, html: payload.html});
+    // Why (8 Dec 2026, nd; notify_log 410/411): Telegram delivered before its reply timed out; 503 made the caller post again. Unknown delivery is final, accepting a possible missed alert over a duplicate.
+    await log(env, {...row, sent: sent.ok || sent.unknown ? 1 : 0, reason: sent.unknown ? `telegram-outcome-unknown: ${sent.why}` : sent.ok ? '' : sent.why});
+    if (sent.unknown) return {...answer(200, {ok: true, sent: true, outcome: 'unknown', why: 'telegram-outcome-unknown'}), bot};
     return sent.ok ? {...answer(200, {ok: true, sent: true, id: sent.result?.message_id}), bot} : {...answer(503, {ok: false, why: `telegram: ${sent.why}`}), bot};   // bot: in-process callers only (shared/notify-send.js skips a second try on the same bot)
   } catch (error) {
     return answer(503, {ok: false, why: `error: ${String(error.message).slice(0, 120)}`});

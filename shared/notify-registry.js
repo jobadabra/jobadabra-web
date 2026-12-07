@@ -4,7 +4,7 @@
 // Fields: id (what a sender posts), label, group, on (default), mode + modes (When), channel (default), jobs (workflow files whose row on Scheduled carries the switch: a bare name is in the public repo, 'jobadabra-web/<file>' in this one),
 //   status 'live' | 'new' (its sender is built in PR 4) | 'later', wired (true once its sender posts through /ops/notify: until then the switch is stored but changes nothing),
 //   parked (a reason string: a decided wait; the page shows it as parked and leaves it out of the "senders moved over" count),
-//   maxPerHour (a ceiling on top of the mode). Owner-facing alerts only: the 12 notifications each user gets about their own search are not here.
+//   dailyPerState (daily dedupe per sender state, e.g. engine), maxPerHour (a ceiling on top of the mode). Owner-facing alerts only: the 12 notifications each user gets about their own search are not here.
 export const CHANNELS = [
   {id: 'engineering', icon: '🛠', name: 'Engineering', about: 'CI, releases, tests, Sentry, AI credit', env: null},
   {id: 'users', icon: '💬', name: 'Users & product', about: 'Feedback, form reports, Free AI spend', env: ['BRAIN_BOT_TOKEN', 'BRAIN_CHAT_ID']},
@@ -18,7 +18,7 @@ export const ALERTS = [
   a('beta-published', '🧪 Beta published', 'releases', 'every', 'engineering', {wired: true, jobs: ['beta-approve.yml']}),
   // Why (5 Nov 2026, owner: "I didn't get any notification. I should have"; beta 0.9.12 failed in silence): a release that ends without reaching testers or stable (a build or the E2E gate failed or did not run, a promotion failed) tells the owner;
   // desktop/e2e/release-failed-alert.mjs in the public repo posts it. The release-alert for a lane that WAS offered stays `beta-published`.
-  a('release-failed', '🔴 A release did not ship (build, E2E gate, promotion or store publish failed)', 'releases', 'every', 'engineering', {jobs: ['desktop.yml', 'canary-promote.yml'], wired: true}),   // the sender (public #3293, desktop/e2e/release-failed-alert.mjs) merged first; until this is live the site answers 400 and the old bot sends it
+  a('release-failed', '🔴 A release did not ship (build, E2E gate, promotion or store publish failed)', 'releases', 'changes', 'engineering', {jobs: ['desktop.yml', 'canary-promote.yml'], wired: true, modes: ['every', 'changes']}),   // Why (8 Dec 2026, nd): repeats of one release need one state; old senders without state still tell every attempt until the public sender supplies kind:version
   a('stable-promoted', '✅ Stable promoted', 'releases', 'every', 'engineering', {wired: true, jobs: ['canary-promote.yml']}),
   a('msstore-status', '🏪 Microsoft Store accepted / refused / recovered', 'releases', 'every', 'engineering', {wired: true, jobs: ['msix-store-watch.yml', 'msix-store.yml']}),
   a('chrome-store-failed', '🧩 Chrome Web Store publish failed', 'releases', 'problems', 'engineering', {wired: true, jobs: ['extension-store-publish.yml']}),
@@ -56,7 +56,7 @@ export const ALERTS = [
   a('search-benchmark-note', '📊 Job-search benchmark round note (every 3 days)', 'ai', 'every', 'engineering', {wired: true}),
   a('ai-credit', '🪫 AI credit ran out / AI refused a job / AI step skipped', 'ai', 'daily', 'engineering', {wired: true, modes: ['every', 'daily']}),
   // Why (12 Nov 2026, owner, on two Telegram notes from the AI broker: "this one I think should be on engineering"): the broker's three notes posted straight to the owner's personal Brain bot, so no switch in Admin could route or mute them. They come through /ops/notify now (workers/ai-broker/lib/fallback.mjs noteOnce); the broker itself sends each marker once a UTC day.
-  a('ai-broker-engine', '🔀 AI broker: an engine failed half of its last calls and moved behind the other', 'ai', 'every', 'engineering', {wired: true}),
+  a('ai-broker-engine', '🔀 AI broker: an engine failed half of its last calls and moved behind the other', 'ai', 'daily', 'engineering', {wired: true, modes: ['every', 'daily'], dailyPerState: true}),
   // Why (13 Nov 2026, owner: "One medium when we approaching the limit/cap and another one, ciritical, when we reached it"): a 🟠 and a 🔴 on one day are two cards, so "every" (each is once a day by its own flag, shared/cap-check.js).
   a('ai-broker-free-cap', '💸 AI broker: Free AI near (🟠) or at (🔴) its day cap', 'ai', 'every', 'engineering', {wired: true, modes: ['every', 'daily']}),
   a('ai-broker-cap', '📈 AI broker: the Codex week, the Claude week, the drift lane or the paid Claude key\'s day near (🟠) or at (🔴) its line', 'ai', 'every', 'engineering', {wired: true}),

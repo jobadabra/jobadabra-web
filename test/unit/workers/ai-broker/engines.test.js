@@ -260,9 +260,12 @@ test('Codex turned away for capacity (run 42040707448): the Claude subscription 
 });
 
 test('Codex failing half its last calls moves behind Claude for 30 minutes, the owner is told once, a call that names its engine is never moved, then Codex is first again', async t => {
-  const {broker, calls} = world(t, 'codex', {...withToken, codex: codexBroken});
+  const {broker, calls, sent} = world(t, 'codex', {...withToken, codex: codexBroken});
   for (let i = 0; i < 6; i++) { later(i); const answer = await (await broker.call('pr', body)).json(); assert.equal(answer.engine, 'claude'); assert.equal(answer.fellBack[0].engine, 'codex'); }   // Codex first, fails, Claude answers each (8 Nov 2026: a failure goes on); each still counts as a Codex failure
   assert.equal(calls.notes, 1);
+  assert.equal(sent[0].state, 'codex', 'the switchboard daily key identifies the engine');
+  assert.match(sent[0].text, /^🟠 /);
+  assert.equal(sent[0].html, true);
   const health = await (await broker.health()).json();
   assert.ok(health.chain.find(e => e.name === 'codex').demotedUntil);
   const next = await (await broker.call('pr', body)).json();

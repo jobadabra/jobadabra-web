@@ -197,14 +197,14 @@ test('a link carries no e-mail address either, and a job\'s switch belongs to it
   assert.deepEqual(alertsForJob('daily-digest.yml', 'jobadabra-web').map(alert => alert.id), ['daily-build-digest']);
 });
 
-test('release-failed: a registered, switched-on Engineering alert that sends every time and sits on the desktop and promote workflows (owner, 5 Nov 2026: "I didn\'t get any notification. I should have")', async () => {
+test('release-failed: changes only on Engineering; legacy senders without a state still tell each failure from the desktop and promote workflows (owner, 5 Nov 2026: "I didn\'t get any notification. I should have")', async () => {
   const alert = alertOf('release-failed');
-  assert.deepEqual([alert.on, alert.mode, alert.channel, alert.group], [true, 'every', 'engineering', 'releases']);
+  assert.deepEqual([alert.on, alert.mode, alert.channel, alert.group], [true, 'changes', 'engineering', 'releases']);
   assert.ok(alertsForJob('desktop.yml').some(item => item.id === 'release-failed') && alertsForJob('canary-promote.yml').some(item => item.id === 'release-failed'));
   const e = env(), tg = await withBot(e);
   const sent = await notify(e, {event: 'release-failed', text: '🔴 Beta 0.9.12 did not ship', html: true}, {fetcher: tg.fetcher, now: NOW});
   assert.deepEqual([sent.status, sent.body.sent], [200, true]);
-  assert.equal((await notify(e, {event: 'release-failed', text: 'again', html: true}, {fetcher: tg.fetcher, now: NOW})).body.sent, true, 'every failure, not once a day');
+  assert.equal((await notify(e, {event: 'release-failed', text: 'again', html: true}, {fetcher: tg.fetcher, now: NOW})).body.sent, true, 'legacy senders without a release identity still tell every failure');
 });
 
 test('search-night: the Find jobs night check tells Engineering on a change only, from search-personas.yml (owner, 10 Nov 2026: "We should have alerts · on the Engineering channel")', async () => {
@@ -273,4 +273,126 @@ test('the 30-day delete runs on every log write, not only after a send through a
   await notify(e, {event: 'beta-published', text: 'old two'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 40 * day)});
   await sendTest(e, 'engineering', tg.fetcher, NOW);
   assert.equal(e.STATS.db.prepare("SELECT COUNT(*) AS n FROM notify_log WHERE text = 'old two'").get().n, 0);
+});
+
+
+test('concurrent search-night posts with the same state send exactly one Telegram card', async () => {
+  const e = env(), tg = await withBot(e);
+  const payload = {event: 'search-night', state: 'red:p13-first_s:2026-12-04', text: '🔴 Find jobs · p13 first_s under its floor'};
+  const other = {...e, STATS: {prepare: e.STATS.prepare}}; // a separate Worker request sharing only D1
+  const results = await Promise.all([e, other].map(store => notify(store, payload, {fetcher: tg.fetcher, now: NOW})));
+  assert.equal(tg.calls.filter(call => call.method === 'sendMessage').length, 1);
+  assert.deepEqual(results.map(result => result.status), [200, 200]);
+  assert.equal(results.filter(result => result.body.why === 'same-state').length, 1);
+  assert.equal((await recent(e, NOW)).filter(row => row.sent === 1).length, 1);
+});
+
+test('concurrent daily alerts claim one UTC day before sending', async () => {
+  const e = env(), tg = await withBot(e);
+  const payload = {event: 'ai-credit', text: '🟠 AI credit unavailable'};
+  const results = await Promise.all([notify(e, payload, {fetcher: tg.fetcher, now: NOW}), notify(e, payload, {fetcher: tg.fetcher, now: NOW})]);
+  assert.equal(tg.calls.filter(call => call.method === 'sendMessage').length, 1);
+  assert.equal(results.filter(result => result.body.why === 'already-today').length, 1);
+});
+
+test('broker engine notes default to daily per engine; every remains an explicit choice', async () => {
+  const e = env(), tg = await withBot(e);
+  const ask = (state, now = NOW) => notify(e, {event: 'ai-broker-engine', state, text: `🟠 AI broker: ${state} is failing`}, {fetcher: tg.fetcher, now});
+  assert.equal((await ask('codex')).body.sent, true);
+  assert.equal((await ask('codex')).body.why, 'already-today');
+  assert.equal((await ask('claude')).body.sent, true, 'one engine must not hide the other');
+  assert.equal((await ask('codex')).body.why, 'already-today', 'the latest row belongs to another engine');
+  assert.equal((await ask('codex', new Date('2026-11-06T00:00:00Z'))).body.sent, true);
+  assert.equal(await saveSetting(e, 'ai-broker-engine', {mode: 'every'}, NOW), true);
+  assert.equal((await ask('codex')).body.sent, true);
+});
+
+test('a failed claimed send answers 503 and leaves the state available to retry', async () => {
+  const e = env(), tg = await withBot(e);
+  const payload = {event: 'search-night', state: 'red:floor', text: '🔴 Find jobs floor broken'};
+  assert.equal((await notify(e, payload, {fetcher: telegram({down: true}).fetcher, now: NOW})).status, 503);
+  assert.equal((await notify(e, payload, {fetcher: tg.fetcher, now: NOW})).body.sent, true);
+  assert.deepEqual((await recent(e, NOW)).map(row => row.sent), [1, 0]);
+});
+
+test('a delivered claimed alert answers 200 if settling its log fails', async () => {
+  const e = env(), tg = await withBot(e);
+  const fetcher = async (...args) => {
+    const reply = await tg.fetcher(...args);
+    e.STATS.db.exec('DROP TABLE notify_log');
+    return reply;
+  };
+  const out = await notify(e, {event: 'search-night', state: 'red:floor', text: '🔴 Find jobs floor broken'}, {fetcher, now: NOW});
+  assert.deepEqual([out.status, out.body.sent], [200, true]);
+});
+
+test('an unreadable claim fails before sending so the caller can use its fallback', async () => {
+  const e = env(), tg = await withBot(e);
+  e.STATS.db.exec('DROP TABLE notify_log');
+  const out = await notify(e, {event: 'ai-credit', text: '🟠 AI credit unavailable'}, {fetcher: tg.fetcher, now: NOW});
+  assert.equal(out.status, 503);
+  assert.equal(tg.calls.filter(call => call.method === 'sendMessage').length, 0);
+});
+
+
+test('Telegram accepting a post then timing out does not trigger a fallback or a repeated state', async () => {
+  for (const name of ['TimeoutError', 'AbortError']) {
+    const e = env(); await withBot(e);
+    const accepted = [];
+    const fetcher = async (_url, init) => {
+      accepted.push(JSON.parse(init.body).text);
+      throw new DOMException('The operation was aborted due to timeout', name);
+    };
+    const payload = {event: 'search-night', state: 'red:1o9iupr:2026-12-04', text: '🔴 Find jobs · p13 first_s under its floor'};
+    const out = await notify(e, payload, {fetcher, now: NOW});
+    assert.deepEqual([out.status, out.body.sent, out.body.outcome], [200, true, 'unknown']);
+    assert.equal((await notify(e, payload, {fetcher, now: NOW})).body.why, 'same-state');
+    assert.equal(accepted.length, 1);
+    const [row] = await recent(e, NOW);
+    assert.equal(row.sent, 1);
+    assert.match(row.reason, /unknown/);
+  }
+});
+
+test('a pending send holds duplicates, but a dead Worker does not hold an alert forever', async () => {
+  const e = env(), tg = await withBot(e);
+  let started, finish;
+  const begun = new Promise(resolve => { started = resolve; });
+  const blocked = new Promise(resolve => { finish = resolve; });
+  const payload = {event: 'search-night', state: 'red:floor', text: '🔴 Find jobs floor broken'};
+  const sending = notify(e, payload, {now: NOW, fetcher: async (...args) => { started(); await blocked; return tg.fetcher(...args); }});
+  await begun;
+  try {
+    assert.equal((await notify(e, payload, {now: NOW, fetcher: tg.fetcher})).body.why, 'same-state');
+    assert.equal((await notify(e, payload, {now: new Date(NOW.getTime() + 61000), fetcher: tg.fetcher})).body.sent, true);
+  } finally { finish(); await sending; }
+});
+
+test('broker daily claims also serialize concurrent posts for each engine', async () => {
+  const e = env(), tg = await withBot(e);
+  const results = await Promise.all(['codex', 'claude', 'codex', 'claude'].map(state => notify(e, {event: 'ai-broker-engine', state, text: '🟠 AI broker engine failing'}, {now: NOW, fetcher: tg.fetcher})));
+  assert.equal(results.filter(out => out.body.sent === true).length, 2);
+  assert.equal(tg.calls.filter(call => call.method === 'sendMessage').length, 2);
+});
+
+test('Telegram 4xx/5xx refusals and a connection failure still answer 503', async () => {
+  const e = env(); await withBot(e);
+  const payload = {event: 'search-night', state: 'red:floor', text: '🔴 Find jobs floor broken'};
+  for (const status of [400, 503]) {
+    const out = await notify(e, payload, {now: NOW, fetcher: async () => Response.json({ok: false, description: 'Not accepted'}, {status})});
+    assert.equal(out.status, 503);
+    assert.equal(out.body.sent, undefined);
+  }
+  const out = await notify(e, payload, {now: NOW, fetcher: async () => { throw new TypeError('fetch failed'); }});
+  assert.equal(out.status, 503);
+});
+
+test('release identities hold repeated posts while beta, stable and new versions remain distinct', async () => {
+  const e = env(), tg = await withBot(e);
+  const ask = state => notify(e, {event: 'release-failed', state, text: '🔴 Release did not ship'}, {now: NOW, fetcher: tg.fetcher});
+  assert.equal((await ask('beta:0.9.46')).body.sent, true);
+  assert.equal((await ask('beta:0.9.46')).body.why, 'same-state');
+  assert.equal((await ask('stable:0.9.46')).body.sent, true);
+  assert.equal((await ask('beta:0.9.47')).body.sent, true);
+  assert.equal(tg.calls.filter(call => call.method === 'sendMessage').length, 3);
 });

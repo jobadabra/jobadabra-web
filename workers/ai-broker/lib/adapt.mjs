@@ -2,6 +2,7 @@
 // Design: the two SUBSCRIPTION engines (codex, claude) are each in their normal place or demoted for 30 minutes. An engine is demoted when at least half of its last 10 real failures-or-answers
 // were failures (at least 6 recorded; failures within one second of each other count once, BURST_MS): it goes behind the other subscription, the owner is told (Engineering, through the switchboard), /health shows it, and after 30 minutes it is tried first again with a fresh window.
 // Never moved: Free AI (the fallback), a call that names its own engine, and anything counted as "ran out" (an empty allowance is not "worse"). Latency is reported in /health, never acted on: tiers and models differ and it is noisy.
+import {card} from '../../../shared/tg-card.js';
 import {SUBS} from './engines.mjs';
 import {noteOnce, ADMIN_COSTS} from './fallback.mjs';
 
@@ -38,6 +39,11 @@ export async function recordPerf(storage, env, engine, ok, now = Date.now()) {
     await tx.put('adapt', state);
     return demoted;
   });
-  if (verdict) await noteOnce(storage, env, new Date(now).toISOString().slice(0, 10), `adapt-${engine}-${Math.floor(now / DEMOTE_MS)}`, 'ai-broker-engine',
-    `AI broker: ${engine} failed ${verdict.failed} of its last ${verdict.of} calls. The other subscription answers first for 30 minutes (if it is configured). /health shows it.`, ADMIN_COSTS);
+  if (verdict) {
+    const message = card({level: 'orange', headline: `AI broker: ${engine} failed ${verdict.failed} of its last ${verdict.of} calls`,
+      verdict: {ok: false, text: 'The other subscription answers first for 30 minutes (if it is configured). /health shows it.'},
+      link: {text: 'Open AI costs', url: ADMIN_COSTS}});
+    await noteOnce(storage, env, new Date(now).toISOString().slice(0, 10), `adapt-${engine}-${Math.floor(now / DEMOTE_MS)}`, 'ai-broker-engine',
+      message.text, '', {state: engine, level: 'problem', html: true});
+  }
 }
