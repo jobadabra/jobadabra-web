@@ -95,12 +95,13 @@ test('Apply CPU needs a hurt batch of its own; the AI broker keeps CPU-only aler
   t.after(() => APPS.pop());
   const containers = [box('apply', 2 * GIB, 1.2), box(APPS[1].id, 2 * GIB, 1.2)];
   let c = cloud({containers});
-  assert.deepEqual((await cloudHealth(env({STATS: runStats(t, [['search-failed', 'failed', start, expiry, '2026-11-13T18:12:00.000Z']], [['local-finished', 'finished', null, expiry]])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:ai-broker-next']);
+  assert.deepEqual((await cloudHealth(env({STATS: runStats(t, [['search-failed', 'failed', start, expiry, '2026-11-13T18:12:00.000Z']], [['local-finished', 'finished', null, expiry], ['on-time', 'finished', expiry, '2026-11-13T18:15:00.000Z']], [['on-time', 'job', 'failed', '2026-11-13T18:14:00.000Z']])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:ai-broker-next']);
   c = cloud({containers: [containers[0]]});
   const e = env({STATS: runStats(t, [], [['night-limit', 'finished', expiry, expiry], ['night-dead', 'running', expiry, null], ['night-failed', 'running', '2026-11-13T20:00:00.000Z', null]], [['night-failed', 'job', 'failed', '2026-11-13T18:30:00.000Z']])});
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:apply-runner-browser']);
   assert.equal(c.sent.length, 1);
-  for (const id of ['night-limit', 'night-dead', 'night-failed']) assert.ok(c.sent[0].includes(id), c.sent[0]);
+  assert.doesNotMatch(c.sent[0], /night-failed/);
+  for (const id of ['night-limit', 'night-dead']) assert.ok(c.sent[0].includes(id), c.sent[0]);
 });
 
 test('the AI broker\'s size in the check is the size its code starts it with', () => {

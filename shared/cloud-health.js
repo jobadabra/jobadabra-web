@@ -78,13 +78,12 @@ async function hurtRuns(env, kind, now) {
   const query = kind === 'Find jobs runner'
     ? `SELECT id, status, expires_at, finished_at FROM hosted_runs
        WHERE (finished_at >= ? AND finished_at <= ?) OR (status = 'running' AND expires_at >= ? AND expires_at < ?)`
-    : `SELECT b.id, b.state AS status, b.expires_at, b.finished_at, j.batch AS failed FROM ready_batches b
-       LEFT JOIN (SELECT DISTINCT batch FROM ready_jobs WHERE state = 'failed' AND at >= ? AND at <= ?) j ON j.batch = b.id
-       WHERE (b.finished_at >= ? AND b.finished_at <= ?) OR (b.state = 'running' AND b.expires_at >= ? AND b.expires_at < ?) OR j.batch IS NOT NULL`;
-  const args = kind === 'Apply runner' ? [since, at, since, at, since, at] : [since, at, since, at];
+    : `SELECT id, state AS status, expires_at, finished_at FROM ready_batches
+       WHERE (finished_at >= ? AND finished_at <= ?) OR (state = 'running' AND expires_at >= ? AND expires_at < ?)`;
+  const args = [since, at, since, at];
   const {results} = await env.STATS.prepare(query).bind(...args).all();
   return results.flatMap(row => {
-    const reason = (row.status === 'failed' && recent(row.finished_at)) || row.failed ? 'failed'
+    const reason = row.status === 'failed' && recent(row.finished_at) ? 'failed'
       : row.status === 'running' && !row.finished_at && recent(row.expires_at) && row.expires_at < at ? 'died'
       : row.expires_at && recent(row.finished_at) && new Date(row.finished_at) - new Date(row.expires_at) >= -60000 ? 'time limit' : null;
     return reason ? [`${row.id} (${reason})`] : [];
