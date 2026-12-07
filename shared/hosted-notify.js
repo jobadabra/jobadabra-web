@@ -4,11 +4,16 @@ import {scoreOf} from './hosted.js';
 import {addrOf, mailAllowed, send} from './mail.js';
 
 export const DIGEST_GAP_MS = 4 * 60 * 60 * 1000, TOP = 5;
+// The app's own digest bar (engine src/digest.py MIN_DIGEST_SCORE, preference digest_min_score, default 50): a scored job below it is no "match" in a mail.
+// Why (owner, 2 Dec 2026, on mails listing fit 0-20 jobs as "4 new matches"): the mail took the top five of every scored job. Unscored jobs pass, as in the app. The inbox keeps every job.
+export const MIN_FIT = 50;
+const worthMailing = m => { const fit = scoreOf(m.fit); return fit === null || fit >= MIN_FIT; };   // the same score the mail shows (a "20" string is 20; NaN is unscored)
 
 // -> {sent: true} or {sent: false, why}. Never throws: a mail problem must not fail the run's result post.
 export async function digest(env, account, matches, now = new Date()) {
   try {
-    if (!matches.length) return {sent: false, why: 'empty'};
+    const good = matches.filter(worthMailing);
+    if (!good.length) return {sent: false, why: matches.length ? 'below_bar' : 'empty'};
     const row = await env.STATS.prepare('SELECT a.email, s.email_channel FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.account = ?').bind(account).first();
     if (!row?.email || !row.email_channel) return {sent: false, why: 'no_channel'};
     const addr = await addrOf(row.email);
@@ -17,8 +22,8 @@ export async function digest(env, account, matches, now = new Date()) {
     const allowed = await mailAllowed(env, row.email, 'service');
     if (!allowed.ok) return stop(env, account, allowed.reason);
     // Why (#4375): best score first, a job not scored yet after every scored one, and its row with no score (no chip, shared/mail-frame.js jobRows)
-    const top = [...matches].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
-    const done = await send(env, 'digest', row.email, {matches: top, total: matches.length}, {now});
+    const top = [...good].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
+    const done = await send(env, 'digest', row.email, {matches: top, total: good.length}, {now});
     return done.ok ? {sent: true} : stop(env, account, done.reason);
   } catch (error) {
     console.error(`hosted digest: ${error.message}`);
