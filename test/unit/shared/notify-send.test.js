@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {connect, saveSetting, stats} from '../../../shared/notify.js';
+import {connect, notify, saveSetting, stats} from '../../../shared/notify.js';
+import {viaSwitchboard} from '../../../desktop/e2e/lib/switchboard.mjs';
 import {alertOwner} from '../../../shared/notify-send.js';
 
 function d1() {
@@ -110,4 +111,30 @@ test('a send through the old bot while the channel is down keeps its state: the 
   const other = await tell(e, tg, {legacy: OLD, state: 'red:def:2026-11-05'}, 'main-red');
   assert.deepEqual([other.sent, other.via], [true, 'switchboard']);
   assert.equal((await stats(e, NOW)).get('main-red').fallback, 1, 'Admin still counts the one send made without the switchboard');
+});
+
+test('a timed-out Telegram send is final: the old bot never posts a second card', async () => {
+  const e = env(), tg = telegram();
+  await connect(e, 'engineering', NEW, '', tg.fetcher, NOW);
+  const accepted = [];
+  const fetcher = async (url, init) => {
+    accepted.push({url, text: JSON.parse(init.body).text});
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  const answer = await tell(e, {fetcher}, {legacy: OLD, state: 'red:1o9iupr:2026-12-04'}, 'search-night');
+  assert.deepEqual([answer.via, answer.why], ['switchboard', 'telegram-outcome-unknown']);
+  assert.equal(accepted.length, 1);
+  assert.ok(accepted[0].url.includes(NEW));
+  assert.equal((await stats(e, NOW)).get('search-night').fallback, 0);
+});
+
+
+test('the public CI sender accepts the timeout response and never asks its old bot to post', async () => {
+  const e = env(), tg = telegram();
+  await connect(e, 'engineering', NEW, '', tg.fetcher, NOW);
+  const line = await viaSwitchboard({event: 'search-night', text: '🔴 Find jobs floor broken', state: 'red:floor'}, {SELFHEAL_PUBLISH_KEY: 'fixture-key'}, async (_url, init) => {
+    const out = await notify(e, JSON.parse(init.body), {now: NOW, fetcher: async () => { throw new DOMException('The operation was aborted due to timeout', 'TimeoutError'); }});
+    return Response.json(out.body, {status: out.status});
+  });
+  assert.equal(line, 'ci-alert: sent', 'null would make ci-alert post with its fallback bot');
 });

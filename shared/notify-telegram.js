@@ -7,10 +7,10 @@ async function call(fetcher, token, method, body, ms = 4000) {
     if (response.ok && answer.ok !== false) return {ok: true, result: answer.result};
     return {ok: false, why: `${response.status} ${String(answer.description || '').split(token).join('<token>')}`.trim()};
   } catch (error) {
-    return {ok: false, why: `network ${String(error.message).split(token).join('<token>')}`};
+    return {ok: false, unknown: method === 'sendMessage' && ['TimeoutError', 'AbortError'].includes(error.name), why: `network ${String(error.message).split(token).join('<token>')}`};
   }
 }
-/** `extra` = more Bot API fields, e.g. {parse_mode: 'HTML'}. -> {ok, result: {message_id}} or {ok: false, why}. */
+/** `extra` = more Bot API fields, e.g. {parse_mode: 'HTML'}. -> {ok, result: {message_id}} or {ok: false, why, unknown}; a send timeout may have delivered. */
 export const sendMessage = (fetcher, token, chat, text, extra = {}) => call(fetcher, token, 'sendMessage', {chat_id: chat, text, disable_web_page_preview: true, ...extra});
 /** A photo (FormData: chat_id, photo, caption, reply_to_message_id) with the same answers; its call is longer: an upload. */
 export async function sendPhoto(fetcher, token, form) {
