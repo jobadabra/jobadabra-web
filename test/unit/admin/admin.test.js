@@ -8,7 +8,7 @@ import worker from '../../../workers/www/index.js';
 import {GROWTH} from '../../../admin/headlines-growth.js';
 import {JOB_SEARCH} from '../../../admin/headlines-search.js';
 import {GROUPS, NAV_STYLE, PAGES, byWeek, filterLinks, nav, spark, weekOf} from '../../../admin/admin.js';
-import {report} from '../../../admin/overview.js';
+import {report, view} from '../../../admin/overview.js';
 import {appTrends, insightTrends} from '../../../admin/trends.js';
 
 // D1 on real SQLite with every migration, in order, as the deploy applies them.
@@ -119,7 +119,8 @@ test('the overview: a card per page and what needs attention, pulled from their 
     assert.ok(texts.some(text => text.includes(want)), want);
   const html = await (await get(e, '/admin', owner)).text();
   for (const page of PAGES.filter(p => p.path !== '/admin' && !p.superadmin)) assert.ok(html.includes(`class="card dash" href="${page.path}"`), page.path);
-  assert.match(html, /recall 14\/15/);
+  // Why (8 Dec 2026): the worker's /admin reads the real clock, so the 11 Oct snapshot left its window on 15 Nov and this went red every day: the dated number is read at `now`.
+  assert.match(await (await view(new Request('https://www.jobpilotto.top/admin', owner), e, now)).text(), /recall 14\/15/);
   for (const key of Object.keys(data.cards)) assert.ok(PAGES.some(page => page.path === key), `the ${key} card belongs to a page`);
   // The section Overviews read the same cards by key (admin/headlines-*.js fromCards): a key that is not a card shows an empty tile.
   for (const file of readdirSync(new URL('../../../admin/', import.meta.url)).filter(name => /^headlines.*\.js$/.test(name)))
