@@ -102,7 +102,7 @@ test('a match keeps the posting the run read (place, posted date, facts, apply r
   assert.equal(got.salary, undefined, 'an empty field is not kept');
 });
 
-test('opening the app resumes a schedule the 14-day pause stopped, and only that pause', async () => {
+test('opening the app resumes a schedule the 3-day pause stopped, and only that pause', async () => {
   const e = env();
   await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'});
   const sql = (text, ...a) => e.STATS.db.prepare(text).run(...a);
