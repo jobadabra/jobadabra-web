@@ -117,6 +117,10 @@ export function boardsOf(boards) {
 }
 
 // Only the fields clients read, and only feeds an app knows how to crawl.
+// Why (#4534, 8 Dec 2026): a cut by UTF-16 units could end a name in half an emoji, which the app cannot store, so its whole employer index was dropped.
+// At most `units` UTF-16 units, cut between characters: a pair that would cross the limit goes whole.
+const cut = (text, units) => text.length <= units ? text : text.slice(0, /[\uD800-\uDBFF]/.test(text[units - 1]) ? units - 1 : units);
+
 export function clean(feeds) {
   const seen = new Set();
   const out = [];
@@ -126,7 +130,7 @@ export function clean(feeds) {
     if (!SYSTEMS.includes(ats) || typeof slug !== 'string' || !/^[\w.-]{1,120}$/.test(slug)) continue;
     if (typeof company !== 'string' || !company.trim() || seen.has(`${ats}:${slug}`)) continue;
     seen.add(`${ats}:${slug}`);
-    out.push({company: company.trim().slice(0, 120), ats, slug, kind: item.kind === 'board' ? 'board' : 'employer', tier: item.tier === 'Tier 1' ? 'Tier 1' : 'Standard',
+    out.push({company: cut(company.trim(), 120), ats, slug, kind: item.kind === 'board' ? 'board' : 'employer', tier: item.tier === 'Tier 1' ? 'Tier 1' : 'Standard',
       quality: number(item.quality, 100), jobs: number(item.jobs, 100000), relevant: number(item.relevant, 100000),
       checked: /^\d{4}-\d{2}-\d{2}$/.test(item.checked || '') ? item.checked : null,
       fits: fitsOf(item.fits),
@@ -136,7 +140,7 @@ export function clean(feeds) {
       ...(poolOf(item.pool) ? {pool: poolOf(item.pool)} : {}),
       regions: Array.isArray(item.regions) ? [...new Set(item.regions.filter(r => REGIONS.includes(r)))] : [],
       ...(countriesOf(item.countries).length ? {countries: countriesOf(item.countries)} : {}),   // where its jobs are (src/scout_index.py), fixed ids only
-      places: Array.isArray(item.places) ? item.places.filter(p => typeof p === 'string').map(p => p.slice(0, 60)).slice(0, MAX_PLACES) : [],
+      places: Array.isArray(item.places) ? item.places.filter(p => typeof p === 'string').map(p => cut(p, 60)).slice(0, MAX_PLACES) : [],
       ...(ats === 'careers' && recipeOf(item.recipe) ? {recipe: recipeOf(item.recipe)} : {})});
   }
   return out;
