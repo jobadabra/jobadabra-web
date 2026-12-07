@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
+import {mailText} from '../../../../shared/mail-copy.js';
 import {TEMPLATES} from '../../../../shared/mail-templates.js';
 import {footerOf} from '../../../../shared/mail-footer.js';
 import {frameHtml,frameText} from '../../../../shared/mail-frame.js';
@@ -65,6 +66,18 @@ test('optional test data and every pause/feedback/release/update branch use the 
     const release=parts('release',{...data,test:true},locale);assert.ok(release.text.includes(mailText(locale,'releaseTest',{version:data.version})));assert.ok(release.subject.startsWith('[TEST] '));assert.ok(release.text.includes(mailText(locale,'releaseIntroSince',{version:data.previousStable})),locale+' plain-text previous-version label');
     for(const name of ['digest','release'])assert.ok(parts(name,mailFixture(2,'0.9.6'),locale).frameText.includes(mailText(locale,'updateJobadabra')));
     assert.equal(TEMPLATES.message.button({locale}),null);assert.ok(!TEMPLATES.message.html({...data,confirmUrl:'',locale}).includes(mailText(locale,'confirmAction')));
+  }
+});
+
+test('digest search line is localized, optional, and preserves raw roles safely', () => {
+  const spec = TEMPLATES.digest;
+  for (const locale of NOTIFICATION_LANGUAGES) {
+    const search = {target_roles: ['Pilot <captain>'], locations: {top_tier: ['Geneva']}};
+    const expected = mailText(locale, 'digestSearch', {search: 'Pilot <captain> · Geneva'});
+    assert.notEqual(expected, 'digestSearch');
+    assert.ok(spec.text({search, locale}).includes(expected), locale);
+    assert.ok(spec.html({search, locale}).includes(expected.replace('<captain>', '&lt;captain&gt;')), locale);
+    assert.doesNotMatch(spec.html({search: {}, locale}), /digestSearch|<captain>/);
   }
 });
 
