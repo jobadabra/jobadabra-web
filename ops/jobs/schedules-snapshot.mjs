@@ -17,22 +17,54 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const RETRY_MS = 10000, READ_MS = 30000;
 const transient = error => `${error?.stderr || ''} ${error?.message || ''} ${error?.code || ''}`.match(/HTTP\s+5\d\d\b|ETIMEDOUT|ECONNRESET|ENETUNREACH|EAI_AGAIN|i\/o timeout|unexpected EOF|Client\.Timeout exceeded|network is unreachable|temporary failure in name resolution|connection (?:timed out|reset|refused)|TLS handshake timeout|unexpected end of JSON input|unterminated string/i)?.[0];
 
-/** Reads one GitHub response, retrying a transient failure once within the remaining job clock; permanent errors still reject. */
+/** Failures shared by the whole collection must survive its unreadable-file/repo catches. */
+const stopsCollection = error => ['GITHUB_QUOTA', 'GITHUB_CLOCK'].includes(error?.code);
+
+/** Splits gh's --include output without altering a raw workflow body. */
+function githubResponse(output = '') {
+  const separator = String(output).match(/\r?\n\r?\n/), head = separator ? String(output).slice(0, separator.index) : String(output);
+  const lines = head.split(/\r?\n/), status = lines.shift().match(/^HTTP\/[\d.]+ (\d+)/);
+  if (!status) return {status: 0, headers: {}, body: String(output)};
+  return {status: Number(status[1]), headers: Object.fromEntries(lines.map(line => {
+    const colon = line.indexOf(':');
+    return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()];
+  })), body: separator ? String(output).slice(separator.index + separator[0].length) : ''};
+}
+
+/** Reads one GitHub response within the remaining job clock: a transient failure is retried once, an exhausted quota waits for GitHub's reset once; permanent errors still reject. */
 export async function github(path, raw = false, {run = execFileSync, wait = pause, clock = Date.now, deadline = clock() + 60000, log = console.warn} = {}) {
   const expired = cause => Object.assign(new Error(`GitHub snapshot read ${path}: job clock expired`, {cause}), {code: 'GITHUB_CLOCK'});
   for (let attempt = 0; attempt < 2; attempt++) {
     const left = deadline - clock();
     if (left <= 0) throw expired();
     try {
-      const out = run('gh', ['api', path, ...(raw ? ['-H', 'Accept: application/vnd.github.raw'] : [])], {encoding: 'utf8', maxBuffer: 1 << 27, timeout: Math.min(READ_MS, left), stdio: ['ignore', 'pipe', 'pipe']});
-      const result = raw ? out : JSON.parse(out);
+      const out = run('gh', ['api', '--include', path, ...(raw ? ['-H', 'Accept: application/vnd.github.raw'] : [])], {encoding: 'utf8', maxBuffer: 1 << 27, timeout: Math.min(READ_MS, left), stdio: ['ignore', 'pipe', 'pipe']});
+      const {body} = githubResponse(out);
+      const result = raw ? body : JSON.parse(body);
       if (clock() >= deadline) throw expired();
       return result;
     } catch (error) {
-      if (error?.code === 'GITHUB_CLOCK') throw error;
+      if (stopsCollection(error)) throw error;
       if (clock() >= deadline) throw expired(error);
+      const {status, headers, body} = githubResponse(error?.stdout);
+      const detail = `${error?.stderr || ''} ${error?.message || ''} ${body}`;
+      const quota = status === 429 || status === 403 && (headers['x-ratelimit-remaining'] === '0' || /rate limit|abuse detection/i.test(detail));
+      log(`GitHub snapshot read ${path} failed: ${String(error?.stderr || error?.message).trim()}`);
+      if (quota) {
+        const exhausted = reason => Object.assign(new Error(`GitHub snapshot read ${path}: quota ${reason}`, {cause: error}), {code: 'GITHUB_QUOTA'});
+        if (attempt === 1) throw exhausted('still exhausted after one retry');
+        const retryAfter = headers['retry-after'];
+        const afterMs = retryAfter === undefined ? NaN : /^\d+(?:\.\d+)?$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - clock();
+        const resetMs = headers['x-ratelimit-remaining'] === '0' && headers['x-ratelimit-reset'] ? Number(headers['x-ratelimit-reset']) * 1000 - clock() : NaN;
+        const delay = Math.max(1000, Number.isFinite(afterMs) ? afterMs : Number.isFinite(resetMs) ? resetMs : 60000);
+        if (deadline - clock() <= delay) throw exhausted('not enough time to wait for reset');
+        // Why (2 Dec 2026, supervisor): two snapshots exhausted GitHub's shared read quota; wait for its reset once, and stop other reads if recovery cannot complete.
+        log(`GitHub snapshot read ${path}: quota exhausted; retrying once in ${delay / 1000} s`);
+        await wait(delay);
+        if (clock() >= deadline) throw exhausted('reset exceeded the job clock');
+        continue;
+      }
       const retry = transient(error), reason = retry || `${error?.stderr || ''} ${error?.message || ''}`.match(/HTTP\s+\d{3}\b/)?.[0] || 'unreadable GitHub response';
-      log(`GitHub snapshot read ${path} failed: ${String(error?.stderr || error?.message || reason).trim()}`);
       if (!retry || attempt === 1) throw new Error(`GitHub snapshot read ${path} failed: ${reason}`, {cause: error});
       if (deadline - clock() <= RETRY_MS) throw new Error(`GitHub snapshot read ${path}: not enough time to retry ${reason}`, {cause: error});
       // Why (2 Dec 2026, owner): 502s, TCP timeouts and truncated JSON aborted the entire hourly snapshot; repeat only that read, never the collection.
@@ -48,17 +80,17 @@ const runOf = run => ({at: run.run_started_at || run.created_at, conclusion: run
 export const MAIN_RUNS = 5;
 export const onMain = run => run.head_branch === 'main' && run.event !== 'pull_request';
 
-// One repo: workflow files, newest runs and weekly minutes. An inaccessible repo is {ok: false}; an expired collection clock stops all reads.
+// One repo: workflow files, newest runs and weekly minutes. An inaccessible repo is {ok: false}; exhausted shared quota stops the collection.
 export async function collectRepo(repo, {gh = github, workerCrons = {}, now = new Date()} = {}) {
   let info, workflows;
-  try { info = await gh(`repos/${repo}`); workflows = (await gh(`repos/${repo}/actions/workflows?per_page=100`)).workflows; } catch (error) { if (error?.code === 'GITHUB_CLOCK') throw error; return {repo: {name: repo, private: true, ok: false}, jobs: []}; }
+  try { info = await gh(`repos/${repo}`); workflows = (await gh(`repos/${repo}/actions/workflows?per_page=100`)).workflows; } catch (error) { if (stopsCollection(error)) throw error; return {repo: {name: repo, private: true, ok: false}, jobs: []}; }
   const isPrivate = Boolean(info.private), since = new Date(now.getTime() - WEEK).toISOString().slice(0, 10);
   const jobs = [];
   for (const workflow of workflows) {
     if (!/^\.github\/workflows\//.test(workflow.path)) continue;
     const file = workflow.path.split('/').pop();
     let parsed;
-    try { parsed = parseWorkflow(await gh(`repos/${repo}/contents/${workflow.path}`, true)); } catch (error) { if (error?.code === 'GITHUB_CLOCK') throw error; continue; }
+    try { parsed = parseWorkflow(await gh(`repos/${repo}/contents/${workflow.path}`, true)); } catch (error) { if (stopsCollection(error)) throw error; continue; }
     const week = await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?per_page=100&created=%3E%3D${since}`), weekRuns = week.workflow_runs || [];
     const recentRuns = weekRuns.length >= RUN_DOTS ? weekRuns : (await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?per_page=${RUN_DOTS}`)).workflow_runs || [];
     const mainRuns = (recentRuns.every(onMain) ? recentRuns : (await gh(`repos/${repo}/actions/workflows/${workflow.id}/runs?branch=main&exclude_pull_requests=true&per_page=${MAIN_RUNS}`)).workflow_runs || []).filter(onMain).slice(0, MAIN_RUNS);
@@ -73,7 +105,7 @@ export async function collectRepo(repo, {gh = github, workerCrons = {}, now = ne
 
 export async function collect({gh = github, repos = REPOS, now = new Date()} = {}) {
   let workerCrons = {};
-  for (const file of WORKER_FILES) { try { workerCrons = parseWorkerCrons(await gh(`repos/${WORKER_REPO}/contents/${file}`, true)); break; } catch (error) { if (error?.code === 'GITHUB_CLOCK') throw error; /* try the next path; none readable: the Worker's own starts are not listed */ } }
+  for (const file of WORKER_FILES) { try { workerCrons = parseWorkerCrons(await gh(`repos/${WORKER_REPO}/contents/${file}`, true)); break; } catch (error) { if (stopsCollection(error)) throw error; /* try the next path; none readable: the Worker's own starts are not listed */ } }
   const parts = [];
   for (const repo of repos) parts.push(await collectRepo(repo, {gh, workerCrons, now}));
   return {schema: 1, at: now.toISOString(), repos: parts.map(part => part.repo), jobs: parts.flatMap(part => part.jobs)};
