@@ -52,7 +52,7 @@ test('the AI cost page shows the broker tally next to who answered today', async
     fallback: {day: today, freeAi: 0, freeAiCap: 2, held: {freeAi: 0}},
     chain: [{name: 'codex', configured: true, answeredToday: 1, ranOutToday: 0, failedToday: 0}],
     tally: {days: {[today]: {'jobadabra/ai-user-agents.yml': {calls: 5, ok: 5, tokens: 1234, ms: 9, engines: {codex: 5}}}}}})}};
-  assert.equal((await read(env)).tally.days[today]['jobadabra/ai-user-agents.yml'].tokens, 1234);
+  assert.equal((await read(env, new Date())).tally.days[today]['jobadabra/ai-user-agents.yml'].tokens, 1234);
   const response = await view(new Request('https://x.dev/admin/ai/costs', {headers: {Authorization: 'Bearer fixture-owner'}}), env);
   assert.equal(response.status, 200);
   const html = await response.text();
