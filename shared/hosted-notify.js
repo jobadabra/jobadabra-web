@@ -7,7 +7,7 @@ export const DIGEST_GAP_MS = 4 * 60 * 60 * 1000, TOP = 5;
 // The app's own digest bar (engine src/digest.py MIN_DIGEST_SCORE, preference digest_min_score, default 50): a scored job below it is no "match" in a mail.
 // Why (owner, 2 Dec 2026, on mails listing fit 0-20 jobs as "4 new matches"): the mail took the top five of every scored job. Unscored jobs pass, as in the app. The inbox keeps every job.
 export const MIN_FIT = 50;
-const worthMailing = m => typeof m.fit !== 'number' || m.fit >= MIN_FIT;
+const worthMailing = m => { const fit = scoreOf(m.fit); return fit === null || fit >= MIN_FIT; };   // the same score the mail shows (a "20" string is 20; NaN is unscored)
 
 // -> {sent: true} or {sent: false, why}. Never throws: a mail problem must not fail the run's result post.
 export async function digest(env, account, matches, now = new Date()) {

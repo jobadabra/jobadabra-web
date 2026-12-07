@@ -84,7 +84,8 @@ test('an unscored match shows no score chip and keeps no score; a scored one sho
 
 test('jobs scored below the app\'s digest bar (50) are not mailed as matches; the inbox still stores them', async () => {
   const e = await setup();
-  const low = [0, 15, 20, 49].map((fit, i) => ({job: `low${i}`, title: `Low ${i}`, company: 'Acme', url: `https://a/l${i}`, fit}));
+  // A fit sent as a numeric string is the same score the mail would show (Gitar on #667): "20" is below the bar too.
+  const low = [0, 15, '20', 49].map((fit, i) => ({job: `low${i}`, title: `Low ${i}`, company: 'Acme', url: `https://a/l${i}`, fit}));
   const done = await finish(e, low, later(1));
   assert.deepEqual([done.ok, done.stored, done.mailed], [true, 4, false]);
   assert.equal(e.sent.length, 0);
