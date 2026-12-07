@@ -2,10 +2,10 @@
 // as 🟠 warning and 🔴 critical cards through the cap alert (shared/cap-check.js, once a day per thing and level, flags in KV).
 // Why (13 Nov 2026, owner: "if some runners/containers are getting low on memory or CPU, can I get alerted?" · "memory/cpu/disk alert" · "HTTP Error rate or container error rate or log
 // error rate"; asked via AskUserQuestion: "Add it as PR 2/6 (Recommended)", "All ours (Recommended)"): Cloudflare's own Monitors cannot read container metrics or our D1, and they would sit
-// outside the switchboard. Lines: resources 80% / 95% of the app's size (100% is never seen, the container is killed first), CPU 80% / 100%; error and failure lines start from a normal
+// outside the switchboard. Lines: resources 80% / 95% of the app's size (100% is never seen, the container is killed first), CPU 80% / 100% (Find jobs and Apply also need a hurt run in that hour); error and failure lines start from a normal
 // week (13 Nov 2026, 7 days: www 0.04% 5xx, AI broker 1.3%, Always on 1 of 11 runs failed, Apply 3 of 15 fills failed).
 // Needs CF_ACCOUNT_ID (wrangler var) and the Worker secret CF_HEALTH_TOKEN (Workers Containers: Read + Account Analytics: Read); without it the Cloudflare half is skipped, the D1 half runs.
-// Invariants: never rejects, so the tick cannot fail on it; a card holds app and Worker names and counts only, never a person.
+// Invariants: never rejects, so the tick cannot fail on it; a card holds app/Worker names, run IDs and counts only, never a person.
 import {checkCap} from './cap-check.js';
 import {send} from './cap-alerts.js';
 
@@ -71,6 +71,26 @@ export async function runFailures(env, {now = new Date()} = {}) {
   return {runs: {n: Number(runs?.n) || 0, bad: Number(runs?.bad) || 0}, fills: {n: Number(fills?.n) || 0, bad: Number(fills?.bad) || 0}};
 }
 
+// Why (8 Dec 2026, owner: "Fix the alert, not infra"): one search can fill its vCPU without hurting a run. Correlate harm by finish/expiry time, not start time.
+async function hurtRuns(env, kind, now) {
+  const since = new Date(now - HOUR).toISOString(), at = now.toISOString();
+  const recent = time => time >= since && time <= at;
+  const query = kind === 'Find jobs runner'
+    ? `SELECT id, status, expires_at, finished_at FROM hosted_runs
+       WHERE (finished_at >= ? AND finished_at <= ?) OR (status = 'running' AND expires_at >= ? AND expires_at < ?)`
+    : `SELECT b.id, b.state AS status, b.expires_at, b.finished_at, j.batch AS failed FROM ready_batches b
+       LEFT JOIN (SELECT DISTINCT batch FROM ready_jobs WHERE state = 'failed' AND at >= ? AND at <= ?) j ON j.batch = b.id
+       WHERE (b.finished_at >= ? AND b.finished_at <= ?) OR (b.state = 'running' AND b.expires_at >= ? AND b.expires_at < ?) OR j.batch IS NOT NULL`;
+  const args = kind === 'Apply runner' ? [since, at, since, at, since, at] : [since, at, since, at];
+  const {results} = await env.STATS.prepare(query).bind(...args).all();
+  return results.flatMap(row => {
+    const reason = (row.status === 'failed' && recent(row.finished_at)) || row.failed ? 'failed'
+      : row.status === 'running' && !row.finished_at && recent(row.expires_at) && row.expires_at < at ? 'died'
+      : row.expires_at && recent(row.finished_at) && new Date(row.finished_at) - new Date(row.expires_at) >= -60000 ? 'time limit' : null;
+    return reason ? [`${row.id} (${reason})`] : [];
+  });
+}
+
 /**
  * The 5-minute look: reads the three, then one cap check per container metric, Worker and run kind. -> {told: [cap names a card went out for], skipped: [why a half did not run]}.
  * A metric is reached (🔴) at its line; the cap alert sends each level once a day. Never rejects.
@@ -84,7 +104,13 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
       for (const {app, memory, cpu, disk} of await containerLoad(env, {now, fetcher})) {
         const who = `${label(app)} (${app})`;
         if (memory != null) await check(cap(`health-memory:${app}`, `${who}: memory`, 'cloud-resources', 80, 95, 'past 100% the container is killed and its run or night is lost', 'a bigger instance_type in its wrangler.jsonc, or find what holds the memory'), memory, memory >= 95);
-        if (cpu != null) await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100, 'every run on it is slowed down', 'more vCPU (instance_type) or less work per container'), cpu, cpu >= 100);
+        if (cpu >= 80) await half(`CPU ${app}`, async () => {
+          const kind = label(app), runner = kind === 'Find jobs runner' || kind === 'Apply runner';
+          const hurt = runner ? await hurtRuns(env, kind, now) : [];
+          if (runner && !hurt.length) return;
+          await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)${runner ? `; hurt runs: ${hurt.join(', ')}` : ''}`, 'cloud-resources', 80, 100,
+            runner ? 'runs in the same hour hit their time limit, died or failed' : 'every run on it is slowed down', runner ? 'inspect the hurt run logs, then reduce work per container or add vCPU' : 'more vCPU (instance_type) or less work per container'), cpu, cpu >= 100);
+        });
         if (disk != null) await check(cap(`health-disk:${app}`, `${who}: disk`, 'cloud-resources', 80, 95, 'a full disk fails the next file write of the run', 'a bigger disk (instance_type) or clean the work folder'), disk, disk >= 95);
       }
     });
