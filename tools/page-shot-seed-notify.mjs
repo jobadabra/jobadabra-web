@@ -9,6 +9,12 @@ function fakeTelegram(url, init) {
   if (!demo) return new Response(JSON.stringify({ok: false, description: 'Unauthorized'}), {status: 401});
   return answer(method === 'getMe' ? {username: demo.bot} : method === 'getChat' ? {title: demo.chat} : method === 'getUpdates' ? [{message: {chat: {id: -1001}}}] : {message_id: 1});
 }
+// Made-up alert texts for the "Sent in the last 30 days" list (8 Dec 2026): no real person, address or run.
+const TEXTS = {'beta-published': '🧪 Beta 0.9.41 is out\nmacOS and Windows · 3 fixes, 1 new screen', 'stable-promoted': '✅ Stable 0.9.40 promoted from beta after 2 days without a crash',
+  'main-red': '🔴 main is red: e2e · apply-flow (step "fill form") failed on macOS\nLast green: 2 commits ago', 'feedback-received': '💬 New feedback (Demo user, Windows)\n"The Apply button stays grey after I pick a CV."',
+  'form-reported': '📝 A form fill was reported: stalled on page 3 of 4', 'sentry-issue': '🐞 Sentry · TypeError: cannot read "jobs" of undefined · 12 events in 1 h',
+  'ai-fixer-round': '🤖 AI fixer round 4: 2 of 3 fixes passed their tests', 'site-probe': '🌐 Site probe: /pricing answered 502 twice, then 200',
+  'free-ai-spend': '💸 Free AI spend this week: 61% of the budget', 'pro-waitlist': '⭐ 3 new people on the Pro waitlist today', 'chrome-store-failed': '🧩 Chrome Web Store upload refused: version already exists'};
 export const notifySeeds = {
   // Admin → Form filling → Reports: made-up reports, one per status; the "cannot replay" row carries its reason word (a database without the column keeps it fetched: the page before 10 Nov 2026).
   'form-reports': async ({env}) => {
@@ -27,7 +33,7 @@ export const notifySeeds = {
     await connect(env, 'engineering', '111111111:DEMODEMODEMODEMODEMODEMO', '-1001', fetcher, ago(60));
     await connect(env, 'users', '222222222:DEMODEMODEMODEMODEMODEMO', '-1002', fetcher, ago(60));
     for (const [event, patch] of [['broker-fallback', {enabled: false}], ['main-red', {mode: 'every'}], ['release-mail-draft', {channel: 'engineering'}], ['sentry-issue', {mode: 'every'}], ['daily-build-digest', {enabled: false}]]) await saveSetting(env, event, patch, ago(50));
-    const send = (event, hours, extra = {}) => notify(env, {event, text: 'Demo alert', ...extra}, {now: ago(hours), fetcher});
+    const send = (event, hours, extra = {}) => notify(env, {event, text: TEXTS[event] || 'Demo alert', link: 'https://www.jobadabra.top/admin/operations/notifications', ...extra}, {now: ago(hours), fetcher});
     for (const [event, hours] of [['beta-published', 9], ['beta-published', 31], ['stable-promoted', 12], ['main-red', 20], ['feedback-received', 1.2], ['feedback-received', 30], ['form-reported', 52], ['sentry-issue', 3], ['sentry-issue', 5], ['ai-fixer-round', 7], ['site-probe', 80], ['free-ai-spend', 100], ['pro-waitlist', 140]]) await send(event, hours);
     await send('chrome-store-failed', 160);
     await send('main-red', 6, {fallback: true});
