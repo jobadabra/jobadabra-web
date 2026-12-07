@@ -80,3 +80,15 @@ test('digest search line is localized, optional, and preserves raw roles safely'
     assert.doesNotMatch(spec.html({search: {}, locale}), /digestSearch|<captain>/);
   }
 });
+
+test('inactive pause mail says three days in every language, in HTML and text', () => {
+  const spec = TEMPLATES['always-on-paused'];
+  for (const locale of NOTIFICATION_LANGUAGES) {
+    const data = {reason: 'inactive', locale};
+    for (const body of [spec.text(data), spec.html(data)]) {
+      assert.match(body, /\b3\b/, locale);
+      assert.doesNotMatch(body, /\b14\b/, locale);
+      if (locale === 'ru') assert.match(body, /3 дня/, 'Russian few form');
+    }
+  }
+});

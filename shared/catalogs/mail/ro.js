@@ -72,7 +72,7 @@ export const messages = {
   "pausedSubjectExpired": "Always on este în pauză: perioada de încercare gratuită s-a încheiat",
   "pausedTitleInactive": "Always on este în pauză",
   "pausedTitleExpired": "Always on este în pauză: perioada de încercare gratuită s-a încheiat",
-  "pausedBodyInactive": "Nu ai deschis Jobadabra de 14 zile, așa că s-au oprit căutările zilnice. Deschide aplicația ca să le reiei.",
+  "pausedBodyInactive": "Nu ai deschis Jobadabra de {days} zile, așa că s-au oprit căutările zilnice. Deschide aplicația ca să le reiei.",
   "pausedBodyExpired": "Perioada de încercare gratuită s-a încheiat, așa că s-au oprit căutările zilnice.",
   "keepRunning": "Treci la Pro ca să continue",
   "testSubject": "Test Always on: alertele ajung la tine",

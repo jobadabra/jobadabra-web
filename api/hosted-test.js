@@ -12,7 +12,7 @@
 import {accountOf} from '../shared/pro.js';
 import {freeAi} from '../shared/free-ai.js';
 import {digestOf} from '../shared/guard.js';
-import {hostedOn, installOf, runToken, startRun} from '../shared/hosted.js';
+import {hostedOn, INACTIVE_DAYS, installOf, runToken, startRun} from '../shared/hosted.js';
 import {addrOf} from '../shared/mail.js';
 import {testAlert} from './mail-held.js';
 import {dayCaps, freeStopped, MONTH_COMPUTE_MICRO, monthSpent, openRun, runsToday, SITE, trialSpent} from './hosted-tick.js';
@@ -64,7 +64,7 @@ async function checkAi(env, id, now) {
     .catch(error => console.error(`hosted ai_at not stamped for ${id}: ${error.message}`));
 }
 const say = (status, error, extra = {}) => Response.json({ok: false, error, ...extra}, {status});
-const PAUSED = {'trial-over': 'Your free trial is used up.', inactive: 'Always on paused after two weeks without opening the app. Open the app to resume it.', guard: 'Always on is paused for this month.'};
+const PAUSED = {'trial-over': 'Your free trial is used up.', inactive: `Always on paused after ${INACTIVE_DAYS} days without opening the app. Open the app to resume it.`, guard: 'Always on is paused for this month.'};
 
 /** POST starts one real run now; GET reads the latest test run (or `?run=`) as steps in words. */
 export async function test(request, env, now = new Date()) {
