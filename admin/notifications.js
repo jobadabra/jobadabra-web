@@ -36,12 +36,12 @@ export async function load(env, fetcher = fetch, now = new Date()) {
 }
 
 // The alerts of the last 30 days, one row each with its text folded (owner, 8 Dec 2026: "store all the messages/notifications/alerts sent to Telegram"). The text is the one Telegram got;
-// Telegram HTML is drawn as the chat shows it (tags dropped, entities read), then escaped. Only the super admin reads the text: an invited admin sees when, which alert and where.
+// Telegram HTML (row.html) is drawn as the chat shows it (tags dropped, entities read), then escaped. Only the super admin reads the text: an invited admin sees when, which alert and where.
 const SHOWN = 200;
 const plain = text => String(text || '').replace(/<\/?(b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|tg-spoiler|span)(\s[^>]*)?>/gi, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 const sentList = (rows = [], canEdit, now) => {
   const item = row => {
-    const channel = channelOf(row.channel), label = row.event === '_test' ? 'Send test' : alertOf(row.event)?.label || row.event, text = plain(row.text).trim();
+    const channel = channelOf(row.channel), label = row.event === '_test' ? 'Send test' : alertOf(row.event)?.label || row.event, text = (row.html ? plain(row.text) : String(row.text || '')).trim();
     const state = !row.sent ? `<span class="nt-chip bad" title="${esc(row.reason)}">✕ not delivered</span>` : row.via === 'fallback' ? '<span class="nt-chip warn" title="The sender could not reach the switchboard and used its old bot">old bot</span>' : '';
     const body = !canEdit ? '' : text ? `<details class="nt-msg"><summary>${esc(text.split('\n')[0].slice(0, 160))}</summary><div class="nt-body">${esc(text)}</div></details>` : `<div class="nt-msg muted" style="font-size:12.5px">${row.sent ? 'No text kept (sent before 8 Dec 2026).' : `Not sent: ${esc(row.reason || 'no reason given')}.`}</div>`;
     return `<div class="nt-item"><div class="nt-head"><span class="nt-when" title="${esc(row.at)}">${esc(whenWords(new Date(row.at), now))}</span><span>${esc(label)}</span>${channel ? `<span class="nt-where">${esc(channel.name)}</span>` : ''}${state}</div>${body}</div>`;

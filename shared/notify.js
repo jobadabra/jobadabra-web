@@ -67,20 +67,22 @@ export async function sendTest(env, id, fetcher = fetch, now = new Date()) {
   const bot = await botOf(env, id);
   if (!bot) return {ok: false, why: 'No bot connected to this channel yet.'};
   const sent = await sendMessage(fetcher, bot.token, bot.chat, testCard(channelOf(id).name).text, {parse_mode: 'HTML'});
-  await log(env, {event: '_test', at: now, channel: id, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, text: testCard(channelOf(id).name).text});
+  await log(env, {event: '_test', at: now, channel: id, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, text: testCard(channelOf(id).name).text, html: true});
   return sent.ok ? {ok: true} : {ok: false, why: sent.why};
 }
 
 // Why (5 Nov 2026, review): a failed log write after Telegram accepted the message made notify() answer 503, and the sender then posted it a second time with its old bot; the log never decides the answer.
+// Why (8 Dec 2026, Gitar on web#675): the 30-day delete ran only after a send through a bot, so with nothing sent for weeks old texts stayed; every log write deletes first.
 async function log(env, row) {
-  await env.STATS.prepare('INSERT INTO notify_log (event, at, channel, sent, reason, state, via, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(row.event, row.at.toISOString(), row.channel || '', row.sent, String(row.reason || '').slice(0, 200), row.state || '', row.via || 'switchboard', row.text || '').run().catch(() => {});
+  await env.STATS.prepare('DELETE FROM notify_log WHERE at < ?').bind(new Date(row.at.getTime() - KEEP_DAYS * 86400000).toISOString()).run().catch(() => {});
+  await env.STATS.prepare('INSERT INTO notify_log (event, at, channel, sent, reason, state, via, text, html) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(row.event, row.at.toISOString(), row.channel || '', row.sent, String(row.reason || '').slice(0, 200), row.state || '', row.via || 'switchboard', row.text || '', row.html ? 1 : 0).run().catch(() => {});
 }
-/** The alerts of the last 30 days, newest first, with their text: [{id, event, at, channel, sent, reason, via, text}]. Unreadable = none. */
+/** The alerts of the last 30 days, newest first, with their text: [{id, event, at, channel, sent, reason, via, text, html}]. Unreadable = none. */
 export async function recent(env, now = new Date(), limit = 200) {
   try {
     const since = new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString();
-    return (await env.STATS.prepare('SELECT id, event, at, channel, sent, reason, via, text FROM notify_log WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?').bind(since, limit).all()).results || [];
+    return (await env.STATS.prepare('SELECT id, event, at, channel, sent, reason, via, text, html FROM notify_log WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?').bind(since, limit).all()).results || [];
   } catch { return []; }
 }
 /** Per alert: last sent, sends in 7 days, sends the sender made without the switchboard in 7 days. event -> {last, week, fallback}. Unreadable = empty. */
@@ -110,7 +112,7 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
   if (!alert) return answer(400, {ok: false, why: 'unknown-event'});
   if (!env.STATS) return answer(503, {ok: false, why: 'no-store'});
   try {
-    if (payload.fallback === true) { await log(env, {event: alert.id, at: now, channel: alert.channel, sent: 1, via: 'fallback', state: String(payload.state || '').slice(0, 60), text: words(payload.text, payload.link, payload.html)}); return answer(200, {ok: true, sent: false, logged: true}); }
+    if (payload.fallback === true) { await log(env, {event: alert.id, at: now, channel: alert.channel, sent: 1, via: 'fallback', state: String(payload.state || '').slice(0, 60), text: words(payload.text, payload.link, payload.html), html: payload.html}); return answer(200, {ok: true, sent: false, logged: true}); }
     const mine = effective(alert, (await readSettings(env)).get(alert.id));
     const held = why => answer(200, {ok: true, sent: false, why});
     if (!mine.on) return held('off');
@@ -123,8 +125,7 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     if (!bot) { await log(env, {event: alert.id, at: now, channel: mine.channel, sent: 0, reason: 'channel-not-connected', state}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
     const text = words(payload.text, payload.link, payload.html);
     const sent = await sendMessage(fetcher, bot.token, bot.chat, text, payload.html ? {parse_mode: 'HTML'} : {});
-    await log(env, {event: alert.id, at: now, channel: mine.channel, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, state, text});
-    await env.STATS.prepare('DELETE FROM notify_log WHERE at < ?').bind(new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString()).run().catch(() => {});
+    await log(env, {event: alert.id, at: now, channel: mine.channel, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, state, text, html: payload.html});
     return sent.ok ? {...answer(200, {ok: true, sent: true, id: sent.result?.message_id}), bot} : {...answer(503, {ok: false, why: `telegram: ${sent.why}`}), bot};   // bot: in-process callers only (shared/notify-send.js skips a second try on the same bot)
   } catch (error) {
     return answer(503, {ok: false, why: `error: ${String(error.message).slice(0, 120)}`});

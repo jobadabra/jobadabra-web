@@ -176,13 +176,15 @@ test('the last 30 days of alerts: one row each, newest first, its text folded an
   await notify(e, {event: 'beta-published', text: 'Beta 0.9.1 is out <script>x</script>\nsecond line from demo@example.com'}, {fetcher: tg.fetcher, now: at(2)});
   await notify(e, {event: 'release-failed', text: '🔴 <b>Beta 0.9.2</b> did not ship &amp; stopped', html: true}, {fetcher: tg.fetcher, now: at(1)});
   await notify(e, {event: 'stable-promoted', text: 'too old'}, {fetcher: tg.fetcher, now: at(31 * 24)});
+  await notify(e, {event: 'main-red', text: 'plain a &amp; <b>b</b>', state: 'red'}, {fetcher: tg.fetcher, now: at(3)});
   const data = await load(e, tg.fetcher, NOW), write = page(data, {canEdit: true, now: NOW}), read = page(data, {canEdit: false, now: NOW});
   const list = write.slice(write.indexOf('id="nt-sent"'));
   assert.ok(list.includes('Sent in the last 30 days'));
-  assert.equal((list.match(/<details class="nt-msg"/g) || []).length, 2, 'two alerts, the 31-day-old one is gone');
+  assert.equal((list.match(/<details class="nt-msg"/g) || []).length, 3, 'three alerts, the 31-day-old one is gone');
+  assert.ok(list.includes('plain a &amp;amp; &lt;b&gt;b&lt;/b&gt;'), 'a plain-text alert is shown as Telegram showed it, tags and entities untouched (Gitar on web#675)');
   assert.ok(list.indexOf('did not ship') < list.indexOf('Beta 0.9.1 is out'), 'newest first');
   assert.ok(list.includes('Beta 0.9.1 is out &lt;script&gt;x&lt;/script&gt;') && !list.includes('<script>x'), 'the text is escaped');
   assert.ok(list.includes('second line from [e-mail]') && !write.includes('demo@example.com'));
-  assert.ok(list.includes('🔴 Beta 0.9.2 did not ship &amp; stopped') && !list.includes('&lt;b&gt;'), 'Telegram HTML reads as the chat shows it');
+  assert.ok(list.includes('🔴 Beta 0.9.2 did not ship &amp; stopped') && !list.includes('&lt;b&gt;Beta'), 'Telegram HTML reads as the chat shows it');
   assert.ok(read.includes('id="nt-sent"') && !read.includes('Beta 0.9.1 is out') && !read.includes('<details class="nt-msg"'), 'an invited admin sees when and where, not the text');
 });

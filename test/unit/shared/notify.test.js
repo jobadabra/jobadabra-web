@@ -264,3 +264,13 @@ test('a row older than 30 days is deleted with its text; a row of 29 days stays'
   assert.deepEqual(e.STATS.db.prepare('SELECT text FROM notify_log WHERE event != ? ORDER BY id').all('_test').map(row => row.text), ['kept one', 'today']);
   assert.deepEqual((await recent(e, NOW)).map(row => row.text), ['today', 'kept one'], 'newest first');
 });
+
+test('the 30-day delete runs on every log write, not only after a send through a bot (Gitar on web#675): a not-connected channel or Send test clears old texts too', async () => {
+  const e = env(), tg = await withBot(e), day = 86400000;
+  await notify(e, {event: 'beta-published', text: 'old one'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 40 * day)});
+  await notify(e, {event: 'signup-new', text: 'x'}, {fetcher: tg.fetcher, now: NOW});   // Marketing has no bot: logged, not sent
+  assert.equal(e.STATS.db.prepare("SELECT COUNT(*) AS n FROM notify_log WHERE text = 'old one'").get().n, 0);
+  await notify(e, {event: 'beta-published', text: 'old two'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 40 * day)});
+  await sendTest(e, 'engineering', tg.fetcher, NOW);
+  assert.equal(e.STATS.db.prepare("SELECT COUNT(*) AS n FROM notify_log WHERE text = 'old two'").get().n, 0);
+});
