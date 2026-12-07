@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ALERTS, CHANNELS, GROUPS, MODES, alertOf, alertsForJob, effective} from '../../../shared/notify-registry.js';
 import {open, seal} from '../../../shared/notify-vault.js';
-import {botOf, channelStatus, connect, notify, readSettings, saveSetting, sendTest, stats, words} from '../../../shared/notify.js';
+import {botOf, channelStatus, connect, notify, readSettings, recent, saveSetting, sendTest, stats, words} from '../../../shared/notify.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -229,4 +229,38 @@ test('search-profiles: a by-hand run of the 30 Trello profiles tells Engineering
 test('every alert that is not parked has its sender on the switchboard (12 Nov 2026, owner: "Still getting on old telegram bots": Admin must read "every sender uses the switchboard"); an alert whose sender is not built is parked, with its reason', () => {
   assert.deepEqual(ALERTS.filter(alert => !alert.parked && !alert.wired).map(alert => alert.id), []);
   for (const alert of ALERTS.filter(alert => alert.parked)) assert.ok(String(alert.parked).length > 20, `${alert.id}: a parked alert says why`);
+});
+
+test('the log keeps each alert\'s text exactly as Telegram got it: an e-mail address scrubbed, the link last (owner, 8 Dec 2026: "store all the messages … sent to Telegram")', async () => {
+  const e = env(), tg = await withBot(e, 'users');
+  await notify(e, {event: 'feedback-received', text: 'Feedback from demo.person@example.com: the button is grey', link: 'https://www.jobadabra.top/admin/x?from=demo.person@example.com'}, {fetcher: tg.fetcher, now: NOW});
+  const sentText = tg.calls.find(call => call.method === 'sendMessage').body.text;
+  const row = e.STATS.db.prepare('SELECT text FROM notify_log WHERE event = ?').get('feedback-received');
+  assert.equal(row.text, sentText);
+  assert.equal(row.text, 'Feedback from [e-mail]: the button is grey\nhttps://www.jobadabra.top/admin/x');
+  assert.ok(!JSON.stringify(e.STATS.db.prepare('SELECT * FROM notify_log').all()).includes('@example.com'), 'no address anywhere in the log');
+  const [one] = await recent(e, NOW);
+  assert.deepEqual([one.event, one.channel, one.sent, one.text], ['feedback-received', 'users', 1, sentText]);
+});
+
+test('a refused send and a sender\'s own fail-open post keep their text too; a held one sends nothing and logs nothing', async () => {
+  const e = env();
+  await connect(e, 'engineering', TOKEN, '777', telegram().fetcher, NOW);
+  await notify(e, {event: 'beta-published', text: 'Beta for demo@example.com'}, {fetcher: telegram({down: true}).fetcher, now: NOW});
+  await notify(e, {event: 'main-red', text: 'Main is red, by demo@example.com', fallback: true}, {now: NOW});
+  await saveSetting(e, 'stable-promoted', {enabled: false}, NOW);
+  await notify(e, {event: 'stable-promoted', text: 'held'}, {fetcher: telegram().fetcher, now: NOW});
+  assert.deepEqual(e.STATS.db.prepare('SELECT event, sent, via, text FROM notify_log ORDER BY id').all().map(row => ({...row})), [
+    {event: 'beta-published', sent: 0, via: 'switchboard', text: 'Beta for [e-mail]'},
+    {event: 'main-red', sent: 1, via: 'fallback', text: 'Main is red, by [e-mail]'},
+  ]);
+});
+
+test('a row older than 30 days is deleted with its text; a row of 29 days stays', async () => {
+  const e = env(), tg = await withBot(e), day = 86400000;
+  await notify(e, {event: 'beta-published', text: 'old one'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 31 * day)});
+  await notify(e, {event: 'stable-promoted', text: 'kept one'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 29 * day)});
+  await notify(e, {event: 'beta-published', text: 'today'}, {fetcher: tg.fetcher, now: NOW});
+  assert.deepEqual(e.STATS.db.prepare('SELECT text FROM notify_log WHERE event != ? ORDER BY id').all('_test').map(row => row.text), ['kept one', 'today']);
+  assert.deepEqual((await recent(e, NOW)).map(row => row.text), ['today', 'kept one'], 'newest first');
 });

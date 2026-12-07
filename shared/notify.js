@@ -7,7 +7,7 @@
 //     400 {why:'unknown-event'}             not in the registry: it cannot send
 //     503 {ok:false, why}                   could not deliver (channel without a bot, Telegram refused): the sender posts with its old bot (fail-open: a red main is never lost)
 //   A Worker caller (the site's own senders, PR 2) calls notify(env, ...) in process.
-// Invariants: the text is never stored; an e-mail address in it is replaced; a token never leaves this file's helpers (shared/notify-telegram.js hides it from errors).
+// Invariants: the text is stored as Telegram got it, after an e-mail address in it is replaced, and deleted after 30 days (owner, 8 Dec 2026); a token never leaves this file's helpers (shared/notify-telegram.js hides it from errors).
 import {open, seal} from './notify-vault.js';
 import {botName, chatTitle, lastChat, sendMessage} from './notify-telegram.js';
 import {alertOf, channelOf, effective} from './notify-registry.js';
@@ -67,14 +67,21 @@ export async function sendTest(env, id, fetcher = fetch, now = new Date()) {
   const bot = await botOf(env, id);
   if (!bot) return {ok: false, why: 'No bot connected to this channel yet.'};
   const sent = await sendMessage(fetcher, bot.token, bot.chat, testCard(channelOf(id).name).text, {parse_mode: 'HTML'});
-  await log(env, {event: '_test', at: now, channel: id, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why});
+  await log(env, {event: '_test', at: now, channel: id, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, text: testCard(channelOf(id).name).text});
   return sent.ok ? {ok: true} : {ok: false, why: sent.why};
 }
 
 // Why (5 Nov 2026, review): a failed log write after Telegram accepted the message made notify() answer 503, and the sender then posted it a second time with its old bot; the log never decides the answer.
 async function log(env, row) {
-  await env.STATS.prepare('INSERT INTO notify_log (event, at, channel, sent, reason, state, via) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(row.event, row.at.toISOString(), row.channel || '', row.sent, String(row.reason || '').slice(0, 200), row.state || '', row.via || 'switchboard').run().catch(() => {});
+  await env.STATS.prepare('INSERT INTO notify_log (event, at, channel, sent, reason, state, via, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(row.event, row.at.toISOString(), row.channel || '', row.sent, String(row.reason || '').slice(0, 200), row.state || '', row.via || 'switchboard', row.text || '').run().catch(() => {});
+}
+/** The alerts of the last 30 days, newest first, with their text: [{id, event, at, channel, sent, reason, via, text}]. Unreadable = none. */
+export async function recent(env, now = new Date(), limit = 200) {
+  try {
+    const since = new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString();
+    return (await env.STATS.prepare('SELECT id, event, at, channel, sent, reason, via, text FROM notify_log WHERE at >= ? ORDER BY at DESC, id DESC LIMIT ?').bind(since, limit).all()).results || [];
+  } catch { return []; }
 }
 /** Per alert: last sent, sends in 7 days, sends the sender made without the switchboard in 7 days. event -> {last, week, fallback}. Unreadable = empty. */
 export async function stats(env, now = new Date()) {
@@ -103,7 +110,7 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
   if (!alert) return answer(400, {ok: false, why: 'unknown-event'});
   if (!env.STATS) return answer(503, {ok: false, why: 'no-store'});
   try {
-    if (payload.fallback === true) { await log(env, {event: alert.id, at: now, channel: alert.channel, sent: 1, via: 'fallback', state: String(payload.state || '').slice(0, 60)}); return answer(200, {ok: true, sent: false, logged: true}); }
+    if (payload.fallback === true) { await log(env, {event: alert.id, at: now, channel: alert.channel, sent: 1, via: 'fallback', state: String(payload.state || '').slice(0, 60), text: words(payload.text, payload.link, payload.html)}); return answer(200, {ok: true, sent: false, logged: true}); }
     const mine = effective(alert, (await readSettings(env)).get(alert.id));
     const held = why => answer(200, {ok: true, sent: false, why});
     if (!mine.on) return held('off');
@@ -114,8 +121,9 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     if (alert.maxPerHour && await sentSince(env, alert.id, new Date(now.getTime() - 3600000)) >= alert.maxPerHour) return held('rate');
     const bot = await botOf(env, mine.channel);
     if (!bot) { await log(env, {event: alert.id, at: now, channel: mine.channel, sent: 0, reason: 'channel-not-connected', state}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
-    const sent = await sendMessage(fetcher, bot.token, bot.chat, words(payload.text, payload.link, payload.html), payload.html ? {parse_mode: 'HTML'} : {});
-    await log(env, {event: alert.id, at: now, channel: mine.channel, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, state});
+    const text = words(payload.text, payload.link, payload.html);
+    const sent = await sendMessage(fetcher, bot.token, bot.chat, text, payload.html ? {parse_mode: 'HTML'} : {});
+    await log(env, {event: alert.id, at: now, channel: mine.channel, sent: sent.ok ? 1 : 0, reason: sent.ok ? '' : sent.why, state, text});
     await env.STATS.prepare('DELETE FROM notify_log WHERE at < ?').bind(new Date(now.getTime() - KEEP_DAYS * 86400000).toISOString()).run().catch(() => {});
     return sent.ok ? {...answer(200, {ok: true, sent: true, id: sent.result?.message_id}), bot} : {...answer(503, {ok: false, why: `telegram: ${sent.why}`}), bot};   // bot: in-process callers only (shared/notify-send.js skips a second try on the same bot)
   } catch (error) {

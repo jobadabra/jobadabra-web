@@ -4,7 +4,7 @@
 import {viewer, isOwner, remember} from '../shared/auth.js';
 import {esc} from '../shared/html.js';
 import {ALERTS, CHANNELS, GROUPS, channelOf, effective, alertOf} from '../shared/notify-registry.js';
-import {channelStatus, connect, readSettings, saveSetting, sendTest, stats as readStats} from '../shared/notify.js';
+import {channelStatus, connect, readSettings, recent, saveSetting, sendTest, stats as readStats} from '../shared/notify.js';
 import {setJobMuted} from '../shared/job-alert.js';
 import {whenWords} from '../shared/schedules-model.js';
 import {NOTIFY_PATH, NOTIFY_STYLE, toggle, when, where} from './notify-cells.js';
@@ -20,15 +20,35 @@ const CSS = `.nt-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;marg
 .nt-ch .nt-form label{font-size:12px;color:#8d949c;display:grid;gap:3px}.nt-flash{border-left:5px solid #3fb68b;margin-bottom:14px}.nt-flash.bad{border-left-color:#e5484d}
 .nt-t td,.nt-t th{padding:8px 6px}.nt-t tr.grp td{background:#1b2027;font-weight:700;font-size:13px;color:#8d949c;border-top:0}.nt-t td.nt-last{color:#8d949c;font-size:13px;white-space:nowrap}
 .nt-t td:first-child{min-width:220px}.nt-off td:first-child{color:#8d949c}.nt-f{display:block}
+#nt-sent h2{font-size:16px;margin:0 0 8px}.nt-log{display:grid;grid-template-columns:minmax(0,1fr)}.nt-item{min-width:0;border-top:1px solid #262c33;padding:8px 0}.nt-head .nt-where{color:#8d949c;font-size:12.5px}.nt-item:first-child{border-top:0}
+.nt-head{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13.5px}.nt-head .nt-when{color:#8d949c;min-width:92px;white-space:nowrap}.nt-head .nt-chip{font-size:11.5px}
+.nt-msg{margin:4px 0 0 102px;min-width:0}.nt-msg summary{cursor:pointer;color:#c9c2b4;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nt-msg[open] summary{color:#8d949c}
+.nt-msg .nt-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;background:#0b0d10;border:1px solid #262c33;border-radius:8px;padding:8px 10px;margin-top:6px}
+@media (max-width:700px){.nt-msg{margin-left:0}.nt-head .nt-when{min-width:0}}
 @media (max-width:700px){main .card table.nt-t.wide{min-width:0;width:100%}.nt-t thead{display:none}.nt-t,.nt-t tbody{display:block}.nt-t tr{display:grid;grid-template-columns:1fr 1fr auto;gap:6px 8px;align-items:center;padding:10px 0;border-top:1px solid #262c33}
 .nt-t tr.grp{display:block;padding:0;border:0}.nt-t td{display:block;border:0;padding:0;min-width:0}.nt-t td:nth-child(1){grid-column:1/3;min-width:0}.nt-t td:nth-child(2){grid-column:3;justify-self:end}.nt-t td:nth-child(3){grid-column:1}
 .nt-t td:nth-child(4){grid-column:2/4}.nt-t td:nth-child(5){grid-column:1/4}.nt-t tr.grp td{padding:8px 6px;margin-top:10px}.nt-t .nt-sel{width:100%}.nt-t td:nth-child(4) .nt-f,.nt-t td:nth-child(3) .nt-f{display:block}}`;
 
 /** Everything the page draws, read once: the owner's settings, the 7-day numbers and each channel's bot (live from Telegram). */
 export async function load(env, fetcher = fetch, now = new Date()) {
-  const [settings, stats, ...bots] = await Promise.all([readSettings(env), readStats(env, now), ...CHANNELS.map(channel => channelStatus(env, channel.id, fetcher))]);
-  return {settings, stats, channels: Object.fromEntries(CHANNELS.map((channel, i) => [channel.id, bots[i]]))};
+  const [settings, stats, sent, ...bots] = await Promise.all([readSettings(env), readStats(env, now), recent(env, now, SHOWN), ...CHANNELS.map(channel => channelStatus(env, channel.id, fetcher))]);
+  return {settings, stats, sent, channels: Object.fromEntries(CHANNELS.map((channel, i) => [channel.id, bots[i]]))};
 }
+
+// The alerts of the last 30 days, one row each with its text folded (owner, 8 Dec 2026: "store all the messages/notifications/alerts sent to Telegram"). The text is the one Telegram got;
+// Telegram HTML is drawn as the chat shows it (tags dropped, entities read), then escaped. Only the super admin reads the text: an invited admin sees when, which alert and where.
+const SHOWN = 200;
+const plain = text => String(text || '').replace(/<\/?(b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|tg-spoiler|span)(\s[^>]*)?>/gi, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+const sentList = (rows = [], canEdit, now) => {
+  const item = row => {
+    const channel = channelOf(row.channel), label = row.event === '_test' ? 'Send test' : alertOf(row.event)?.label || row.event, text = plain(row.text).trim();
+    const state = !row.sent ? `<span class="nt-chip bad" title="${esc(row.reason)}">✕ not delivered</span>` : row.via === 'fallback' ? '<span class="nt-chip warn" title="The sender could not reach the switchboard and used its old bot">old bot</span>' : '';
+    const body = !canEdit ? '' : text ? `<details class="nt-msg"><summary>${esc(text.split('\n')[0].slice(0, 160))}</summary><div class="nt-body">${esc(text)}</div></details>` : `<div class="nt-msg muted" style="font-size:12.5px">${row.sent ? 'No text kept (sent before 8 Dec 2026).' : `Not sent: ${esc(row.reason || 'no reason given')}.`}</div>`;
+    return `<div class="nt-item"><div class="nt-head"><span class="nt-when" title="${esc(row.at)}">${esc(whenWords(new Date(row.at), now))}</span><span>${esc(label)}</span>${channel ? `<span class="nt-where">${esc(channel.name)}</span>` : ''}${state}</div>${body}</div>`;
+  };
+  return `<section class="card" id="nt-sent"><h2>Sent in the last 30 days</h2>${rows.length ? `<div class="nt-log">${rows.map(item).join('')}</div>` : '<div class="muted">Nothing sent in the last 30 days.</div>'}
+<p class="muted" style="font-size:12.5px;margin:10px 0 0">${rows.length >= SHOWN ? `The newest ${SHOWN}. ` : ''}Each text is kept as Telegram got it, an e-mail address already replaced, and deleted after 30 days.${canEdit ? ' Press a line to read the whole text.' : ' Only the super admin reads the texts.'}</p></section>`;
+};
 
 const chanCard = (channel, bot, rows, canEdit, now) => {
   const mine = rows.filter(row => row.mine.channel === channel.id), last = mine.map(row => row.stat?.last).filter(Boolean).sort().at(-1);
@@ -62,7 +82,8 @@ ${wired < counted ? `<span class="nt-chip warn" title="A switch is saved at once
 ${fallback ? `<span class="nt-chip bad" title="A sender could not reach the switchboard and used its old bot">✕ ${fallback} sent without switchboard (7 d)</span>` : ''}</div>
 <div class="nt-chans">${CHANNELS.map(channel => chanCard(channel, data.channels[channel.id] || {connected: false}, rows, canEdit, now)).join('')}</div>
 <section class="card" style="overflow-x:auto"><table class="nt-t"><thead><tr><th>Alert</th><th>On</th><th>When</th><th>Channel</th><th>Last sent</th></tr></thead><tbody>${body}</tbody></table>
-<p class="muted" style="font-size:12.5px;margin:10px 0 0">An alert's text never carries a name or an e-mail address: it says what happened and links to the Admin page. ${canEdit ? '' : 'Only the super admin changes these.'}</p></section></main></body></html>`;
+<p class="muted" style="font-size:12.5px;margin:10px 0 0">An alert's text never carries a name or an e-mail address: it says what happened and links to the Admin page. ${canEdit ? '' : 'Only the super admin changes these.'}</p></section>
+${sentList(data.sent, canEdit, now)}</main></body></html>`;
 }
 
 // A change from a form: owner only, from this site (Origin), saved, then back to the page it came from. A bot or a test that failed answers on the spot, with the reason.
