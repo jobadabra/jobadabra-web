@@ -9,7 +9,7 @@ const now = Date.parse('2026-10-21T12:00:00Z');
 const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? null, put: async (k, v) => m.set(k, v), list: async ({prefix}) => ({keys: [...m.keys()].filter(k => k.startsWith(prefix)).map(name => ({name}))})}; };
 const env = () => ({STATS_KEY: 'owner-key', WAITLIST: kv()});
 const page = (host, path, headers = {}) => new Request(`https://${host}${path}`, {headers: {Accept: 'text/html', ...headers}});
-const owner = async e => ({Cookie: `${SESSION_COOKIE}=${await sessionToken(e, now)}`});
+const owner = async (e, at = now) => ({Cookie: `${SESSION_COOKIE}=${await sessionToken(e, at)}`});
 async function hopUrl(e, path = '/admin/ai/costs?days=7') {
   const out = await hopOut(page('www.jobpilotto.top', path, await owner(e)), e, now);
   assert.equal(out.status, 302);
@@ -71,7 +71,8 @@ test('through the worker: a non-owner on the old host is sent to the same page t
   assert.equal(plain.headers.get('Location'), 'https://www.jobadabra.top/admin');
   assert.equal((await worker.fetch(page('www.jobadabra.top', '/admin'), e, {})).status, 404);   // and there, signed out, the usual 404
   assert.equal((await worker.fetch(page('www.jobadabra.top', '/admin/hop?t=x&to=/admin'), e, {})).status, 404);
-  const real = await worker.fetch(page('www.jobpilotto.top', '/admin', await owner(e)), e, {});
+  // Why (8 Dec 2026): worker.fetch reads the real clock, so a session minted on the fixed `now` expired and this went red every day from 15 Nov.
+  const real = await worker.fetch(page('www.jobpilotto.top', '/admin', await owner(e, Date.now())), e, {});
   assert.equal(real.status, 302);
   assert.match(real.headers.get('Location'), /^https:\/\/www\.jobadabra\.top\/admin\/hop\?t=/);
 });

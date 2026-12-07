@@ -224,10 +224,13 @@ export async function readBroker(env) {
   } catch { return null; }
 }
 
-export async function read(env) {
+// Why (8 Dec 2026): it counted 35 days back from Date.now() although its callers hold a clock, so the AI cost tile read at an older `now` showed $0.00
+// and site main was red every day from 15 Nov. The clock is required, as summarize's is.
+export async function read(env, now) {
+  clock(now);
   const {fallback = null, chain = null, tally = null, subscriptions = null, jobs = null} = await readBroker(env) || {};
   try {
-    const window = new Date(Date.now() - 35 * 86400000).toISOString().slice(0, 10), from = since(env) > window ? since(env) : window;
+    const window = new Date(now.getTime() - 35 * 86400000).toISOString().slice(0, 10), from = since(env) > window ? since(env) : window;
     const runs = (await env.STATS.prepare('SELECT job, run_id, day, at, usd, calls, provider FROM ai_cost_runs WHERE day >= ?').bind(from).all()
       .catch(() => env.STATS.prepare('SELECT job, run_id, day, at, usd, calls FROM ai_cost_runs WHERE day >= ?').bind(from).all())).results || [];   // before migration 0043: no provider
     const billed = (await env.STATS.prepare('SELECT day, usd FROM ai_cost_billed WHERE day >= ?').bind(from).all()).results || [];
@@ -242,8 +245,8 @@ export async function view(request, env) {
   if (!await viewer(request, env)) return new Response('Not found', {status: 404});
   const url = new URL(request.url);
   if (url.searchParams.has('key')) return remember(url, env, request);
-  const {runs, billed, keys, free, fallback, chain, tally, subscriptions, jobs} = await read(env);
-  const now = new Date(), accountToday = env.WAITLIST ? await accountNeurons(env, env.WAITLIST, now.toISOString().slice(0, 10), now) : null;   // Cloudflare's own count, any caller
+  const now = new Date(), {runs, billed, keys, free, fallback, chain, tally, subscriptions, jobs} = await read(env, now);
+  const accountToday = env.WAITLIST ? await accountNeurons(env, env.WAITLIST, now.toISOString().slice(0, 10), now) : null;   // Cloudflare's own count, any caller
   const trial = env.WAITLIST?.list ? await trialUse(env.WAITLIST, Number(env.FREE_AI_TRIAL_USD) > 0 ? Number(env.FREE_AI_TRIAL_USD) : undefined) : null;
   const range = rangeOf(url.searchParams.get('range'));
   const pro = env.STATS ? await readProCosts(env.STATS, now, RANGES[range].hours, since(env)) : null;
