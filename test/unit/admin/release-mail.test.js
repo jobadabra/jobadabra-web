@@ -500,11 +500,32 @@ test('a large audience is mailed in batches: the promotion sends the first, the 
   assert.deepEqual(await resumeSending(e, now), [], 'nothing left');
 });
 
-test('a send that throws still tells the owner why, and the draft is not lost (Gitar on web #683)', async () => {
+test('a sendAll that throws still tells the owner why, and the row is kept (Gitar on web #683)', async () => {
   const {e} = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
   await e.WAITLIST.put('signup:w@example.com', WEB);
-  e.EMAIL = {send: async () => { throw new Error('provider down'); }};
+  const realPrepare = e.STATS.prepare.bind(e.STATS);
+  e.STATS.prepare = sql => { if (/SELECT DISTINCT addr FROM mail_log/.test(sql)) throw new Error('d1 down'); return realPrepare(sql); };
   const result = await draft(e, '0.8.42', now, {fetch: async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; }});
   assert.equal(result.drafted, true);
+  assert.match(result.refused, /sending failed: d1 down/);
   assert.equal(told.length, 1);
-})
+  assert.match(told[0], /was not sent/);
+  assert.match(told[0], /d1 down/);
+});
+
+test('stopping the rule mid-send pauses it: the row stays sending and goes on when turned back on (Gitar on web #683)', async () => {
+  resetRuleCache();
+  const {e, sent} = setup();
+  e.STATS.db.exec(sql('0138_mail_rule.sql'));
+  for (const n of [1, 2, 3]) await e.WAITLIST.put(`signup:w${n}@example.com`, WEB);
+  await draft(e, '0.8.42', now, {send: false});
+  assert.deepEqual(await sendAll(e, '0.8.42', {now, batch: 1}), {sent: 1, skipped: 0, more: true});
+  await setRule(e, 'release', false, now);
+  assert.match((await resumeSending(e, now))[0].refused, /stopped/);
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sending');
+  await setRule(e, 'release', true, now);
+  await resumeSending(e, now);
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sent');
+  assert.equal(new Set(sent.map(m => m.to)).size, 3);
+  resetRuleCache();
+});

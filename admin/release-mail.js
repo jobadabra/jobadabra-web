@@ -112,13 +112,14 @@ export async function sendAll(env, version, {now = new Date(), batch = BATCH} = 
   const row = await env.STATS.prepare('SELECT data, status, created_at FROM release_mail WHERE version = ?').bind(version).first();
   if (!row || !['draft', 'sending'].includes(row.status)) return {refused: 'not a draft'};
   let data = JSON.parse(row.data);
+  // Why (review of hr-29; Gitar on web #683): checked before every batch, the claim and each resume, so a stopped (or unreadable) rule pauses the send with the row as it is
+  // ('draft' or 'sending'), and it goes on once turned back on; the refusals send() would log never mark the rest as done.
+  const ruled = await ruleRefusal(env, 'release');
+  if (ruled) return {refused: ruled === 'rule_off' ? 'stopped in Admin → E-mail → Mails' : 'the mail rules could not be read; try again'};
   if (row.status === 'draft') {
     data = await releaseData(env, {...data, version});
     if (!data) return {refused: 'not stable'};
     if (!data.sections.length) return {refused: 'no changes'};
-    // Why (review of hr-29): the claim below spends the draft for good, so a stopped (or unreadable) rule must refuse before it, or the release could never be sent once turned back on.
-    const ruled = await ruleRefusal(env, 'release');
-    if (ruled) return {refused: ruled === 'rule_off' ? 'stopped in Admin → E-mail → Mails' : 'the mail rules could not be read; try again'};
     const claim = await env.STATS.prepare("UPDATE release_mail SET status = 'sending', data = ? WHERE version = ? AND status = 'draft'").bind(JSON.stringify(data), version).run();
     if (!claim.meta?.changes) return {refused: 'not a draft'};
   }
