@@ -2,7 +2,7 @@
 // never twice, never to an unsubscribed or bounced address, never while MARKETING_MAIL is off or the rule is stopped (a new stable release is sent at once otherwise, owner 8 Dec 2026); every promotional template carries the unsubscribe link. Fake sender and fake D1/KV; no real address.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute} from '../../../admin/release-mail.js';
+import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute, resumeSending} from '../../../admin/release-mail.js';
 import {resetRuleCache, setRule} from '../../../shared/mail-registry.js';
 import {ingest as changelogIngest} from '../../../admin/changelog-store.js';
 import {SAMPLES} from '../../../admin/email-preview.js';
@@ -486,3 +486,25 @@ test('with MARKETING_MAIL off, or the release rule stopped, a new release stays 
   assert.match(told[0], /was not sent/);
   resetRuleCache();
 });
+
+test('a large audience is mailed in batches: the promotion sends the first, the 5-minute tick the rest, each person once (Gitar on web #683)', async () => {
+  const {e, sent} = setup();
+  for (const n of [1, 2, 3, 4, 5]) await e.WAITLIST.put(`signup:w${n}@example.com`, WEB);
+  await draft(e, '0.8.42', now, {send: false});
+  assert.deepEqual(await sendAll(e, '0.8.42', {now, batch: 2}), {sent: 2, skipped: 0, more: true});
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sending');
+  await resumeSending(e, now);   // the default batch finishes the rest
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sent');
+  assert.equal(new Set(sent.map(m => m.to)).size, 5);
+  assert.equal(sent.length, 5, 'nobody twice');
+  assert.deepEqual(await resumeSending(e, now), [], 'nothing left');
+});
+
+test('a send that throws still tells the owner why, and the draft is not lost (Gitar on web #683)', async () => {
+  const {e} = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
+  await e.WAITLIST.put('signup:w@example.com', WEB);
+  e.EMAIL = {send: async () => { throw new Error('provider down'); }};
+  const result = await draft(e, '0.8.42', now, {fetch: async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; }});
+  assert.equal(result.drafted, true);
+  assert.equal(told.length, 1);
+})

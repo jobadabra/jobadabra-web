@@ -4,7 +4,7 @@
 // (shared/mail.js mailAllowed does the check per address), and a version is claimed for sending once, so a second click or a second promotion mails nobody twice. Guard: test/unit/admin/release-mail.test.js.
 import {equal} from '../shared/guard.js';
 import {isOwner} from '../shared/auth.js';
-import {send} from '../shared/mail.js';
+import {addrOf, send} from '../shared/mail.js';
 import {ruleRefusal} from '../shared/mail-registry.js';
 import {alertOwner} from '../shared/notify-send.js';
 import {releaseMailCard, releaseMailSentCard} from '../shared/owner-cards.js';
@@ -84,7 +84,8 @@ export async function draft(env, version, now = new Date(), {fetch: doFetch, sen
   // Why (8 Dec 2026, owner: "Make the What's new email to be sent automatically, without approval/review manual action"): a new draft is sent at once to everyone
   // it reaches, through sendAll's own checks (stable, has changes, the Admin → E-mail → Mails rule on, claimed once). MARKETING_MAIL off keeps it a draft for a hand send.
   const sending = made.meta?.changes && auto && env.MARKETING_MAIL === 'on';
-  const result = sending ? await sendAll(env, version, {now}) : null;
+  // A throw (D1, the provider) still tells the owner, with the reason (Gitar on web #683); a half-sent row stays 'sending' and the tick finishes it.
+  const result = sending ? await sendAll(env, version, {now}).catch(error => ({refused: `sending failed: ${error.message}`})) : null;
   if (made.meta?.changes) {
     const message = result ? releaseMailSentCard({version, headline: data.headline, ...result}) : releaseMailCard({version, headline: data.headline});
     const told = await alertOwner(env, 'release-mail-draft', {text: message.text, html: true,
@@ -101,26 +102,46 @@ export async function ingest(request, env) {
   return json(await draft(env, String(body.version || '')));
 }
 
-// TODO(AI): send in batches from a queue once the audience passes the Worker's subrequest limit (28 Oct 2026).
-// Sends only a stable release to the audience, less the stopped. Eligibility and content are checked before the one-time claim (draft -> sending), so no second run can start; a run that dies halfway is finished by hand (status shows 'sending').
-export async function sendAll(env, version, {now = new Date()} = {}) {
-  const row = await env.STATS.prepare('SELECT data FROM release_mail WHERE version = ?').bind(version).first();
-  if (!row) return {refused: 'not a draft'};
-  const data = await releaseData(env, {...JSON.parse(row.data), version});
-  if (!data) return {refused: 'not stable'};
-  if (!data.sections.length) return {refused: 'no changes'};
-  // Why (review of hr-29): the claim below spends the draft for good, so a stopped (or unreadable) rule must refuse before it, or the release could never be sent once turned back on.
-  const ruled = await ruleRefusal(env, 'release');
-  if (ruled) return {refused: ruled === 'rule_off' ? 'stopped in Admin → E-mail → Mails' : 'the mail rules could not be read; try again'};
-  const claim = await env.STATS.prepare("UPDATE release_mail SET status = 'sending', data = ? WHERE version = ? AND status = 'draft'").bind(JSON.stringify(data), version).run();
-  if (!claim.meta?.changes) return {refused: 'not a draft'};
-  let sent = 0, skipped = 0;
+// Why (8 Dec 2026, Gitar on web #683): a stable release now sends on its own inside the promotion's request, so one call mails at most BATCH addresses and
+// leaves the row 'sending'; the Worker's 5-minute tick (resumeSending) mails the next BATCH until everyone is reached. An address already in mail_log for
+// 'release' since the draft was made is never mailed again, so a resumed or repeated run reaches each person once.
+export const BATCH = 40;
+// Sends only a stable release to the audience, less the stopped. Eligibility and content are checked before the one-time claim (draft -> sending), so no second run can start.
+/** Mails the next BATCH of a release: claims a draft first, or resumes a 'sending' one. -> {sent, skipped[, more]} | {refused}. */
+export async function sendAll(env, version, {now = new Date(), batch = BATCH} = {}) {
+  const row = await env.STATS.prepare('SELECT data, status, created_at FROM release_mail WHERE version = ?').bind(version).first();
+  if (!row || !['draft', 'sending'].includes(row.status)) return {refused: 'not a draft'};
+  let data = JSON.parse(row.data);
+  if (row.status === 'draft') {
+    data = await releaseData(env, {...data, version});
+    if (!data) return {refused: 'not stable'};
+    if (!data.sections.length) return {refused: 'no changes'};
+    // Why (review of hr-29): the claim below spends the draft for good, so a stopped (or unreadable) rule must refuse before it, or the release could never be sent once turned back on.
+    const ruled = await ruleRefusal(env, 'release');
+    if (ruled) return {refused: ruled === 'rule_off' ? 'stopped in Admin → E-mail → Mails' : 'the mail rules could not be read; try again'};
+    const claim = await env.STATS.prepare("UPDATE release_mail SET status = 'sending', data = ? WHERE version = ? AND status = 'draft'").bind(JSON.stringify(data), version).run();
+    if (!claim.meta?.changes) return {refused: 'not a draft'};
+  }
+  const done = new Set((await env.STATS.prepare("SELECT DISTINCT addr FROM mail_log WHERE template = 'release' AND at >= ?").bind(row.created_at).all()).results.map(r => r.addr));
+  let sent = 0, skipped = 0, more = false;
   for (const email of await audience(env)) {
+    if (done.has(await addrOf(email))) continue;
+    if (sent + skipped >= batch) { more = true; break; }
     const result = await send(env, 'release', email, {...data, name: ''}, {now});
     if (result.ok) sent++; else skipped++;
   }
-  await env.STATS.prepare("UPDATE release_mail SET status = 'sent', sent_at = ?, sent_count = ? WHERE version = ?").bind(now.toISOString(), sent, version).run();
+  if (more) return {sent, skipped, more};
+  const total = await env.STATS.prepare("SELECT COUNT(DISTINCT addr) AS n FROM mail_log WHERE template = 'release' AND status = 'sent' AND at >= ?").bind(row.created_at).first();
+  await env.STATS.prepare("UPDATE release_mail SET status = 'sent', sent_at = ?, sent_count = ? WHERE version = ?").bind(now.toISOString(), total?.n ?? sent, version).run();
   return {sent, skipped};
+}
+
+/** The 5-minute tick: the next BATCH of every release still 'sending'. Never throws. -> [{version, sent, skipped, more?}]. */
+export async function resumeSending(env, now = new Date()) {
+  const rows = (await env.STATS.prepare("SELECT version FROM release_mail WHERE status = 'sending'").all().catch(() => ({results: []}))).results || [];
+  const out = [];
+  for (const {version} of rows) out.push({version, ...(await sendAll(env, version, {now}).catch(error => ({refused: error.message})))});
+  return out;
 }
 
 // POST /admin/mail/release?version=X[&headline=...][&send=1] (Bearer, owner). Needs MARKETING_MAIL = "on" to send; without send=1 it shows the draft and the audience size.

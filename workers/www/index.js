@@ -70,7 +70,7 @@ import {switchPress} from '../../admin/email-switches.js';
 import {rulePress} from '../../admin/email-rules.js';
 import {withSwitches} from '../../shared/mail-switches.js';
 import * as mailLifecycle from '../../admin/mail-lifecycle.js';
-import * as releaseMail from '../../admin/release-mail.js';   // the What's new mail at a stable release (draft from the promotion, sent by the owner)
+import * as releaseMail from '../../admin/release-mail.js';   // the What's new mail at a stable release (made and sent at the promotion; the 5-minute tick finishes a large audience)
 import {ingest as benchmarkIngest, view as benchmarkView} from '../../admin/benchmark.js';
 import {ingest as benchmarkSearchIngest, view as benchmarkSearchView} from '../../admin/benchmark-search.js';
 import {publishPress as benchmarkPublish, results as benchmarkResults} from '../../admin/benchmark-publish.js';
@@ -389,6 +389,7 @@ export default {
       ctx.waitUntil(readyTick(env).then(done => { if (done.started || done.finished) console.log(`ready tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`ready tick: ${error.message}`)));   // Ready to send: due nights to the Queue, over-time nights finished (api/ready-tick.js; nothing while READY_TO_SEND is off)
       ctx.waitUntil(readySweep(env).catch(error => console.error(`ready sweep: ${error.message}`)));   // Ready to send: a batch older than a day loses its data (api/ready.js)
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));
+      ctx.waitUntil(releaseMail.resumeSending(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.length) console.log(`release mail: ${JSON.stringify(done)}`); }).catch(error => console.error(`release mail: ${error.message}`)));   // a What's new mail still 'sending': its next batch (admin/release-mail.js)
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)
       ctx.waitUntil(runTimers(event, env, {dispatch}).catch(error => console.error(`timers: ${error.message}`)));   // the bot Worker's starts that fall on this tick (shared/timers.js; nothing while TIMERS is off)
       ctx.waitUntil(synthetic.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.ran) console.log(`synthetic round: ${JSON.stringify(done)}`); }).catch(error => console.error(`synthetic round: ${error.message}`)));   // every 15 min (shared/synthetic.js; report only)
