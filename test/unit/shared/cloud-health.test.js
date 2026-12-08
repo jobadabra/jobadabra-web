@@ -1,8 +1,10 @@
 // Guard: release — the owner is told when a container nears its memory, CPU or disk size, when one of our Workers fails far above its normal week, and when Always on runs or Apply
 // fills fail in numbers; without it a runner killed for memory or a site throwing 5xx stays silent (owner, 13 Nov 2026: "memory/cpu/disk alert" · "HTTP Error rate or container error rate").
-// Each signal: nothing under its warning line, 🟠 past it, 🔴 at its critical line, once a day; a missing token skips the Cloudflare half only; a broken read never fails the tick.
+// Runner CPU needs harm in the same hour. Each signal: nothing under its warning line, 🟠 past it, 🔴 at its critical line, once a day; a missing token skips the Cloudflare half only; a broken read never fails the tick.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import {SIZE_FROM_CODE, cloudHealth, label} from '../../../shared/cloud-health.js';
 import {INSTANCE} from '../../../workers/ai-broker/lib/do-container.mjs';
 
@@ -29,6 +31,79 @@ const calls = (scriptName, ok, bad, status = 'success') => [{dimensions: {script
 const stats = (runs = {n: 0, bad: 0}, fills = {n: 0, bad: 0}) => ({prepare: sql => ({bind: () => ({first: async () => (/hosted_runs/.test(sql) ? runs : fills)})})});
 const env = extra => ({WAITLIST: kv(), BRAIN_BOT_TOKEN: 't', BRAIN_CHAT_ID: 'c', CF_ACCOUNT_ID: 'acct', CF_HEALTH_TOKEN: 'tok', STATS: stats(), ...extra});
 
+function runStats(t, runs = [], batches = [], jobs = []) {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  for (const file of ['0083_hosted.sql', '0089_ready.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const [id, status, started, expires, finished] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished);
+  for (const [id, state, expires, finished] of batches) db.prepare('INSERT INTO ready_batches (id, install, night, created_at, state, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'install', id, '2026-11-13T15:00:00.000Z', state, expires, finished);
+  for (const [batch, job, state, at] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at) VALUES (?, ?, ?, ?)').run(batch, job, state, at);
+  const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), first: async () => db.prepare(sql).get(...args), all: async () => ({results: db.prepare(sql).all(...args)})});
+  return {prepare: sql => statement(sql)};
+}
+const start = '2026-11-13T18:10:00.000Z', expiry = '2026-11-13T18:40:00.000Z';
+
+test('runner CPU at 120% stays silent when runs finish well inside their limit; memory at 96% still tells', async t => {
+  const e = env({STATS: runStats(t, [['healthy', 'ok', start, expiry, '2026-11-13T18:15:00.000Z']])});
+  let c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, []);
+  assert.equal(c.sent.length, 0);
+  c = cloud({containers: [box('aaaa-1', 3.84 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-memory:find-jobs-runner-engine']);
+  assert.equal(c.sent.length, 1);
+  assert.match(c.sent[0], /memory[^]*96%/);
+});
+
+test('high CPU names the run that hit its limit, died or failed, including a run started earlier', async t => {
+  for (const [hurt, reason] of [
+    [['hit-limit', 'ok', start, expiry, '2026-11-13T18:39:30.000Z'], 'time limit'],
+    [['died', 'running', '2026-11-13T17:50:00.000Z', '2026-11-13T18:20:00.000Z', null], 'died'],
+    [['failed', 'failed', start, expiry, '2026-11-13T18:12:00.000Z'], 'failed'],
+  ]) {
+    const e = env({STATS: runStats(t, [hurt,
+      ['still-running', 'running', '2026-11-13T18:50:00.000Z', '2026-11-13T19:20:00.000Z', null],
+      ['healthy', 'ok', start, expiry, '2026-11-13T18:38:59.000Z'],
+    ])});
+    const c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+    assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine']);
+    assert.equal(c.sent.length, 1);
+    for (const word of ['120%', hurt[0], reason]) assert.ok(c.sent[0].includes(word), c.sent[0]);
+    assert.doesNotMatch(c.sent[0], /still-running|healthy/);
+  }
+});
+
+test('runner CPU requires both a high metric and harm within the measured hour', async t => {
+  for (const runs of [[], [['old', 'failed', '2026-11-13T17:00:00.000Z', '2026-11-13T17:30:00.000Z', '2026-11-13T17:10:00.000Z']], [['future', 'failed', start, expiry, '2026-11-13T19:10:00.000Z']]]) {
+    const c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+    assert.deepEqual((await cloudHealth(env({STATS: runStats(t, runs)}), {now: DAY, fetcher: c.fetcher})).told, []);
+    assert.equal(c.sent.length, 0);
+  }
+  const c = cloud({containers: [box('aaaa-1', 2 * GIB, 0.79)]});
+  assert.deepEqual((await cloudHealth(env({STATS: runStats(t, [['failed', 'failed', start, expiry, expiry]])}), {now: DAY, fetcher: c.fetcher})).told, []);
+});
+
+test('an unreadable hurt-run query is reported and leaves memory and disk alerts working', async () => {
+  const e = env({STATS: {prepare(sql) { if (!sql.includes('COUNT(*)')) throw new Error('run read down'); return stats().prepare(sql); }}});
+  const c = cloud({containers: [box('aaaa-1', 3.84 * GIB, 1.2, 0.96)]});
+  const result = await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
+  assert.deepEqual(result.told, ['health-memory:find-jobs-runner-engine', 'health-disk:find-jobs-runner-engine']);
+  assert.match(result.skipped.join(), /CPU[^]*run read down/);
+});
+
+test('Apply CPU needs a hurt batch of its own; the AI broker keeps CPU-only alerts', async t => {
+  APPS.push({id: 'apply', name: 'apply-runner-browser', configuration: {memory_mib: 4096}});
+  t.after(() => APPS.pop());
+  const containers = [box('apply', 2 * GIB, 1.2), box(APPS[1].id, 2 * GIB, 1.2)];
+  let c = cloud({containers});
+  assert.deepEqual((await cloudHealth(env({STATS: runStats(t, [['search-failed', 'failed', start, expiry, '2026-11-13T18:12:00.000Z']], [['local-finished', 'finished', null, expiry], ['on-time', 'finished', expiry, '2026-11-13T18:15:00.000Z']], [['on-time', 'job', 'failed', '2026-11-13T18:14:00.000Z']])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:ai-broker-next']);
+  c = cloud({containers: [containers[0]]});
+  const e = env({STATS: runStats(t, [], [['night-limit', 'finished', expiry, expiry], ['night-dead', 'running', expiry, null], ['night-failed', 'running', '2026-11-13T20:00:00.000Z', null]], [['night-failed', 'job', 'failed', '2026-11-13T18:30:00.000Z']])});
+  assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:apply-runner-browser']);
+  assert.equal(c.sent.length, 1);
+  assert.doesNotMatch(c.sent[0], /night-failed/);
+  for (const id of ['night-limit', 'night-dead']) assert.ok(c.sent[0].includes(id), c.sent[0]);
+});
+
 test('the AI broker\'s size in the check is the size its code starts it with', () => {
   assert.equal(SIZE_FROM_CODE['ai-broker-next'], INSTANCE.memoryMib);
   assert.deepEqual(['find-jobs-runner-engine', 'find-jobs-runner-x', 'apply-runner-browser', 'apply-runner-x', 'ai-broker-next'].map(label),
@@ -40,15 +115,15 @@ test('memory, CPU, disk: nothing under 80%, 🟠 past it, 🔴 at the critical l
   let c = cloud({containers: [box('aaaa-1', 3 * GIB), box('5375b146-b9b3-4714-b745-514835ad10fc', 4.47e9)]});   // 75% and the broker's measured 13 Nov peak (69% of 6 GiB)
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, []);
   assert.equal(c.sent.length, 0);
-  c = cloud({containers: [box('aaaa-1', 3.4 * GIB, 0.85, 0.5)]});
-  assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-memory:find-jobs-runner-engine', 'health-cpu:find-jobs-runner-engine']);
-  assert.match(c.sent[0], /^🟠[^]*Find jobs runner \(find-jobs-runner-engine\): memory passed its warning line: 85% of 95%/);
+  c = cloud({containers: [box(APPS[1].id, 5.1 * GIB, 0.85, 0.5)]});
+  assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-memory:ai-broker-next', 'health-cpu:ai-broker-next']);
+  assert.match(c.sent[0], /^🟠[^]*AI broker \(ai-broker-next\): memory passed its warning line: 85% of 95%/);
   assert.match(c.sent[0], /Open Cloudflare Observability/); assert.doesNotMatch(c.sent[0], /AI costs|reopen/);
-  c = cloud({containers: [box('aaaa-1', 3.9 * GIB, 1.0, 0.96)]});
+  c = cloud({containers: [box(APPS[1].id, 5.85 * GIB, 1.0, 0.96)]});
   await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
   assert.deepEqual(c.sent.map(text => text.slice(0, 2)), ['🔴', '🔴', '🔴'], 'memory 95%, CPU 100%, disk 96%');
   assert.match(c.sent[2], /disk is at its critical line/);
-  c = cloud({containers: [box('aaaa-1', 3.9 * GIB, 1.0, 0.96)]});
+  c = cloud({containers: [box(APPS[1].id, 5.85 * GIB, 1.0, 0.96)]});
   await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
   assert.equal(c.sent.length, 0, 'once a day');
   await cloudHealth(e, {now: NEXT_DAY, fetcher: c.fetcher});
@@ -67,12 +142,12 @@ test('every health cap says its consequence once at both levels, including the r
   ];
   for (const reached of [false, true]) {
     if (reached) e.STATS = stats({n: 4, bad: 2}, {n: 4, bad: 4});
-    const c = cloud({containers: [box('aaaa-1', (reached ? 3.9 : 3.4) * GIB, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
+    const c = cloud({containers: [box(APPS[1].id, (reached ? 5.85 : 5.1) * GIB, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
       hour: calls('www', reached ? 850 : 980, reached ? 150 : 20), week: calls('www', 64000, 26)});
     const result = await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
     assert.deepEqual(result.skipped, []);
-    assert.deepEqual(result.told, ['health-memory:find-jobs-runner-engine', 'health-cpu:find-jobs-runner-engine',
-      'health-disk:find-jobs-runner-engine', 'health-errors:www', 'health-runs:always-on', 'health-runs:apply']);
+    assert.deepEqual(result.told, ['health-memory:ai-broker-next', 'health-cpu:ai-broker-next',
+      'health-disk:ai-broker-next', 'health-errors:www', 'health-runs:always-on', 'health-runs:apply']);
     assert.equal(c.sent.length, consequences.length);
     for (const [i, [line, sees]] of consequences.entries()) {
       assert.ok(c.sent[i].includes(`⚠️ ${reached ? 'Now' : `At ${line}`} ${sees}.`), c.sent[i]);

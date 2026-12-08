@@ -87,7 +87,7 @@ export const ALERTS = [
   a('runner-capacity', '🖥 Cloud runners: Find jobs or Apply near (🟠) or at (🔴) its container ceiling', 'site', 'every', 'engineering', {wired: true}),   // shared/cap-alerts.js runnerCheck, the 5-minute tick
   a('central-scout-failed', '🔭 Central scout run failed (the employer list was not updated)', 'site', 'every', 'engineering', {wired: true}),   // Why (12 Nov 2026, owner: "Still getting on old telegram bots"): jobadabra-lab central-scout.yml sent it with a curl to the CI-alerts bot; the lab sender is desktop/e2e/tell-owner.mjs
   // Why (13 Nov 2026, owner: "memory/cpu/disk alert" · "HTTP Error rate or container error rate or log error rate"; "All ours (Recommended)"): shared/cloud-health.js in the 5-minute tick, 🟠 warning and 🔴 critical, each once a day.
-  a('cloud-resources', '🧠 Cloud containers: memory, CPU or disk near (🟠) or at (🔴) the app\'s size', 'site', 'every', 'engineering', {wired: true}),
+  a('cloud-resources', '🧠 Cloud containers: memory, disk or CPU high (🟠/🔴); runner CPU also needs a hurt run in the same hour', 'site', 'every', 'engineering', {wired: true}),
   a('cloud-errors', '🧯 Our Workers: failed replies (crashes, 5xx) far above their normal week', 'site', 'every', 'engineering', {wired: true}),
   a('cloud-runs', '☁️ Always on runs or Apply fills: many failed in the last day', 'site', 'every', 'engineering', {wired: true}),
   a('product-brain-failed', '🧠 Product brain run failed', 'site', 'every', 'engineering', {wired: true}),   // Why (12 Nov 2026, same): jobadabra-lab product-brain.yml sent it with the Brain bot (product_brain.telegram), outside every switch; the Brain's own briefs and buttons stay a conversation, not an alert

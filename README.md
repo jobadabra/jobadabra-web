@@ -53,7 +53,7 @@ flowchart LR
   end
 ```
 
-- **Alerts** (the 5-minute tick, `shared/cap-alerts.js`, `shared/cloud-health.js`): each runner 🟠 at 80 live / 🔴 when full and a start was refused; each container's memory and disk 🟠 80% / 🔴 95%, CPU p95 80% / 100%; each Worker's errors; failed Always on runs and Apply fills.
+- **Alerts** (the 5-minute tick, `shared/cap-alerts.js`, `shared/cloud-health.js`): each runner 🟠 at 80 live / 🔴 when full and a start was refused; each container's memory and disk 🟠 80% / 🔴 95%, CPU p95 80% / 100% (Find jobs and Apply need a time limit/death in that hour, or a failed Find jobs run; the card names the run); each Worker's errors; failed Always on runs and Apply fills.
 - **Staging gate** (repo variable `STAGING_GATE`, off): on, each production deploy goes to its staging copy first (site: every route asked; runners: the new container comes up) and a red staging stops production.
 - **Deploys**: `site.yml` (www, on push; makes the queues and waits for `apply-runner`), `release-ready-runner.yml` (on push), `release-hosted-runner.yml` (public-watch or by hand), `release-ai-broker.yml` (the AI broker, on push).
 
