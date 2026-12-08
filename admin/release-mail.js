@@ -1,5 +1,5 @@
 // The "What's new" mail at a stable release (spec docs/superpowers/specs/2026-10-28-release-mail-design.md). The stable promotion calls POST /release-mail/draft {version}
-// (Bearer SELFHEAL_PUBLISH_KEY): the site builds a draft from changelog entries since the previous stable through that version and keeps it in release_mail, once per version. The owner reviews it
+// (Bearer SELFHEAL_PUBLISH_KEY): the site builds a draft from changelog entries since the previous stable through that version and keeps it in release_mail, once per version, and sends it at once when MARKETING_MAIL is on (owner, 8 Dec 2026: no review step). A draft left unsent (MARKETING_MAIL off, the rule stopped) can still be sent by hand
 // (POST /admin/mail/release?version=X, Bearer: counts and shows the draft; &headline=... edits it; &send=1 sends it). It goes to every address with a yes (a tick or the waitlist: shared/mail.js saidYes) that has not turned product news off
 // (shared/mail.js mailAllowed does the check per address), and a version is claimed for sending once, so a second click or a second promotion mails nobody twice. Guard: test/unit/admin/release-mail.test.js.
 import {equal} from '../shared/guard.js';
@@ -7,7 +7,7 @@ import {isOwner} from '../shared/auth.js';
 import {send} from '../shared/mail.js';
 import {ruleRefusal} from '../shared/mail-registry.js';
 import {alertOwner} from '../shared/notify-send.js';
-import {releaseMailCard} from '../shared/owner-cards.js';
+import {releaseMailCard, releaseMailSentCard} from '../shared/owner-cards.js';
 import {SITE} from '../shared/mail-frame.js';
 import {newestFirst} from './changelog.js';
 import {audienceRows} from './email-audience.js';
@@ -71,7 +71,7 @@ export async function releaseData(env, data, {status = 'draft'} = {}) {
 export const audience = async env => (await audienceRows(env)).filter(row => row.releases).map(row => row.email);
 
 // Called by the promotion: only a stable version may draft its complete stable-to-stable window once. -> {drafted} | {exists} | {empty: nothing a user would notice}
-export async function draft(env, version, now = new Date(), {fetch: doFetch} = {}) {
+export async function draft(env, version, now = new Date(), {fetch: doFetch, send: auto = true} = {}) {
   if (!VERSION.test(version || '')) return {error: 'bad version'};
   const data = await releaseData(env, {version});
   if (!data) return {refused: 'not stable'};
@@ -81,12 +81,17 @@ export async function draft(env, version, now = new Date(), {fetch: doFetch} = {
   // Why (28 Oct 2026, owner: "I should get a telegram notification when a new release whats new email draft is prepared. With a link for me to open and check the email content and then ship it"): once, when the row is new.
   // Why (28 Oct 2026, mac-27; 5 Nov 2026, nt 2/4): the switchboard sends it (Marketing & Sales channel); until that bot is connected, or if it cannot deliver, the owner-only Brain bot the Worker already has (api/brain.js) as before.
   const token = env.BUILDLOG_TELEGRAM_TOKEN || env.BRAIN_BOT_TOKEN, chat = env.BUILDLOG_TELEGRAM_CHAT || env.BRAIN_CHAT_ID;
+  // Why (8 Dec 2026, owner: "Make the What's new email to be sent automatically, without approval/review manual action"): a new draft is sent at once to everyone
+  // it reaches, through sendAll's own checks (stable, has changes, the Admin → E-mail → Mails rule on, claimed once). MARKETING_MAIL off keeps it a draft for a hand send.
+  const sending = made.meta?.changes && auto && env.MARKETING_MAIL === 'on';
+  const result = sending ? await sendAll(env, version, {now}) : null;
   if (made.meta?.changes) {
-    const told = await alertOwner(env, 'release-mail-draft', {text: releaseMailCard({version, headline: data.headline}).text, html: true,
+    const message = result ? releaseMailSentCard({version, headline: data.headline, ...result}) : releaseMailCard({version, headline: data.headline});
+    const told = await alertOwner(env, 'release-mail-draft', {text: message.text, html: true,
       legacy: token && chat ? {token, chat} : null, ...(doFetch && {fetcher: doFetch})}).catch(error => ({sent: false, why: error.message}));
     if (!told.sent && told.via !== 'switchboard') console.error(`release mail ${version}: owner not told (${told.why})`);
   }
-  return {drafted: true};
+  return result ? {drafted: true, ...result} : {drafted: true};
 }
 
 export async function ingest(request, env) {

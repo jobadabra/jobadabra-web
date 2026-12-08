@@ -1,6 +1,6 @@
 # Release mail: "What's new" to our users at each stable release
 
-> **Verdict:** at each stable promotion the site builds a held draft from that version's What's new entry; the owner reviews it on /admin/email and clicks "Send to everyone". Sender: **Igor from Jobadabra**.
+> **Verdict:** at each stable promotion the site builds the mail from that version's What's new entry and sends it at once (owner, 8 Dec 2026: "Make the What's new email to be sent automatically, without approval/review manual action"); the owner gets a Telegram card with the count. With MARKETING_MAIL off or the rule stopped it stays a draft, sent by hand from /admin/email. Sender: **Igor from Jobadabra**.
 
 ## Decisions (owner, 28 Oct 2026)
 | Question | Answer |
