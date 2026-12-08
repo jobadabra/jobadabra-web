@@ -25,7 +25,7 @@ test('a change a beta and the stable both name shows once, with the newest text 
 
 test('the owner ticks up to three top changes on the review page; the mail and its test show them first; none ticked is the automatic pick', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   const headers = {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'};
   const page = async () => (await releaseView(new Request('https://www.jobadabra.top/admin/growth/email?release=0.8.42', {headers}), e)).text();
   const ticked = html => [...html.matchAll(/name="top" value="([^"]+)" checked/g)].map(found => found[1]);

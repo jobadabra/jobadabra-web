@@ -1,8 +1,8 @@
 // The release mail (admin/release-mail.js, shared/mail-release.js): a version is drafted once from its What's new entry, goes to every address not stopped (accounts and the waitlist),
-// never twice, never to an unsubscribed or bounced address, never before the owner sends it and MARKETING_MAIL is on; every promotional template carries the unsubscribe link. Fake sender and fake D1/KV; no real address.
+// never twice, never to an unsubscribed or bounced address, never while MARKETING_MAIL is off or the rule is stopped (a new stable release is sent at once otherwise, owner 8 Dec 2026); every promotional template carries the unsubscribe link. Fake sender and fake D1/KV; no real address.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute} from '../../../admin/release-mail.js';
+import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute, resumeSending} from '../../../admin/release-mail.js';
 import {resetRuleCache, setRule} from '../../../shared/mail-registry.js';
 import {ingest as changelogIngest} from '../../../admin/changelog-store.js';
 import {SAMPLES} from '../../../admin/email-preview.js';
@@ -26,9 +26,9 @@ test('the draft comes from the changelog entry: keeps new, improved and fixed ch
 
 test('a version is drafted once; a second promotion call changes nothing; an unknown version drafts nothing', async () => {
   const {e} = setup();
-  assert.deepEqual(await draft(e, '0.8.42', now), {drafted: true});
-  assert.deepEqual(await draft(e, '0.8.42', now), {exists: true});
-  assert.deepEqual(await draft(e, '9.9.9', now), {refused: 'not stable'});
+  assert.deepEqual(await draft(e, '0.8.42', now, {send: false}), {drafted: true});
+  assert.deepEqual(await draft(e, '0.8.42', now, {send: false}), {exists: true});
+  assert.deepEqual(await draft(e, '9.9.9', now, {send: false}), {refused: 'not stable'});
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) n FROM release_mail').get().n, 1);
 });
 
@@ -36,7 +36,7 @@ test('the trigger from a fake promotion: wrong key is a 404, right key drafts', 
   const {e} = setup();
   const call = key => ingest(new Request('https://x/release-mail/draft', {method: 'POST', headers: {Authorization: `Bearer ${key}`}, body: JSON.stringify({version: '0.8.42'})}), e);
   assert.equal((await call('wrong')).status, 404);
-  assert.deepEqual(await (await call('k')).json(), {drafted: true});
+  assert.deepEqual(await (await call('k')).json(), {drafted: true, sent: 0, skipped: 0});   // sent at once (owner, 8 Dec 2026); nobody to reach here
 });
 
 test('the audience is every confirmed account and website waitlist address, once; an unconfirmed account is out; sending reaches the rest and never mails a version twice', async () => {
@@ -54,7 +54,7 @@ test('the audience is every confirmed account and website waitlist address, once
   e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'releases', 'unsubscribe', 'x')").run(await addrOf('stop@example.com'));
   e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'all', 'bounce', 'x')").run(await addrOf('bounced@example.com'));
   assert.equal((await audience(e)).length, 2, 'the stopped are out of the audience itself');
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   assert.deepEqual(await sendAll(e, '0.8.42', {now}), {sent: 2, skipped: 0});
   assert.deepEqual(sent.map(m => m.to).sort(), ['trial@example.com', 'wait@example.com']);
   assert.ok(sent.every(m => m.from.startsWith('Igor from Jobadabra <')));
@@ -65,7 +65,7 @@ test('the audience is every confirmed account and website waitlist address, once
 test('with MARKETING_MAIL off nothing is sent', async () => {
   const {e, sent} = setup({MARKETING_MAIL: 'off'});
   await e.WAITLIST.put('signup:wait@example.com', WEB);
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   await sendAll(e, '0.8.42', {now});
   assert.equal(sent.length, 0);
 });
@@ -101,8 +101,8 @@ test('the stable promotion starts the draft: CI marking a stored beta version st
 test('a new draft sends the owner one Telegram message with the link to check and send it; a second call sends none', async () => {
   const {e} = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
   const fetch = async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; };
-  await draft(e, '0.8.42', now, {fetch});
-  await draft(e, '0.8.42', now, {fetch});
+  await draft(e, '0.8.42', now, {fetch, send: false});
+  await draft(e, '0.8.42', now, {fetch, send: false});
   assert.equal(told.length, 1);
   assert.match(told[0], /0\.8\.42/);
   assert.ok(told[0].includes('https://www.jobadabra.top/admin/growth/email?release=0.8.42'));
@@ -117,7 +117,7 @@ test('the review page shows the mail and "Send to N people" (N = who would get i
   await answered(e, 'a@example.com', 'stop@example.com');
   await e.WAITLIST.put('signup:w@example.com', WEB);
   e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'releases', 'unsubscribe', 'x')").run(await addrOf('stop@example.com'));
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   assert.equal(await reach(e), 2);
   const owner = {Authorization: 'Bearer owner-key'};
   const get = await releaseView(new Request('https://www.jobadabra.top/admin/growth/email?release=0.8.42', {headers: owner}), e);
@@ -160,7 +160,7 @@ test('the news list shows every address with its source and what each type does 
 
 test('"Send to my email" mails the real release to the typed address; invalid input and non-owners get nothing', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   const post = (fields, headers = {Authorization: 'Bearer owner-key'}) => testSend(new Request('https://www.jobadabra.top/admin/growth/email', {method: 'POST', headers: {...headers, Origin: 'https://www.jobadabra.top'}, body: new URLSearchParams(fields)}), e);
   assert.equal((await post({template: 'release', mine: '1', to: 'me@example.com'})).status, 303);
   assert.equal(sent.length, 1);
@@ -192,7 +192,7 @@ test('the draft ping uses the Brain bot the site Worker already has when no buil
 
 test('release test sends the selected edited draft to one address, labels it as a test and leaves the broadcast pending', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   await e.WAITLIST.put('signup:audience@example.com', WEB);
   const post = fields => emailView(new Request('https://www.jobadabra.top/admin/growth/email?release=0.8.42', {
     method: 'POST', headers: {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'}, body: new URLSearchParams(fields),
@@ -242,7 +242,7 @@ test('a saved old draft picks up the complete changelog in preview, test and bro
 
 test('an interrupted broadcast is shown as sending rather than completed', async () => {
   const {e} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   e.STATS.db.exec("UPDATE release_mail SET status = 'sending'");
   const response = await emailView(new Request('https://www.jobadabra.top/admin/growth/email?release=0.8.42', {headers: {Authorization: 'Bearer owner-key'}}), e);
   const html = await response.text();
@@ -253,7 +253,7 @@ test('an interrupted broadcast is shown as sending rather than completed', async
 
 test('the owner API introduction edit appears in the versioned email', async () => {
   const {e} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   const response = await releaseRoute(new Request('https://www.jobadabra.top/admin/mail/release?version=0.8.42&headline=An%20owner%20introduction', {method: 'POST', headers: {Authorization: 'Bearer owner-key'}}), e);
   assert.equal(response.status, 200);
   const data = JSON.parse(e.STATS.db.prepare('SELECT data FROM release_mail').get().data);
@@ -271,7 +271,7 @@ test('release emails always offer a download link even without an update URL', (
 test('direct draft, test and broadcast calls refuse a beta, even if a draft row already exists', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
   e.STATS.db.exec("UPDATE changelog_entries SET channel = 'beta' WHERE version = '0.8.42'");
-  assert.deepEqual(await draft(e, '0.8.42', now), {refused: 'not stable'});
+  assert.deepEqual(await draft(e, '0.8.42', now, {send: false}), {refused: 'not stable'});
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) n FROM release_mail').get().n, 0);
   e.STATS.db.prepare('INSERT INTO release_mail (version, data, created_at) VALUES (?, ?, ?)').run('0.8.42', JSON.stringify(dataFrom({version: '0.8.42', date: '2026-10-27', groups})), 'x');
   await e.WAITLIST.put('signup:audience@example.com', WEB);
@@ -294,7 +294,7 @@ test('stable mail includes all intervening beta changes, excludes both boundarie
   add('0.9.9', 'stable', 'Beta two');
   e.STATS.db.prepare("UPDATE changelog_entries SET body=? WHERE version='0.9.9'").run(JSON.stringify([{kind: 'fixes', items: [{lead: 'Beta two', text: 'Beta two works.'}, {lead: 'Target stable change', text: 'The stable build adds this change.'}]}]));
   add('0.9.10', 'beta', 'Future beta');
-  await draft(e, '0.9.9', now);
+  await draft(e, '0.9.9', now, {send: false});
   const data = JSON.parse(e.STATS.db.prepare("SELECT data FROM release_mail WHERE version='0.9.9'").get().data);
   assert.equal(data.previousStable, '0.9.6');
   assert.deepEqual(data.sections.map(s => s.title), ['Beta one', 'Beta two', 'Target stable change']);
@@ -335,7 +335,7 @@ test('a stable with no final-build notes still includes beta changes; a hidden p
 test('sent release previews and test copies retain the sent snapshot after changelog edits', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
   await e.WAITLIST.put('signup:audience@example.com', WEB);
-  await draft(e, '0.8.42', now); await sendAll(e, '0.8.42', {now});
+  await draft(e, '0.8.42', now, {send: false}); await sendAll(e, '0.8.42', {now});
   e.STATS.db.prepare('UPDATE changelog_entries SET body=?').run(JSON.stringify([{kind: 'fixes', items: [{lead: 'Replacement notes', text: 'Later edited words.'}]}]));
   const url = 'https://www.jobadabra.top/admin/growth/email?release=0.8.42', headers = {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'};
   const html = await (await emailView(new Request(url, {headers}), e)).text();
@@ -363,7 +363,7 @@ test('the release template opens the newest real stable draft, while gallery and
   for (const [version, channel, lead] of [['0.9.6', 'stable', 'Previous stable'], ['0.9.8', 'stable', 'Older stable'], ['0.9.9', 'beta', 'Beta change'], ['0.9.10', 'stable', 'Latest stable change'], ['0.9.11', 'beta', 'Future beta']]) {
     e.STATS.db.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').run(version, '2026-11-05', channel, 0, JSON.stringify([{kind: 'fixes', items: [{lead, text: `${lead} works.`}]}]), 'x');
   }
-  await draft(e, '0.9.8', now); await draft(e, '0.9.10', now);
+  await draft(e, '0.9.8', now, {send: false}); await draft(e, '0.9.10', now, {send: false});
   e.STATS.db.exec('CREATE TABLE IF NOT EXISTS test_mail (received_at TEXT, to_addr TEXT, subject TEXT)');
   const headers = {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'};
   const response = await emailView(new Request('https://www.jobadabra.top/admin/growth/email?template=release', {headers}), e);
@@ -398,7 +398,7 @@ test('a missing real stable draft never falls back to the sample release or send
 
 test('a release test from an already open template page returns visible feedback on the pinned real draft', async () => {
   const {e} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   const headers = {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'};
   const response = await testSend(new Request('https://www.jobadabra.top/admin/growth/email', {method: 'POST', headers, body: new URLSearchParams({template: 'release', detail: '1', mine: '1', to: 'reviewer@example.com'})}), e);
   const destination = new URL(response.headers.get('Location'), 'https://www.jobadabra.top');
@@ -409,7 +409,7 @@ test('a release test from an already open template page returns visible feedback
 
 test('latest stable without a draft shows its real changelog as pending instead of an older draft or 404', async () => {
   const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   e.STATS.db.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').run('0.8.43', '2026-11-05', 'stable', 0, JSON.stringify([{kind: 'fixes', items: [{lead: 'Newest real change', text: 'The newest stable works.'}]}]), 'x');
   const response = await emailView(new Request('https://www.jobadabra.top/admin/growth/email?template=release', {headers: {Authorization: 'Bearer owner-key'}}), e);
   assert.equal(response.status, 200);
@@ -432,7 +432,7 @@ test('a stopped "What\'s new" refuses before it spends the draft, and goes once 
   const {e, sent} = setup();
   e.STATS.db.exec(sql('0138_mail_rule.sql'));
   await e.WAITLIST.put('signup:wait@example.com', WEB);   // a website signup: in the audience from the start
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   await setRule(e, 'release', false, now);
   assert.deepEqual(await sendAll(e, '0.8.42', {now}), {refused: 'stopped in Admin → E-mail → Mails'});
   assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'draft');
@@ -445,7 +445,7 @@ test('a stopped "What\'s new" refuses before it spends the draft, and goes once 
 
 test('the owner\'s release test reaches an address that stopped What\'s new; a bounced one still gets nothing (owner, 12 Nov 2026: "Test of release 0.9.23 not sent (unsubscribed)")', async () => {
   const {e, sent} = setup();
-  await draft(e, '0.8.42', now);
+  await draft(e, '0.8.42', now, {send: false});
   const data = {...(await releaseData(e, {...JSON.parse(e.STATS.db.prepare('SELECT data FROM release_mail').get().data), version: '0.8.42'})), name: '', test: true};
   e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'releases', 'unsubscribe', 'x')").run(await addrOf('me@example.com'));
   e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'all', 'bounce', 'x')").run(await addrOf('bounced@example.com'));
@@ -453,4 +453,79 @@ test('the owner\'s release test reaches an address that stopped What\'s new; a b
   assert.equal((await send(e, 'release', 'me@example.com', data, {test: true})).reason, 'unsubscribed', 'a test that is not the owner\'s still obeys the stop');
   assert.equal((await send(e, 'release', 'bounced@example.com', data, {test: true, ownerTest: true})).reason, 'suppressed');
   assert.equal(sent.length, 1);
+});
+
+test('a stable release mails everyone it reaches at once, with no hand send (owner, 8 Dec 2026: "Make the What\'s new email to be sent automatically, without approval/review manual action")', async () => {
+  const {e, sent} = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
+  const fetch = async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; };
+  await createAccount(e, 'a@example.com', now, {plan: 'trial'});
+  confirm(e, 'a@example.com');
+  await answered(e, 'a@example.com');
+  await e.WAITLIST.put('signup:w@example.com', WEB);
+  assert.deepEqual(await draft(e, '0.8.42', now, {fetch}), {drafted: true, sent: 2, skipped: 0});
+  assert.deepEqual(sent.map(m => m.to).sort(), ['a@example.com', 'w@example.com']);
+  assert.equal(e.STATS.db.prepare("SELECT status FROM release_mail WHERE version = '0.8.42'").get().status, 'sent');
+  assert.deepEqual(await draft(e, '0.8.42', now, {fetch}), {exists: true}, 'a second promotion mails nobody');
+  assert.equal(sent.length, 2);
+  assert.equal(told.length, 1);
+  assert.match(told[0], /sent to 2 people/);
+});
+
+test('with MARKETING_MAIL off, or the release rule stopped, a new release stays a draft and the owner is told so', async () => {
+  const off = setup({MARKETING_MAIL: 'off'});
+  assert.deepEqual(await draft(off.e, '0.8.42', now), {drafted: true});
+  assert.equal(off.sent.length, 0);
+  resetRuleCache();
+  const stopped = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
+  stopped.e.STATS.db.exec(sql('0138_mail_rule.sql'));
+  await setRule(stopped.e, 'release', false, now);
+  const result = await draft(stopped.e, '0.8.42', now, {fetch: async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; }});
+  assert.equal(result.drafted, true);
+  assert.match(result.refused, /stopped/);
+  assert.equal(stopped.e.STATS.db.prepare("SELECT status FROM release_mail WHERE version = '0.8.42'").get().status, 'draft', 'kept for a hand send');
+  assert.match(told[0], /was not sent/);
+  resetRuleCache();
+});
+
+test('a large audience is mailed in batches: the promotion sends the first, the 5-minute tick the rest, each person once (Gitar on web #683)', async () => {
+  const {e, sent} = setup();
+  for (const n of [1, 2, 3, 4, 5]) await e.WAITLIST.put(`signup:w${n}@example.com`, WEB);
+  await draft(e, '0.8.42', now, {send: false});
+  assert.deepEqual(await sendAll(e, '0.8.42', {now, batch: 2}), {sent: 2, skipped: 0, more: true});
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sending');
+  await resumeSending(e, now);   // the default batch finishes the rest
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sent');
+  assert.equal(new Set(sent.map(m => m.to)).size, 5);
+  assert.equal(sent.length, 5, 'nobody twice');
+  assert.deepEqual(await resumeSending(e, now), [], 'nothing left');
+});
+
+test('a sendAll that throws still tells the owner why, and the row is kept (Gitar on web #683)', async () => {
+  const {e} = setup({BUILDLOG_TELEGRAM_TOKEN: 't', BUILDLOG_TELEGRAM_CHAT: 'c'}), told = [];
+  await e.WAITLIST.put('signup:w@example.com', WEB);
+  const realPrepare = e.STATS.prepare.bind(e.STATS);
+  e.STATS.prepare = sql => { if (/SELECT DISTINCT addr FROM mail_log/.test(sql)) throw new Error('d1 down'); return realPrepare(sql); };
+  const result = await draft(e, '0.8.42', now, {fetch: async (url, init) => { told.push(JSON.parse(init.body).text); return {ok: true}; }});
+  assert.equal(result.drafted, true);
+  assert.match(result.refused, /sending failed: d1 down/);
+  assert.equal(told.length, 1);
+  assert.match(told[0], /was not sent/);
+  assert.match(told[0], /d1 down/);
+});
+
+test('stopping the rule mid-send pauses it: the row stays sending and goes on when turned back on (Gitar on web #683)', async () => {
+  resetRuleCache();
+  const {e, sent} = setup();
+  e.STATS.db.exec(sql('0138_mail_rule.sql'));
+  for (const n of [1, 2, 3]) await e.WAITLIST.put(`signup:w${n}@example.com`, WEB);
+  await draft(e, '0.8.42', now, {send: false});
+  assert.deepEqual(await sendAll(e, '0.8.42', {now, batch: 1}), {sent: 1, skipped: 0, more: true});
+  await setRule(e, 'release', false, now);
+  assert.match((await resumeSending(e, now))[0].refused, /stopped/);
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sending');
+  await setRule(e, 'release', true, now);
+  await resumeSending(e, now);
+  assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sent');
+  assert.equal(new Set(sent.map(m => m.to)).size, 3);
+  resetRuleCache();
 });

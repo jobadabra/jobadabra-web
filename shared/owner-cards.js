@@ -130,6 +130,10 @@ export const waitlistCard = facts => card({level: 'green', headline: `Pro early 
 /** The "What's new" mail draft: {version, headline}. */
 export const releaseMailCard = facts => card({level: 'green', headline: `What's new mail for ${facts.version} is ready`, body: facts.headline, verdict: {text: 'Open it, check the content, then ship it.'}, link: {text: 'Open the draft', url: site(`/admin/growth/email?release=${facts.version}`)}});
 
+/** The "What's new" mail sent on its own at a stable release: {version, headline, sent, skipped, refused}. */
+export const releaseMailSentCard = facts => card({level: facts.refused ? 'amber' : 'green', headline: facts.refused ? `What's new mail for ${facts.version} was not sent` : `What's new mail for ${facts.version} ${facts.more ? 'is sending: ' : ''}sent to ${facts.sent} ${facts.sent === 1 ? 'person' : 'people'}${facts.more ? ' so far, the rest in the next minutes' : ''}`,
+  body: facts.refused ? `Why: ${facts.refused}. It is kept as a draft you can send by hand.` : facts.headline, link: {text: 'Open the mail', url: site(`/admin/growth/email?release=${facts.version}`)}});
+
 /** The daily Build Log: {day, count, groups: [{emoji, title, lead, more}], open}. One message, top 3 goals + N more. */
 export const digestCard = facts => card({level: facts.count ? 'green' : 'grey', headline: facts.count ? `Build log ${facts.day}: about ${plural(facts.count, 'PR')} merged` : `Build log ${facts.day}: nothing merged`,
   why: facts.groups.map(group => ({icon: group.emoji, text: `${group.title}: ${group.lead}${group.more > 0 ? ` +${group.more}` : ''}`})), whyTitle: facts.groups.length ? 'What we achieved' : '',
