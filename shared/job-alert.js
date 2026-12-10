@@ -106,6 +106,12 @@ async function nameOf(db, key) {
     return jobs.find(job => jobKey(job) === key)?.name || key.split('/').pop();
   } catch { return key.split('/').pop(); }
 }
+/** Why (11 Dec 2026, owner's Engineering channel 10 Dec: "Could not start CI · PR verdict" and "Could not start PR", "GitHub answered 500", in GitHub's Actions incident; both sweeps started 10 min later):
+ *  a GitHub 5xx is GitHub's own trouble, and a job that starts again within HOLD_MINUTES (the ten-minute sweeps; shared/timers.js startsAgainSoon) gets that tick as its retry. The first 5xx is held
+ *  (start_held, migration 0163); it is told only when the job's start just before, within HOLD_MINUTES, was held too. A 4xx (token, permission, a renamed file) and a 5xx of a job that starts only
+ *  hours later are told at once, as before. The dispatch's own 1-second retry of a 500 (workers/www/index.js dispatch, #666) stays. */
+export const HOLD_MINUTES = 15;
+const heldJustBefore = (row, now) => Boolean(row?.start_held) && now.getTime() - Date.parse(row.start_held) <= HOLD_MINUTES * 60000;
 /**
  * The Worker's own starts that were refused (`results` of startIntelCollectors: {workflow, error?}): ⚠️ once per job per UTC day, with GitHub's status.
  * Not delivered anywhere = tried again on the next tick. -> number sent.
@@ -113,11 +119,16 @@ async function nameOf(db, key) {
 export async function alertNotStarted(env, results, {fetcher = fetch, now = new Date()} = {}) {
   let sent = 0;
   if (!env.STATS) return sent;
-  for (const {workflow, error} of results.filter(item => item.error)) {
+  for (const {workflow, error, again} of results.filter(item => item.error)) {
     try {
-      const key = `${homeOf(workflow)}/${workflow}`, row = await env.STATS.prepare('SELECT muted, start_day FROM job_alert WHERE job = ?').bind(key).first();
+      const key = `${homeOf(workflow)}/${workflow}`, row = await env.STATS.prepare('SELECT muted, start_day, start_held FROM job_alert WHERE job = ?').bind(key).first();
       if (row?.start_day === day(now)) continue;
-      const status = /\b([1-5]\d\d)\b/.exec(error)?.[1], facts = {name: await nameOf(env.STATS, key), repo: key.split('/')[0], why: status ? `GitHub answered ${status}` : clip(error)};
+      const status = /\b([1-5]\d\d)\b/.exec(error)?.[1];
+      if (again && /^5/.test(status || '') && !heldJustBefore(row, now)) {
+        await env.STATS.prepare('INSERT INTO job_alert (job, start_held, at) VALUES (?, ?, ?) ON CONFLICT(job) DO UPDATE SET start_held = excluded.start_held').bind(key, now.toISOString(), now.toISOString()).run();
+        continue;
+      }
+      const facts = {name: await nameOf(env.STATS, key), repo: key.split('/')[0], why: status ? `GitHub answered ${status}` : clip(error)};
       const told = row?.muted === 1 ? {sent: false, via: 'switchboard'} : await alertOwner(env, 'scheduled-job-not-started', {text: jobNotStartedCard(facts).text, html: true, level: 'problem', state: `${key} ${day(now)}`, fetcher, now});
       if (!settled(told)) continue;
       await env.STATS.prepare('INSERT INTO job_alert (job, start_day, at) VALUES (?, ?, ?) ON CONFLICT(job) DO UPDATE SET start_day = excluded.start_day').bind(key, day(now), now.toISOString()).run();

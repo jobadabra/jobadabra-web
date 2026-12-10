@@ -6,9 +6,14 @@
 // A failed start fails the trigger after every job had its try; the failure goes to the watchdog's GitHub issue, Cloudflare's cron history and, since 12 Nov 2026, the shared "Could not start" alert on Engineering (shared/job-alert.js, once per job per day).
 import {CRONS, runScheduled} from '../app-core/src/scheduler.js';
 import {LABEL, TITLE, fires} from '../app-core/src/watchdog.js';
-import {alertNotStarted} from './job-alert.js';
+import {HOLD_MINUTES, alertNotStarted} from './job-alert.js';
 
 export const TICK = '*/5 * * * *';
+/** True when `cron` fires again within HOLD_MINUTES after `now` (the ten-minute sweeps); false for an hourly or nightly job. */
+export function startsAgainSoon(cron, now) {
+  for (let minute = 1; minute <= HOLD_MINUTES; minute++) if (fires(cron, new Date(now.getTime() + minute * 60000))) return true;
+  return false;
+}
 export const OWN_CRON = '47 21,23,1 * * *';
 
 /** The CRONS entries a site trigger event stands for: the tick's every firing entry (but OWN_CRON, which has its own trigger), OWN_CRON itself, or none for any other trigger. */
@@ -42,10 +47,12 @@ export async function runTimers(event, env, {dispatch, report, fetcher = fetch, 
   const tell = report || (text => reportStart(scoped, text));
   // Why (12 Nov 2026, owner: "close the gap: the Worker can't start the run"; via mac-9a): a refused start reached the watchdog issue and the cron history, never Engineering, and the ten-minute sweeps are kept out of the issue (app-core/src/scheduler.js).
   // The shared alert tells each refused job once per day, so the sweeps cost one message a day, not 144. Every refusal is seen here, whatever scheduler.js decides to report; a refusal that its legacy-name retry fixed is not one (LEGACY_NAMES has no timer job since 17 Oct 2026).
-  const refused = [], tracked = async (target, inputs, workflow) => { try { await dispatch(target, inputs, workflow); } catch (error) { refused.push({workflow, error: error.message}); throw error; } };
+  // Why (11 Dec 2026, owner's Engineering channel 10 Dec: "Could not start CI · PR verdict", "GitHub answered 500" in GitHub's incident): each refusal says whether its cron starts the job again within
+  // HOLD_MINUTES, so the shared alert can let that next tick be the retry of a GitHub 5xx (shared/job-alert.js alertNotStarted).
+  const refused = [], tracked = cron => async (target, inputs, workflow) => { try { await dispatch(target, inputs, workflow); } catch (error) { refused.push({workflow, error: error.message, again: startsAgainSoon(cron, now)}); throw error; } };
   const started = [], failed = [];
   for (const cron of crons) {
-    try { started.push(...await runScheduled({cron, scheduledTime: now.getTime()}, scoped, {dispatch: tracked, report: tell, now})); }
+    try { started.push(...await runScheduled({cron, scheduledTime: now.getTime()}, scoped, {dispatch: tracked(cron), report: tell, now})); }
     catch (error) { failed.push(error.message); }
   }
   await alertNotStarted(env, refused, {fetcher, now}).catch(() => {});
