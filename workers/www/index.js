@@ -362,6 +362,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/gmail/link') return gmailTruto.link(request, env);   // Connect Gmail through Truto's verified Google app (api/gmail-truto.js)
   if (pathname === gmailTruto.CALLBACK) return gmailTruto.callback(request);
   if (pathname === '/api/gmail/session') return gmailTruto.session(request, env);   // a 15-minute Truto token for the app's own tenant
+  if (pathname === '/api/gmail/read') return gmailTruto.read(request, env);   // the app's Gmail reads, relayed for its own account only
   if (pathname === '/api/notion/start') return notion.start(request, env);
   if (pathname === notion.CALLBACK) return notion.callback(request, env);
   if (pathname === '/api/notion/token') return notion.collect(request, env);
