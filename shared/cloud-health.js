@@ -19,7 +19,7 @@ export const label = app => /hosted-runner|find-jobs/.test(app) ? 'Find jobs run
 const FAILED = new Set(['scriptThrewException', 'exceededResources', 'exceededCpu', 'exceededMemory', 'internalError']);
 
 // An app on the durable_object policy sets its own size when it starts, so Cloudflare's app list has none: its memory in MiB, held equal to the code by test/unit/shared/cloud-health.test.js.
-export const SIZE_FROM_CODE = {'ai-broker-next': 6144};   // workers/ai-broker/lib/do-container.mjs INSTANCE.memoryMib
+export const SIZE_FROM_CODE = {'ai-broker-next': 4096};   // workers/ai-broker/lib/do-container.mjs INSTANCE.memoryMib
 
 // A health card's words: a warning and a critical line, not a spend stop; its link is the Cloudflare dashboard's observability, where the cause is.
 const WORDS = {reached: 'is at its critical line', approaching: 'passed its warning line', reopen: 'To fix it', move: 'Before it gets there'};

@@ -110,20 +110,22 @@ test('the AI broker\'s size in the check is the size its code starts it with', (
     ['Find jobs runner', 'Find jobs runner', 'Apply runner', 'Apply runner', 'AI broker']);
 });
 
+const BROKER = INSTANCE.memoryMib / 1024 * GIB;   // the broker's memory in bytes, as its code starts it (4 GiB since 11 Dec 2026)
+
 test('memory, CPU, disk: nothing under 80%, 🟠 past it, 🔴 at the critical line, once a day each', async () => {
   const e = env();
-  let c = cloud({containers: [box('aaaa-1', 3 * GIB), box('5375b146-b9b3-4714-b745-514835ad10fc', 4.47e9)]});   // 75% and the broker's measured 13 Nov peak (69% of 6 GiB)
+  let c = cloud({containers: [box('aaaa-1', 3 * GIB), box('5375b146-b9b3-4714-b745-514835ad10fc', 0.69 * BROKER)]});   // 75%, and the broker at 69% of the size its code starts it with
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, []);
   assert.equal(c.sent.length, 0);
-  c = cloud({containers: [box(APPS[1].id, 5.1 * GIB, 0.85, 0.5)]});
+  c = cloud({containers: [box(APPS[1].id, 0.85 * BROKER, 0.85, 0.5)]});
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-memory:ai-broker-next', 'health-cpu:ai-broker-next']);
   assert.match(c.sent[0], /^🟠[^]*AI broker \(ai-broker-next\): memory passed its warning line: 85% of 95%/);
   assert.match(c.sent[0], /Open Cloudflare Observability/); assert.doesNotMatch(c.sent[0], /AI costs|reopen/);
-  c = cloud({containers: [box(APPS[1].id, 5.85 * GIB, 1.0, 0.96)]});
+  c = cloud({containers: [box(APPS[1].id, 0.975 * BROKER, 1.0, 0.96)]});
   await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
   assert.deepEqual(c.sent.map(text => text.slice(0, 2)), ['🔴', '🔴', '🔴'], 'memory 95%, CPU 100%, disk 96%');
   assert.match(c.sent[2], /disk is at its critical line/);
-  c = cloud({containers: [box(APPS[1].id, 5.85 * GIB, 1.0, 0.96)]});
+  c = cloud({containers: [box(APPS[1].id, 0.975 * BROKER, 1.0, 0.96)]});
   await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
   assert.equal(c.sent.length, 0, 'once a day');
   await cloudHealth(e, {now: NEXT_DAY, fetcher: c.fetcher});
@@ -142,7 +144,7 @@ test('every health cap says its consequence once at both levels, including the r
   ];
   for (const reached of [false, true]) {
     if (reached) e.STATS = stats({n: 4, bad: 2}, {n: 4, bad: 4});
-    const c = cloud({containers: [box(APPS[1].id, (reached ? 5.85 : 5.1) * GIB, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
+    const c = cloud({containers: [box(APPS[1].id, (reached ? 0.975 : 0.85) * BROKER, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
       hour: calls('www', reached ? 850 : 980, reached ? 150 : 20), week: calls('www', 64000, 26)});
     const result = await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
     assert.deepEqual(result.skipped, []);

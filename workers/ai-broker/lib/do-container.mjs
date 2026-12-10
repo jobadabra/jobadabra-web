@@ -7,10 +7,22 @@
 // (a deploy; containers on this policy take no part in Cloudflare's rollouts), or of other env (a secret put or rotated: env reaches a container only at start), sends it SIGTERM, and container/server.mjs drains it (new calls refused with x-broker-draining, which
 // worker.js toContainer sends again until the next container takes them).
 
-/** The size AiBroker's container starts with (Cloudflare's runtime field names). */
-export const INSTANCE = {vcpu: 4, memoryMib: 6144, diskMb: 4000};
-/** How long a new container may take to answer GET /health, and how long it stays up after the last call (the old class's sleepAfter '10m'). */
-export const READY_MS = 30_000, SLEEP_MS = 600_000;
+/**
+ * The size AiBroker's container starts with (Cloudflare's runtime field names).
+ * Why 4 GiB (11 Dec 2026, bc; owner on Cloudflare's budget alert, $21.47 of which ~$17 was this container's memory: "Make it cheaper (Recommended)", then "Both PRs (Recommended)"):
+ * memory is billed on what is reserved for as long as the container is up (11.7 h a day), not on what it uses. Measured per minute (container metrics against the broker's Codex call log,
+ * 9-10 Dec): idle ~0.43 GiB, ~200 MiB a running call; 8 Codex calls peaked at 3.4 GiB, 12 at 3.5, 21 at 4.7 (before CODEX_PARALLEL). worker.js PARALLEL (14) is held to what fits
+ * here (test/unit/workers/ai-broker/do-container.test.js). CPU is billed by use, so the 4 vCPU cost nothing while idle and stay.
+ */
+export const INSTANCE = {vcpu: 4, memoryMib: 4096, diskMb: 4000};
+/** The measured memory of the container: idle, and the most one running call added (MiB). The size above must hold PARALLEL calls at this rate. */
+export const IDLE_MIB = 430, CALL_MIB = 250;
+/**
+ * How long a new container may take to answer GET /health, and how long it stays up after the last call.
+ * Why 3 min (11 Dec 2026, bc, same decision): the 10 min of the old class's sleepAfter kept the container up 10.9 h a day in a replay of 15 Nov-10 Dec's active minutes; 3 min keeps it
+ * up 8.9 h (-18%) for ~23 starts a day instead of ~14. A start costs no call: it waits for the start, which READY_MS bounds well inside the callers' 180 s.
+ */
+export const READY_MS = 30_000, SLEEP_MS = 180_000;
 const POLL_MS = 250;
 
 /**
