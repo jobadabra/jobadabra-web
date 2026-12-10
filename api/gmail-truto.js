@@ -17,16 +17,23 @@ const reply = (status, body) => new Response(JSON.stringify(body), {status, head
 const page = (title, text, ok) => cardPage({title, body: `<p>${text}</p>`, tone: ok ? 'ok' : 'bad', status: ok ? 200 : 400});
 const NOT_SET_UP = 'Connect Gmail isn\'t set up on this server yet.';
 
+export const TRUTO_WAIT_MS = 10000;   // a stalled Truto answers the app within 10 s (a 502), never holds the request open
+
 async function askTruto(env, path, body, fetcher) {
-  const response = await fetcher(`${TRUTO}${path}`, {method: 'POST', body: JSON.stringify(body),
-    headers: {Authorization: `Bearer ${env.TRUTO_API_TOKEN}`, 'Content-Type': 'application/json'}});
-  const data = await response.json().catch(() => ({}));
-  return {ok: response.ok, status: response.status, data};
+  try {
+    const response = await fetcher(`${TRUTO}${path}`, {method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(TRUTO_WAIT_MS),
+      headers: {Authorization: `Bearer ${env.TRUTO_API_TOKEN}`, 'Content-Type': 'application/json'}});
+    const data = await response.json().catch(() => ({}));
+    return {ok: response.ok, status: response.status, data: data && typeof data === 'object' ? data : {}};
+  } catch {
+    return {ok: false, status: 'no answer', data: {}};
+  }
 }
 
 async function tenantOf(request) {
   if (request.method !== 'POST') return null;
-  const body = await request.json().catch(() => ({}));
+  const parsed = await request.json().catch(() => ({}));
+  const body = parsed && typeof parsed === 'object' ? parsed : {};   // a JSON `null` or a number is an empty body: the route's own 400, never a 500
   return {tenant: STATE.test(body.tenant || '') ? body.tenant : null, state: STATE.test(body.state || '') ? body.state : null};
 }
 

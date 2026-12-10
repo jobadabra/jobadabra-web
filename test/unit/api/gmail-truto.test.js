@@ -59,3 +59,14 @@ test('session gives a 15-minute Truto token for this tenant only; a Truto refusa
   assert.equal(refused.status, 502);
   assert.match((await refused.json()).error, /bad key/);
 });
+
+test('a JSON null body is a 400, and a Truto that never answers is a 502, not a hung or failed request', async () => {
+  const nullBody = path => new Request(`https://site.test${path}`, {method: 'POST', body: 'null'});
+  assert.equal((await gmail.link(nullBody('/api/gmail/link'), env(), truto({}).fetcher)).status, 400);
+  assert.equal((await gmail.session(nullBody('/api/gmail/session'), env(), truto({}).fetcher)).status, 400);
+  let signal;
+  const stalled = async (url, init) => { signal = init.signal; throw new DOMException('timed out', 'TimeoutError'); };
+  const response = await gmail.session(post('/api/gmail/session', {tenant: TENANT}), env(), stalled);
+  assert.equal(response.status, 502);
+  assert.ok(signal instanceof AbortSignal, 'every Truto call carries a time limit');
+});
