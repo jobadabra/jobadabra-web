@@ -90,3 +90,35 @@ test('a stall that started after the last one ended is a new failure, even when 
   await recordPerf(storage, env, 'codex', false, at('08:03:20'), {stalled: true, ms: GUARD});   // queued meanwhile, ran 08:01:40-08:03:20
   assert.equal((await storage.get('adapt')).rings.codex.length, 2);
 });
+
+test('Codex at its cap and no other engine answering: the walk\'s last turn waits for a Codex slot, never an error at once (Gitar on #685)', async t => {
+  t.mock.method(Date, 'now', () => day);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ok: true}));
+  const made = harness(undefined, {...config.vars, ENGINE: 'codex', CLAUDE_CODE_OAUTH_TOKEN: 'fixture-not-a-token'});
+  const held = [];
+  let codexNow = 0, claudeAsked = 0;
+  made.broker.containerFetch = async url => {
+    if (String(url).endsWith('/claude')) { claudeAsked++; return new Response(JSON.stringify({error: 'claude-failed:1 boom', kind: 'failed'}), {status: 500}); }
+    codexNow++;
+    await new Promise(resolve => held.push(resolve));
+    codexNow--;
+    return success();
+  };
+  await made.storage.put('limits', {usedPercent: 10, resetsAt: day / 1000 + 3600});
+  made.broker.limits = null;
+  const cap = made.broker.codexGate.stats().slots;
+  const running = Array.from({length: cap}, () => made.broker.call('scheduled', {...body}));
+  await until(() => held.length === cap);
+  const extra = made.broker.call('scheduled', {...body}), state = {done: false};
+  extra.then(() => { state.done = true; });
+  await until(() => claudeAsked === 1);   // Codex was busy, Claude failed: what comes next is the walk's last turn
+  for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.done, false, 'the call must wait for a Codex slot, not end');
+  held.shift()();
+  await until(() => held.length === cap);
+  while (held.length) held.shift()();
+  await Promise.all(running);
+  const reply = await (await extra).json();
+  assert.equal(reply.engine, 'codex', `the call waited for Codex instead of ending: ${JSON.stringify(reply).slice(0, 200)}`);
+  assert.ok(codexNow <= cap);
+});

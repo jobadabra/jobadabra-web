@@ -236,7 +236,7 @@ export class AiBroker extends doContainer(DurableObject) {
     const {env, chain} = door, note = newNote(), day = new Date(Date.now()).toISOString().slice(0, 10);
     const ctx = {storage: this.ctx.storage, env, body, lane, weekUsedPercent: this.limits?.usedPercent ?? null, note};
     const waitMs = chain.includes('claude') && configured('claude', env) && await mayPassOn({chain, body, env, storage: this.ctx.storage, verdict: door.verdict}) ? this.busyMs : undefined;   // undefined = wait for a Claude slot as long as it takes
-    const done = await walk(chain, (engine, left, last) => this.turn(engine, {door, ctx, lane, body, session, left, waitMs: last ? undefined : waitMs}), (engine, v, ms) => this.record(day, engine, v, ms));
+    const done = await walk(chain, (engine, left, last) => this.turn(engine, {door, ctx, lane, body, session, left, waitMs: last ? undefined : waitMs, last}), (engine, v, ms) => this.record(day, engine, v, ms));
     // Why (14 Nov 2026, owner via the coordinator: "first try claude plan, then try codex plan. then try to Claude API Key"): a Claude-first `subs` call that neither plan answered goes on to the key, the last step of its chain, under the same day and month caps. A cap or a failure leaves the refusal as it was, naming the paid lane as one more engine that did not answer.
     if (!done.reply && paidAfterSubs(env, body)) {
       if (door.claudeShut) done.left.unshift({engine: 'claude', why: 'budget', detail: door.claudeCheck.why});   // the week line kept Claude out of the walk: fellBack and the refusal still name both plans
@@ -253,14 +253,14 @@ export class AiBroker extends doContainer(DurableObject) {
 
   // One engine's turn as a verdict (lib/walk.mjs); null = the engine is not asked for this call.
   // Why (1 Nov 2026, Gitar on #289; kept 8 Nov 2026, Gitar on #503): an engine that answers badly (a reply the guard refuses, an unusable one) before Codex has run is not the end of the call; after Codex it IS the last-resort answer, unless an engine that was only busy has not had its turn.
-  async turn(engine, {door, ctx, lane, body, session, left, waitMs}) {
-    const v = await this.step(engine, {door, ctx, lane, body, session, left, waitMs});
+  async turn(engine, {door, ctx, lane, body, session, left, waitMs, last = false}) {
+    const v = await this.step(engine, {door, ctx, lane, body, session, left, waitMs, last});
     const after = door.chain.includes('codex') && door.chain.indexOf(engine) > door.chain.indexOf('codex');
     return v?.why === 'bad-answer' && after && !left.some(entry => entry.why === 'busy') ? refused(v.reply) : v;
   }
 
-  async step(engine, {door, ctx, lane, body, session, left, waitMs}) {
-    if (engine === 'codex') return this.codexStep(lane, body, door.model, door.verdict, door.hasLater, door.first === 'codex', session);
+  async step(engine, {door, ctx, lane, body, session, left, waitMs, last = false}) {
+    if (engine === 'codex') return this.codexStep(lane, body, door.model, door.verdict, door.hasLater, door.first === 'codex', session, last);
     if (engine === 'claude') return this.claudeStep(lane, body, waitMs);
     if (door.freeAiCannot && left.some(entry => entry.engine === 'claude' && entry.why === 'budget')) return null;   // Why (8 Nov 2026, Gitar on #492): Claude's line closed while this call waited for a slot; Free AI takes neither a search nor an image, so the call reaches the budget refusal, not a red `fallback:unsupported`
     const reply = (!body.search && apiPrecheck(body)) || await freeAiStep({...ctx, login: await this.login()});   // read at its turn: a token Codex rotated earlier in this call is guarded too
@@ -299,14 +299,14 @@ export class AiBroker extends doContainer(DurableObject) {
   }
 
   // Codex's step as a verdict (lib/walk.mjs). `hasLater`: another engine is configured after Codex. A reply the container sends back carries a `kind` (container/kinds.mjs): out-of-quota, at-capacity, login-lost, stalled, failed.
-  async codexStep(lane, body, model, verdict, hasLater, loginChecked, session = '') {
+  async codexStep(lane, body, model, verdict, hasLater, loginChecked, session = '', last = false) {
     if (!loginChecked) { const refusal = await this.loginRefusal(); if (refusal) return refused(refusal); }
     if (verdict.ranOut) return unavailable('ran-out');   // the Codex week is used up (the door found others to answer)
     const entered = Date.now();
     const unlock = session ? await this.turns(session) : () => {};   // before the slot: a waiting turn of one conversation must not hold a slot others need
     try {
       waiting(body, 'codex');
-      const own = await this.codexGate.acquire(queueOf(lane), hasLater && !session ? 0 : undefined);
+      const own = await this.codexGate.acquire(queueOf(lane), hasLater && !session && !last ? 0 : undefined);   // the walk's last turn for a busy engine waits (lib/walk.mjs; Gitar on #685)
       if (!own) return unavailable('busy');   // Codex is at its cap: the next engine answers now
       const slot = await this.gate.acquire(queueOf(lane)), release = () => { slot(); own(); };   // every lane but PR checks shares one line in arrival order (lib/queue.mjs)
       this.waited(served(body));
