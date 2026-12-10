@@ -2,6 +2,7 @@
 // Fakes only: the container is a promise the test releases, Date.now is fixed per step. 12 Nov 23:20-23:55Z the Claude-only benchmark waited p90 180 s and gave up on 92 calls with no note.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {slots} from '../../../../workers/ai-broker/lib/queue.mjs';
 import {readFileSync} from 'node:fs';
 import {body, success, harness, switchboard, PARALLEL} from './harness.mjs';
 import {waiting, served, left} from '../../../../workers/ai-broker/lib/waiting.mjs';
@@ -22,6 +23,7 @@ function world(t) {
   const sent = [], held = [];
   const made = harness(undefined, {...config.vars, ENGINE: 'codex', FALLBACK_FREE_AI_DAY_USD: '0', ...switchboard(sent)});
   made.broker.containerFetch = async () => { await new Promise(resolve => held.push(resolve)); return success(); };
+  made.broker.codexGate = slots(Infinity);   // this file measures the shared gate: Codex's own cap (CODEX_PARALLEL, codex-burst.test.js) is lifted, so Codex calls fill it and wait in it
   const waits = () => sent.filter(note => note.event === 'ai-broker-waiting');
   const at = ms => { now = T + ms; };
   const call = (signal = null) => made.broker.call('bench', {...body}, BENCH, '', '', signal);   // each request parses its own body, and the wait is kept per body
