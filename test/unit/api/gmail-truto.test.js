@@ -15,7 +15,7 @@ test('link asks Truto for a link token for the app\'s tenant, coming back here w
   const {calls, fetcher} = truto({link_token: 'lt-1'});
   const response = await gmail.link(post('/api/gmail/link', {tenant: TENANT, state: STATE}), env(), fetcher);
   assert.equal(response.status, 200);
-  assert.equal((await response.json()).url, 'https://app.truto.one/connect-account?link_token=lt-1');
+  assert.equal((await response.json()).url, 'https://app.truto.one/connect-account?link_token=lt-1&integration=gmail');
   assert.equal(calls[0].url, 'https://api.truto.one/link-token');
   assert.equal(calls[0].init.headers.Authorization, 'Bearer truto-key');
   assert.deepEqual(calls[0].body, {tenant_id: TENANT, redirect_uri: `https://site.test/api/gmail/callback?state=${STATE}`});
@@ -75,50 +75,52 @@ test('a JSON null body is a 400, and a Truto that never answers is a 502, not a 
 const ACCOUNT = 'acc-11111111';
 const read = body => post('/api/gmail/read', {tenant: TENANT, account: ACCOUNT, ...body});
 const trutoBy = answers => { const calls = []; const fetcher = async (url, init) => { calls.push({url, init}); const [status, body] = answers(url); return new Response(JSON.stringify(body), {status}); }; return {calls, fetcher}; };
-const ownedAnswers = (tenant = TENANT) => url => url.includes('/integrated-account/') ? [200, {id: ACCOUNT, tenant_id: tenant}] : [200, {result: [{id: 'm1'}], next_cursor: 'c2'}];
+const ownedAnswers = (tenant = TENANT) => url => url.includes('/integrated-account/') ? [200, {id: ACCOUNT, tenant_id: tenant, context: {email: 'ada@example.com'}}] : [200, {result: [{id: 'm1'}], next_cursor: 'c2'}];
 let clock = 1e12;
 const later = () => (clock += gmail.OWNER_KEEP_MS + 1);   // each test starts past the kept owner checks of the last one
 
-test('read relays one Gmail search for the tenant\'s own account, with the key, and hands back Truto\'s answer', async () => {
+test('read relays one Gmail search for the tenant\'s own account, with the key, and hands back Gmail\'s answer', async () => {
   const {calls, fetcher} = trutoBy(ownedAnswers());
-  const response = await gmail.read(read({path: 'emails', params: {'remote_query[q]': 'from:jobs', limit: 50}}), env(), fetcher, later());
+  const response = await gmail.read(read({path: 'messages', params: {q: 'from:jobs', limit: 50}}), env(), fetcher, later());
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), {result: [{id: 'm1'}], next_cursor: 'c2'});
   assert.equal(calls[0].url, `https://api.truto.one/integrated-account/${ACCOUNT}`);
   const asked = new URL(calls[1].url);
-  assert.equal(asked.pathname, '/unified/emails/emails');
+  assert.equal(asked.pathname, '/proxy/messages');
   assert.equal(asked.searchParams.get('integrated_account_id'), ACCOUNT);
-  assert.equal(asked.searchParams.get('remote_query[q]'), 'from:jobs');
+  assert.equal(asked.searchParams.get('q'), 'from:jobs');
   assert.equal(calls[1].init.method, 'GET');
   assert.equal(calls[1].init.headers.Authorization, 'Bearer truto-key');
 });
 
 test('read refuses another tenant\'s account, before any mail is read', async () => {
   const {calls, fetcher} = trutoBy(ownedAnswers('o'.repeat(43)));
-  const response = await gmail.read(read({path: 'emails'}), env(), fetcher, later());
+  const response = await gmail.read(read({path: 'messages'}), env(), fetcher, later());
   assert.equal(response.status, 404);
   assert.match((await response.json()).error, /integrated/);
-  assert.ok(!calls.some(call => call.url.includes('/unified/')));
+  assert.ok(!calls.some(call => call.url.includes('/proxy/')));
 });
 
 test('read reaches only the list, one email and the address: any other path, parameter or a write is refused before Truto', async () => {
   const {calls, fetcher} = trutoBy(ownedAnswers());
-  for (const body of [{path: 'emails/../../integrated-account'}, {path: 'drafts'}, {path: 'emails', params: {integrated_account_id: 'other'}},
-    {path: 'emails', params: {method: 'DELETE'}}, {path: 'emails', params: {limit: {}}}, {path: 'emails', account: '../x'}]) {
+  for (const body of [{path: 'messages/../../integrated-account'}, {path: 'drafts'}, {path: 'messages/m1/trash'}, {path: 'messages', params: {integrated_account_id: 'other'}},
+    {path: 'messages', params: {method: 'DELETE'}}, {path: 'messages', params: {limit: {}}}, {path: 'messages', account: '../x'}]) {
     assert.equal((await gmail.read(read(body), env(), fetcher, later())).status, 400, JSON.stringify(body));
   }
   assert.equal(calls.length, 0);
-  assert.equal((await gmail.read(read({path: 'emails/18c0a1b2'}), env(), fetcher, later())).status, 200);
-  assert.equal((await gmail.read(read({path: 'users'}), env(), fetcher, later())).status, 200);
+  assert.equal((await gmail.read(read({path: 'messages/18c0a1b2', params: {format: 'full'}}), env(), fetcher, later())).status, 200);
+  assert.equal((await gmail.read(read({path: 'messages/18c0a1b2/attachments/ANGjdJ9x'}), env(), fetcher, later())).status, 200);
+  const profile = await gmail.read(read({path: 'profile'}), env(), fetcher, later());
+  assert.deepEqual(await profile.json(), {email: 'ada@example.com'}, 'the address Truto keeps on the connection, after the owner check');
   assert.ok(calls.every(call => call.init.method === 'GET'));
 });
 
 test('read checks the owner once per quarter hour, not once per email; a silent Truto is a 502', async () => {
   const {calls, fetcher} = trutoBy(ownedAnswers());
   const start = later();
-  for (let step = 0; step < 3; step += 1) await gmail.read(read({path: `emails/m${step}`}), env(), fetcher, start + step);
+  for (let step = 0; step < 3; step += 1) await gmail.read(read({path: `messages/m${step}`}), env(), fetcher, start + step);
   assert.equal(calls.filter(call => call.url.includes('/integrated-account/')).length, 1);
   const stalled = async () => { throw new DOMException('timed out', 'TimeoutError'); };
-  assert.equal((await gmail.read(read({path: 'emails'}), env(), stalled, later())).status, 502);
-  assert.equal((await gmail.read(read({path: 'emails'}), {}, fetcher, later())).status, 503);
+  assert.equal((await gmail.read(read({path: 'messages'}), env(), stalled, later())).status, 502);
+  assert.equal((await gmail.read(read({path: 'messages'}), {}, fetcher, later())).status, 503);
 });
