@@ -36,6 +36,10 @@ import {paidAfterSubs, paidAllowed, paidClaude, paidHealth} from './lib/paid-cla
 // the first by-hand Search check after this deploy: back to 12 if the CPU passes ~0.9 in minutes that still wait.
 /** How many calls run in the container at once, every engine together (the one gate below). */
 export const PARALLEL = 24;
+/** How many of those may be Codex calls at once, all on the one ChatGPT login. Why (10 Dec 2026, ea; owner via coordinator 27: "Fix it (Recommended)", cap ~8): in the daily burst
+ * (10 Dec 03:22-03:26Z) up to 24 Codex runs at once stalled past the 100 s guard while runs of 8 or fewer finished in 2-30 s. A call past the cap goes to the next engine when there is
+ * one (`busy`, as a Claude call that finds no slot), and waits otherwise or inside a conversation. Changes the 13 Nov "nothing else limits one engine" rule for Codex only. */
+export const CODEX_PARALLEL = 8;
 // Why 24 (13 Nov 2026, owner, asked via AskUserQuestion by sa: "24 slots now, measure (Recommended)"): 16 slots fit ~2.5 parallel searches; 2 searches waited p90 11-16 s,
 // 4 searches + board discovery p90 ~110 s (all 16 busy, up to 27 waiting, 2 vCPU at 1.92-1.99). 24 runs on 4 vCPU (#606); 24 Claude calls at ~210 MB = ~5.2 GiB of 6 (no paid memory).
 // Design (13 Nov 2026, owner: "make the claude limit to be an unified slot cap which is 16" · "no isolate claude cap"): one gate of PARALLEL slots, owned by this class, for
@@ -58,6 +62,7 @@ export class AiBroker extends doContainer(DurableObject) {
   defaultPort = 8080;
   allowedHosts = HOSTS;   // lib/do-container.mjs intercepts each through AllowHosts; the internet is off otherwise
   gate = slots(PARALLEL);
+  codexGate = slots(CODEX_PARALLEL);   // taken before the shared gate, so a Codex call waiting for its own cap never holds a shared slot
   turns = keyedLock();   // one turn at a time per Codex conversation (lib/sessions.mjs); other keys and plain calls never wait
   drainWaitMs = DRAIN_WAIT_MS; drainPollMs = 1000;   // how long a call waits for a stopping container to hand over (toContainer); a test shortens both
   busyMs = BUSY_MS;   // how long a call that may pass on waits for a Claude slot (lib/busy.mjs); a test shortens it
@@ -271,7 +276,7 @@ export class AiBroker extends doContainer(DurableObject) {
       if (v.reply.ok || v.reply.status === 502) await recordPerf(storage, env, engine, v.reply.ok);
       return;
     }
-    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false);
+    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false, Date.now(), {stalled: kindOf(v.detail) === 'stalled', ms});
     if (v.counted) await recordOutcome(storage, day, engine, {'ran-out': 'ranOut', busy: 'busy'}[v.why] ?? 'failed');
   }
 
@@ -301,7 +306,9 @@ export class AiBroker extends doContainer(DurableObject) {
     const unlock = session ? await this.turns(session) : () => {};   // before the slot: a waiting turn of one conversation must not hold a slot others need
     try {
       waiting(body, 'codex');
-      const release = await this.gate.acquire(queueOf(lane));   // every lane but PR checks shares one line in arrival order (lib/queue.mjs)
+      const own = await this.codexGate.acquire(queueOf(lane), hasLater && !session ? 0 : undefined);
+      if (!own) return unavailable('busy');   // Codex is at its cap: the next engine answers now
+      const slot = await this.gate.acquire(queueOf(lane)), release = () => { slot(); own(); };   // every lane but PR checks shares one line in arrival order (lib/queue.mjs)
       this.waited(served(body));
       try {
         const delta = typeof body.delta === 'string' ? body.delta : '', now = Date.now();
