@@ -76,4 +76,11 @@ test('a run still queued or running is no verdict; a job never seen failing to s
   await setJobMuted(e.STATS, 'jobadabra/pr-closed-cancel.yml', false, hour(4));
   await alertNoStart(e, snap(nostart(4)), {fetcher: tg.fetcher, now: hour(4)});
   assert.equal(tg.sends().length, 1, 'unmuted while still refusing to start: the streak held by the mute is told now');
+  await setJobMuted(e.STATS, 'jobadabra/pr-closed-cancel.yml', true, hour(5));
+  await alertNoStart(e, snap(['success', ...nostart(4)]), {fetcher: tg.fetcher, now: hour(5)});
+  assert.equal(tg.sends().length, 1, 'Gitar on #691: a told streak whose job is then muted: its recovery is muted too');
+  await setJobMuted(e.STATS, 'jobadabra/pr-closed-cancel.yml', false, hour(6));
+  await alertNoStart(e, snap(['success', 'success', ...nostart(4)]), {fetcher: tg.fetcher, now: hour(6)});
+  assert.equal(tg.sends().length, 2, 'unmuted after it recovered: "starts again" is told then');
+  assert.match(tg.sends()[1], /PR starts again/);
 });

@@ -122,9 +122,9 @@ export async function alertNoStart(env, snapshot, {fetcher = fetch, now = new Da
       if (state === 'nostart' ? told : state !== 'starts' || !told) continue;
       const facts = {name: job.name || job.file, repo: String(job.repo).split('/').pop(), url: (job.recent || []).find(run => run.conclusion)?.url || '', runs: NOSTART_RUNS};
       const text = (state === 'nostart' ? jobNoStartCard : jobStartsAgainCard)(facts).text;
-      // Why (11 Dec 2026, Gitar on #691): only a message that REACHED the owner marks the streak told. A muted job, or the switch off, leaves nostart at 0: the streak is told when the switch is back on,
-      // and "starts again" is never sent for a streak the owner never heard of.
-      if (state === 'nostart' && before?.muted === 1) continue;
+      // Why (11 Dec 2026, Gitar on #691, twice): only a message that REACHED the owner marks the streak told, and a muted job sends and records nothing in either state. A held streak (muted, or the switch
+      // off) leaves nostart at 0, so it is told once unmuted and "starts again" never follows a streak the owner never heard of; a told streak whose job is then muted keeps nostart 1 until unmuted.
+      if (before?.muted === 1) continue;
       const sent = await alertOwner(env, 'workflow-not-starting', {text, html: true, level: state === 'nostart' ? 'problem' : 'ok', state: `${key} ${state}`, fetcher, now});
       if (!settled(sent) || state === 'nostart' && !sent.sent) continue;
       await env.STATS.prepare('INSERT INTO job_alert (job, nostart, at) VALUES (?, ?, ?) ON CONFLICT(job) DO UPDATE SET nostart = excluded.nostart').bind(key, state === 'nostart' ? 1 : 0, now.toISOString()).run();
