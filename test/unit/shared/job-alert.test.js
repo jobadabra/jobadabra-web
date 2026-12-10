@@ -171,6 +171,23 @@ test('a refused ten-minute sweep (pr-verdict) is told once a day, not 144 times,
   assert.equal(tg.sends().filter(text => /pr-verdict/.test(text)).length, 1);
 });
 
+// Owner's Engineering channel, 10 Dec 2026 ~17:00 UTC: "Could not start CI · PR verdict" and "Could not start PR", "GitHub answered 500", during GitHub's Actions incident; both sweeps start again 10 min later.
+test('a GitHub 5xx on a sweep that starts again within 15 min waits for the next tick: told only when that one is refused too; a daily job\'s 5xx is told at once', async () => {
+  const {e, tg} = await setup(), env = {...e, ...TIMERS}, fail500 = async () => { throw new Error('GitHub dispatch failed: 500'); }, ok = async () => {};
+  const sweep = () => tg.sends().filter(text => /pr-verdict/.test(text));
+  await assert.rejects(runTimers({cron: TICK, scheduledTime: at(17, 0)}, env, {dispatch: fail500, report: noReport, fetcher: tg.fetcher}));
+  assert.deepEqual(sweep(), [], 'one 500: the next tick is the retry, nobody is paged');
+  await runTimers({cron: TICK, scheduledTime: at(17, 10)}, env, {dispatch: ok, report: noReport, fetcher: tg.fetcher});
+  await assert.rejects(runTimers({cron: TICK, scheduledTime: at(17, 40)}, env, {dispatch: fail500, report: noReport, fetcher: tg.fetcher}));
+  assert.deepEqual(sweep(), [], 'a 500, a start that worked, a 500 half an hour later: still not two in a row');
+  await assert.rejects(runTimers({cron: TICK, scheduledTime: at(17, 50)}, env, {dispatch: fail500, report: noReport, fetcher: tg.fetcher}));
+  assert.equal(sweep().length, 1, 'two ticks in a row refused: told once');
+  assert.match(sweep()[0], /GitHub answered 500/);
+  const daily = await setup(), denv = {...daily.e, ...TIMERS}, desktop500 = async (_env, _inputs, workflow) => { if (workflow === 'desktop.yml') throw new Error('GitHub dispatch failed: 503'); };
+  await assert.rejects(runTimers({cron: TICK, scheduledTime: at(3, 0)}, denv, {dispatch: desktop500, report: noReport, fetcher: daily.tg.fetcher}));
+  assert.equal(daily.tg.sends().length, 1, 'the nightly job starts again only tomorrow: its 503 is told now');
+});
+
 // Why (12 Nov 2026, mac-9a: "does alertState count a red run on a PR branch?"): the collector reads every branch, so a PR-triggered workflow's latest runs are mostly pull_request runs; only a run on main (push, schedule, dispatch) is news.
 const prRun = (conclusion, n) => ({...run(conclusion, n), event: 'pull_request', branch: 'hi-hosted-pip'});
 test('a red pull_request run is no news; a red push run on main of a scheduled job (hosted-e2e.yml) tells once; a snapshot without main runs (old shape) records nothing', async () => {
