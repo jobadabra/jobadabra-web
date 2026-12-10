@@ -7,8 +7,11 @@ const page = readFileSync(new URL('../../../web/public/privacy.html', import.met
 
 test('the privacy page has the Google data section Google asks for', () => {
   assert.match(page, /<h2>Google data: Gmail and Calendar<\/h2>/);
-  assert.doesNotMatch(page, /gmail\.readonly/);   // Gmail is read over IMAP with an app password; Google sign-in is Calendar only (owner, 8 Dec 2026: "IMAP only (Recommended)")
-  assert.match(page, /app password[^]*IMAP[^]*read-only/);
+  // Gmail is read through Truto's Google-verified access, read-only (owner, 10 Dec 2026: "Truto for good"; the wording approved 11 Dec 2026).
+  const gmail = page.slice(page.indexOf('Connect Gmail'), page.indexOf('<ul>', page.indexOf('Connect Gmail')));   // the Gmail paragraph only (Gitar on #692)
+  assert.match(gmail, /read-only/);
+  assert.match(gmail, /gmail\.readonly/);
+  assert.match(gmail, /Truto/);
   assert.match(page, /calendar\.events\.readonly/);
   assert.doesNotMatch(page, /calendar\.readonly/);   // the page, the console and the app name the same narrow scope (30 Oct 2026)
   assert.match(page, /api-services-user-data-policy#limited-use/);
@@ -19,7 +22,9 @@ test('the privacy page has the Google data section Google asks for', () => {
 
 test('the Google section names who receives the data, how it is protected, and how long it is kept', () => {
   const section = page.slice(page.indexOf('<h2>Google data: Gmail and Calendar</h2>'), page.indexOf('<h2>Website</h2>'));
-  assert.match(section, /<b>Shared with:<\/b>[^]*Anthropic[^]*OpenAI[^]*Cloudflare/);
+  const bullet = name => section.slice(section.indexOf(`<b>${name}:</b>`), section.indexOf('</li>', section.indexOf(`<b>${name}:</b>`)));   // one bullet, not the rest of the page
+  assert.match(bullet('Shared with'), /Anthropic[^]*OpenAI[^]*Cloudflare[^]*Truto/);
+  assert.match(bullet('Kept and deleted'), /Disconnect deletes the connection[^]*at Truto/);
   assert.match(section, /<b>How it is protected:<\/b>[^]*keychain[^]*encrypted/i);
   assert.match(section, /<b>Kept and deleted:<\/b>/);
 });
