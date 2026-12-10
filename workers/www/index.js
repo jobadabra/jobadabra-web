@@ -34,6 +34,7 @@ import {hopIn, hopOut} from '../../shared/admin-hop.js';
 import * as linkedin from '../../api/linkedin.js';
 import * as linkedinImport from '../../api/linkedin-import.js';
 import * as notion from '../../api/notion.js';
+import * as gmailTruto from '../../api/gmail-truto.js';
 import * as downloads from '../../api/downloads.js';
 import {stats} from '../../admin/stats.js';
 import {daily as telemetryDaily} from '../../shared/telemetry.js';
@@ -358,6 +359,9 @@ async function route(request, env, ctx) {
   if (pathname === '/api/brain/log') return brainLog(request, env);   // tools/product_brain.py, the scripts' key
   if (pathname === '/telemetry/version') return telemetryEvidence(request, env);
   if (pathname === '/api/waitlist') return waitlist(request, env);
+  if (pathname === '/api/gmail/link') return gmailTruto.link(request, env);   // Connect Gmail through Truto's verified Google app (api/gmail-truto.js)
+  if (pathname === gmailTruto.CALLBACK) return gmailTruto.callback(request);
+  if (pathname === '/api/gmail/session') return gmailTruto.session(request, env);   // a 15-minute Truto token for the app's own tenant
   if (pathname === '/api/notion/start') return notion.start(request, env);
   if (pathname === notion.CALLBACK) return notion.callback(request, env);
   if (pathname === '/api/notion/token') return notion.collect(request, env);
