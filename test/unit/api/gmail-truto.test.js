@@ -70,3 +70,55 @@ test('a JSON null body is a 400, and a Truto that never answers is a 502, not a 
   assert.equal(response.status, 502);
   assert.ok(signal instanceof AbortSignal, 'every Truto call carries a time limit');
 });
+
+// The relay (owner, 11 Dec 2026: "Worker relays (Recommended)"): a Truto session token cannot read /unified/*, so the app's reads pass here.
+const ACCOUNT = 'acc-11111111';
+const read = body => post('/api/gmail/read', {tenant: TENANT, account: ACCOUNT, ...body});
+const trutoBy = answers => { const calls = []; const fetcher = async (url, init) => { calls.push({url, init}); const [status, body] = answers(url); return new Response(JSON.stringify(body), {status}); }; return {calls, fetcher}; };
+const ownedAnswers = (tenant = TENANT) => url => url.includes('/integrated-account/') ? [200, {id: ACCOUNT, tenant_id: tenant}] : [200, {result: [{id: 'm1'}], next_cursor: 'c2'}];
+let clock = 1e12;
+const later = () => (clock += gmail.OWNER_KEEP_MS + 1);   // each test starts past the kept owner checks of the last one
+
+test('read relays one Gmail search for the tenant\'s own account, with the key, and hands back Truto\'s answer', async () => {
+  const {calls, fetcher} = trutoBy(ownedAnswers());
+  const response = await gmail.read(read({path: 'emails', params: {'remote_query[q]': 'from:jobs', limit: 50}}), env(), fetcher, later());
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {result: [{id: 'm1'}], next_cursor: 'c2'});
+  assert.equal(calls[0].url, `https://api.truto.one/integrated-account/${ACCOUNT}`);
+  const asked = new URL(calls[1].url);
+  assert.equal(asked.pathname, '/unified/emails/emails');
+  assert.equal(asked.searchParams.get('integrated_account_id'), ACCOUNT);
+  assert.equal(asked.searchParams.get('remote_query[q]'), 'from:jobs');
+  assert.equal(calls[1].init.method, 'GET');
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer truto-key');
+});
+
+test('read refuses another tenant\'s account, before any mail is read', async () => {
+  const {calls, fetcher} = trutoBy(ownedAnswers('o'.repeat(43)));
+  const response = await gmail.read(read({path: 'emails'}), env(), fetcher, later());
+  assert.equal(response.status, 404);
+  assert.match((await response.json()).error, /integrated/);
+  assert.ok(!calls.some(call => call.url.includes('/unified/')));
+});
+
+test('read reaches only the list, one email and the address: any other path, parameter or a write is refused before Truto', async () => {
+  const {calls, fetcher} = trutoBy(ownedAnswers());
+  for (const body of [{path: 'emails/../../integrated-account'}, {path: 'drafts'}, {path: 'emails', params: {integrated_account_id: 'other'}},
+    {path: 'emails', params: {method: 'DELETE'}}, {path: 'emails', params: {limit: {}}}, {path: 'emails', account: '../x'}]) {
+    assert.equal((await gmail.read(read(body), env(), fetcher, later())).status, 400, JSON.stringify(body));
+  }
+  assert.equal(calls.length, 0);
+  assert.equal((await gmail.read(read({path: 'emails/18c0a1b2'}), env(), fetcher, later())).status, 200);
+  assert.equal((await gmail.read(read({path: 'users'}), env(), fetcher, later())).status, 200);
+  assert.ok(calls.every(call => call.init.method === 'GET'));
+});
+
+test('read checks the owner once per quarter hour, not once per email; a silent Truto is a 502', async () => {
+  const {calls, fetcher} = trutoBy(ownedAnswers());
+  const start = later();
+  for (let step = 0; step < 3; step += 1) await gmail.read(read({path: `emails/m${step}`}), env(), fetcher, start + step);
+  assert.equal(calls.filter(call => call.url.includes('/integrated-account/')).length, 1);
+  const stalled = async () => { throw new DOMException('timed out', 'TimeoutError'); };
+  assert.equal((await gmail.read(read({path: 'emails'}), env(), stalled, later())).status, 502);
+  assert.equal((await gmail.read(read({path: 'emails'}), {}, fetcher, later())).status, 503);
+});

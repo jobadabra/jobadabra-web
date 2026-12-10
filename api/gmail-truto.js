@@ -1,9 +1,10 @@
 // "Connect Gmail" for the desktop app through Truto's CASA-verified Google app (owner, 10 Dec 2026: "Truto for good"; plan in the public repo
 // docs/superpowers/plans/2026-12-10-gmail-truto.md). The Truto API key (TRUTO_API_TOKEN, a Worker secret) never leaves this Worker. The app keeps a random
 // tenant id of its own in the Keychain (32+ characters, unguessable, so it is the credential); this Worker (1) makes the one-time connect link for that tenant,
-// (2) hands the account id back to the app on the consenting browser's machine (shared/oauth-handoff.js), and (3) gives the app a short-lived Truto session
-// token for that tenant only, so the app reads Gmail from Truto directly and no mail passes this Worker (owner, 10 Dec 2026: "Short-lived token (Recommended)").
-// It keeps NOTHING: no store, no webhook. Guarded by test/unit/api/gmail-truto.test.js.
+// (2) hands the account id back to the app on the consenting browser's machine (shared/oauth-handoff.js), (3) gives the app a short-lived Truto session token
+// for that tenant only (it may disconnect its own account, nothing more), and (4) relays the app's Gmail reads: a Truto session token cannot call /unified/*
+// (Truto docs, session-tokens/create: "confined to a fixed allowlist of nine routes"), so the mail passes this Worker in transit (owner, 11 Dec 2026, asked
+// via AskUserQuestion: "Worker relays (Recommended)"). It keeps NOTHING: no store, no log of mail, no webhook. Guarded by test/unit/api/gmail-truto.test.js.
 import {cardPage} from '../shared/card-page.js';
 import {STATE, toApp} from '../shared/oauth-handoff.js';
 
@@ -19,9 +20,9 @@ const NOT_SET_UP = 'Connect Gmail isn\'t set up on this server yet.';
 
 export const TRUTO_WAIT_MS = 10000;   // a stalled Truto answers the app within 10 s (a 502), never holds the request open
 
-async function askTruto(env, path, body, fetcher) {
+async function askTruto(env, path, body, fetcher, method = 'POST') {
   try {
-    const response = await fetcher(`${TRUTO}${path}`, {method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(TRUTO_WAIT_MS),
+    const response = await fetcher(`${TRUTO}${path}`, {method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(TRUTO_WAIT_MS),
       headers: {Authorization: `Bearer ${env.TRUTO_API_TOKEN}`, 'Content-Type': 'application/json'}});
     const data = await response.json().catch(() => ({}));
     return {ok: response.ok, status: response.status, data: data && typeof data === 'object' ? data : {}};
@@ -34,7 +35,7 @@ async function tenantOf(request) {
   if (request.method !== 'POST') return null;
   const parsed = await request.json().catch(() => ({}));
   const body = parsed && typeof parsed === 'object' ? parsed : {};   // a JSON `null` or a number is an empty body: the route's own 400, never a 500
-  return {tenant: STATE.test(body.tenant || '') ? body.tenant : null, state: STATE.test(body.state || '') ? body.state : null};
+  return {tenant: STATE.test(body.tenant || '') ? body.tenant : null, state: STATE.test(body.state || '') ? body.state : null, body};
 }
 
 // POST /api/gmail/link {tenant, state} -> {url}: Truto's connect page for this tenant, coming back to CALLBACK with the app's state.
@@ -70,4 +71,41 @@ export async function session(request, env, fetcher = fetch) {
   const token = truto.data.session_token || truto.data.token;   // the docs show the request, not the answer's field name: the probe settles it (plan, point 1)
   if (!truto.ok || !token) return reply(502, {ok: false, error: `Truto said: ${truto.data.message || truto.status}`});
   return reply(200, {ok: true, token, expires_in: truto.data.expires_in || SESSION_SECONDS});
+}
+
+// What the app may read through the relay: the email list (a Gmail search), one email, the account's own address. Nothing that writes, nothing else.
+export const READS = /^(emails|emails\/[A-Za-z0-9_-]{1,64}|users)$/;
+const PARAMS = new Set(['remote_query[q]', 'limit', 'next_cursor']);
+const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;
+export const OWNER_KEEP_MS = 15 * 60 * 1000;   // an account's checked tenant is kept this long in this Worker's memory: one Truto check per mail check, not per email
+const owners = new Map();
+
+async function ownedBy(env, account, tenant, fetcher, now) {
+  const kept = owners.get(account);
+  if (kept && kept.until > now) return kept.tenant === tenant;
+  const truto = await askTruto(env, `/integrated-account/${account}`, undefined, fetcher, 'GET');
+  if (!truto.ok) return truto.status === 404 ? false : null;
+  owners.set(account, {tenant: truto.data.tenant_id, until: now + OWNER_KEEP_MS});
+  return truto.data.tenant_id === tenant;
+}
+
+// POST /api/gmail/read {tenant, account, path, params} -> Truto's own answer to GET /unified/emails/<path>, for an account of this tenant only.
+export async function read(request, env, fetcher = fetch, now = Date.now()) {
+  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP});
+  const asked = await tenantOf(request);
+  const {account, path, params = {}} = asked?.body || {};
+  if (!asked?.tenant || !ACCOUNT.test(account || '') || !READS.test(path || '') || !params || typeof params !== 'object') {
+    return reply(400, {ok: false, error: 'Not a Gmail read Jobadabra makes.'});
+  }
+  const query = new URLSearchParams({integrated_account_id: account});
+  for (const [key, value] of Object.entries(params)) {
+    if (!PARAMS.has(key) || !['string', 'number'].includes(typeof value)) return reply(400, {ok: false, error: `Not a Gmail read Jobadabra makes: ${key}.`});
+    query.set(key, String(value));
+  }
+  const owned = await ownedBy(env, account, asked.tenant, fetcher, now);
+  if (owned === null) return reply(502, {ok: false, error: 'Truto did not answer. Try again in a minute.'});
+  if (!owned) return reply(404, {ok: false, error: 'This Gmail connection is not on this computer: connect Gmail again in Settings (integrated account gone).'});
+  const truto = await askTruto(env, `/unified/emails/${path}?${query}`, undefined, fetcher, 'GET');
+  if (truto.status === 'no answer') return reply(502, {ok: false, error: 'Truto did not answer. Try again in a minute.'});
+  return reply(truto.status, truto.data);
 }
