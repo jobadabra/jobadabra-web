@@ -41,6 +41,8 @@ export const ALERTS = [
   // One sender for all of them (shared/job-alert.js, from the hourly Scheduled snapshot and the Worker's own start); the switch of each job sits on Admin → Scheduled, jobs with their own failure alert are listed in OWN_ALERT there.
   a('scheduled-job-red', '❌ A scheduled job failed (once per red streak) · works again', 'main', 'every', 'engineering', {wired: true}),
   a('scheduled-job-not-started', '⚠️ The Worker could not start a scheduled job (once a day per job)', 'main', 'every', 'engineering', {wired: true}),
+  // Why (11 Dec 2026): pull_request_target workflows ended in startup_failure on every PR from 3 Dec, told by nobody for a week; any workflow of the four repos, scheduled or not (shared/job-alert.js alertNoStart).
+  a('workflow-not-starting', '⛔ A workflow does not start on GitHub (once per streak) · starts again', 'main', 'every', 'engineering', {wired: true}),
   a('pr-check-scorecard', '📊 PR check scorecard (monthly)', 'main', 'every', 'engineering', {wired: true, jobs: ['pr-check-scorecard.yml']}),
   a('daily-build-digest', '🗓 Daily build digest', 'main', 'daily', 'engineering', {wired: true, jobs: ['jobadabra-web/daily-digest.yml']}),   // Why (12 Nov 2026, owner: "Still getting on old telegram bots: CI Alerts, Build Log"): ops/jobs/daily-digest.mjs posted with the Build Log bot only; it now asks the switchboard first. Default ON, once a day, Engineering (owner, asked via AskUserQuestion 12 Nov 2026: "Keep it, once a day"; replaces the 5 Nov default off); he switches it off here
   a('record-sites', '📼 Record sites / watch list: new failures', 'main', 'daily', 'engineering', {wired: true, on: false, modes: ['every', 'daily'], jobs: ['record-sites.yml', 'watch-live.yml']}),

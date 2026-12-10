@@ -14,7 +14,7 @@ import {graph, GRAPH_STYLE} from './schedules-graph.js';
 import {loadNightlySummary, summaryFor} from './nightly-summary.js';
 import {NIGHTLY_STYLE, NIGHTLY_SCRIPT, NIGHTLY_NOSCRIPT, detailHtml, summaryLine, toggleHtml} from './nightly-summary-html.js';
 import {NOTIFY_STYLE, failureSwitch, jobCell} from './notify-cells.js';
-import {alertJobs, jobKey, OWN_ALERT, readMuted} from '../shared/job-alert.js';
+import {alertJobs, alertNoStart, jobKey, OWN_ALERT, readMuted} from '../shared/job-alert.js';
 import {readSettings} from '../shared/notify.js';
 import {alertOf, alertsForJob, effective} from '../shared/notify-registry.js';
 import {AREAS, areaOf, missed, nextOf, stateOf, whenWords, words, RUN_DOTS} from '../shared/schedules-model.js';
@@ -42,6 +42,7 @@ export async function ingest(request, env, {fetcher = fetch, now = new Date()} =
   if (!snapshot) return new Response('Unexpected shape', {status: 400});
   await env.STATS.prepare('INSERT INTO schedules_snapshot (id, at, body) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at, body = excluded.body').bind(snapshot.at, JSON.stringify(snapshot)).run();
   const told = await alertJobs(env, snapshot, {fetcher, now});   // the shared failure alert (shared/job-alert.js): never fails the upload
+  await alertNoStart(env, snapshot, {fetcher, now});   // a workflow GitHub refuses to start (startup_failure), scheduled or not: never fails the upload
   return new Response(JSON.stringify({ok: true, jobs: snapshot.jobs.length, ...(told.red || told.green ? {told} : {})}), {headers: {'Content-Type': 'application/json'}});
 }
 export async function read(env) {
