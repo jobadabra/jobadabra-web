@@ -91,8 +91,10 @@ test('a container that never answers /health in time is destroyed and the next c
   let now = Date.now();
   t.mock.method(Date, 'now', () => (now += 5_000));
   t.mock.timers.enable({apis: ['setTimeout']});
-  const outcome = made.containerFetch('http://c/call', {method: 'POST', body: '{}'}).then(() => null, error => error);
-  for (let i = 0; i < 20; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(250); }
+  let settled = false;
+  const outcome = made.containerFetch('http://c/call', {method: 'POST', body: '{}'}).then(() => null, error => error).finally(() => { settled = true; });
+  // Why (11 Dec 2026, #694's CI): a fixed 20 turns was not always enough on a loaded runner (the start's storage writes came later), and the test then ended on a pending promise; turn until it settles.
+  for (let i = 0; !settled && i < 2000; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(250); }
   assert.match((await outcome)?.message ?? '', /container not ready/);
   assert.ok(container.log.some(([what]) => what === 'destroy'));
   assert.equal(container.running, false);
