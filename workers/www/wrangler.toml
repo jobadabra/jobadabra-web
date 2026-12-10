@@ -37,6 +37,9 @@ run_worker_first = ["/", "/about-you", "/benchmark", "/changelog", "/compare", "
 binding = "WAITLIST"
 id = "a871d4644b614266b5bfa7f1b5e811c1"
 
+# Connect Gmail through Truto's verified Google app (api/gmail-truto.js). The secret: npx wrangler@4 secret put TRUTO_API_TOKEN
+# (Truto dashboard, the production environment). Without it, /api/gmail/* answer "not set up yet".
+
 # Connect with Notion (Notion public connection "Jobadabra"). The secret: npx wrangler@4 secret put NOTION_CLIENT_SECRET
 # The session tokens live 10 minutes in the WAITLIST namespace under "notion:<hash>".
 # One-click setup: the connection's settings (notion.so/profile/integrations → Jobadabra → Basic information →

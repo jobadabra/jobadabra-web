@@ -10,7 +10,7 @@ import {cardPage} from './card-page.js';
 
 export const STATE = /^[A-Za-z0-9_-]{32,128}$/;
 export const APP_ORIGIN = 'http://127.0.0.1:47111';   // the app's own socket (desktop/lib/server-listen.js DEFAULT_PORT)
-export const FLOWS = ['notion-connect', 'linkedin-signin', 'linkedin-import'];
+export const FLOWS = ['notion-connect', 'linkedin-signin', 'linkedin-import', 'gmail-connect'];
 export const UPDATE_TEXT = 'This version of Jobadabra connects in an older way that is no longer offered. Update Jobadabra, then try again.';
 
 const attr = text => String(text).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));

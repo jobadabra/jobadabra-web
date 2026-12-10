@@ -66,7 +66,7 @@ test('the hand-off page escapes what it carries and the import flow uses it too'
 });
 
 test('the shared hand-off only knows its own flows and the update answer carries no data', async () => {
-  assert.deepEqual(FLOWS, ['notion-connect', 'linkedin-signin', 'linkedin-import']);
+  assert.deepEqual(FLOWS, ['notion-connect', 'linkedin-signin', 'linkedin-import', 'gmail-connect']);
   assert.throws(() => toApp('other', ATTACKER, {}), /unknown hand-off flow/);
   const gone = legacyPoll();
   assert.deepEqual(await gone.json(), {ok: false, gone: true, error: UPDATE_TEXT});
