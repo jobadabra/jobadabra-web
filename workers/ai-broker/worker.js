@@ -87,7 +87,7 @@ export class AiBroker extends doContainer(DurableObject) {
     if (platformCut(source)) why = 'cut';   // the platform's word, whichever path it came by (12 Nov 2026, ba)
     const clean = String(source || '').replace(/\s+/g, ' ').trim(), login = await this.login().catch(() => null), withheld = !login || tokenShaped(clean, login), detail = (withheld ? '(detail withheld: token-shaped)' : clean).slice(0, 200);   // a login that cannot be read withholds the detail: the failure still moves on, nothing unchecked goes out
     if (starting) await this.ctx.storage.put('startError', {at: Date.now(), error: detail}).catch(() => {});
-    return failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? clean.slice(0, 300), ...(timeline ? {timeline} : {})}));   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
+    return {...failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? clean.slice(0, 300), ...(timeline ? {timeline} : {})})), runMs: timeline?.containerMs};   // the container leg alone, for the stall grouping (lib/adapt.mjs); the turn's own time includes waiting for a slot (Gitar on web#684)   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
   }
 
   // "Answered" = Codex ran end to end in this container: a reply, or Codex's own "usage limit" / "at capacity" (it reached OpenAI and was told no). A start-up failure like "Transport channel closed" is not an answer.
@@ -276,7 +276,7 @@ export class AiBroker extends doContainer(DurableObject) {
       if (v.reply.ok || v.reply.status === 502) await recordPerf(storage, env, engine, v.reply.ok);
       return;
     }
-    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false, Date.now(), {stalled: kindOf(v.detail) === 'stalled', ms});
+    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false, Date.now(), {stalled: kindOf(v.detail) === 'stalled' && Number.isFinite(v.runMs), ms: v.runMs});
     if (v.counted) await recordOutcome(storage, day, engine, {'ran-out': 'ranOut', busy: 'busy'}[v.why] ?? 'failed');
   }
 

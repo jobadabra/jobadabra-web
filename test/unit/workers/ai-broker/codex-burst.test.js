@@ -19,11 +19,16 @@ function store(t) {
 test('10 Dec: the 8 stalls of one burst (ending 03:24:25-03:26:20, each killed at 100 s) count once, so 22 good calls around them do not demote Codex', async t => {
   const storage = store(t), env = {};
   const stallsEnd = ['03:24:25', '03:24:31', '03:24:37', '03:25:25', '03:25:29', '03:25:30', '03:25:32', '03:26:20'];
-  const events = [...stallsEnd.map(clock => ({now: at(clock), ok: false})), ...Array.from({length: 4}, (_, i) => ({now: at('03:24:44') + i * 1500, ok: true}))].sort((a, b) => a.now - b.now);
-  for (const {now, ok} of events) await recordPerf(storage, env, 'codex', ok, now, ok ? {} : {stalled: true, ms: GUARD});
-  assert.deepEqual(await demotedNow(storage, env, at('03:27:00')), [], 'one burst is one failure, not "5 of its last 10"');
-  const ring = (await storage.get('adapt')).rings.codex;
-  assert.equal(ring.filter(result => !result).length, 1);
+  const events = [...stallsEnd.map(clock => ({now: at(clock), ok: false})), ...Array.from({length: 22}, (_, i) => ({now: at('03:24:40') + i * 5000, ok: true}))].sort((a, b) => a.now - b.now);
+  let most = 0;
+  for (const {now, ok} of events) {
+    await recordPerf(storage, env, 'codex', ok, now, ok ? {} : {stalled: true, ms: GUARD});
+    const ring = (await storage.get('adapt')).rings.codex;
+    most = Math.max(most, ring.filter(result => !result).length);
+    assert.deepEqual(await demotedNow(storage, env, now), [], `one burst is one failure, not "5 of its last 10" (at ${new Date(now).toISOString()})`);
+  }
+  assert.equal(most, 1, 'the window never held more than the one stall');
+  assert.equal((await storage.get('adapt')).rings.codex.length, 10, 'a full window, so the verdict is the share, not too few calls');
 });
 
 test('on main, the same burst demoted Codex: the stalls ended seconds apart, beyond the 1 s burst rule', async t => {
@@ -77,4 +82,11 @@ test('at most 8 Codex calls run at once (CODEX_PARALLEL); the next goes to Claud
   await until(() => held.length === 1);
   held.shift()();
   assert.equal((await (await after).json()).engine, 'codex', 'with slots back, Codex answers first again');
+});
+
+test('a stall that started after the last one ended is a new failure, even when its call queued alongside it (Gitar on web#684: the run is the container leg, not the wait)', async t => {
+  const storage = store(t), env = {};
+  await recordPerf(storage, env, 'codex', false, at('08:01:40'), {stalled: true, ms: GUARD});   // ran 08:00:00-08:01:40
+  await recordPerf(storage, env, 'codex', false, at('08:03:20'), {stalled: true, ms: GUARD});   // queued meanwhile, ran 08:01:40-08:03:20
+  assert.equal((await storage.get('adapt')).rings.codex.length, 2);
 });
