@@ -67,4 +67,13 @@ test('a run still queued or running is no verdict; a job never seen failing to s
   await saveSetting(other.e, 'workflow-not-starting', {enabled: false}, T0);
   await alertNoStart(other.e, snap(nostart(3)), {fetcher: other.tg.fetcher, now: hour(1)});
   assert.deepEqual(other.tg.sends(), [], 'the alert is off in Admin → Notifications');
+  await alertNoStart(other.e, snap(['success', ...nostart(3)]), {fetcher: other.tg.fetcher, now: hour(2)});
+  await saveSetting(other.e, 'workflow-not-starting', {enabled: true}, hour(2));
+  await alertNoStart(other.e, snap(['success', 'success', ...nostart(3)]), {fetcher: other.tg.fetcher, now: hour(3)});
+  assert.deepEqual(other.tg.sends(), [], 'Gitar on #691: a streak held while the switch was off is not "told", so its recovery says nothing either');
+  await alertNoStart(other.e, snap(nostart(3)), {fetcher: other.tg.fetcher, now: hour(4)});
+  assert.equal(other.tg.sends().length, 1, 'a new streak with the switch on is told');
+  await setJobMuted(e.STATS, 'jobadabra/pr-closed-cancel.yml', false, hour(4));
+  await alertNoStart(e, snap(nostart(4)), {fetcher: tg.fetcher, now: hour(4)});
+  assert.equal(tg.sends().length, 1, 'unmuted while still refusing to start: the streak held by the mute is told now');
 });
