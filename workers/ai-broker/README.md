@@ -177,7 +177,7 @@ curl -s https://jobadabra-ai-broker.jobpilotto.workers.dev/health | jq .paid   #
    - **Free AI** has a $2 UTC-day cap and takes neither a search nor an image.
 4. **The reply** names the engine and model. A refusal names the first engine's own reason.
 
-At most 14 calls run in the container at once (since 11 Dec 2026, to fit its 4 GiB; Codex at most 8 of them) (`PARALLEL` in `worker.js`, every engine together: Claude has no cap of its own since 13 Nov 2026); PR calls wait ahead of the rest.
+At most 12 calls run in the container at once (since 11 Dec 2026, the most whose measured peak fits its 4 GiB; Codex at most 8 of them) (`PARALLEL` in `worker.js`, every engine together: Claude has no cap of its own since 13 Nov 2026); PR calls wait ahead of the rest.
 
 <details>
 <summary>Kept conversations (sessions)</summary>

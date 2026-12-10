@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {AiBroker, AllowHosts, body, success, entry, harness, PARALLEL} from './harness.mjs';
-import {INSTANCE, IDLE_MIB, CALL_MIB, SLEEP_MS, envDigest} from '../../../../workers/ai-broker/lib/do-container.mjs';
+import {INSTANCE, MEASURED_PEAK_MIB, HEADROOM_MIB, SLEEP_MS, envDigest} from '../../../../workers/ai-broker/lib/do-container.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../../../../workers/ai-broker/wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 const HOSTS = ['chatgpt.com', 'auth.openai.com', 'api.openai.com', 'api.anthropic.com'];
@@ -143,10 +143,14 @@ test('Gitar on #606: every call renews the 3-minute sleep, and a start whose log
   assert.equal(failing.log.filter(([what]) => what === 'start').length, 2, 'the next call started a new container, with its login');
 });
 
-test('the broker runs PARALLEL (14) calls at once, and they fit in the memory its container starts with (11 Dec 2026: 4 GiB to halve the bill)', t => {
+test('the broker runs PARALLEL (12) calls at once: the most whose measured memory peak leaves room in the size its container starts with (11 Dec 2026: 4 GiB; Gitar on #694)', t => {
   const {made} = broker(t, box());
-  assert.deepEqual([made.gate.stats().slots, PARALLEL, harness().broker.gate.stats().slots], [14, 14, 14]);
-  assert.ok(IDLE_MIB + PARALLEL * CALL_MIB <= INSTANCE.memoryMib, `${PARALLEL} calls at ${CALL_MIB} MiB + ${IDLE_MIB} MiB idle must fit in ${INSTANCE.memoryMib} MiB`);
+  assert.deepEqual([made.gate.stats().slots, PARALLEL, harness().broker.gate.stats().slots], [12, 12, 12]);
+  // Checks the cap against the recorded measurement (lib/do-container.mjs MEASURED_PEAK_MIB), not a live container: a new size or cap needs a measured peak for it.
+  const measured = Object.keys(MEASURED_PEAK_MIB).map(Number).sort((a, b) => a - b), fits = n => MEASURED_PEAK_MIB[n] + HEADROOM_MIB <= INSTANCE.memoryMib;
+  assert.ok(MEASURED_PEAK_MIB[PARALLEL], `PARALLEL ${PARALLEL} has a measured peak`);
+  assert.ok(fits(PARALLEL), `${PARALLEL} calls peaked at ${MEASURED_PEAK_MIB[PARALLEL]} MiB: it must leave ${HEADROOM_MIB} MiB free in ${INSTANCE.memoryMib} MiB`);
+  assert.ok(!measured.some(n => n > PARALLEL && fits(n)), 'no larger measured cap fits as well (the cap is not set lower than the measure allows)');
   assert.ok(made.codexGate.stats().slots < PARALLEL, 'Codex keeps its own cap inside the gate, so Claude always has slots left');
   assert.ok(SLEEP_MS <= 180_000, 'the container sleeps within 3 minutes of its last call');
 });
