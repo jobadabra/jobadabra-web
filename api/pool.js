@@ -7,6 +7,7 @@ import {familyOfInstall} from '../shared/engines.js';
 import {COUNTRIES, METROS, FAMILIES} from '../shared/pool-tags.js';
 import {REGIONS, ROLES} from '../shared/pool-labels.js';
 import {installHit} from '../shared/install-caps.js';
+import {FINDER_LISTS} from '../shared/source-alert.js';
 import {CI_INSTALL, ciBoards} from './ci-boards.js';
 
 const SYSTEMS = ['greenhouse', 'lever', 'ashby', 'smartrecruiters', 'workable', 'recruitee', 'personio', 'teamtailor', 'join', 'workday', 'umantis', 'successfactors', 'oracle', 'phenom', 'eightfold', 'careers', 'amazon', 'netflix', 'jobsch'];
@@ -162,7 +163,13 @@ export async function contribute(request, env, now = new Date()) {
     named.add(item.board);
     boards.push({board: item.board, jobs: count(item.jobs), hits: count(item.hits), dup: count(item.dup), failed: item.failed ? 1 : 0, out: outOf(item.out)});
   }
-  if (!feeds.length && !nofeed.length && !boards.length && !sites.length && !candidates.length) return Response.json({ok: false, error: 'no valid feeds'}, {status: 400});
+  // What its employer finder used and whether it worked (shared/source-alert.js FINDER_LISTS): a fixed word and one bit, for the owner's source alert only.
+  const finder = new Map();
+  for (const item of (Array.isArray(body.finder) ? body.finder : []).slice(0, MAX_BOARDS)) {
+    if (!FINDER_LISTS.includes(item?.list) || finder.has(item.list)) { drop('finder'); continue; }
+    finder.set(item.list, item.failed ? 1 : 0);
+  }
+  if (!feeds.length && !nofeed.length && !boards.length && !sites.length && !candidates.length && !finder.size) return Response.json({ok: false, error: 'no valid feeds'}, {status: 400});
   const aiFamily = await familyOfInstall(env.STATS, body.install);   // Claude or OpenAI, from the raw id's latest health report, before it is hashed (shared/engines.js)
   const install = await hashed(env, body.install);
   const kv = env.WAITLIST, limit = `pool:${install}`;
@@ -208,13 +215,17 @@ export async function contribute(request, env, now = new Date()) {
         OR jobs IS NOT excluded.jobs OR hits IS NOT excluded.hits OR failed IS NOT excluded.failed OR dup IS NOT excluded.dup OR (excluded.out_json IS NOT NULL AND out_json IS NOT excluded.out_json) OR ai_family IS NOT excluded.ai_family`)
       .bind(install, today, item.board, roles.join(','), regions.join(','), item.jobs, item.hits, item.failed, item.dup, item.out, ...fine, aiFamily));
   }
+  for (const [list, failed] of finder) {
+    statements.push(env.STATS.prepare(`INSERT INTO finder_reads (install, day, list, failed) VALUES (?, ?, ?, ?)
+      ON CONFLICT(install, list) DO UPDATE SET day = excluded.day, failed = excluded.failed WHERE day IS NOT excluded.day OR failed IS NOT excluded.failed`).bind(install, today, list, failed));
+  }
   statements.push(...await servedStatements(env.STATS, install, today, body.served));
   // D1 runs a batch as one call: 2,000 feeds stay one request's worth of queries.
   for (let i = 0; i < statements.length; i += 500) {
     const chunk = statements.slice(i, i + 500);
     if (env.STATS.batch) await env.STATS.batch(chunk); else for (const statement of chunk) await statement.run();
   }
-  return Response.json({ok: true, feeds: feeds.length, nofeed: nofeed.length, boards: boards.length, sites: sites.length, candidates: candidates.length, ...(Object.keys(dropped).length ? {dropped} : {})});
+  return Response.json({ok: true, feeds: feeds.length, nofeed: nofeed.length, boards: boards.length, sites: sites.length, candidates: candidates.length, finder: finder.size, ...(Object.keys(dropped).length ? {dropped} : {})});
 }
 
 // Steps skipped thanks to the pool (src/pool_served.py): an install's running total per fixed kind; what it grew since the last share is added to the day.
@@ -367,6 +378,7 @@ export async function purge(env, now = new Date()) {
   await env.STATS.prepare('DELETE FROM nofeed WHERE day < ?').bind(oldest).run();
   await env.STATS.prepare('DELETE FROM sitefacts WHERE day < ?').bind(oldest).run();
   await env.STATS.prepare('DELETE FROM board_reads WHERE day < ?').bind(oldest).run();
+  await env.STATS.prepare('DELETE FROM finder_reads WHERE day < ?').bind(oldest).run();
   await pruneCandidates(env.STATS, now);   // shared/discovery-candidates.js
   await env.STATS.prepare('DELETE FROM host_uses WHERE day < ?').bind(oldest).run();   // shared/hostuse.js
 }

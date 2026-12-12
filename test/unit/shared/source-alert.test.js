@@ -44,7 +44,8 @@ async function world() {
   await connect(env, 'engineering', BOT, '', telegram, at('01'));
   sends.length = 0;
   const read = (who, day, board, failed) => env.STATS.db.prepare('INSERT OR REPLACE INTO board_reads (install, day, board, roles, regions, failed) VALUES (?, ?, ?, \'\', \'\', ?)').run(who, `2026-12-${day}`, board, failed ? 1 : 0);
-  return {env, sends, asked, sites, net, read, tick: (day, time) => tick(env, at(day, time), fetcher)};
+  const used = (who, day, list, failed) => env.STATS.db.prepare('INSERT OR REPLACE INTO finder_reads (install, day, list, failed) VALUES (?, ?, ?, ?)').run(who, `2026-12-${day}`, list, failed ? 1 : 0);
+  return {env, sends, asked, sites, net, read, used, tick: (day, time) => tick(env, at(day, time), fetcher)};
 }
 
 test('the alert is a registry event on Engineering, wired and on', () => {
@@ -103,6 +104,20 @@ test('people\'s apps: two that failed and none that read it make a bad day, also
   assert.equal(w.sends.length, 1); assert.match(w.sends[0], /jobs\.ch/); assert.match(w.sends[0], /2 people/);
   w.read('aaaa', '04', 'jobsch', false); await w.tick('04');
   assert.equal(w.sends.length, 2); assert.match(w.sends[1], /🟢/);
+});
+
+test('the employer finder in people\'s apps: a list that fails there is told also when our server is refused, and so are its AI checks, which have no address of their own', async () => {
+  const w = await world();
+  w.sites.wikidata = {status: 403};
+  for (const day of ['02', '03']) {
+    for (const who of ['aaaa', 'bbbb']) { w.used(who, day, 'wikidata', true); w.used(who, day, 'ai', true); }
+    await w.tick(day);
+  }
+  assert.equal(w.sends.length, 2);
+  assert.match(w.sends.join('\n'), /Wikidata stopped working/); assert.match(w.sends.join('\n'), /The AI checks of new employers stopped working/);
+  assert.ok(!w.asked.includes('finder-ai'), 'nothing to read for the AI checks');
+  w.used('aaaa', '04', 'ai', false); await w.tick('04');
+  assert.equal(w.sends.length, 3); assert.match(w.sends[2], /🟢/); assert.match(w.sends[2], /AI checks/);
 });
 
 test('one person\'s failed read proves nothing, and one that read it proves the source is up', async () => {

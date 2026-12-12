@@ -171,7 +171,7 @@ export const flowBackCard = facts => card({level: 'green', headline: facts.rule 
 const sourceLink = {text: 'Open Scouting', url: site('/admin/job-search/scouting')};
 export const sourceDownCard = facts => card({level: 'red', headline: `${facts.label} stopped working`, why: [{icon: '📍', text: facts.why}], whyTitle: '',
   verdict: {ok: false, text: `Bad ${plural(facts.days, 'day')} in a row. Searches go on without it, and nobody using the app is told. One message until it is back.`}, link: sourceLink});
-export const sourceBackCard = facts => card({level: 'green', headline: `${facts.label} works again`, verdict: {ok: true, text: 'Searches read it again.'}, link: sourceLink});
+export const sourceBackCard = facts => card({level: 'green', headline: `${facts.label} works again`, verdict: {ok: true, text: 'Searches use it again.'}, link: sourceLink});
 
 // The Monday message about how people use the app (shared/app-usage-weekly.js): counts of the last 7 days against the 7 before; `loss` = the step that loses most people over 90 days, or null.
 const usageLink = {text: 'Open App usage', url: site('/admin/growth/app-usage')};
