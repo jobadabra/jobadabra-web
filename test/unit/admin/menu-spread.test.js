@@ -12,7 +12,7 @@ test('there is no Intelligence group; Insights and Product Brain are Growth page
   assert.ok(!PAGES.some(page => page.group === 'Intelligence' || page.path.split('/')[2] === 'intelligence'), 'no page keeps the old group');
   for (const slug of ['insights', 'brain']) assert.equal(PAGES.find(page => page.path === `/admin/growth/${slug}`)?.group, 'Growth', slug);
   assert.equal(PAGES.find(page => page.path === '/admin/ai/costs')?.group, 'AI');
-  assert.equal(PAGES.filter(page => page.group === 'Growth').length, 8);
+  assert.equal(PAGES.filter(page => page.group === 'Growth').length, 9);   // App usage joined on 12 Dec 2026
 });
 
 test('Growth\'s Overview has a tile for each of the moved pages', () => {
