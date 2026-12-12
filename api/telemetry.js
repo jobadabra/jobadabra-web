@@ -2,6 +2,7 @@
 // The data layer is shared/telemetry.js. Guarded by test/unit/shared/telemetry.test.js.
 import {isOwner} from '../shared/auth.js';
 import {clean as cleanSearch} from '../shared/search-report.js';
+import {clean as cleanFlow} from '../shared/flow-report.js';
 import {KINDS, KEEP_DAYS, MAX_BYTES, MAX_EVENTS, PER_INSTALL_PER_DAY, day, text, scrub, describe, hash} from '../shared/telemetry.js';
 import {installHit} from '../shared/install-caps.js';
 
@@ -11,7 +12,8 @@ export async function collect(request, env, now = new Date()) {
   if (!env.STATS) return Response.json({ok: false, error: 'not configured'}, {status: 503});
   const body = await request.json().catch(() => ({}));
   const events = (Array.isArray(body.events) ? body.events : []).slice(0, MAX_EVENTS)
-    .filter(item => item && KINDS.includes(item.kind) && /^[\w-]{8,64}$/.test(String(item.install || '')));
+    .filter(item => item && KINDS.includes(item.kind) && /^[\w-]{8,64}$/.test(String(item.install || '')))
+    .map(item => (item.kind === 'flow' ? cleanFlow(item) : item)).filter(Boolean);   // a flow report is cut to its listed fields before anything reads it
   if (!events.length) return Response.json({ok: false, error: 'no events'}, {status: 400});
   const today = day(now), country = /^[A-Z]{2}$/.test(request.cf?.country || '') ? request.cf.country : null;   // Cloudflare's country code for the request, never an address
   const kv = env.WAITLIST, countKey = `telemetry:${events[0].install}:${today}`;

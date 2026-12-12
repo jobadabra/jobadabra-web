@@ -1,0 +1,85 @@
+// Flow health: how the app's key flows end (Connect Gmail, the Google sign-in, AI setup, CV, Tailor CV, Apply, Find jobs). The app sends one "flow" report when an attempt
+// starts and one when it ends (public repo: desktop/lib/flow-health.js); this is the second check on the server, and the table on /admin/growth/app.
+// Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"):
+// a flow that failed or hung left no trace outside the person's computer. Only fixed words, a number and a random attempt id are kept: never an address, a job, a CV or an error's text.
+// Guard: test/unit/shared/flow-report.test.js.
+import {esc} from './html.js';
+
+/** flow id -> its name on the page and the steps it can stop at. The app's desktop/lib/flow-health.js FLOWS holds the same ids and steps. */
+export const FLOWS = {
+  gmail: {label: 'Connect Gmail', steps: ['prepare', 'link', 'browser', 'consent', 'save']},
+  google: {label: 'Google sign-in (Calendar)', steps: ['browser', 'consent', 'save']},
+  ai: {label: 'AI setup', steps: ['install', 'sign-in', 'verify']},
+  cv: {label: 'CV import', steps: ['convert', 'save', 'read']},
+  tailor: {label: 'Tailor CV', steps: ['posting', 'write', 'check', 'print']},
+  letter: {label: 'Cover letter', steps: ['posting', 'write', 'print']},
+  apply: {label: 'Apply in Chrome', steps: ['open', 'take', 'fill']},
+  background: {label: 'Apply in the background', steps: ['queue', 'fill', 'ready', 'send']},
+  search: {label: 'Find jobs', steps: ['search', 'score']},
+};
+export const OUTCOMES = ['ok', 'failed', 'cancelled', 'handoff', 'abandoned'];
+const ID = /^[a-z][a-z0-9_-]{0,39}$/;   // a reason is the app's own code (its fixed list is the app's); a sentence, an address or a path never has this shape
+const FIELDS = {
+  flow: v => Object.hasOwn(FLOWS, v), act: v => ['start', 'end'].includes(v), attempt: v => /^[a-z0-9]{8}$/.test(v), route: v => ID.test(v),
+  outcome: v => OUTCOMES.includes(v), reason: v => ID.test(v), seconds: v => Number.isInteger(v) && v >= 0 && v < 1e6,
+  score: v => ['changed', 'same', 'not-rescored'].includes(v),   // Tailor CV only: what the fit score did
+};
+const ENVELOPE = ['kind', 'at', 'install', 'version', 'platform', 'os', 'source'];
+
+/** The report as it may be stored: its envelope and the listed fields, or null when it names no known flow, act and attempt. A reason of another shape is kept as "other". */
+export function clean(item) {
+  if (!['flow', 'act', 'attempt'].every(key => typeof item?.[key] === 'string' && FIELDS[key](item[key]))) return null;
+  if (item.act === 'end' && !OUTCOMES.includes(item.outcome)) return null;
+  const out = Object.fromEntries(ENVELOPE.filter(key => item[key] != null).map(key => [key, item[key]]));
+  for (const [key, ok] of Object.entries(FIELDS)) if (item[key] != null && ok(item[key])) out[key] = item[key];
+  if (item.reason && !out.reason) out.reason = 'other';
+  if (FLOWS[item.flow].steps.includes(item.step)) out.step = item.step;
+  return out;
+}
+
+/**
+ * Every attempt since `from` (a day), one entry each: {install, attempt, flow, version, at, outcome, step, reason, seconds}. `outcome` is null while no end arrived. A flow that
+ * finished after it was called abandoned sent two ends: the last one counts.
+ */
+export async function attempts(db, from) {
+  const rows = (await db.prepare(`SELECT install, version, at, json_extract(data, '$.flow') AS flow, json_extract(data, '$.act') AS act, json_extract(data, '$.attempt') AS attempt,
+      json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds
+    FROM telemetry WHERE kind = 'flow' AND day >= ? ORDER BY at, rowid`).bind(from).all()).results || [];
+  const byAttempt = new Map();
+  for (const {act, outcome, step, reason, seconds, at, version, ...row} of rows) {
+    const key = `${row.install}|${row.attempt}`, entry = byAttempt.get(key) || {...row, version, at, outcome: null, step: null, reason: null, seconds: null};
+    if (act === 'end') Object.assign(entry, {version, at, outcome, step, reason, seconds});   // the end's version: an attempt cut off by a quit is told by the next start
+    byAttempt.set(key, entry);
+  }
+  return [...byAttempt.values()].filter(entry => Object.hasOwn(FLOWS, entry.flow));
+}
+
+/** One row per flow, most broken first: its attempts by outcome, the share that worked (ok of ok + failed + abandoned; null with none of them) and where the bad ones stopped. */
+export function summarize(list) {
+  const byFlow = new Map();
+  for (const item of list) {
+    const row = byFlow.get(item.flow) || {flow: item.flow, started: 0, installs: new Set(), ok: 0, failed: 0, cancelled: 0, handoff: 0, abandoned: 0, open: 0, stops: new Map()};
+    row.started++; row.installs.add(item.install); row[item.outcome || 'open']++;
+    if (['failed', 'abandoned'].includes(item.outcome)) {
+      const key = [item.step, item.reason || (item.outcome === 'abandoned' ? 'no-answer' : 'other')].filter(Boolean).join(': '), stop = row.stops.get(key) || {at: key, n: 0, versions: new Set()};
+      stop.n++; stop.versions.add(item.version); row.stops.set(key, stop);
+    }
+    byFlow.set(item.flow, row);
+  }
+  return [...byFlow.values()].map(row => {
+    const judged = row.ok + row.failed + row.abandoned;
+    return {...row, installs: row.installs.size, rate: judged ? row.ok / judged : null,
+      stops: [...row.stops.values()].map(stop => ({...stop, versions: [...stop.versions]})).sort((a, b) => b.n - a.n)};
+  }).sort((a, b) => (b.failed + b.abandoned) - (a.failed + a.abandoned) || b.started - a.started);
+}
+
+/** The card on /admin/growth/app; nothing while no app sends flow reports. */
+export function flowCard(rows) {
+  if (!rows?.length) return '';
+  const num = n => n || '<span class="muted">0</span>';
+  const body = rows.map(row => `<tr><td style="white-space:nowrap">${esc(FLOWS[row.flow].label)}</td><td><b>${row.rate == null ? '–' : `${Math.round(100 * row.rate)}%`}</b></td><td style="white-space:nowrap">${row.started} <span class="muted">(${row.installs} install${row.installs === 1 ? '' : 's'})</span></td><td>${num(row.ok)}</td>
+    <td>${num(row.failed)}</td><td>${num(row.abandoned)}</td><td>${num(row.cancelled)}</td><td>${num(row.handoff)}</td><td>${num(row.open)}</td>
+    <td class="muted">${row.stops.slice(0, 3).map(stop => `${esc(stop.at)} ×${stop.n} <small>(${esc(stop.versions.join(', '))})</small>`).join('<br>') || '–'}</td></tr>`).join('');
+  return `<section class="card" id="flow-health" style="margin-bottom:12px"><h2>🩺 Flow health</h2><small class="muted">what people started in the app and how it ended. Worked % leaves out what the person cancelled, has to finish themselves, or is still running</small>
+<div class="scroll" style="overflow-x:auto"><table style="min-width:980px"><tr><th>Flow</th><th>Worked %</th><th>Started</th><th>Worked</th><th>Failed</th><th>Hung or quit</th><th>Cancelled</th><th>Handed over</th><th>Running</th><th>Stopped at</th></tr>${body}</table></div></section>`;
+}

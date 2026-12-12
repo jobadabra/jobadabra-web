@@ -1,0 +1,62 @@
+// Flow health on the site (shared/flow-report.js): a flow report is stored with only its listed fields, attempts are counted once by how they ended,
+// and the owner's page shows each flow. Reports go in through the real Worker route.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import worker from '../../../workers/www/index.js';
+import {attempts, clean, summarize} from '../../../shared/flow-report.js';
+
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../../db/migrations/0002_telemetry.sql', import.meta.url), 'utf8'));
+  const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => db.prepare(sql).run(...args),
+    all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args)});
+  return {db, prepare: sql => statement(sql)};
+}
+const env = () => ({STATS: d1(), STATS_KEY: 'k3y', ASSETS: {fetch: () => new Response('asset')}});
+const send = (e, events) => worker.fetch(new Request('https://www.jobadabra.top/report/telemetry', {method: 'POST', body: JSON.stringify({events})}), e, {});
+const page = async e => (await worker.fetch(new Request('https://www.jobadabra.top/admin/growth/app?days=30', {headers: {Cookie: 'jp_stats=k3y'}}), e, {})).text();
+const FROM = '2026-01-01';
+const flow = (attempt, act, fields = {}) => ({kind: 'flow', install: 'install-aaaa', version: '0.9.49', platform: 'darwin', at: '2026-12-12T10:00:00Z', flow: 'gmail', attempt, act, ...fields});
+
+test('only the listed fields are stored: an address, an error text or an unknown step never reaches the table', async () => {
+  const e = env();
+  assert.equal((await send(e, [flow('aaaa1111', 'end', {outcome: 'failed', step: 'consent for alex@example.com', reason: 'Sign-in of alex@example.com failed', seconds: 12, email: 'alex@example.com', said: 'secret words'})])).status, 200);
+  const {data, summary} = e.STATS.db.prepare('SELECT data, summary FROM telemetry').get();
+  assert.deepEqual(JSON.parse(data), {kind: 'flow', at: '2026-12-12T10:00:00Z', install: 'install-aaaa', version: '0.9.49', platform: 'darwin', flow: 'gmail', act: 'end', attempt: 'aaaa1111', outcome: 'failed', reason: 'other', seconds: 12});
+  assert.ok(!/alex|secret/.test(summary));
+});
+
+test('a report that names no known flow, act, attempt or outcome is dropped, and the rest of its batch is kept', async () => {
+  for (const bad of [flow('aaaa1111', 'start', {flow: 'nonsense'}), flow('aaaa1111', 'middle'), flow('not an id', 'start'), flow('aaaa1111', 'end'), flow('aaaa1111', 'start', {flow: 'constructor'})]) assert.equal(clean(bad), null);
+  const e = env();
+  assert.equal((await (await send(e, [flow('aaaa1111', 'start', {flow: 'nonsense'}), flow('bbbb2222', 'start')])).json()).stored, 1);
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM telemetry').get().n, 1);
+});
+
+test('an attempt counts once: no end is running, and a finish after "abandoned" wins', async () => {
+  const e = env();
+  await send(e, [flow('aaaa1111', 'start'), flow('aaaa1111', 'end', {outcome: 'abandoned', step: 'consent', at: '2026-12-12T10:12:00Z'}), flow('aaaa1111', 'end', {outcome: 'ok', step: 'save', at: '2026-12-12T10:14:00Z'}),
+    flow('bbbb2222', 'start'), flow('cccc3333', 'start'), flow('cccc3333', 'end', {outcome: 'failed', step: 'link', reason: 'site'}), flow('dddd4444', 'start'), flow('dddd4444', 'end', {outcome: 'cancelled', step: 'consent'})]);
+  const [row] = summarize(await attempts(e.STATS, FROM));
+  assert.deepEqual({started: row.started, installs: row.installs, ok: row.ok, failed: row.failed, abandoned: row.abandoned, cancelled: row.cancelled, open: row.open, rate: row.rate},
+    {started: 4, installs: 1, ok: 1, failed: 1, abandoned: 0, cancelled: 1, open: 1, rate: 0.5});
+  assert.deepEqual(row.stops, [{at: 'link: site', n: 1, versions: ['0.9.49']}]);
+});
+
+test('two installs that drew the same attempt id are two attempts', async () => {
+  const e = env();
+  await send(e, [flow('aaaa1111', 'start')]);
+  await send(e, [flow('aaaa1111', 'start', {install: 'install-bbbb'})]);
+  assert.equal((await attempts(e.STATS, FROM)).length, 2);
+});
+
+test('the owner\'s page shows a hung Connect Gmail with its step, and a flow is no row of Problems', async () => {
+  const e = env(), at = new Date().toISOString();
+  assert.ok(!(await page(e)).includes('Flow health'), 'no card before an app sends flows');
+  await send(e, [flow('aaaa1111', 'start', {at}), flow('aaaa1111', 'end', {at, outcome: 'abandoned', step: 'consent'})]);
+  const html = await page(e);
+  assert.match(html, /Flow health[\s\S]*Connect Gmail[\s\S]*consent: no-answer ×1/);
+  assert.match(html, /No problems reported/);
+});

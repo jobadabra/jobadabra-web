@@ -1,0 +1,26 @@
+# Flow health: see broken flows without a report
+
+Owner, 12 Dec 2026, after a tester's Connect Gmail "got stuck" with no trace: "any ability to detect inconsistent/unexpected behaviour of our app... even
+without the users reporting it to us?" Plan, PostHog dashboard and alert rules approved by the owner the same day.
+
+## How it works
+- The app sends `start` and `end` of each attempt at a key flow: outcome (`ok`, `failed`, `cancelled`, `handoff`, `abandoned`), last step, reason code, seconds. Fixed words only.
+- `abandoned` = past the flow's time limit (a hang), or left open when the app last closed (told at the next start). A later finish wins.
+- Site reports (kind `flow`, `shared/flow-report.js`) feed the card on /admin/growth/app and the alert. PostHog gets the same events for one dashboard. Sentry gets nothing new.
+
+## The alert: one card per flow and app version, to Engineering, when
+1. the flow fails or hangs and has never worked in that version; or
+2. 2 installs fail within 24 h, or 1 install fails 3 times in a row; or
+3. success is 20 points below the week before, with at least 10 attempts from 3 installs.
+
+One "works again" follows. `cancelled`, `handoff` and `offline` never count, except a cancel after more than 60 s (what a stuck person does), which counts for rule 2.
+
+## Progress
+- [x] 1/8 site: store flow reports, the Flow health card, the privacy line
+- [ ] 2/8 app: the tracker + Connect Gmail
+- [ ] 3/8 site: the alert
+- [ ] 4/8 app: Google sign-in / Calendar
+- [ ] 5/8 app: AI setup + CV import
+- [ ] 6/8 app: Tailor CV + cover letter
+- [ ] 7/8 app: Apply, in Chrome and in the background
+- [ ] 8/8 app: Find jobs, and the search reports' lost fields

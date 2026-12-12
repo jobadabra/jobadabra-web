@@ -4,8 +4,9 @@
 // Guarded by test/unit/shared/telemetry.test.js.
 import {installsByEngine} from './engines.js';
 import {tabHandoff} from './tab-handoff.js';
+import {attempts, summarize} from './flow-report.js';
 
-export const KINDS = ['crash', 'run_failed', 'run_warning', 'form_issue', 'stuck', 'health', 'setup', 'control', 'advice', 'tab', 'search'];
+export const KINDS = ['crash', 'run_failed', 'run_warning', 'form_issue', 'stuck', 'health', 'setup', 'control', 'advice', 'tab', 'search', 'flow'];
 export const MAX_EVENTS = 50, MAX_BYTES = 8000, PER_INSTALL_PER_DAY = 1000, KEEP_DAYS = 90;
 export const day = date => date.toISOString().slice(0, 10);
 export const text = (value, max = 300) => String(value ?? '').slice(0, max);
@@ -34,6 +35,7 @@ export function describe(item) {
     case 'tab': return {key: `tab|${item.outcome}`, summary: `Form tab: ${text(item.outcome, 30)}${item.outcome === 'taken' ? '' : ' (the extension did not take the tab the app opened)'}`};
     case 'stuck': return {key: `stuck|${item.action}|${item.page}`, summary: `Stuck: ${item.action} (${item.page || 'app'})`};
     case 'search': return {key: `search|${item.family}`, summary: `Search (${text(item.family, 20)}): ${item.in_places ?? '?'} in places, first in ${item.first_s ?? '–'} s`};
+    case 'flow': return {key: `flow|${item.flow}|${item.act}|${item.outcome || ''}|${item.step || ''}|${item.reason || ''}`, summary: `Flow ${text(item.flow, 20)}: ${item.act === 'start' ? 'started' : [item.outcome, item.step, item.reason].filter(Boolean).join(', ')}`};   // a cleaned report (shared/flow-report.js): fixed words only
     default: return {key: 'health', summary: 'health'};
   }
 }
@@ -50,7 +52,7 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   const from = day(new Date(now.getTime() - (days - 1) * 86400000));
   const rows = (await db.prepare(`SELECT fingerprint, kind, MAX(summary) AS summary, COUNT(*) AS n, COUNT(DISTINCT install) AS users,
       GROUP_CONCAT(DISTINCT version) AS versions, MIN(day) AS first, MAX(at) AS last, MAX(data) AS sample
-    FROM telemetry WHERE day >= ? AND kind NOT IN ('health', 'setup', 'search', 'advice') AND NOT (kind = 'tab' AND json_extract(data, '$.outcome') = 'taken') GROUP BY fingerprint ORDER BY users DESC, n DESC LIMIT ?`).bind(from, limit).all()).results || [];
+    FROM telemetry WHERE day >= ? AND kind NOT IN ('health', 'setup', 'search', 'advice', 'flow') AND NOT (kind = 'tab' AND json_extract(data, '$.outcome') = 'taken') GROUP BY fingerprint ORDER BY users DESC, n DESC LIMIT ?`).bind(from, limit).all()).results || [];
   const installs = (await db.prepare(`SELECT version, platform, COUNT(DISTINCT install) AS n FROM telemetry WHERE day >= ?
     GROUP BY version, platform ORDER BY n DESC`).bind(from).all()).results || [];
   // Machines, not (version, platform) rows: one install that updated twice reports under three versions but is one machine.
@@ -83,7 +85,8 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   // Which AI each install runs (its latest health report): the four engines, to see plan vs API (owner, 9 Oct 2026; shared/engines.js).
   const engines = await installsByEngine(db, from).catch(() => []);
   const tabs = await tabHandoff(db, from).catch(() => []);
-  return {from, days, rows, installs, unique, everSeen, platforms, machines, outcomes, reporting: health.length, engines, tabs};
+  const flows = summarize(await attempts(db, from).catch(() => []));
+  return {from, days, rows, installs, unique, everSeen, platforms, machines, outcomes, reporting: health.length, engines, tabs, flows};
 }
 // Machines by the channel they came from (the install link's ?src=, reported once by the app with its anonymous id):
 // how many installed, how many finished setup, how many are active (reported on 2+ days). "unknown" = installed from a
