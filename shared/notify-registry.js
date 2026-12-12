@@ -74,6 +74,8 @@ export const ALERTS = [
   // Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"): the app reports how
   // each attempt at a key flow ended; one card per flow and version when it breaks, one when it works again (shared/flow-alert.js).
   a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
+  // one read a day of each fixed job source, with the failed reads of people's apps; one card when a source is bad two days in a row, one when it is back (shared/source-alert.js).
+  a('source-down', '🔌 A job source stopped working (jobs.ch, Wikidata…) · 🟢 works again', 'site', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('free-ai-spend', '💸 Free AI near (🟠) or at (🔴) its day, month, allowance or web-search stop', 'ai', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
   a('broker-fallback', '↩️ Broker fell back to Free AI', 'ai', 'daily', 'users', {modes: ['every', 'daily'], parked: 'a once-a-day note from the broker Worker; it moves with the old bots (4/4)'}),   // Why (5 Nov 2026, coordinator): parked, not built: the note still arrives once a day at most and a new production secret on the broker is not worth it now; trigger: when the old bots retire (4/4). Listed so the page does not count it as waiting
   // Why (12 Dec 2026, owner: "some daily or weekly telegram notitifcations about this data ?"): how people used the app in the last 7 days, from PostHog (shared/app-usage-weekly.js).
