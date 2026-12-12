@@ -155,3 +155,14 @@ export const jobStartsAgainCard = facts => card({level: 'green', headline: `${fa
   link: facts.url ? {text: 'Open the run', url: facts.url} : {text: 'Open Scheduled', url: site('/admin/operations/scheduled')}});
 export const jobNotStartedCard = facts => card({level: 'orange', headline: `Could not start ${facts.name}`, facts: jobFacts(facts), why: [{icon: '🚫', text: facts.why}], whyTitle: '',
   verdict: {ok: false, text: 'The Worker\'s start was refused; this job did not run on time. Once a day per job.'}, link: {text: 'Open Scheduled', url: site('/admin/operations/scheduled')}});
+
+// A key flow of the app that is broken for people (shared/flow-alert.js): {label, version, rule, installs, n, stops: [[where, n]], before, after}. Counts and fixed codes only, never an install id.
+const percent = share => `${Math.round(100 * share)}%`;
+const flowLink = {text: 'Open Flow health', url: site('/admin/growth/app#flow-health')};
+const people = n => plural(n, 'person', 'people');
+export const flowBrokenCard = facts => card({level: 'red', headline: facts.rule === 'rate' ? `${facts.label} works less often: ${percent(facts.after)}, was ${percent(facts.before)}` : `${facts.label} is broken in ${facts.version}`,
+  facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}`
+    : `👥 ${{never: `${people(facts.installs)} tried, it never worked in this version`, people: `It failed for ${people(facts.installs)} in 24 h`, row: `It failed for 1 person, ${facts.n} times in a row`}[facts.rule]}`],
+  why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${where} ×${n}`})), whyTitle: 'Where it stopped',
+  verdict: {ok: false, text: 'One message until it works again.'}, link: flowLink});
+export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`, verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : 'People get through.'}, link: flowLink});
