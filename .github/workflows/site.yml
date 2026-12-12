@@ -43,6 +43,7 @@ jobs:
       SELFHEAL_PUBLISH_KEY: ${{ secrets.SELFHEAL_PUBLISH_KEY }}   # job-wide: a step's own env is not visible to its `if`
       AI_COST_PUBLISH_KEY: ${{ secrets.AI_COST_PUBLISH_KEY }}
       REPLAYS_PUBLISH_KEY: ${{ secrets.REPLAYS_PUBLISH_KEY }}
+      POSTHOG_READ_KEY: ${{ secrets.POSTHOG_READ_KEY }}
     steps:
       - name: Not set up yet
         if: env.CLOUDFLARE_API_TOKEN == ''
@@ -115,3 +116,8 @@ jobs:
         if: env.CLOUDFLARE_API_TOKEN != '' && env.REPLAYS_PUBLISH_KEY != ''
         working-directory: workers/www
         run: ../../tools/cf-retry.sh bash -c 'printf "%s" "$REPLAYS_PUBLISH_KEY" | npx --yes wrangler@4 secret put REPLAYS_PUBLISH_KEY --config wrangler.toml'
+      # The read-only PostHog key (scope: Query, read) behind /admin/growth/app-usage (shared/app-usage.js).
+      - name: The PostHog read key of App usage
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.POSTHOG_READ_KEY != ''
+        working-directory: workers/www
+        run: ../../tools/cf-retry.sh bash -c 'printf "%s" "$POSTHOG_READ_KEY" | npx --yes wrangler@4 secret put POSTHOG_READ_KEY --config wrangler.toml'

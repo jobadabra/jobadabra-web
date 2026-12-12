@@ -3,6 +3,7 @@
 // Most of these numbers are activity, so their status is "none"; a count of a bad thing (problem reports) turns amber when it rose against last week.
 import {report} from './overview.js';
 import {collect as signups} from './signups.js';
+import {usage, usageNow} from '../shared/app-usage.js';
 import {collect as money} from './monetization-data.js';
 import {collect as promo, stateOf} from './promo-codes.js';
 
@@ -32,6 +33,14 @@ async function signupsTiles(env, now) {
     {label: 'Converted to Pro', value: num(data.converted), sub: 'trial accounts that paid', status: 'none'}];
 }
 
+async function usageTiles(env, now) {
+  const {rows} = await usage(env, now);
+  if (!rows) return [{label: 'People using the app', value: '–', sub: 'PostHog not read yet', status: 'none'}];
+  const head = usageNow(rows, now);
+  return [{label: 'People using the app', value: num(head.people), sub: `this week · last week ${num(head.before)}`, status: 'none'},
+    {label: 'Finish setup', value: head.started ? `${Math.round(100 * head.finished / head.started)}%` : 'No data', sub: `${num(head.finished)} of ${num(head.started)}, 90 days`, status: 'none'}];
+}
+
 async function promoTiles(env, now) {
   if (!env.STATS) return [{label: 'Promo uses', value: '–', sub: 'no database', status: 'none'}];
   const data = await promo(env, now), used = data.codes.reduce((sum, code) => sum + code.used, 0);
@@ -48,4 +57,4 @@ async function monetizationTiles(env, now) {
       : {label: 'Profit, 30 days', value: 'No data', sub: 'no sale yet', status: 'none'}];
 }
 
-export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/email': signupsTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
+export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/app-usage': usageTiles, '/admin/growth/email': signupsTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
