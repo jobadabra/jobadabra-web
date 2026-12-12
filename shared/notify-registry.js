@@ -76,6 +76,8 @@ export const ALERTS = [
   a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('free-ai-spend', '💸 Free AI near (🟠) or at (🔴) its day, month, allowance or web-search stop', 'ai', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
   a('broker-fallback', '↩️ Broker fell back to Free AI', 'ai', 'daily', 'users', {modes: ['every', 'daily'], parked: 'a once-a-day note from the broker Worker; it moves with the old bots (4/4)'}),   // Why (5 Nov 2026, coordinator): parked, not built: the note still arrives once a day at most and a new production secret on the broker is not worth it now; trigger: when the old bots retire (4/4). Listed so the page does not count it as waiting
+  // Why (12 Dec 2026, owner: "some daily or weekly telegram notitifcations about this data ?"): how people used the app in the last 7 days, from PostHog (shared/app-usage-weekly.js).
+  a('app-usage-weekly', '📱 How people used the app in the last 7 days (Mondays 9:00)', 'users', 'every', 'users', {wired: true}),
   a('feedback-received', '💬 Feedback received', 'users', 'every', 'users', {wired: true}),
   a('form-reported', '📝 A form was reported', 'users', 'every', 'users', {wired: true}),
   a('form-reports-full', '📝 Form reports near (🟠) or at (🔴) today\'s total for all installs', 'users', 'every', 'users', {wired: true}),   // shared/cap-alerts.js

@@ -166,3 +166,10 @@ export const flowBrokenCard = facts => card({level: 'red', headline: facts.rule 
   why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${where} ×${n}`})), whyTitle: 'Where it stopped',
   verdict: {ok: false, text: 'One message until it works again.'}, link: flowLink});
 export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`, verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : 'People get through.'}, link: flowLink});
+
+// The Monday message about how people use the app (shared/app-usage-weekly.js): counts of the last 7 days against the 7 before; `loss` = the step that loses most people over 90 days, or null.
+const usageLink = {text: 'Open App usage', url: site('/admin/growth/app-usage')};
+export const usageWeekCard = facts => card({level: 'green', headline: `${people(facts.people)} used the app in the last 7 days, ${facts.before} in the 7 before`,
+  facts: [`🧭 Setup: ${facts.started} started · ${facts.finished} finished`, `🔎 ${facts.searched} searched · 📄 ${facts.kits} made a kit · ✅ ${facts.applied} applied`, `⏱ ${facts.minutes} min in the app, ${facts.minutesBefore} in the 7 days before`],
+  why: facts.loss ? [{icon: '📍', text: `${facts.loss.lost} of ${facts.loss.of} got to ${facts.loss.after} but not to ${facts.loss.before}`}] : [], whyTitle: 'Where most people stop, 90 days', link: usageLink});
+export const usageWeekUnreadCard = () => card({level: 'orange', headline: 'The app usage of the last 7 days could not be read', verdict: {ok: false, text: 'PostHog did not answer between 9:00 and 12:00.'}, link: usageLink});
