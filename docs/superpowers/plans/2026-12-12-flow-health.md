@@ -26,3 +26,12 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 - [ ] 6/8 app: Tailor CV + cover letter
 - [ ] 7/8 app: Apply, in Chrome and in the background
 - [ ] 8/8 app: Find jobs, and the search reports' lost fields
+
+### Six more flows (owner, 12 Dec 2026: "yes"), after 8/8 and in this order
+Each needs its id and steps in `shared/flow-report.js` first (site PR), then the app's reports.
+- [ ] 9 Setup from start to finish (first: half of those who start do not finish). It may span days and restarts, so closing the app is not "abandoned" here: decide its time limit before coding.
+- [ ] 10 Batch Apply (it also sends no `apply_started` today, so App usage misses it)
+- [ ] 11 Check Gmail
+- [ ] 12 Application kit
+- [ ] 13 Connect the Chrome extension
+- [ ] 14 Upgrade to Pro
