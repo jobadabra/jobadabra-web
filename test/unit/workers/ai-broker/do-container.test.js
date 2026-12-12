@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {AiBroker, AllowHosts, body, success, entry, harness, PARALLEL} from './harness.mjs';
-import {INSTANCE, envDigest} from '../../../../workers/ai-broker/lib/do-container.mjs';
+import {INSTANCE, MEASURED_PEAK_MIB, HEADROOM_MIB, SLEEP_MS, envDigest} from '../../../../workers/ai-broker/lib/do-container.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../../../../workers/ai-broker/wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
 const HOSTS = ['chatgpt.com', 'auth.openai.com', 'api.openai.com', 'api.anthropic.com'];
@@ -41,7 +41,7 @@ function broker(t, container, stored = {}, env = {ENGINE: 'codex', CLAUDE_CODE_O
   return {made, storage, woke: () => woke};
 }
 
-test('the first call starts the container once: the 4 AI hosts allowed first, then 4 vCPU / 6 GiB with the internet off and the Claude token, ready on /health, the stored login restored, then the call', async t => {
+test('the first call starts the container once: the 4 AI hosts allowed first, then 4 vCPU / 4 GiB with the internet off and the Claude token, ready on /health, the stored login restored, then the call', async t => {
   const container = box({readyAfter: 2}), {made, storage} = broker(t, container);
   const replies = await Promise.all([1, 2, 3].map(() => made.call('pr', {...body}, 'jobadabra/nightly.yml')));
   assert.deepEqual(replies.map(r => r.status), [200, 200, 200]);
@@ -50,12 +50,12 @@ test('the first call starts the container once: the 4 AI hosts allowed first, th
   assert.deepEqual(container.log.filter(([what]) => what === 'allow').map(([, host, binding]) => [host, binding]), HOSTS.map(h => [h, 'the AllowHosts entrypoint']));
   assert.ok(steps.lastIndexOf('allow') < steps.indexOf('start'), 'the hosts are allowed before the container starts');
   const [, options] = container.log.find(([what]) => what === 'start');
-  assert.deepEqual(options, {image: 'registry/ai-broker@sha256:new', instance: {vcpu: 4, memoryMib: 6144, diskMb: 4000}, enableInternet: false, env: {CLAUDE_CODE_OAUTH_TOKEN: 'fixture-not-a-token'}});
+  assert.deepEqual(options, {image: 'registry/ai-broker@sha256:new', instance: {vcpu: 4, memoryMib: 4096, diskMb: 4000}, enableInternet: false, env: {CLAUDE_CODE_OAUTH_TOKEN: 'fixture-not-a-token'}});
   assert.deepEqual(INSTANCE, options.instance);
   const auth = steps.indexOf('/auth'), firstCall = steps.indexOf('/call');
   assert.ok(steps.indexOf('/health') < auth && auth < firstCall, 'ready, then the login, then the call');
   assert.equal(container.log[auth][2], '{"tokens":{}}', 'onStart puts the stored login back');
-  assert.ok(container.log.some(([what, ms]) => what === 'sleep' && ms === 600_000), 'it sleeps 10 minutes after the last call, as the old class did');
+  assert.ok(container.log.some(([what, ms]) => what === 'sleep' && ms === 180_000), 'it sleeps 3 minutes after the last call (11 Dec 2026: the 10 of the old class cost 18% more uptime)');
   assert.equal(await storage.get('containerImage'), 'registry/ai-broker@sha256:new');
 });
 
@@ -65,7 +65,7 @@ test('a wake to a running container of an older image (a deploy) sends it SIGTER
   assert.deepEqual(old.log, [['signal', 15]]);
   const same = box({running: true}), b = broker(t, same, {containerImage: 'registry/ai-broker@sha256:new', containerEnv: await envDigest({CLAUDE_CODE_OAUTH_TOKEN: 'fixture-not-a-token'})});
   await b.woke();
-  assert.deepEqual(same.log, [['sleep', 600_000]]);
+  assert.deepEqual(same.log, [['sleep', 180_000]]);
   assert.equal((await b.made.call('pr', {...body}, 'x.yml')).status, 200);
   assert.ok(!same.log.some(([what]) => what === 'start' || what === '/auth'), 'a running container is used as it is');
 });
@@ -83,7 +83,7 @@ test('13 Nov 2026: a key added (or rotated) while the container runs drains it o
   assert.equal(stored, await envDigest({...before, CLAUDE_API_KEY: KEY})); assert.ok(!String(stored).includes(KEY), 'a digest, never the value');
   const again = box({running: true}), x = broker(t, again, {containerImage: 'registry/ai-broker@sha256:new', containerEnv: stored}, {ENGINE: 'codex', ...before, CLAUDE_API_KEY: KEY});
   await x.woke();
-  assert.deepEqual(again.log, [['sleep', 600_000]], 'the same secrets keep the container');
+  assert.deepEqual(again.log, [['sleep', 180_000]], 'the same secrets keep the container');
 });
 
 test('a container that never answers /health in time is destroyed and the next call starts a new one', async t => {
@@ -91,8 +91,10 @@ test('a container that never answers /health in time is destroyed and the next c
   let now = Date.now();
   t.mock.method(Date, 'now', () => (now += 5_000));
   t.mock.timers.enable({apis: ['setTimeout']});
-  const outcome = made.containerFetch('http://c/call', {method: 'POST', body: '{}'}).then(() => null, error => error);
-  for (let i = 0; i < 20; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(250); }
+  let settled = false;
+  const outcome = made.containerFetch('http://c/call', {method: 'POST', body: '{}'}).then(() => null, error => error).finally(() => { settled = true; });
+  // Why (11 Dec 2026, #694's CI): a fixed 20 turns was not always enough on a loaded runner (the start's storage writes came later), and the test then ended on a pending promise; turn until it settles.
+  for (let i = 0; !settled && i < 2000; i++) { await new Promise(resolve => setImmediate(resolve)); t.mock.timers.tick(250); }
   assert.match((await outcome)?.message ?? '', /container not ready/);
   assert.ok(container.log.some(([what]) => what === 'destroy'));
   assert.equal(container.running, false);
@@ -126,12 +128,12 @@ test('the front Worker sends /health, /call and /admin/* to the one AiBroker obj
   assert.deepEqual([config.containers.length, only.class_name, only.scheduling_policy, only.images?.base?.dockerfile], [1, 'AiBroker', 'durable_object', './container/Dockerfile']);
 });
 
-test('Gitar on #606: every call renews the 10-minute sleep, and a start whose login restore fails is destroyed, so the next call starts over instead of using a container without the login', async t => {
+test('Gitar on #606: every call renews the 3-minute sleep, and a start whose login restore fails is destroyed, so the next call starts over instead of using a container without the login', async t => {
   const container = box({readyAfter: 0}), {made} = broker(t, container);
   await made.containerFetch('http://c/call', {method: 'POST', body: '{}'});
   await made.containerFetch('http://c/call', {method: 'POST', body: '{}'});
   await new Promise(resolve => setImmediate(resolve));
-  assert.equal(container.log.filter(([what, ms]) => what === 'sleep' && ms === 600_000).length, 3, 'once at the start, then after each call');
+  assert.equal(container.log.filter(([what, ms]) => what === 'sleep' && ms === 180_000).length, 3, 'once at the start, then after each call');
   const failing = box({readyAfter: 0}), b = broker(t, failing);
   const port = failing.getTcpPort;
   let fail = true;
@@ -143,7 +145,14 @@ test('Gitar on #606: every call renews the 10-minute sleep, and a start whose lo
   assert.equal(failing.log.filter(([what]) => what === 'start').length, 2, 'the next call started a new container, with its login');
 });
 
-test('the broker runs PARALLEL (24) calls at once on its 4 vCPU (owner, 13 Nov 2026: "24 slots and 4 vCPU")', t => {
+test('the broker runs PARALLEL (12) calls at once: the most whose measured memory peak leaves room in the size its container starts with (11 Dec 2026: 4 GiB; Gitar on #694)', t => {
   const {made} = broker(t, box());
-  assert.deepEqual([made.gate.stats().slots, PARALLEL, harness().broker.gate.stats().slots], [24, 24, 24]);
+  assert.deepEqual([made.gate.stats().slots, PARALLEL, harness().broker.gate.stats().slots], [12, 12, 12]);
+  // Checks the cap against the recorded measurement (lib/do-container.mjs MEASURED_PEAK_MIB), not a live container: a new size or cap needs a measured peak for it.
+  const measured = Object.keys(MEASURED_PEAK_MIB).map(Number).sort((a, b) => a - b), fits = n => MEASURED_PEAK_MIB[n] + HEADROOM_MIB <= INSTANCE.memoryMib;
+  assert.ok(MEASURED_PEAK_MIB[PARALLEL], `PARALLEL ${PARALLEL} has a measured peak`);
+  assert.ok(fits(PARALLEL), `${PARALLEL} calls peaked at ${MEASURED_PEAK_MIB[PARALLEL]} MiB: it must leave ${HEADROOM_MIB} MiB free in ${INSTANCE.memoryMib} MiB`);
+  assert.ok(!measured.some(n => n > PARALLEL && fits(n)), 'no larger measured cap fits as well (the cap is not set lower than the measure allows)');
+  assert.ok(made.codexGate.stats().slots < PARALLEL, 'Codex keeps its own cap inside the gate, so Claude always has slots left');
+  assert.ok(SLEEP_MS <= 180_000, 'the container sleeps within 3 minutes of its last call');
 });

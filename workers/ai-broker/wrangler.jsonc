@@ -1,5 +1,5 @@
 {
-  // The AI broker (see worker.js). One container (4 vCPU, 6 GiB, set by lib/do-container.mjs on the durable_object policy since 13 Nov 2026; before it 2 vCPU on the Container class): one `codex exec` at a time uses well under 1 GiB (measured 28 Oct 2026, throwaway check: codex 0.162.1 runs as uid 1001); ~185 MiB a running call, 0.53 GiB idle (11 Nov 2026), which sets worker.js PARALLEL. One broker object (the front Worker names "broker") = ONE login, ONE refresher.
+  // The AI broker (see worker.js). One container (4 vCPU, 4 GiB since 11 Dec 2026 (6 GiB from 13 Nov), set by lib/do-container.mjs on the durable_object policy; before it 2 vCPU on the Container class): one `codex exec` at a time uses well under 1 GiB (measured 28 Oct 2026, throwaway check: codex 0.162.1 runs as uid 1001); ~185 MiB a running call, 0.53 GiB idle (11 Nov 2026), which sets worker.js PARALLEL. One broker object (the front Worker names "broker") = ONE login, ONE refresher.
   // Secret: BROKER_ADMIN_TOKEN (wrangler secret put; Keychain jobadabra.codex-broker.admin_token), only for the owner's one-time login upload.
   // Why (1 Nov 2026, owner: rename to ai-broker): this is the FINAL state after the Durable Object namespace moved here from the Worker `jobadabra-codex-broker` (which stays as a forwarder). Never deploy it before the transfer
   // has run (done 1 Nov 2026, its folder removed 2 Nov): a plain deploy of a new Worker name starts an EMPTY namespace and the Codex login is gone (seen on the throwaway proof, 1 Nov 2026). release-ai-broker.yml refuses unless /health says ready.
@@ -14,7 +14,7 @@
   "vars": {"AUDIENCE": "jobadabra-ai-broker", "REPOSITORY": "GarryOne/jobadabra,GarryOne/jobadabra-web,GarryOne/jobadabra-lab,jobadabra/jobadabra,jobadabra/jobadabra-web,jobadabra/jobadabra-lab,jobadabra/jobadabra-benchmarks", "FALLBACK_FREE_AI_DAY_USD": "2", "CLAUDE_API_DAY_USD": "10", "CLAUDE_API_MONTH_USD": "100", "ENGINE": "codex", "ENGINE_ADAPT": "on"},
   "containers": [
     // Why (13 Nov 2026, owner: "then, explore and try" the custom instance types; "Measure, then migrate (Recommended)"): the durable_object policy, whose size AiBroker sets when it starts
-    // the container (4 vCPU / 6 GiB, lib/do-container.mjs; the Container class needed 12 GiB for 4 vCPU). It has no max_instances: one container per AiBroker object, and the front Worker names one.
+    // the container (4 vCPU / 4 GiB since 11 Dec 2026, lib/do-container.mjs; the Container class needed 12 GiB for 4 vCPU). It has no max_instances: one container per AiBroker object, and the front Worker names one.
     // The old application `ai-broker` (2 vCPU, Container class) left this list in plan 2/2; removing it here does not delete it on Cloudflare (deleted by hand after the deploy).
     {"name": "ai-broker-next", "class_name": "AiBroker", "scheduling_policy": "durable_object", "images": {"base": {"dockerfile": "./container/Dockerfile", "build_context": "."}}}
   ],

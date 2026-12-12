@@ -8,7 +8,7 @@
 | URL | `https://jobadabra-ai-broker.jobpilotto.workers.dev` |
 | Who may call | GitHub Actions jobs of the repositories in the `REPOSITORY` var (`jobadabra/jobadabra`, `jobadabra-web`, `jobadabra-lab`, and the same three repositories under the org's previous owner), OIDC run token |
 | Engines | `codex` → `claude` → `free-ai` (first one set by `ENGINE`, default `codex`) |
-| Where it runs | Cloudflare Worker + one Durable Object (`AiBroker`) + one container (4 vCPU, 6 GiB, durable_object policy; `lib/do-container.mjs`) |
+| Where it runs | Cloudflare Worker + one Durable Object (`AiBroker`) + one container (4 vCPU, 4 GiB since 11 Dec 2026, durable_object policy; 3-min sleep; `lib/do-container.mjs`) |
 | Status | `GET /health` (public, counts and states only, no secret) |
 | Deploy | automatic on merge to `main` (`.github/workflows/release-ai-broker.yml`) |
 | Design | [`docs/superpowers/specs/2026-11-01-ai-broker-design.md`](../../docs/superpowers/specs/2026-11-01-ai-broker-design.md) |
@@ -177,7 +177,7 @@ curl -s https://jobadabra-ai-broker.jobpilotto.workers.dev/health | jq .paid   #
    - **Free AI** has a $2 UTC-day cap and takes neither a search nor an image.
 4. **The reply** names the engine and model. A refusal names the first engine's own reason.
 
-At most 24 calls run in the container at once (`PARALLEL` in `worker.js`, every engine together: Claude has no cap of its own since 13 Nov 2026); PR calls wait ahead of the rest.
+At most 12 calls run in the container at once (since 11 Dec 2026, the most whose measured peak fits its 4 GiB; Codex at most 8 of them) (`PARALLEL` in `worker.js`, every engine together: Claude has no cap of its own since 13 Nov 2026); PR calls wait ahead of the rest.
 
 <details>
 <summary>Kept conversations (sessions)</summary>

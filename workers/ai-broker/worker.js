@@ -35,7 +35,11 @@ import {paidAfterSubs, paidAllowed, paidClaude, paidHealth} from './lib/paid-cla
 // and memory at most 2.1 of 6 GiB; hours that peaked at 0.93-0.96 CPU had no waits (slots not full, so more slots add no load there). Read the waits and CPU per minute on
 // the first by-hand Search check after this deploy: back to 12 if the CPU passes ~0.9 in minutes that still wait.
 /** How many calls run in the container at once, every engine together (the one gate below). */
-export const PARALLEL = 24;
+// Why 12 (11 Dec 2026, bc; owner via coordinator 27: "Both PRs (Recommended)", PR 1: 4 GiB, 3-min sleep, a lower cap): the container went from 6 to 4 GiB to cut its memory bill
+// (lib/do-container.mjs INSTANCE). 14 was proposed; Gitar on #694 showed the per-call estimate behind it was optimistic, and the measured peaks say 12 calls reached 3,570 MiB
+// (fits with 0.5 GiB free) while 13-14 reached 3,956-4,200 MiB (would not): lib/do-container.mjs MEASURED_PEAK_MIB. Codex keeps its 8 (CODEX_PARALLEL), so 4 are left for Claude.
+// The callers wait up to 180 s and a call takes 6-50 s, so a full gate queues calls, it does not lose them; the waiting alert (lib/waiting.mjs) says when it waits too long.
+export const PARALLEL = 12;
 /** How many of those may be Codex calls at once, all on the one ChatGPT login. Why (10 Dec 2026, ea; owner via coordinator 27: "Fix it (Recommended)", cap ~8): in the daily burst
  * (10 Dec 03:22-03:26Z) up to 24 Codex runs at once stalled past the 100 s guard while runs of 8 or fewer finished in 2-30 s. A call past the cap goes to the next engine when there is
  * one (`busy`, as a Claude call that finds no slot), and waits otherwise or inside a conversation. Changes the 13 Nov "nothing else limits one engine" rule for Codex only. */
@@ -51,7 +55,7 @@ const DRAIN_WAIT_MS = CALLER_WAIT_MS - CODEX_GUARD_MS - START_MS;   // Why (8 No
 const HOSTS = ['chatgpt.com', 'auth.openai.com', 'api.openai.com', 'api.anthropic.com'];   // the only hosts the container may reach (the reply is the only way out); api.anthropic.com is the Claude engine's (1 Nov 2026). Why (13 Nov 2026, cx): codex's metrics go to ab.chatgpt.com, not listed on purpose: lib/args.mjs turns analytics off, since a flush to it waited 5-9 s at every exit
 const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});
 
-/** The broker: one Durable Object whose container (lib/do-container.mjs, durable_object policy, 4 vCPU / 6 GiB) runs the Codex and Claude CLIs; the front Worker below names one object ("broker"). */
+/** The broker: one Durable Object whose container (lib/do-container.mjs, durable_object policy, 4 vCPU / 4 GiB) runs the Codex and Claude CLIs; the front Worker below names one object ("broker"). */
 export class AiBroker extends doContainer(DurableObject) {
   constructor(ctx, env) {
     super(ctx, env);

@@ -7,10 +7,27 @@
 // (a deploy; containers on this policy take no part in Cloudflare's rollouts), or of other env (a secret put or rotated: env reaches a container only at start), sends it SIGTERM, and container/server.mjs drains it (new calls refused with x-broker-draining, which
 // worker.js toContainer sends again until the next container takes them).
 
-/** The size AiBroker's container starts with (Cloudflare's runtime field names). */
-export const INSTANCE = {vcpu: 4, memoryMib: 6144, diskMb: 4000};
-/** How long a new container may take to answer GET /health, and how long it stays up after the last call (the old class's sleepAfter '10m'). */
-export const READY_MS = 30_000, SLEEP_MS = 600_000;
+/**
+ * The size AiBroker's container starts with (Cloudflare's runtime field names).
+ * Why 4 GiB (11 Dec 2026, bc; owner on Cloudflare's budget alert, $21.47 of which ~$17 was this container's memory: "Make it cheaper (Recommended)", then "Both PRs (Recommended)"):
+ * memory is billed on what is reserved for as long as the container is up (11.7 h a day), not on what it uses. worker.js PARALLEL is held to the measured peaks below
+ * (test/unit/workers/ai-broker/do-container.test.js). CPU is billed by use, so the 4 vCPU cost nothing while idle and stay.
+ */
+export const INSTANCE = {vcpu: 4, memoryMib: 4096, diskMb: 4000};
+/**
+ * The container's measured peak memory (MiB) in any minute with at most N Codex calls running: Cloudflare's per-minute container metrics against the broker's Codex call log
+ * (containerMs), 9 Dec 21:00 - 10 Dec 19:00Z, before CODEX_PARALLEL, when nearly every call was Codex (the worst minute, 10 Dec 08:08Z, ran only search-personas Codex calls).
+ * Not a per-call rate: memory per call varied from ~200 MiB (21 calls: 4.7 GiB) to ~380 MiB (8 calls: 3.4 GiB), so the envelope is what is relied on. Idle: ~430 MiB.
+ */
+export const MEASURED_PEAK_MIB = {8: 3505, 12: 3570, 13: 3956, 14: 4200, 21: 4829};
+/** What a peak must leave free in INSTANCE.memoryMib: past 100% the container is killed with every call in it. */
+export const HEADROOM_MIB = 512;
+/**
+ * How long a new container may take to answer GET /health, and how long it stays up after the last call.
+ * Why 3 min (11 Dec 2026, bc, same decision): the 10 min of the old class's sleepAfter kept the container up 10.9 h a day in a replay of 15 Nov-10 Dec's active minutes; 3 min keeps it
+ * up 8.9 h (-18%) for ~23 starts a day instead of ~14. A start costs no call: it waits for the start, which READY_MS bounds well inside the callers' 180 s.
+ */
+export const READY_MS = 30_000, SLEEP_MS = 180_000;
 const POLL_MS = 250;
 
 /**
