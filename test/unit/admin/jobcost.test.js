@@ -34,7 +34,7 @@ test('the page names jobs, shows the groups and says when there is no billing re
 test('/ai-cost is owner-only and never a static page', async () => {
   const env = {STATS_KEY: 'secret'};
   assert.equal((await view(new Request('https://x.dev/ai-cost'), env)).status, 404);
-  assert.equal((await view(new Request('https://x.dev/ai-cost?key=secret'), env)).status, 302);
+  assert.equal((await view(new Request('https://x.dev/ai-cost?key=secret'), env)).status, 200);
   assert.equal(existsSync(new URL('../../../web/public/ai-cost.html', import.meta.url)), false);
 });
 

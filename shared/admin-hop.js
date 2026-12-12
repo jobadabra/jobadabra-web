@@ -3,7 +3,7 @@
 // sets the same session cookie there and lands on the same page. Signed out: a plain 302 to the same path there. No key is ever shown.
 // Scripts, the pages' own fetches, signed report files and writes stay answered where they are. Anything wrong with a token is the usual 404.
 // Guards: test/unit/shared/admin-hop.test.js, test/unit/shared/old-hosts.test.js (every old host × every kind of request).
-import {SESSION_COOKIE, SESSION_DAYS, same, sessionToken, sign, validSession} from './auth.js';
+import {SESSION_COOKIE, SESSION_DAYS, same, sessionToken, sign, signedIn, validSession} from './auth.js';
 import {MAIN_HOST, OLD_HOSTS} from './hosts.js';
 
 const HOP_SECONDS = 60;
@@ -31,7 +31,7 @@ export async function hopOut(request, env, now = Date.now()) {
     Location: `https://${MAIN_HOST}/admin/hop?t=${encodeURIComponent(token)}&to=${encodeURIComponent(to)}`}});
 }
 
-// GET /admin/hop?t=…&to=…: a good, unused, unexpired token for exactly that path -> the session cookie and a 302 to it. Else 404.
+// GET /admin/hop?t=…&to=…: a good, unused, unexpired token for exactly that path -> the session cookie and on to it (auth.js signedIn). Else 404.
 export async function hopIn(request, env, now = Date.now()) {
   const url = new URL(request.url), to = url.searchParams.get('to') || '';
   const match = /^h1\.(\d{10})\.([\w-]{16,32})\.([\w-]{40,})$/.exec(url.searchParams.get('t') || '');
@@ -40,6 +40,5 @@ export async function hopIn(request, env, now = Date.now()) {
   const slot = `admin-hop:${match[2]}`;
   if (await env.WAITLIST.get(slot)) return notFound();   // already used
   await env.WAITLIST.put(slot, '1', {expirationTtl: 120});
-  return new Response(null, {status: 302, headers: {Location: to, 'Cache-Control': 'no-store',
-    'Set-Cookie': `${SESSION_COOKIE}=${await sessionToken(env, now)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`}});
+  return signedIn(to, [`${SESSION_COOKIE}=${await sessionToken(env, now)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`]);
 }

@@ -1,6 +1,7 @@
 // The owner's /admin sign-in carried from the old host to the main one (shared/admin-hop.js): once, within a minute, same path only.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {movesTo} from '../../lib/signed-in.js';
 import worker from '../../../workers/www/index.js';
 import {SESSION_COOKIE, isOwner, sessionToken} from '../../../shared/auth.js';
 import {hopIn, hopOut, safeTo} from '../../../shared/admin-hop.js';
@@ -21,8 +22,7 @@ test('a signed-in owner on the old host is hopped once, and lands signed in on t
   assert.match(location, /^https:\/\/www\.jobadabra\.top\/admin\/hop\?t=h1\./);
   assert.ok(!location.includes('owner-key'));
   const first = await hopIn(page('www.jobadabra.top', new URL(location).pathname + new URL(location).search), e, now + 1000);
-  assert.equal(first.status, 302);
-  assert.equal(first.headers.get('Location'), '/admin/ai/costs?days=7');
+  assert.equal(await movesTo(first), '/admin/ai/costs?days=7');
   const cookie = first.headers.get('Set-Cookie');
   assert.match(cookie, /^jp_admin=v1\./);
   assert.equal(await isOwner(page('www.jobadabra.top', '/admin', {Cookie: cookie.split(';')[0]}), e, now + 2000), true);
@@ -41,7 +41,7 @@ test('an expired, forged or re-aimed token is a 404', async () => {
   assert.equal((await hopIn(page('www.jobadabra.top', '/admin/hop'), e, now)).status, 404);
   const other = {...e, STATS_KEY: 'other'};
   assert.equal((await hopIn(page('www.jobadabra.top', `/admin/hop?t=${encodeURIComponent(t)}&to=${encodeURIComponent(to)}`), other, now + 1000)).status, 404);
-  assert.equal((await ask(t, to)).status, 302);   // the good one still works after the bad tries
+  assert.equal((await ask(t, to)).status, 200);   // the good one still works after the bad tries
 });
 
 test('to must be a same-origin /admin path', () => {

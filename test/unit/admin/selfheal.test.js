@@ -11,7 +11,7 @@ test('/self-heal is owner-only: a stranger gets 404, the key sets the cookie, th
   assert.equal((await view(new Request('https://x.dev/self-heal'), env)).status, 404);
   assert.equal((await view(new Request('https://x.dev/self-heal?key=wrong'), env)).status, 404);
   const first = await view(new Request('https://x.dev/self-heal?key=secret'), env);
-  assert.equal(first.status, 302);
+  assert.equal(first.status, 200);
   assert.match(first.headers.get('Set-Cookie'), /HttpOnly/);
   const cookie = first.headers.get('Set-Cookie').split(';')[0];
   const opened = await view(new Request('https://x.dev/self-heal', {headers: {Cookie: cookie}}), env);
