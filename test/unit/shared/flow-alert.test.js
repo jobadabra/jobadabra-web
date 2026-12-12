@@ -140,3 +140,12 @@ test('success 20 points below the week before is told once, with 10 attempts fro
   assert.deepEqual(rates([...week(7, 0, 3), ...week(0, 4, 12)]), [], 'the week before says too little');
   assert.deepEqual(rates([...week(7, 0, 12), ...week(0, 4, 12, 2)]), [], '2 people');
 });
+
+test('setup is told only when fewer finish than the week before: people who leave it, even in a row or on the same day, are no alert', async () => {
+  const {judge} = await import('../../../shared/flow-alert.js');
+  const now = Date.parse('2026-12-12T12:00:00Z');
+  const week = (back, left, total) => Array.from({length: total}, (_, i) => ({install: `s${back}-${i}`, flow: 'setup', version: '0.9.50', attempt: 'setup', at: new Date(now - back * DAY - (i % 6) * HOUR - HOUR).toISOString(),
+    outcome: i < left ? 'abandoned' : 'ok', step: 'cv', reason: i < left ? 'not-finished' : null, seconds: null}));
+  assert.deepEqual(judge(week(0, 4, 4), now, {}).events, []);
+  assert.deepEqual(judge([...week(7, 5, 10), ...week(0, 8, 10)], now, {}).events.map(event => [event.kind, event.flow, event.rule]), [['down', 'setup', 'rate']]);
+});

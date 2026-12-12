@@ -4,6 +4,7 @@
 //   never   it failed or hung in the last 24 h and has not worked in that version (in the two weeks read), or
 //   people  2 installs failed within 24 h, or row: 1 install failed 3 times in a row, or
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline).
+// Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // Never counted: handed over, offline, a cancel. A cancel after a minute is what a stuck person does: it counts for `people` and `row`, not for `never`.
 // Invariants: one card per opening; a closed card opens again only on failures after its close; a card nobody could deliver is tried again at the next tick; no install id in a message.
 // Guard: test/unit/shared/flow-alert.test.js.
@@ -56,7 +57,7 @@ function weeks(list, now) {
 export function judge(list, now, state) {
   const next = Object.fromEntries(Object.entries(state).filter(([, entry]) => entry.open || entry.at > now - 14 * DAY)), events = [], groups = new Map(), flows = new Map();
   const push = (map, key, item) => map.set(key, [...(map.get(key) || []), item]);
-  for (const item of [...list].filter(item => item.outcome && time(item) <= now + DAY).sort((a, b) => time(a) - time(b))) { push(groups, `${item.flow} ${item.version}`, item); push(flows, item.flow, item); }
+  for (const item of [...list].filter(item => item.outcome && time(item) <= now + DAY).sort((a, b) => time(a) - time(b))) { if (!FLOWS[item.flow].rateOnly) push(groups, `${item.flow} ${item.version}`, item); push(flows, item.flow, item); }
   const open = (key, facts, bad) => { events.push({kind: 'down', key, ...facts, installs: installsOf(bad).size, n: bad.length, stops: stops(bad)}); next[key] = {open: true, at: now, installs: [...installsOf(bad)]}; };
   const close = (key, facts) => { events.push({kind: 'up', key, ...facts}); next[key] = {open: false, at: now}; };
   for (const [key, items] of groups) {
@@ -82,7 +83,7 @@ export function judge(list, now, state) {
 export async function tick(env, now = new Date(), fetcher = fetch) {
   if (!env.STATS || !env.WAITLIST) return [];
   const saved = await env.WAITLIST.get(STATE) || '{}', before = JSON.parse(saved);
-  const list = await attempts(env.STATS, new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10));
+  const list = await attempts(env.STATS, new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10), now.getTime());
   const {events, state} = judge(list, now.getTime(), before), told = [];
   for (const event of events) {
     const facts = {...event, label: FLOWS[event.flow].label}, down = event.kind === 'down';

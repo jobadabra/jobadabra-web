@@ -85,7 +85,7 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   // Which AI each install runs (its latest health report): the four engines, to see plan vs API (owner, 9 Oct 2026; shared/engines.js).
   const engines = await installsByEngine(db, from).catch(() => []);
   const tabs = await tabHandoff(db, from).catch(() => []);
-  const flows = summarize(await attempts(db, from).catch(() => []));
+  const flows = summarize(await attempts(db, from, now.getTime()).catch(() => []));
   return {from, days, rows, installs, unique, everSeen, platforms, machines, outcomes, reporting: health.length, engines, tabs, flows};
 }
 // Machines by the channel they came from (the install link's ?src=, reported once by the app with its anonymous id):

@@ -21,15 +21,15 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 - [x] 3/8 site: the alert
 - [x] extra (owner, 12 Dec 2026), site: Growth → App usage, the PostHog graphs in Admin (#701)
 - [x] extra (owner, 12 Dec 2026), site: the Monday Telegram message with the same numbers
-- [ ] 4/8 app: Google sign-in / Calendar
-- [ ] 5/8 app: AI setup + CV import
+- [x] 4/8 app: Google sign-in / Calendar
+- [x] 5/8 app: AI setup + CV import
 - [ ] 6/8 app: Tailor CV + cover letter
-- [ ] 7/8 app: Apply, in Chrome and in the background
-- [ ] 8/8 app: Find jobs, and the search reports' lost fields
+- [x] 7/8 app: Apply, in Chrome and in the background
+- [x] 8/8 app: Find jobs, and the search reports' lost fields
 
 ### Six more flows (owner, 12 Dec 2026: "yes"), after 8/8 and in this order
 Each needs its id and steps in `shared/flow-report.js` first (site PR), then the app's reports.
-- [ ] 9 Setup from start to finish (first: half of those who start do not finish). It may span days and restarts, so closing the app is not "abandoned" here: decide its time limit before coding.
+- [x] 9 Setup from start to finish (first: half of those who start do not finish). The site tells it from the setup steps the app already sends (`setupAttempts`), no app change: not finished 24 hours after the first step past the welcome page; it alerts only when the share falls 20 points (owner, 12 Dec 2026: "24 hours (Recommended)", "Only when it gets worse (Recommended)").
 - [ ] 10 Batch Apply (it also sends no `apply_started` today, so App usage misses it)
 - [ ] 11 Check Gmail
 - [ ] 12 Application kit
