@@ -16,7 +16,7 @@ const AGENT = 'Jobadabra/0.1 (daily source check)';
 /** The fixed sources (jobadabra src/sources/boards.py, aggregators.py, src/scout_candidates.py): {id, label, url, has: words its answer always holds, board: its id in board_reads when apps report it}. */
 export const SOURCES = [
   {id: 'jobsch', label: 'jobs.ch', url: 'https://www.jobs.ch/en/vacancies/?term=nurse&page=1', has: '/en/vacancies/detail/', board: 'jobsch'},
-  {id: 'techtree', label: 'TechTree', url: 'https://jobs.techtree.dev/', has: 'href="/job/', list: 'techtree'},
+  {id: 'techtree', label: 'TechTree', url: 'https://jobs.techtree.dev/', has: 'href="/job/'},
   {id: 'arbeitnow', label: 'Arbeitnow', url: 'https://www.arbeitnow.com/api/job-board-api', has: '"company_name"', board: 'arbeitnow'},
   {id: 'himalayas', label: 'Himalayas', url: 'https://himalayas.app/jobs/api?limit=1', has: '"companyName"', board: 'himalayas'},
   {id: 'jobicy', label: 'Jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=1', has: '"jobTitle"', board: 'jobicy'},
