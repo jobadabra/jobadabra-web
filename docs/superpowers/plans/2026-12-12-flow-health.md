@@ -30,8 +30,8 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 ### Six more flows (owner, 12 Dec 2026: "yes"), after 8/8 and in this order
 Each needs its id and steps in `shared/flow-report.js` first (site PR), then the app's reports.
 - [x] 9 Setup from start to finish (first: half of those who start do not finish). The site tells it from the setup steps the app already sends (`setupAttempts`), no app change: not finished 24 hours after the first step past the welcome page; it alerts only when the share falls 20 points (owner, 12 Dec 2026: "24 hours (Recommended)", "Only when it gets worse (Recommended)").
-- [ ] 10 Batch Apply (it also sends no `apply_started` today, so App usage misses it)
-- [ ] 11 Check Gmail
-- [ ] 12 Application kit
-- [ ] 13 Connect the Chrome extension
-- [ ] 14 Upgrade to Pro
+- [x] 10 Batch Apply, site (#706) and app (jobadabra #4632) (it also sends no `apply_started` today, so App usage misses it)
+- [ ] 11 Check Gmail (site: ready)
+- [ ] 12 Application kit (site: ready)
+- [ ] 13 Connect the Chrome extension (site: ready; alerts only when the rate falls, as Setup: many people look at the store page and decide not to add it)
+- [ ] 14 Upgrade to Pro: waits. The app does not sell Pro yet (desktop/renderer/plan-line.js PRO_CHECKOUT is false, the button opens the waitlist); do it with the PR that turns it on
