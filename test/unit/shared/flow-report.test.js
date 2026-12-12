@@ -60,6 +60,11 @@ test('setup: finished is ok however late, running for 24 hours, then not finishe
   assert.ok(!JSON.stringify(list).includes('secret'));
 });
 
+test('a batch Apply report is stored with its step and reason', () => {
+  const {flow: id, step, reason} = clean(flow('aaaa1111', 'end', {flow: 'batch', route: 'fill', outcome: 'failed', step: 'prepare', reason: 'not-prepared'}));
+  assert.deepEqual([id, step, reason], ['batch', 'prepare', 'not-prepared']);
+});
+
 test('two installs that drew the same attempt id are two attempts', async () => {
   const e = env();
   await send(e, [flow('aaaa1111', 'start')]);

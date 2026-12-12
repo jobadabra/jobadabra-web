@@ -15,6 +15,7 @@ export const FLOWS = {
   tailor: {label: 'Tailor CV', steps: ['posting', 'write', 'check', 'print']},
   letter: {label: 'Cover letter', steps: ['posting', 'write', 'print']},
   apply: {label: 'Apply in Chrome', steps: ['open', 'take', 'fill']},
+  batch: {label: 'Apply to jobs (batch)', steps: ['prepare', 'start']},
   background: {label: 'Apply in the background', steps: ['queue', 'fill', 'ready', 'send']},
   search: {label: 'Find jobs', steps: ['search', 'score']},
 };
