@@ -17,14 +17,17 @@ export const QUERIES = {
   back: "SELECT toDate(first_week) AS first, dateDiff('week', first_week, week) AS later, uniq(distinct_id) FROM (SELECT distinct_id, toStartOfWeek(timestamp) AS week, min(toStartOfWeek(timestamp)) OVER (PARTITION BY distinct_id) AS first_week FROM events WHERE event = 'page_view') WHERE first_week > now() - INTERVAL 84 DAY GROUP BY first, later ORDER BY first, later",
 };
 
+/** The rows of one question (HogQL). Throws 'PostHog answered <status>' on a refusal. */
+export async function askPosthog(env, query, fetcher = fetch) {
+  const response = await fetcher(ASK, {method: 'POST', headers: {Authorization: `Bearer ${env.POSTHOG_READ_KEY}`, 'Content-Type': 'application/json'}, body: JSON.stringify({query: {kind: 'HogQLQuery', query}}), signal: AbortSignal.timeout(20_000)});
+  if (!response.ok) throw new Error(`PostHog answered ${response.status}`);   // never its text: it can quote the request
+  const {results} = await response.json();
+  if (!Array.isArray(results)) throw new Error('PostHog answered without results');
+  return results;
+}
+
 async function ask(env, fetcher) {
-  const one = async ([name, query]) => {
-    const response = await fetcher(ASK, {method: 'POST', headers: {Authorization: `Bearer ${env.POSTHOG_READ_KEY}`, 'Content-Type': 'application/json'}, body: JSON.stringify({query: {kind: 'HogQLQuery', query}}), signal: AbortSignal.timeout(20_000)});
-    if (!response.ok) throw new Error(`PostHog answered ${response.status}`);   // never its text: it can quote the request
-    const {results} = await response.json();
-    if (!Array.isArray(results)) throw new Error('PostHog answered without results');
-    return [name, results];
-  };
+  const one = async ([name, query]) => [name, await askPosthog(env, query, fetcher)];
   const list = Object.entries(QUERIES), answers = [];   // PostHog runs 3 of a project's questions at a time and queues the rest, so more at once only time out
   for (let i = 0; i < list.length; i += AT_ONCE) answers.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(one)));
   return Object.fromEntries(answers);

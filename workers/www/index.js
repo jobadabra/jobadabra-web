@@ -115,6 +115,7 @@ import {freeAi} from '../../shared/free-ai.js';
 import {caps as freeAiCaps} from '../../shared/free-ai-caps.js';
 import {tick as freeAiFailing} from '../../shared/free-ai-alert.js';
 import {tick as flowAlert} from '../../shared/flow-alert.js';
+import {tick as usageWeekly} from '../../shared/app-usage-weekly.js';
 import * as mail from '../../shared/mail.js';
 import * as mailUnsub from '../../api/mail-unsub.js';
 import * as mailHeld from '../../api/mail-held.js';
@@ -399,6 +400,7 @@ export default {
       ctx.waitUntil(releaseMail.resumeSending(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.length) console.log(`release mail: ${JSON.stringify(done)}`); }).catch(error => console.error(`release mail: ${error.message}`)));   // a What's new mail still 'sending': its next batch (admin/release-mail.js)
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again
+      ctx.waitUntil(usageWeekly(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`usage weekly: ${error.message}`)));   // Mondays from 9:00 in Zurich: how people used the app, once
       ctx.waitUntil(runTimers(event, env, {dispatch}).catch(error => console.error(`timers: ${error.message}`)));   // the bot Worker's starts that fall on this tick (shared/timers.js; nothing while TIMERS is off)
       ctx.waitUntil(synthetic.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.ran) console.log(`synthetic round: ${JSON.stringify(done)}`); }).catch(error => console.error(`synthetic round: ${error.message}`)));   // every 15 min (shared/synthetic.js; report only)
       // Why (31 Oct 2026, owner "Start it from the Worker"; the integrations collector joined 1 Nov 2026): GitHub's hourly schedules ran every ~4.5 h or not at all; this trigger fires on time, one tick an hour per collector (INTEL_COLLECTORS, shared/intel-start.js). All 5 account cron triggers are used.

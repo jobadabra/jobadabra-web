@@ -19,6 +19,8 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 - [x] 1/8 site: store flow reports, the Flow health card, the privacy line
 - [x] 2/8 app: the tracker + Connect Gmail
 - [x] 3/8 site: the alert
+- [x] extra (owner, 12 Dec 2026), site: Growth → App usage, the PostHog graphs in Admin (#701)
+- [x] extra (owner, 12 Dec 2026), site: the Monday Telegram message with the same numbers
 - [ ] 4/8 app: Google sign-in / Calendar
 - [ ] 5/8 app: AI setup + CV import
 - [ ] 6/8 app: Tailor CV + cover letter
