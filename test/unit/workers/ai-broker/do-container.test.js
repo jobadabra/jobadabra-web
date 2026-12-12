@@ -124,8 +124,7 @@ test('the front Worker sends /health, /call and /admin/* to the one AiBroker obj
   assert.equal((await entry.fetch(new Request('https://broker/call', {method: 'POST', body: '{}'}), env)).status, 401, 'CI calls need their run token');
   for (const gone of ['/admin/copy', '/admin/next/call']) assert.equal((await entry.fetch(new Request(`https://broker${gone}`, {method: 'POST', headers: {authorization: 'Bearer admin'}}), env)).status, 404, gone);
   assert.equal(seen.length, 2);
-  const [only] = config.containers;
-  assert.deepEqual([config.containers.length, only.class_name, only.scheduling_policy, only.images?.base?.dockerfile], [1, 'AiBroker', 'durable_object', './container/Dockerfile']);
+  assert.deepEqual(config.containers.map(c => [c.class_name, c.scheduling_policy, c.images?.base?.dockerfile]), [['AiBroker', 'durable_object', './container/Dockerfile'], ['ClaudeHelper', 'durable_object', './container/Dockerfile']]);   // one image: a helper runs the broker's container (12 Dec 2026)
 });
 
 test('Gitar on #606: every call renews the 3-minute sleep, and a start whose login restore fails is destroyed, so the next call starts over instead of using a container without the login', async t => {

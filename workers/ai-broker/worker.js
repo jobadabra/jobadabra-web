@@ -11,6 +11,7 @@ import {claudeOnly, laneOf, queueOf, LANES} from './lib/lanes.mjs';
 import {allow, linesOf, claudeAllow, claudeWeekPercent, newMeter, record, recordCall, callsToday} from './lib/budget.mjs';
 import {refuseReply, loginValues} from './lib/guard.mjs';
 import {slots} from './lib/queue.mjs';
+import {helperPool, HELPERS} from './lib/helpers.mjs';
 import {BUSY_MS, mayPassOn} from './lib/busy.mjs';
 import {modelOf, validEffort, weightOf, EFFORTS} from './lib/tiers.mjs';
 import {noteCall, ended} from './lib/refusing.mjs';
@@ -53,6 +54,7 @@ export const CODEX_PARALLEL = 8;
 const CALLER_WAIT_MS = 180_000, CODEX_GUARD_MS = 100_000, START_MS = 10_000;   // the callers' own wait (desktop/e2e/lib/broker-client.mjs: AbortSignal.timeout(180000), an abort is not retried), the container's Codex guard (container/server.mjs), a cold start
 const DRAIN_WAIT_MS = CALLER_WAIT_MS - CODEX_GUARD_MS - START_MS;   // Why (8 Nov 2026, Gitar on #501): a call that waits for the next container must still have time to run in it before its caller gives up, or the hand-over only moves the loss; past this it is passed on like any start-up failure (Claude, Free AI) instead of answered to nobody. Calls the old container is still finishing are guarded at 100 s (Codex) and 150 s (Claude), so a drain longer than this wait costs the refused call its Codex turn, as every deploy did before
 const HOSTS = ['chatgpt.com', 'auth.openai.com', 'api.openai.com', 'api.anthropic.com'];   // the only hosts the container may reach (the reply is the only way out); api.anthropic.com is the Claude engine's (1 Nov 2026). Why (13 Nov 2026, cx): codex's metrics go to ab.chatgpt.com, not listed on purpose: lib/args.mjs turns analytics off, since a flush to it waited 5-9 s at every exit
+const CLAUDE_HOSTS = ['api.anthropic.com'];   // a Claude helper's only way out (lib/helpers.mjs): it never runs Codex, so OpenAI is not reachable from it
 const json = (status, body) => new Response(JSON.stringify(body), {status, headers: {'content-type': 'application/json'}});
 
 /** The broker: one Durable Object whose container (lib/do-container.mjs, durable_object policy, 4 vCPU / 4 GiB) runs the Codex and Claude CLIs; the front Worker below names one object ("broker"). */
@@ -67,6 +69,7 @@ export class AiBroker extends doContainer(DurableObject) {
   allowedHosts = HOSTS;   // lib/do-container.mjs intercepts each through AllowHosts; the internet is off otherwise
   gate = slots(PARALLEL);
   codexGate = slots(CODEX_PARALLEL);   // taken before the shared gate, so a Codex call waiting for its own cap never holds a shared slot
+  helpers = helperPool();   // Claude calls past a full gate go to Claude-only helper containers (lib/helpers.mjs), when the CLAUDE_HELPERS binding is there
   turns = keyedLock();   // one turn at a time per Codex conversation (lib/sessions.mjs); other keys and plain calls never wait
   drainWaitMs = DRAIN_WAIT_MS; drainPollMs = 1000;   // how long a call waits for a stopping container to hand over (toContainer); a test shortens both
   busyMs = BUSY_MS;   // how long a call that may pass on waits for a Claude slot (lib/busy.mjs); a test shortens it
@@ -141,7 +144,7 @@ export class AiBroker extends doContainer(DurableObject) {
     // `ready` = a login is stored AND the container has answered since its last start (a sleeping container keeps its last proof; its next wake starts over); `starting` = login stored, nothing answered yet (readers: the release gate accepts it, nobody else reads this field). `startError` = the last Codex failure passed on while starting.
     const state = !(await this.ctx.storage.get('login')) ? 'no-login' : (await this.ctx.storage.get('lost')) ? 'login-lost' : (await this.ctx.storage.get('answered')) ? 'ready' : 'starting';
     const startError = state === 'starting' ? await this.ctx.storage.get('startError') : null;
-    return json(200, {state, ...(startError ? {startError} : {}), limits: this.limits, lines: linesOf(LANES, ((await this.ctx.storage.get('claude:state')) || {}).limits), own: meter.tokens, daily: {drift: callsToday(meter, 'drift'), byhand: callsToday(meter, 'byhand')}, tally: recentDays(await this.ctx.storage.get('tally')), jobs: recentDays(await this.ctx.storage.get('jobs')), queue: this.gate.stats(), claims: view(await this.ctx.storage.get('claims'), Date.now()), boards: await boardView(this.ctx.storage, Date.now()), fallback: await fallbackToday(this.ctx.storage, this.brokerEnv), paid: await paidHealth(this.ctx.storage, this.brokerEnv), ...(await engineHealth(this.ctx.storage, this.brokerEnv, new Date(Date.now()).toISOString().slice(0, 10)))});
+    return json(200, {state, ...(startError ? {startError} : {}), limits: this.limits, lines: linesOf(LANES, ((await this.ctx.storage.get('claude:state')) || {}).limits), own: meter.tokens, daily: {drift: callsToday(meter, 'drift'), byhand: callsToday(meter, 'byhand')}, tally: recentDays(await this.ctx.storage.get('tally')), jobs: recentDays(await this.ctx.storage.get('jobs')), queue: this.gate.stats(), ...(this.brokerEnv.CLAUDE_HELPERS ? {helpers: this.helpers.stats()} : {}), claims: view(await this.ctx.storage.get('claims'), Date.now()), boards: await boardView(this.ctx.storage, Date.now()), fallback: await fallbackToday(this.ctx.storage, this.brokerEnv), paid: await paidHealth(this.ctx.storage, this.brokerEnv), ...(await engineHealth(this.ctx.storage, this.brokerEnv, new Date(Date.now()).toISOString().slice(0, 10)))});
   }
 
   // The owner-visible refusals of the Codex login: they stand when Codex is reached, another engine does not hide them.
@@ -361,19 +364,7 @@ export class AiBroker extends doContainer(DurableObject) {
     } finally { unlock(); }
   }
 
-  // The one door from this class to the container for a call. Design (8 Nov 2026, bd; the container half is in container/server.mjs):
-  //   serving -> (deploy: SIGTERM) -> draining -> gone -> next container serving.
-  //   Owner of a call: the container that ACCEPTED it, until it replies. A draining container accepts no new call: it answers `x-broker-draining` before starting anything, so that call has no owner yet and is sent again here, until a container accepts it (the next one starts on the first request after the old one is gone). Nothing is retried that a container accepted: a cut call is never sent twice. No counter moves on a refusal (the week and day counts are written once, from an answer).
-  async toContainer(path, payload, refused = () => {}) {
-    const until = Date.now() + this.drainWaitMs;
-    for (;;) {
-      const reply = await this.containerFetch(`http://c${path}`, {method: 'POST', body: payload});
-      if (!reply.headers.get('x-broker-draining')) return reply;
-      refused();   // the container this call goes to next is a new one, which has answered nothing yet
-      if (Date.now() >= until) return reply;   // still draining after the wait: the 503 `draining` stands, and codexStep passes it on like any start-up failure
-      await new Promise(resolve => setTimeout(resolve, this.drainPollMs));
-    }
-  }
+  // toContainer(path, payload, refused): the one door to the container for a call, with the drain hand-over: lib/do-container.mjs (shared with ClaudeHelper since 12 Dec 2026).
 
   // Why (1 Nov 2026, first live Claude call failed with no reason shown): a failed Claude step says why in `fellBack[].detail` and /health `lastError`, scrubbed: nothing token-shaped, at most 200 characters.
   async claudeFailure(text, why = platformCut(text) ? 'cut' : 'failed') {
@@ -387,6 +378,22 @@ export class AiBroker extends doContainer(DurableObject) {
   // Whether Claude's own seven-day window allows a call now (lib/budget.mjs claudeAllow), read from the last Claude reply's limits.
   async claudeLine() { return claudeAllow(claudeWeekPercent(((await this.ctx.storage.get('claude:state')) || {}).limits)); }
 
+  // Where a Claude call runs: {release, helper}. `helper` null = the main container (a free slot of the shared gate, or no helpers configured: it waits there as before);
+  // otherwise the index of a Claude-only helper container (lib/helpers.mjs). null = waitMs passed with no slot (the step is `busy`, nothing was sent).
+  // Why (12 Dec 2026, owner: "Horizontal for Claude (Recommended)"): a full gate used to queue a Claude call behind the 12 running ones; a helper runs it at once, and the
+  // main gate's line is left to Codex, which cannot leave the main container (its login). With helpers a Claude call takes a main slot only while the room Codex may still need
+  // (up to its CODEX_PARALLEL) stays free: so Claude runs at most PARALLEL - CODEX_PARALLEL (4) there, and Codex never waits behind Claude calls a helper could have run.
+  async claudeSlot(lane, waitMs) {
+    const gate = this.gate.stats(), codexRoom = CODEX_PARALLEL - this.codexGate.stats().active;
+    if (!this.brokerEnv.CLAUDE_HELPERS || gate.slots - gate.active > codexRoom) { const release = await this.gate.acquire(lane, waitMs); return release ? {release, helper: null} : null; }
+    return this.helpers.acquire(lane, waitMs);
+  }
+
+  // A Claude call sent to helper `index` (the ClaudeHelper object "claude-<index>", which starts its container on the first call). Its reply is read here exactly as the main container's.
+  helperCall(index, payload) {
+    return this.brokerEnv.CLAUDE_HELPERS.getByName(`claude-${index}`).fetch('http://helper/claude', {method: 'POST', body: payload});
+  }
+
   // The Claude subscription's step as a verdict (lib/walk.mjs); null when it is not configured.
   // Why (1 Nov 2026): only measured signals say "ran out" (the container's `kind` from the CLI's own rate_limit_event or a limit message); an unknown failure is a plain failure and the chain moves on. An invalid token is shown in /health and sent to Telegram once a day.
   // `waitMs` (set only for a call that may pass on, lib/busy.mjs): how long to wait for a free slot; past it the step is `busy` and nothing was sent to the container. Undefined = wait as long as it takes.
@@ -398,15 +405,20 @@ export class AiBroker extends doContainer(DurableObject) {
     if ((state.limitUntil || 0) > now) return paidAllowed(env, body) ? paidClaude(this, lane, body, waitMs, 'ran-out') : unavailable('ran-out', '', false);
     const model = CLAUDE_MODELS[body.tier ?? 'mid'];
     waiting(body, 'claude');
-    const release = await this.gate.acquire(queueOf(lane), waitMs);
+    const where = await this.claudeSlot(queueOf(lane), waitMs), release = where?.release;
     this.waited(served(body));
     if (!release) return unavailable('busy');
     try {
       // Why (8 Nov 2026, code-review): the line was read when the call came in, and a call waits for a slot with no deadline (searches, the retry turn); a Claude call that finished meanwhile may have moved the week to 90%. Read it again with the slot in hand, so no call starts past the line.
       const late = await this.claudeLine();
-      if (!late.ok) return paidAllowed(env, body) ? await paidClaude(this, lane, body, waitMs, 'budget', {held: true}) : unavailable('budget', late.why, false);
+      if (!late.ok) {
+        if (!paidAllowed(env, body)) return unavailable('budget', late.why, false);
+        if (where.helper === null) return await paidClaude(this, lane, body, waitMs, 'budget', {held: true});
+        release(); return await paidClaude(this, lane, body, waitMs, 'budget');   // a paid call runs in the main container only (it alone has the API key): the helper slot goes back, a main one is taken
+      }
       let reply;
-      try { reply = await this.toContainer('/claude', JSON.stringify({prompt: body.prompt, schema: body.schema, images: body.images, model, ...(body.search === true ? {search: true} : {}), ...(body.effort ? {effort: body.effort} : {})})); }
+      const sent = JSON.stringify({prompt: body.prompt, schema: body.schema, images: body.images, model, ...(body.search === true ? {search: true} : {}), ...(body.effort ? {effort: body.effort} : {})});
+      try { reply = where.helper === null ? await this.toContainer('/claude', sent) : await this.helperCall(where.helper, sent); }
       catch (error) { return await this.claudeFailure(`call: ${String(error?.message || error)}`, 'cut'); }   // as Codex's step: a call cut by a restart is a failed turn that goes on, never an engine failure (12 Nov 2026, ba)
       let answer;
       let raw = '';
@@ -427,7 +439,9 @@ export class AiBroker extends doContainer(DurableObject) {
         if (kind === 'out-of-quota') {
           const until = answer.resetsAt ? answer.resetsAt * 1000 : now + 600_000;   // the CLI's reset time, else ten minutes
           await storage.put('claude:state', {...((await storage.get('claude:state')) || {}), limitUntil: Math.max(until, now + 60_000)});
-          return paidAllowed(env, body) ? await paidClaude(this, lane, body, waitMs, 'ran-out', {held: true}) : unavailable('ran-out');
+          if (!paidAllowed(env, body)) return unavailable('ran-out');
+          if (where.helper === null) return await paidClaude(this, lane, body, waitMs, 'ran-out', {held: true});
+          release(); return await paidClaude(this, lane, body, waitMs, 'ran-out');   // as above: paid calls run in the main container
         }
         return await this.claudeFailure(String(answer.error || ''));
       }
@@ -441,6 +455,26 @@ export class AiBroker extends doContainer(DurableObject) {
 
 /** AiBroker's container's only way out: the AI hosts (lib/do-container.mjs registers it for each). */
 export class AllowHosts extends allowHosts(WorkerEntrypoint, HOSTS) {}
+
+/**
+ * A Claude-only helper container (lib/helpers.mjs): its own Durable Object and container, the same image and size as the broker's, started by its first call and asleep 3 min after
+ * its last. It holds no login: its container gets the Claude token as env and nothing else (no Codex auth.json is ever sent to it, no paid key), and reaches api.anthropic.com only.
+ * AiBroker is its only caller (no route of the front Worker reaches it); AiBroker counts its slots and reads every reply.
+ */
+export class ClaudeHelper extends doContainer(DurableObject) {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.envVars = env.CLAUDE_CODE_OAUTH_TOKEN ? {CLAUDE_CODE_OAUTH_TOKEN: env.CLAUDE_CODE_OAUTH_TOKEN} : {};
+  }
+  defaultPort = 8080;
+  allowedHosts = CLAUDE_HOSTS;
+  drainWaitMs = DRAIN_WAIT_MS; drainPollMs = 1000;   // a deploy drains a helper as it drains the broker (lib/do-container.mjs wake)
+
+  async fetch(request) {
+    if (new URL(request.url).pathname === '/claude' && request.method === 'POST') return this.toContainer('/claude', await request.text());
+    return json(404, {error: 'not found'});
+  }
+}
 
 /** The container's coded kind; an older container image (a deploy in flight) sends none, so the text is read the same way. */
 const kindOfReply = answer => answer?.kind ?? kindOf(answer?.error);
