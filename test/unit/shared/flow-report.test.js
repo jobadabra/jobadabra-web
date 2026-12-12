@@ -51,12 +51,12 @@ test('setup: finished is ok however late, running for 24 hours, then not finishe
   const setup = (who, ago, step, fields = {}) => ({kind: 'setup', install: `install-${who}`, version: '0.9.50', platform: 'darwin', at: hours(ago), step, ...fields});
   await send(e, [setup('done', 50, 'ai'), setup('done', 49, 'cv'), setup('done', 2, 'done'), setup('new1', 3, 'ai'), setup('new1', 2, 'cv'), setup('look', 90, 'welcome'),
     setup('left', 30, 'welcome'), setup('left', 25, 'ai'), setup('left', 24.5, 'cv'), setup('told', 40, 'ai'), setup('told', 39, 'stopped', {where: 'ai', reason: 'time', said: 'secret words'}),
-    setup('peek', 40, 'ai'), setup('peek', 39, 'stopped', {where: 'ai', reason: 'looking'})]);
+    setup('peek', 40, 'ai'), setup('peek', 39, 'stopped', {where: 'ai', reason: 'looking'}), setup('old1', 40, 'draft'), setup('old1', 39, 'extras')]);
   const list = await attempts(e.STATS, FROM, now), of = who => { const {outcome, step, reason} = list.find(item => item.install === `install-${who}`) || {}; return [outcome, step, reason]; };
-  assert.deepEqual(['done', 'new1', 'left', 'told', 'peek', 'look'].map(of), [['ok', 'draft', null], [null, 'cv', null], ['abandoned', 'cv', 'not-finished'], ['abandoned', 'ai', 'time'], ['cancelled', 'ai', 'looking'], [undefined, undefined, undefined]]);
+  assert.deepEqual(['done', 'old1', 'new1', 'left', 'told', 'peek', 'look'].map(of), [['ok', 'cv', null], ['abandoned', 'extras', 'not-finished'], [null, 'cv', null], ['abandoned', 'cv', 'not-finished'], ['abandoned', 'ai', 'time'], ['cancelled', 'ai', 'looking'], [undefined, undefined, undefined]]);
   assert.equal(list.find(item => item.install === 'install-left').at, hours(1), 'it counts as not finished 24 hours after it started');
   const [row] = summarize(list);
-  assert.deepEqual([row.flow, row.started, row.rate, row.open], ['setup', 5, 1 / 3, 1]);
+  assert.deepEqual([row.flow, row.started, row.rate, row.open], ['setup', 6, 1 / 4, 1]);
   assert.ok(!JSON.stringify(list).includes('secret'));
 });
 

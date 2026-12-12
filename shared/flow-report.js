@@ -7,7 +7,7 @@ import {esc} from './html.js';
 
 /** flow id -> its name on the page and the steps it can stop at. The app's desktop/lib/flow-health.js FLOWS holds the same ids and steps. */
 export const FLOWS = {
-  setup: {label: 'Setup', steps: ['ai', 'cv', 'draft'], rateOnly: true},   // told by setupAttempts below, not by flow reports; rateOnly: shared/flow-alert.js
+  setup: {label: 'Setup', steps: ['ai', 'cv', 'draft', 'hosted', 'extras'], rateOnly: true},   // the last two: older apps only. Told by setupAttempts below, not by flow reports; rateOnly: shared/flow-alert.js
   gmail: {label: 'Connect Gmail', steps: ['prepare', 'link', 'browser', 'consent', 'save']},
   google: {label: 'Google sign-in (Calendar)', steps: ['browser', 'consent', 'save']},
   ai: {label: 'AI setup', steps: ['install', 'sign-in', 'verify']},
@@ -56,7 +56,7 @@ async function setupAttempts(db, from, now) {
     item.version = version;
     if (steps.indexOf(step) > steps.indexOf(item.step)) item.step = step;
     if (step === 'stopped' && ID.test(reason || '')) item.reason = reason;
-    if (step === 'done') Object.assign(item, {outcome: 'ok', step: steps.at(-1), reason: null, at});
+    if (step === 'done') Object.assign(item, {outcome: 'ok', at});
   }
   return [...byInstall.values()].map(({began, ...item}) => {
     const limit = Date.parse(began) + SETUP_LIMIT_MS;
