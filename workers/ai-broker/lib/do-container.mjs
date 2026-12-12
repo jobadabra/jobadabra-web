@@ -103,6 +103,21 @@ export const doContainer = Base => class extends Base {
     }
   }
 
+  // The one door from this object to its container for a call (AiBroker's and, since 12 Dec 2026, each ClaudeHelper's; the subclass sets drainWaitMs and drainPollMs). Design (8 Nov 2026, bd; the container half is in container/server.mjs):
+  //   serving -> (deploy: SIGTERM) -> draining -> gone -> next container serving.
+  //   Owner of a call: the container that ACCEPTED it, until it replies. A draining container accepts no new call: it answers `x-broker-draining` before starting anything, so that call has no owner yet and is sent again here, until a container accepts it (the next one starts on the first request after the old one is gone). Nothing is retried that a container accepted: a cut call is never sent twice. No counter moves on a refusal (the week and day counts are written once, from an answer).
+  async toContainer(path, payload, refused = () => {}) {
+    const until = Date.now() + this.drainWaitMs;
+    for (;;) {
+      const reply = await this.containerFetch(`http://c${path}`, {method: 'POST', body: payload});
+      if (!reply.headers.get('x-broker-draining')) return reply;
+      refused();   // the container this call goes to next is a new one, which has answered nothing yet
+      if (Date.now() >= until) return reply;   // still draining after the wait: the 503 `draining` stands, and codexStep passes it on like any start-up failure
+      await new Promise(resolve => setTimeout(resolve, this.drainPollMs));
+    }
+  }
+
+
   /** The owner's kill test (/admin/stop): the container goes, the stored login stays. */
   async stop() {
     this.#ready = null; this.#up = false;

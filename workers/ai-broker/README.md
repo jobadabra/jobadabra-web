@@ -8,7 +8,7 @@
 | URL | `https://jobadabra-ai-broker.jobpilotto.workers.dev` |
 | Who may call | GitHub Actions jobs of the repositories in the `REPOSITORY` var (`jobadabra/jobadabra`, `jobadabra-web`, `jobadabra-lab`, and the same three repositories under the org's previous owner), OIDC run token |
 | Engines | `codex` → `claude` → `free-ai` (first one set by `ENGINE`, default `codex`) |
-| Where it runs | Cloudflare Worker + one Durable Object (`AiBroker`) + one container (4 vCPU, 4 GiB since 11 Dec 2026, durable_object policy; 3-min sleep; `lib/do-container.mjs`) |
+| Where it runs | Cloudflare Worker + one Durable Object (`AiBroker`) + one container (4 vCPU, 4 GiB since 11 Dec 2026, durable_object policy; 3-min sleep; `lib/do-container.mjs`); since 12 Dec 2026 up to 3 Claude-only helper containers (`ClaudeHelper`, same size, `lib/helpers.mjs`) start when it is full |
 | Status | `GET /health` (public, counts and states only, no secret) |
 | Deploy | automatic on merge to `main` (`.github/workflows/release-ai-broker.yml`) |
 | Design | [`docs/superpowers/specs/2026-11-01-ai-broker-design.md`](../../docs/superpowers/specs/2026-11-01-ai-broker-design.md) |
@@ -178,6 +178,7 @@ curl -s https://jobadabra-ai-broker.jobpilotto.workers.dev/health | jq .paid   #
 4. **The reply** names the engine and model. A refusal names the first engine's own reason.
 
 At most 12 calls run in the container at once (since 11 Dec 2026, the most whose measured peak fits its 4 GiB; Codex at most 8 of them) (`PARALLEL` in `worker.js`, every engine together: Claude has no cap of its own since 13 Nov 2026); PR calls wait ahead of the rest.
+Since 12 Dec 2026 (owner: "Horizontal for Claude") Claude takes at most 4 of them (the room Codex may still need), and the next Claude calls run in Claude-only helper containers (`ClaudeHelper`, objects `claude-0`..`claude-2`, 12 calls each, `lib/helpers.mjs`): started by their first call (about 15-45 s), asleep 3 min after their last. They hold only the Claude token: Codex and its login never leave the main container (one container, one login).
 
 <details>
 <summary>Kept conversations (sessions)</summary>

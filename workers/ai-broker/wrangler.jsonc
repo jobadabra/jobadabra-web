@@ -16,7 +16,10 @@
     // Why (13 Nov 2026, owner: "then, explore and try" the custom instance types; "Measure, then migrate (Recommended)"): the durable_object policy, whose size AiBroker sets when it starts
     // the container (4 vCPU / 4 GiB since 11 Dec 2026, lib/do-container.mjs; the Container class needed 12 GiB for 4 vCPU). It has no max_instances: one container per AiBroker object, and the front Worker names one.
     // The old application `ai-broker` (2 vCPU, Container class) left this list in plan 2/2; removing it here does not delete it on Cloudflare (deleted by hand after the deploy).
-    {"name": "ai-broker-next", "class_name": "AiBroker", "scheduling_policy": "durable_object", "images": {"base": {"dockerfile": "./container/Dockerfile", "build_context": "."}}}
+    {"name": "ai-broker-next", "class_name": "AiBroker", "scheduling_policy": "durable_object", "images": {"base": {"dockerfile": "./container/Dockerfile", "build_context": "."}}},
+    // Why (12 Dec 2026, owner: "Horizontal for Claude (Recommended)"): up to 3 Claude-only helper containers (ClaudeHelper, lib/helpers.mjs), the same image and size, each its own
+    // object ("claude-0".."claude-2"), started only when the broker's 12 slots are full and asleep 3 min after their last call. No login in them but the Claude token.
+    {"name": "ai-broker-claude", "class_name": "ClaudeHelper", "scheduling_policy": "durable_object", "images": {"base": {"dockerfile": "./container/Dockerfile", "build_context": "."}}}
   ],
   // Why (12 Nov 2026, owner: "this one I think should be on engineering"): the broker's notes go to the site's switchboard (POST /ops/notify on the `www` Worker), which picks the channel and the owner's switch; no Telegram secret lives here.
   // Secret: SELFHEAL_PUBLISH_KEY (the key every CI upload uses; Bearer for /ops/notify; a Worker secret does not move with the namespace). Without it, or without this binding, a note is not sent.
@@ -24,8 +27,8 @@
   "ai": {"binding": "AI"},
   // Why (13 Nov 2026, #609's release refused, code 10086): AiBroker keeps its live binding name BROKER_NEXT. Rebinding BROKER (CodexBroker's name) to AiBroker in the deploy that deletes
   // CodexBroker is refused: "Cannot delete the Durable Object namespace ... still referenced by the binding 'BROKER'". A rename can follow once the tombstone has landed.
-  "durable_objects": {"bindings": [{"name": "BROKER_NEXT", "class_name": "AiBroker"}]},
+  "durable_objects": {"bindings": [{"name": "BROKER_NEXT", "class_name": "AiBroker"}, {"name": "CLAUDE_HELPERS", "class_name": "ClaudeHelper"}]},
   // Why (13 Nov 2026, plan 2/2; owner via sa: "if it is clean, ship 2/2"): CodexBroker's namespace is deleted with its storage (the copy taken at the switch, 13 Nov 01:44Z, is AiBroker's);
   // a deleted tombstone stays until a deploy reports it stale (Cloudflare: Durable Object class exports), then it may go.
-  "exports": {"CodexBroker": {"type": "durable-object", "state": "deleted"}, "AiBroker": {"type": "durable-object", "storage": "sqlite"}}
+  "exports": {"CodexBroker": {"type": "durable-object", "state": "deleted"}, "AiBroker": {"type": "durable-object", "storage": "sqlite"}, "ClaudeHelper": {"type": "durable-object", "storage": "sqlite"}}
 }

@@ -11,12 +11,12 @@ const source = readFileSync(new URL('../../../../workers/ai-broker/worker.js', i
 
 test('the final config keeps the Worker, the class and the container application the stored login lives under', () => {
   assert.equal(final.name, 'jobadabra-ai-broker');
-  assert.deepEqual(final.exports, {CodexBroker: {type: 'durable-object', state: 'deleted'}, AiBroker: {type: 'durable-object', storage: 'sqlite'}});
+  assert.deepEqual(final.exports, {CodexBroker: {type: 'durable-object', state: 'deleted'}, AiBroker: {type: 'durable-object', storage: 'sqlite'}, ClaudeHelper: {type: 'durable-object', storage: 'sqlite'}});   // ClaudeHelper (12 Dec 2026): Claude-only helpers, a new class beside AiBroker, never in its place
   assert.match(source, /^export class AiBroker extends doContainer\(DurableObject\) \{$/m);
   assert.doesNotMatch(source, /class CodexBroker/);   // Cloudflare refuses a deleted tombstone whose class is still in the code
-  assert.deepEqual(final.durable_objects.bindings, [{name: 'BROKER_NEXT', class_name: 'AiBroker'}]);   // its live name: Cloudflare refuses the delete while CodexBroker's name BROKER is reused (#609's release, code 10086)
+  assert.deepEqual(final.durable_objects.bindings, [{name: 'BROKER_NEXT', class_name: 'AiBroker'}, {name: 'CLAUDE_HELPERS', class_name: 'ClaudeHelper'}]);   // its live name: Cloudflare refuses the delete while CodexBroker's name BROKER is reused (#609's release, code 10086)
   assert.match(source, /env\.BROKER_NEXT\.getByName\('broker'\)/);   // the front Worker reads the binding the config declares
-  assert.deepEqual(final.containers.map(c => [c.name, c.class_name, c.scheduling_policy]), [['ai-broker-next', 'AiBroker', 'durable_object']]);   // the application name stays: a new name is a new application
+  assert.deepEqual(final.containers.map(c => [c.name, c.class_name, c.scheduling_policy]), [['ai-broker-next', 'AiBroker', 'durable_object'], ['ai-broker-claude', 'ClaudeHelper', 'durable_object']]);   // the broker's application name stays first and unchanged: a new name is a new application
   assert.equal(final.migrations, undefined);   // migrations and exports are mutually exclusive
 });
 
