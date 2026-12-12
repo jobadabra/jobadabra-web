@@ -60,6 +60,13 @@ test('setup: finished is ok however late, running for 24 hours, then not finishe
   assert.ok(!JSON.stringify(list).includes('secret'));
 });
 
+test('the application kit, Gmail check and Chrome extension reports are stored with their step and reason', () => {
+  for (const [id, step, reason] of [['kit', 'draft', 'stopped'], ['mail', 'read', 'google-expired'], ['extension', 'connect', 'no-answer']]) {
+    const stored = clean(flow('aaaa1111', 'end', {flow: id, route: 'you', outcome: 'failed', step, reason}));
+    assert.deepEqual([stored.flow, stored.step, stored.reason], [id, step, reason]);
+  }
+});
+
 test('a batch Apply report is stored with its step and reason', () => {
   const {flow: id, step, reason} = clean(flow('aaaa1111', 'end', {flow: 'batch', route: 'fill', outcome: 'failed', step: 'prepare', reason: 'not-prepared'}));
   assert.deepEqual([id, step, reason], ['batch', 'prepare', 'not-prepared']);

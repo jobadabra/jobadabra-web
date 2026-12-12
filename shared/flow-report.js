@@ -18,6 +18,9 @@ export const FLOWS = {
   batch: {label: 'Apply to jobs (batch)', steps: ['prepare', 'start']},
   background: {label: 'Apply in the background', steps: ['queue', 'fill', 'ready', 'send']},
   search: {label: 'Find jobs', steps: ['search', 'score']},
+  kit: {label: 'Application kit', steps: ['draft']},
+  mail: {label: 'Check Gmail', steps: ['read']},
+  extension: {label: 'Connect the Chrome extension', steps: ['store', 'connect'], rateOnly: true},   // many people look at the store page and decide not to add it: only a fall in the rate is news
 };
 export const OUTCOMES = ['ok', 'failed', 'cancelled', 'handoff', 'abandoned'];
 const ID = /^[a-z][a-z0-9_-]{0,39}$/;   // a reason is the app's own code (its fixed list is the app's); a sentence, an address or a path never has this shape
