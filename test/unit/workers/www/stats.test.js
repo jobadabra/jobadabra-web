@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {movesTo} from '../../../lib/signed-in.js';
 import worker from '../../../../workers/www/index.js';
 import {sourceOf, versioned} from '../../../../api/downloads.js';
 import {device} from '../../../../shared/device.js';
@@ -68,8 +69,7 @@ test('/stats needs the key, then keeps it in a cookie and out of the address bar
   assert.equal((await worker.fetch(request('/admin/growth/website'), e, {})).status, 404);
   assert.equal((await worker.fetch(request('/admin/growth/website?key=wrong'), e, {})).status, 404);
   const first = await worker.fetch(request('/admin/growth/website?key=k3y&days=7'), e, {});
-  assert.equal(first.status, 302);
-  assert.equal(first.headers.get('Location'), '/admin/growth/website?days=7');
+  assert.equal(await movesTo(first), '/admin/growth/website?days=7');
   // A session cookie, never the key itself (shared/auth.js); the old raw-key cookie is removed.
   const cookies = first.headers.get('Set-Cookie');
   assert.match(cookies, /jp_admin=v1\.\d{10}\.[\w-]+; Path=\/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict/);

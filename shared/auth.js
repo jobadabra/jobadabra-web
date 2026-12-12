@@ -10,6 +10,7 @@
 // id); every request checks they are still invited and not expired, so Remove takes effect at once. An admin reads every admin
 // page; only the super admin manages access (invites, expiry, removal) and calls the APIs.
 import {device} from './device.js';
+import {esc} from './html.js';
 
 export const SESSION_COOKIE = 'jp_admin', LEGACY_COOKIE = 'jp_stats', SESSION_DAYS = 30;
 const encoder = new TextEncoder();
@@ -97,6 +98,19 @@ export async function people(db) {
   try { return (await db.prepare('SELECT id, name, created_at, expires_at, revoked_at, invite_used_at, last_seen FROM admin_people ORDER BY created_at DESC LIMIT 50').all()).results || []; }
   catch { return []; }
 }
+/**
+ * The answer that signs a browser in: sets `cookies` and moves on to `to` (a path of this site) at once, while the page loads. No click; the link is only for a browser with scripts and refresh off.
+ * Why not a 302 (12 Dec 2026, owner's phone: an invite link tapped outside the site showed "Not found", a reload worked): the cookie is SameSite=Strict, and a browser sends no Strict cookie on a
+ * redirect whose first link was on another site (Notes, Messages, mail). A page of this site that moves on starts a visit of its own, so the cookie is sent.
+ * `location.replace` also keeps the key or the invite token out of the Back button.
+ */
+export function signedIn(to, cookies) {
+  const headers = new Headers({'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex'});
+  for (const cookie of cookies) headers.append('Set-Cookie', cookie);
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Signing you in…</title>
+<script>location.replace(${JSON.stringify(to).replace(/</g, '\\u003c')})</script><noscript><meta http-equiv="refresh" content="0;url=${esc(to)}"></noscript></head><body><a href="${esc(to)}">Signing you in…</a></body></html>`, {headers});
+}
+
 // GET /admin/join?t=…: an invite link, reusable until it expires or is removed (owner, 8 Oct 2026: link-preview scanners spent every
 // single-use link before the person clicked). A revoked, expired or unknown link is the usual 404.
 export async function join(request, env, now = Date.now()) {
@@ -112,18 +126,15 @@ export async function join(request, env, now = Date.now()) {
   // The cookie lasts as long as the longest access (90 days); the expiry the super admin sets, read on every request, decides.
   const expires = Math.floor((now + Math.max(...GUEST_DAYS) * 86400000) / 1000);
   const session = `v2.${expires}.${person.id}.${await sign(env.STATS_KEY, `admin|v2|${expires}|${person.id}`)}`;
-  return new Response(null, {status: 302, headers: {Location: '/admin', 'Cache-Control': 'no-store',
-    'Set-Cookie': `${SESSION_COOKIE}=${session}; Path=/; Max-Age=${Math.max(0, expires - Math.floor(now / 1000))}; HttpOnly; Secure; SameSite=Strict`}});
+  return signedIn('/admin', [`${SESSION_COOKIE}=${session}; Path=/; Max-Age=${Math.max(0, expires - Math.floor(now / 1000))}; HttpOnly; Secure; SameSite=Strict`]);
 }
 
 // After a good ?key=: the session cookie, the old raw-key cookie removed, the key taken out of the address bar and history.
 export async function remember(url, env, request = null, now = Date.now()) {
   if (request) await logLogin(request, env, true, now, 'super admin');
   url.searchParams.delete('key');
-  const headers = new Headers({Location: url.pathname + url.search, 'Cache-Control': 'no-store'});
-  headers.append('Set-Cookie', `${SESSION_COOKIE}=${await sessionToken(env, now)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`);
-  headers.append('Set-Cookie', `${LEGACY_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`);
-  return new Response(null, {status: 302, headers});
+  return signedIn(url.pathname + url.search, [`${SESSION_COOKIE}=${await sessionToken(env, now)}; Path=/; Max-Age=${SESSION_DAYS * 86400}; HttpOnly; Secure; SameSite=Strict`,
+    `${LEGACY_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`]);
 }
 
 async function logLogin(request, env, ok, now, person) {

@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {movesTo} from '../../lib/signed-in.js';
 import {sourceFiles} from '../../lib/source-files.js';
-import {SESSION_DAYS, isOwner, recentLogins, remember, same, sessionToken, validSession} from '../../../shared/auth.js';
+import {SESSION_DAYS, isOwner, recentLogins, remember, same, sessionToken, signedIn, validSession} from '../../../shared/auth.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -20,7 +21,7 @@ const now = Date.parse('2026-10-06T12:00:00Z');
 test('a login swaps the key for a signed session that expires; the key itself never sits in a cookie', async () => {
   const env = {STATS_KEY: 'browser-key', STATS: d1()};
   const response = await remember(new URL('https://x/admin/growth/app?key=browser-key&days=7'), env, req('/admin/growth/app?key=browser-key'), now);
-  assert.equal(response.headers.get('Location'), '/admin/growth/app?days=7');
+  assert.equal(await movesTo(response), '/admin/growth/app?days=7');
   const cookies = response.headers.getSetCookie();
   assert.ok(cookies.every(c => !c.includes('browser-key')));
   const session = cookies[0].match(/^jp_admin=([^;]+)/)[1];
@@ -30,6 +31,13 @@ test('a login swaps the key for a signed session that expires; the key itself ne
   const tampered = session.slice(0, -2) + (session.endsWith('xx') ? 'yy' : 'xx');   // always a different value
   assert.equal(await isOwner(req('/admin', {Cookie: `jp_admin=${tampered}`}), env, now), false);   // tampered
   assert.equal(await validSession(env, `v1.${Math.floor(now / 1000) + 999999}.forged-signature-forged-signature-forged-sig`, now), false);
+});
+
+test('an address with quotes or a tag in it cannot break out of the sign-in page', async () => {
+  const to = '/admin?a="><b>&c=</script><script>x';
+  const html = await signedIn(to, []).clone().text();
+  assert.equal(html.match(/<script>/g).length, 1); assert.ok(!html.includes('"><b>'));
+  assert.equal(await movesTo(signedIn('/admin?a=1&b=2', [])), '/admin?a=1&b=2');
 });
 
 test('scripts use their own key once it exists; then the browser key no longer works as Bearer, nor the old raw-key cookie', async () => {

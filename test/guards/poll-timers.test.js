@@ -19,7 +19,8 @@ test('no page timer fires faster than once a minute, and every file with one che
       if (!/refresh|reload|poll|load/i.test(match[0])) continue;   // an animation or a "Copy" label timer, not a fetching one
       for (const delay of delays) found.push({name, delay: Number(delay), text: match[0].slice(0, 80)});
     }
-    if (/http-equiv=.?refresh/.test(text)) found.push({name, delay: 0, text: 'meta refresh (cannot pause while hidden)'});
+    // A refresh "0;url=…" is one move to another address (the no-script way of the sign-in page, shared/auth.js signedIn, 12 Dec 2026), not a page that loads itself again.
+    if (/http-equiv=.?refresh(?!.? content=.?0;url=)/.test(text)) found.push({name, delay: 0, text: 'meta refresh (cannot pause while hidden)'});
   }
   assert.ok(found.some(item => item.name === 'admin/applying.js') && found.some(item => item.name === 'admin/feedback-page.js'), 'the scan found no timer: it is blind');
   for (const item of found) {

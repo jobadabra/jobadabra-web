@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {movesTo} from '../../lib/signed-in.js';
 import worker from '../../../workers/www/index.js';
 
 function d1() {
@@ -42,8 +43,9 @@ test('an invite link gives the admin role: every page, the menu without Access, 
   const {page, path} = await invited(e, 'Ana');
   assert.match(page, /Invite for Ana/);
   const opened = await get(e, path);
-  assert.deepEqual([opened.status, opened.headers.get('Location')], [302, '/admin']);
   const session = cookie(opened);
+  assert.match(opened.headers.get('Set-Cookie'), /SameSite=Strict/);
+  assert.equal(await movesTo(opened), '/admin');   // a page of this site, not a 302: a link tapped in Notes or Messages got "Not found" (12 Dec 2026)
   for (const p of ['/admin', '/admin/growth/website', '/admin/growth/app', '/admin/growth/insights', '/admin/testing/bug-loop', '/admin/ai/costs', '/admin/form-filling/real-users', '/admin/feedback/inbox']) {
     const response = await get(e, p, {Cookie: session});
     assert.equal(response.status, 200, p);
@@ -54,7 +56,7 @@ test('an invite link gives the admin role: every page, the menu without Access, 
   assert.equal((await get(e, '/admin/agents/access', {Cookie: session})).status, 404);
   assert.equal((await post(e, {action: 'invite', name: 'Eve', days: '90'}, {Cookie: session})).status, 404);
   assert.equal((await get(e, '/api/recipes/targets', {Cookie: session})).status, 404);   // APIs stay the super admin's
-  assert.equal((await get(e, path)).status, 302);   // reusable: a link preview must not spend it
+  assert.equal((await get(e, path)).status, 200);   // reusable: a link preview must not spend it
   assert.equal((await get(e, path + 'x')).status, 404);   // an unknown link
   const logins = e.STATS.db.prepare('SELECT ok, person FROM admin_logins ORDER BY at').all().map(r => [r.ok, r.person]);
   assert.deepEqual(logins, [[1, 'Ana'], [1, 'Ana'], [0, 'unknown invite link']]);
