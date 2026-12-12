@@ -7,6 +7,7 @@ import {esc} from './html.js';
 
 /** flow id -> its name on the page and the steps it can stop at. The app's desktop/lib/flow-health.js FLOWS holds the same ids and steps. */
 export const FLOWS = {
+  setup: {label: 'Setup', steps: ['ai', 'cv', 'draft', 'hosted', 'extras'], rateOnly: true},   // the last two: older apps only. Told by setupAttempts below, not by flow reports; rateOnly: shared/flow-alert.js
   gmail: {label: 'Connect Gmail', steps: ['prepare', 'link', 'browser', 'consent', 'save']},
   google: {label: 'Google sign-in (Calendar)', steps: ['browser', 'consent', 'save']},
   ai: {label: 'AI setup', steps: ['install', 'sign-in', 'verify']},
@@ -37,11 +38,38 @@ export function clean(item) {
   return out;
 }
 
+const SETUP_LIMIT_MS = 24 * 3600_000;
+/**
+ * Setup as attempts, one per install, from the steps the app already reports (kind "setup", the public repo's desktop/lib/setup-funnel.js): it starts at the first step after the welcome page, "done" is ok
+ * however late, and 24 hours without it is not finished, at the furthest step. "Just looking" in the Leaving setup? question is the person's choice, any other answer is the reason.
+ * Why here (12 Dec 2026, owner, asked via AskUserQuestion: "24 hours (Recommended)"): somebody who never opens the app again cannot report an end. The welcome page alone is no attempt: most of those are machines that opened the app once.
+ */
+async function setupAttempts(db, from, now) {
+  const rows = (await db.prepare(`SELECT install, version, at, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason FROM telemetry WHERE kind = 'setup' AND day >= ? ORDER BY at, rowid`).bind(from).all()).results || [];
+  const {steps} = FLOWS.setup, byInstall = new Map();
+  for (const {install, version, at, step, reason} of rows) {
+    const entry = byInstall.get(install);
+    if (!entry && !steps.includes(step) && step !== 'done') continue;
+    const item = entry || {install, attempt: 'setup', flow: 'setup', version, at, began: at, outcome: null, step: null, reason: null, seconds: null};
+    byInstall.set(install, item);
+    if (item.outcome) continue;
+    item.version = version;
+    if (steps.indexOf(step) > steps.indexOf(item.step)) item.step = step;
+    if (step === 'stopped' && ID.test(reason || '')) item.reason = reason;
+    if (step === 'done') Object.assign(item, {outcome: 'ok', at});
+  }
+  return [...byInstall.values()].map(({began, ...item}) => {
+    const limit = Date.parse(began) + SETUP_LIMIT_MS;
+    if (item.outcome || now < limit) return {...item, reason: null};
+    return {...item, at: new Date(limit).toISOString(), outcome: item.reason === 'looking' ? 'cancelled' : 'abandoned', reason: item.reason || 'not-finished'};
+  });
+}
+
 /**
  * Every attempt since `from` (a day), one entry each: {install, attempt, flow, version, at, outcome, step, reason, seconds}. `outcome` is null while no end arrived. A flow that
  * finished after it was called abandoned sent two ends: the last one counts.
  */
-export async function attempts(db, from) {
+export async function attempts(db, from, now = Date.now()) {
   const rows = (await db.prepare(`SELECT install, version, at, json_extract(data, '$.flow') AS flow, json_extract(data, '$.act') AS act, json_extract(data, '$.attempt') AS attempt,
       json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds
     FROM telemetry WHERE kind = 'flow' AND day >= ? ORDER BY at, rowid`).bind(from).all()).results || [];
@@ -51,7 +79,7 @@ export async function attempts(db, from) {
     if (act === 'end') Object.assign(entry, {version, at, outcome, step, reason, seconds});   // the end's version: an attempt cut off by a quit is told by the next start
     byAttempt.set(key, entry);
   }
-  return [...byAttempt.values()].filter(entry => Object.hasOwn(FLOWS, entry.flow));
+  return [...[...byAttempt.values()].filter(entry => Object.hasOwn(FLOWS, entry.flow) && entry.flow !== 'setup'), ...await setupAttempts(db, from, now)];
 }
 
 /** One row per flow, most broken first: its attempts by outcome, the share that worked (ok of ok + failed + abandoned; null with none of them) and where the bad ones stopped. */
