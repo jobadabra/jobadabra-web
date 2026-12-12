@@ -44,6 +44,15 @@ test('PostHog down: the last numbers with their time, and a note; with none kept
   assert.equal(none.rows, null); assert.ok(!/secret detail|phx_test|Where people stop/.test(page(none)));
 });
 
+test('after a failure PostHog is left alone for 10 minutes, then asked again; never more than 3 questions at once', async () => {
+  const e = env(), p = posthog(); p.state.status = 429;
+  await usage(e, T0, p.fetcher); const tried = p.calls.length; assert.ok(tried <= 3, 'the first refusal ends the round');
+  assert.equal((await usage(e, later(9), p.fetcher)).problem, 'PostHog answered 429'); assert.equal(p.calls.length, tried);
+  p.state.status = 200; let running = 0, most = 0;
+  const good = await usage(e, later(11), async (...args) => { most = Math.max(most, ++running); await null; running--; return p.fetcher(...args); });
+  assert.deepEqual([good.rows, good.problem, most], [ROWS, undefined, 3]);
+});
+
 test('no key yet: the page says what to add and asks PostHog nothing', async () => {
   const p = posthog(), data = await usage(env({POSTHOG_READ_KEY: ''}), T0, p.fetcher);
   assert.equal(p.calls.length, 0); assert.match(page(data), /POSTHOG_READ_KEY/);

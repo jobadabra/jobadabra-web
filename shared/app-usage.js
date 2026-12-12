@@ -1,10 +1,10 @@
 // How people use the desktop app, read from PostHog: the numbers of the dashboard "How people use the app" (project 291442, dashboard 1204682), for /admin/growth/app-usage.
 // Why (12 Dec 2026, owner: "Can we copy/transfer/mirror these graphs into Admin also ?"): the app sends its usage steps only to PostHog (desktop/lib/analytics.js), so the site asks there. An embed
 // would need a public link to the data; a read-only key (POSTHOG_READ_KEY, scope "query:read", a Worker secret) does not.
-// Asked at most once an hour (the answer is kept in KV); when PostHog fails, the last answer is returned with its time. Counts only: no install id leaves PostHog.
+// Asked at most once an hour (the answer is kept in KV); when PostHog fails, the last answer is returned with its time and PostHog is left alone for 10 minutes. Counts only: no install id leaves PostHog.
 // A person = an install that opened a screen or started setup: 30 machines that only started the app once (3 Dec 2026) are in no number. Guard: test/unit/admin/app-usage.test.js.
 export const DASHBOARD = 'https://eu.posthog.com/project/291442/dashboard/1204682';
-const ASK = 'https://eu.posthog.com/api/projects/291442/query/', KEPT = 'app-usage', HOUR = 3600_000, WEEK = 7 * 24 * HOUR;
+const ASK = 'https://eu.posthog.com/api/projects/291442/query/', KEPT = 'app-usage', HOUR = 3600_000, RETRY = 600_000, AT_ONCE = 3, WEEK = 7 * 24 * HOUR;
 
 /** name -> the question; the same definitions as the dashboard's charts (checked against them on 12 Dec 2026). */
 export const QUERIES = {
@@ -18,26 +18,33 @@ export const QUERIES = {
 };
 
 async function ask(env, fetcher) {
-  const answers = await Promise.all(Object.entries(QUERIES).map(async ([name, query]) => {
+  const one = async ([name, query]) => {
     const response = await fetcher(ASK, {method: 'POST', headers: {Authorization: `Bearer ${env.POSTHOG_READ_KEY}`, 'Content-Type': 'application/json'}, body: JSON.stringify({query: {kind: 'HogQLQuery', query}}), signal: AbortSignal.timeout(20_000)});
     if (!response.ok) throw new Error(`PostHog answered ${response.status}`);   // never its text: it can quote the request
     const {results} = await response.json();
     if (!Array.isArray(results)) throw new Error('PostHog answered without results');
     return [name, results];
-  }));
+  };
+  const list = Object.entries(QUERIES), answers = [];   // PostHog runs 3 of a project's questions at a time and queues the rest, so more at once only time out
+  for (let i = 0; i < list.length; i += AT_ONCE) answers.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(one)));
   return Object.fromEntries(answers);
 }
 
-/** The numbers, at most an hour old: {rows: {name: [[…]]} | null, at, problem?, noKey?}. `rows` is null when nothing was ever read; `problem` says why `at` is old. Never throws. */
+/** The numbers, at most an hour old: {rows: {name: [[…]]} | null, at, problem?, tried?, noKey?}. `rows` is null when nothing was ever read; `problem` says why `at` is old. Never throws. */
 export async function usage(env, now = new Date(), fetcher = fetch) {
   const kept = JSON.parse(await env.WAITLIST?.get(KEPT) || 'null');
-  if (kept && now.getTime() - Date.parse(kept.at) < HOUR) return kept;
+  if (kept && now.getTime() - Date.parse(kept.tried || kept.at) < (kept.tried ? RETRY : HOUR)) return kept;
   if (!env.POSTHOG_READ_KEY) return {...(kept || {rows: null, at: null}), noKey: true};
   try {
     const fresh = {rows: await ask(env, fetcher), at: now.toISOString()};
     await env.WAITLIST?.put(KEPT, JSON.stringify(fresh));
     return fresh;
-  } catch (error) { return {...(kept || {rows: null, at: null}), problem: /^PostHog answered/.test(error.message) ? error.message : 'PostHog did not answer'}; }
+  } catch (error) {
+    // Why the failure is kept too: without it every visit while PostHog is down asked all the questions again and spent the key's hourly limit, so a 429 never ended.
+    const failed = {...(kept || {rows: null, at: null}), problem: /^PostHog answered/.test(error.message) ? error.message : 'PostHog did not answer', tried: now.toISOString()};
+    await env.WAITLIST?.put(KEPT, JSON.stringify(failed));
+    return failed;
+  }
 }
 
 /** The headline: people this week and the week before (weeks start on Sunday, as on the dashboard), and how many started and finished setup in 90 days. */
