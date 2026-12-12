@@ -38,18 +38,19 @@ function broken(list, now, since) {
   return null;
 }
 
-/** One flow's last 7 days against the 7 before, over all versions: {before, after, bad} when it fell by 20 points, else null. */
-function fell(list, now) {
+/**
+ * How often one flow worked in the last 7 days and in the 7 before, over all versions: {after, before}, each {rate, bad} or null with too few attempts or people to say.
+ */
+function weeks(list, now) {
   const share = (from, to) => {
     const judged = list.filter(item => time(item) > from && time(item) <= to && (item.outcome === 'ok' || broke(item)));
     return judged.length < MIN_ATTEMPTS || installsOf(judged).size < MIN_INSTALLS ? null : {rate: judged.filter(item => item.outcome === 'ok').length / judged.length, bad: judged.filter(broke)};
   };
-  const after = share(now - 7 * DAY, now), before = share(now - 14 * DAY, now - 7 * DAY);
-  return after && before && before.rate - after.rate >= DROP - 1e-9 ? {before: before.rate, after: after.rate, bad: after.bad} : null;
+  return {after: share(now - 7 * DAY, now), before: share(now - 14 * DAY, now - 7 * DAY)};
 }
 
 /**
- * What to tell now. `list` = attempts() of two weeks, `state` = {key: {open, at, installs}} from the last tick, key = "flow version" (or "flow rate").
+ * What to tell now. `list` = attempts() of two weeks, `state` = {key: {open, at, installs, usual}} from the last tick, key = "flow version" (or "flow rate").
  * -> {events: [{kind: 'down'|'up', key, flow, version, rule, installs, n, stops, before, after}], state} with the state after every event is told.
  */
 export function judge(list, now, state) {
@@ -66,9 +67,13 @@ export function judge(list, now, state) {
     if (after.at(-1)?.outcome === 'ok' && (was.installs.includes(after.at(-1).install) || (last.length === IN_A_ROW && last.every(item => item.outcome === 'ok')))) close(key, {flow, version});
   }
   for (const [flow, items] of flows) {
-    const key = `${flow} rate`, was = next[key], drop = fell(items, now);
-    if (drop && !was?.open) open(key, {flow, version: items.at(-1).version, rule: 'rate', before: drop.before, after: drop.after}, drop.bad);
-    else if (!drop && was?.open) close(key, {flow, version: items.at(-1).version, rule: 'rate'});
+    const key = `${flow} rate`, was = next[key], {after, before} = weeks(items, now), version = items.at(-1).version;
+    if (!after) continue;   // too few attempts to say anything: an open alert stays open
+    if (!was?.open) {
+      if (before && before.rate - after.rate >= DROP - 1e-9) { open(key, {flow, version, rule: 'rate', before: before.rate, after: after.rate}, after.bad); next[key].usual = before.rate; }
+    // Why (12 Dec 2026, Gitar on #698): closing whenever the drop was under 20 points told a recovery on a quiet weekend, on a rate that moved by one attempt, and a week later, when the bad week had
+    // become the week before. It closes only when the flow is back within 10 points of the rate it had before the drop.
+    } else if (was.usual - after.rate < DROP / 2) close(key, {flow, version, rule: 'rate'});
   }
   return {events, state: next};
 }

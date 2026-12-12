@@ -130,6 +130,11 @@ test('success 20 points below the week before is told once, with 10 attempts fro
   assert.deepEqual([event.before, event.after], [1, 2 / 3]);
   const opened = judge([...week(7, 0, 12), ...week(0, 4, 12)], now, {});
   assert.deepEqual(judge([...week(7, 0, 12), ...week(0, 4, 12)], now + 5 * MIN, opened.state).events, [], 'told once');
+  const later = list => judge(list, now + 5 * MIN, opened.state).events.map(event => event.kind);
+  assert.deepEqual(later([...week(7, 0, 12), ...week(0, 4, 9)]), [], 'a quiet week is no recovery');
+  assert.deepEqual(later([...week(7, 0, 12), ...week(0, 2, 12)]), [], '17 points below: not told as a recovery, so it cannot flap on the line');
+  assert.deepEqual(later([...week(7, 4, 12), ...week(0, 4, 12)]), [], 'the bad week became the week before: still broken');
+  assert.deepEqual(later([...week(7, 4, 12), ...week(0, 1, 12)]), ['up'], 'back within 10 points of what it was');
   assert.deepEqual(rates([...week(7, 0, 12), ...week(0, 2, 12)]), [], '17 points');
   assert.deepEqual(rates([...week(7, 0, 12), ...week(0, 4, 9)]), [], '9 attempts');
   assert.deepEqual(rates([...week(7, 0, 3), ...week(0, 4, 12)]), [], 'the week before says too little');
