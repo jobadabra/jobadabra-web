@@ -38,14 +38,18 @@ test('a short or missing tenant or state, a GET, or no key: refused before Truto
   assert.equal(calls.length, 0);
 });
 
-test('the callback hands the account id to the app\'s own socket in a form body; a failed connect hands nothing', async () => {
+test('the callback hands the account id to the app\'s own socket in a form body; a failed connect hands only the failure', async () => {
   const back = gmail.callback(new Request(`https://site.test/api/gmail/callback?state=${STATE}&result=success&integration=gmail&integrated_account_id=acc-1`));
   const sent = await handedOff(back);
   assert.equal(sent.action, 'http://127.0.0.1:47111/gmail-connect/callback');
   assert.deepEqual(sent.fields, {state: STATE, integrated_account_id: 'acc-1', integration: 'gmail'});
   const failed = gmail.callback(new Request(`https://site.test/api/gmail/callback?state=${STATE}&result=error&error=<b>denied</b>`));
-  assert.equal(failed.status, 400);
-  assert.ok(!(await failed.text()).includes('<b>'), 'Truto\'s error words are shown as text');
+  // The app waits for this answer (a tester's Connect Gmail got stuck, 11 Dec 2026): it is told, so it stops waiting instead of timing out after 10 minutes.
+  const told = await handedOff(failed);
+  assert.equal(told.action, 'http://127.0.0.1:47111/gmail-connect/callback');
+  assert.deepEqual(told.fields, {state: STATE, error: 'not-connected'}, 'a fixed word, never Truto\'s own text');
+  const bare = gmail.callback(new Request(`https://site.test/api/gmail/callback?state=${STATE}&result=success`));
+  assert.deepEqual((await handedOff(bare)).fields, {state: STATE, error: 'not-connected'}, 'a success without an account is a failure too');
   assert.equal(gmail.callback(new Request('https://site.test/api/gmail/callback?state=x&result=success&integrated_account_id=a')).status, 400);
 });
 

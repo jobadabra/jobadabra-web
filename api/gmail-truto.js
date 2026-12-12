@@ -52,16 +52,15 @@ export async function link(request, env, fetcher = fetch) {
   return reply(200, {ok: true, url: `${CONNECT}?link_token=${encodeURIComponent(truto.data.link_token)}&integration=gmail`});
 }
 
-// GET /api/gmail/callback?state=…&result=success&integrated_account_id=… (Truto's redirect) -> the account id, passed on to the app on this machine.
+// GET /api/gmail/callback?state=…&result=success&integrated_account_id=… (Truto's redirect) -> the account id, passed on to the app on this machine; anything else -> {error}.
 export function callback(request) {
   const url = new URL(request.url);
   const state = url.searchParams.get('state') || '';
   const account = url.searchParams.get('integrated_account_id') || '';
   if (!STATE.test(state)) return page('Something went wrong', 'Start again from the Jobadabra app.', false);
-  if (url.searchParams.get('result') !== 'success' || !account) {
-    const why = String(url.searchParams.get('error') || 'the connection was not finished').slice(0, 200);
-    return page('Gmail not connected', `${why.replace(/[<>&]/g, '')}. Go back to Jobadabra and try again.`, false);
-  }
+  // Why (a tester's Connect Gmail got stuck, 11 Dec 2026): the app waits for this answer, so a failure is handed over too, as a fixed word (never Truto's own
+  // text). It used to end on a page of ours, and the app waited out its 10 minutes.
+  if (url.searchParams.get('result') !== 'success' || !account) return toApp('gmail-connect', state, {error: 'not-connected'});
   return toApp('gmail-connect', state, {integrated_account_id: account, integration: url.searchParams.get('integration') || ''});
 }
 
