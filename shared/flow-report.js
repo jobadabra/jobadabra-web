@@ -12,7 +12,7 @@ export const FLOWS = {
   google: {label: 'Google sign-in (Calendar)', steps: ['browser', 'consent', 'save']},
   ai: {label: 'AI setup', steps: ['install', 'sign-in', 'verify']},
   cv: {label: 'CV import', steps: ['convert', 'save', 'read']},
-  tailor: {label: 'Tailor CV', steps: ['posting', 'write', 'check', 'print']},
+  tailor: {label: 'Tailor CV', steps: ['cv', 'posting', 'write', 'check', 'print']},
   letter: {label: 'Cover letter', steps: ['posting', 'write', 'print']},
   apply: {label: 'Apply in Chrome', steps: ['open', 'take', 'fill']},
   batch: {label: 'Apply to jobs (batch)', steps: ['prepare', 'start']},

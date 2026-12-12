@@ -23,7 +23,7 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 - [x] extra (owner, 12 Dec 2026), site: the Monday Telegram message with the same numbers
 - [x] 4/8 app: Google sign-in / Calendar
 - [x] 5/8 app: AI setup + CV import
-- [ ] 6/8 app: Tailor CV + cover letter
+- [x] 6/8 app: Tailor CV + cover letter (jobadabra #4635)
 - [x] 7/8 app: Apply, in Chrome and in the background
 - [x] 8/8 app: Find jobs, and the search reports' lost fields
 
