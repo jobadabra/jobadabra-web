@@ -8,7 +8,7 @@ import {purge, rollup} from '../../../api/pool.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0001_stats.sql', '0002_telemetry.sql', '0003_contributions.sql', '0027_contributions_v2.sql', '0028_nofeed.sql', '0031_board_reads.sql', '0032_pool_indexes.sql', '0033_pool_outcomes.sql', '0034_pool_fine_tags.sql', '0035_pool_daily.sql', '0037_pool_sitefacts.sql', '0038_sitefacts_layout.sql', '0045_pool_ai_family.sql', '0049_host_uses.sql', '0086_discovery_candidates.sql', '0094_sitefacts_board_yield.sql', '0100_nofeed_outcome.sql', '0101_pool_served.sql', '0109_source_ranking.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0001_stats.sql', '0002_telemetry.sql', '0003_contributions.sql', '0027_contributions_v2.sql', '0028_nofeed.sql', '0031_board_reads.sql', '0032_pool_indexes.sql', '0033_pool_outcomes.sql', '0034_pool_fine_tags.sql', '0035_pool_daily.sql', '0037_pool_sitefacts.sql', '0038_sitefacts_layout.sql', '0045_pool_ai_family.sql', '0049_host_uses.sql', '0086_discovery_candidates.sql', '0094_sitefacts_board_yield.sql', '0100_nofeed_outcome.sql', '0101_pool_served.sql', '0109_source_ranking.sql', '0166_finder_reads.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => db.prepare(sql).run(...args),
     all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args) ?? null});
   return {db, prepare: sql => statement(sql)};
@@ -380,4 +380,18 @@ test('the scouting page shows the steps skipped per kind for today, 7 and 30 day
   const html = servedSection([{day: '2026-10-20', kind: 'places', n: 5}, {day: '2026-10-15', kind: 'places', n: 7}, {day: '2026-09-25', kind: 'places', n: 100}], now);
   assert.match(html, /<td><span class="chip">places<\/span><\/td><td>5<\/td><td>12<\/td><td>112<\/td>/);
   assert.match(servedSection([], now), /Nothing reported yet/);
+});
+
+test('the employer finder\'s lists: a fixed word and one bit, the newest of the day, never a job board; an unknown word is dropped and told', async () => {
+  const env = setup(), install = 'finder-install-0001';
+  const share = async finder => (await post(env, {v: 2, install, roles: [], regions: [], feeds: [], finder})).json();
+  assert.deepEqual(await share([{list: 'wikidata', failed: true}, {list: 'ai', failed: false}, {list: 'my private list', failed: true}]),
+    {ok: true, feeds: 0, nofeed: 0, boards: 0, sites: 0, candidates: 0, finder: 2, dropped: {finder: 1}});
+  await share([{list: 'wikidata', failed: false}]);
+  const rows = env.STATS.db.prepare('SELECT list, failed, install FROM finder_reads ORDER BY list').all();
+  assert.deepEqual(rows.map(row => [row.list, row.failed]), [['ai', 0], ['wikidata', 0]]);
+  assert.ok(rows.every(row => row.install !== install), 'the install id is hashed');
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM board_reads').get().n, 0);
+  await purge(env, new Date(Date.now() + 200 * 86400000));
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM finder_reads').get().n, 0);
 });

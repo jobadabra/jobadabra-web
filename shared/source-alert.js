@@ -1,6 +1,6 @@
 // "A job source stopped working" as an alert to the owner, never to a person using the app (owner, 12 Dec 2026, after SwissDevJobs closed and only a run's warning showed it: "can we get alerts when one of our
 // sources become unavailable?"; asked via AskUserQuestion: "Daily check + installs (Recommended)"). Once a day our server reads each fixed source of the engine once, and the day's failed reads of
-// people's apps count too (board_reads, api/pool.js). Two bad days in a row: one 🔴 message; the first good day after it: one 🟢.
+// people's apps count too (board_reads and finder_reads, api/pool.js). Two bad days in a row: one 🔴 message; the first good day after it: one 🟢.
 // A day is bad when our read failed (an error, no answer, another site answering, a page without its jobs) and no app read the source that day, or when MIN_INSTALLS apps failed and none read it.
 // Why MIN_INSTALLS (12 Dec 2026, session fh): an app's `failed` is one bit; one person may only be offline.
 // Invariants: one read per source per day (the day is saved before the reads, so a crash cannot repeat them); a 401/403/429 is never "down" (the site may refuse only our server) and that site is left alone
@@ -16,14 +16,22 @@ const AGENT = 'Jobadabra/0.1 (daily source check)';
 /** The fixed sources (jobadabra src/sources/boards.py, aggregators.py, src/scout_candidates.py): {id, label, url, has: words its answer always holds, board: its id in board_reads when apps report it}. */
 export const SOURCES = [
   {id: 'jobsch', label: 'jobs.ch', url: 'https://www.jobs.ch/en/vacancies/?term=nurse&page=1', has: '/en/vacancies/detail/', board: 'jobsch'},
-  {id: 'techtree', label: 'TechTree', url: 'https://jobs.techtree.dev/', has: 'href="/job/'},
+  {id: 'techtree', label: 'TechTree', url: 'https://jobs.techtree.dev/', has: 'href="/job/', list: 'techtree'},
   {id: 'arbeitnow', label: 'Arbeitnow', url: 'https://www.arbeitnow.com/api/job-board-api', has: '"company_name"', board: 'arbeitnow'},
   {id: 'himalayas', label: 'Himalayas', url: 'https://himalayas.app/jobs/api?limit=1', has: '"companyName"', board: 'himalayas'},
   {id: 'jobicy', label: 'Jobicy', url: 'https://jobicy.com/api/v2/remote-jobs?count=1', has: '"jobTitle"', board: 'jobicy'},
-  {id: 'hn', label: 'Hacker News "Who is hiring?"', url: 'https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=hiring&hitsPerPage=1', has: '"objectID"'},
-  {id: 'whiteboards', label: 'Hiring without whiteboards', url: 'https://raw.githubusercontent.com/poteto/hiring-without-whiteboards/main/README.md', has: '- ['},
-  {id: 'wikidata', label: 'Wikidata', url: `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent('SELECT ?site WHERE { wd:Q39 wdt:P856 ?site } LIMIT 1')}`, has: '"site"'},
+  {id: 'hn', label: 'Hacker News "Who is hiring?"', url: 'https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&query=hiring&hitsPerPage=1', has: '"objectID"', list: 'hn'},
+  {id: 'whiteboards', label: 'Hiring without whiteboards', url: 'https://raw.githubusercontent.com/poteto/hiring-without-whiteboards/main/README.md', has: '- [', list: 'whiteboards'},
+  {id: 'wikidata', label: 'Wikidata', url: `https://query.wikidata.org/sparql?format=json&query=${encodeURIComponent('SELECT ?site WHERE { wd:Q39 wdt:P856 ?site } LIMIT 1')}`, has: '"site"', list: 'wikidata'},
 ];
+
+// What an app's employer finder uses beside the job boards (its `finder` words, jobadabra src/contribute.py finder_reads): {id, label, list}; our server's own read of the same list is its SOURCES entry.
+// Why (12 Dec 2026, owner: the finder runs quietly inside Find jobs, so its warnings go "into the source-down alert"): nobody using the app is shown them any more.
+// `ai` has no address to read: only people's apps can say that the finder's AI checks fail. An app whose own AI limit or key ended the checks says nothing.
+const AI_CHECKS = {id: 'finder-ai', label: 'The AI checks of new employers', list: 'ai'};
+const WATCHED = [...SOURCES, AI_CHECKS];
+/** The words an app may send about its employer finder. */
+export const FINDER_LISTS = WATCHED.map(source => source.list).filter(Boolean);
 
 const site = url => new URL(url).hostname.replace(/^www\./, '');
 const sameSite = (a, b) => a === b || a.endsWith(`.${b}`) || b.endsWith(`.${a}`);
@@ -42,10 +50,11 @@ async function read(source, fetcher) {
   }
 }
 
-/** The day's reads by people's apps, per board: {board: {ok, failed}} installs. */
+/** The day's reads by people's apps: {board id, or "list:" and the finder's word: {ok, failed}} installs. */
 async function appReads(db, day) {
-  const {results} = await db.prepare('SELECT board, SUM(failed) AS failed, SUM(1 - failed) AS ok FROM board_reads WHERE day = ? GROUP BY board').bind(day).all();
-  return Object.fromEntries(results.map(row => [row.board, row]));
+  const of = async (table, name) => (await db.prepare(`SELECT ${name} AS name, SUM(failed) AS failed, SUM(1 - failed) AS ok FROM ${table} WHERE day = ? GROUP BY ${name}`).bind(day).all()).results;
+  const [boards, lists] = await Promise.all([of('board_reads', 'board'), of('finder_reads', 'list')]);
+  return Object.fromEntries([...boards, ...lists.map(row => ({...row, name: `list:${row.name}`}))].map(row => [row.name, row]));
 }
 
 /** One source's day: {ok: true}, {why}, or null when nobody can say. `ours` = read() or null when our server left the site alone today. */
@@ -65,17 +74,17 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
     state.day = day;
     await keep();
     const apps = await appReads(env.STATS, day);
-    await Promise.all(SOURCES.map(async source => {
+    await Promise.all(WATCHED.map(async source => {
       const entry = state.sources[source.id] ||= {bad: 0, why: '', told: false, wait: ''};
-      const ours = entry.wait > day ? null : await read(source, fetcher);
+      const ours = !source.url || entry.wait > day ? null : await read(source, fetcher);
       if (ours?.refused) entry.wait = new Date(now.getTime() + WAIT[ours.refused] * DAY).toISOString().slice(0, 10);
-      const verdict = dayOf(ours, apps[source.board]);
+      const verdict = dayOf(ours, apps[source.board || `list:${source.list}`]);
       if (verdict) Object.assign(entry, verdict.ok ? {bad: 0, why: ''} : {bad: entry.bad + 1, why: verdict.why});
     }));
     await keep();
   }
   const told = [];
-  for (const source of SOURCES) {
+  for (const source of WATCHED) {
     const entry = state.sources[source.id], down = entry?.bad >= BAD_DAYS;
     if (!entry || down === entry.told || (entry.told && entry.bad)) continue;
     const text = (down ? sourceDownCard : sourceBackCard)({label: source.label, why: entry.why, days: entry.bad}).text;
