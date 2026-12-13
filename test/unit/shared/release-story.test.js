@@ -129,6 +129,14 @@ test('an older story stays pressable until the new one is with the owner, then i
   assert.deepEqual(old(), {status: 'skipped', gone: 1});
 });
 
+test('switched off in Admin, a new release leaves the older story pressable', async () => {
+  const w = world();
+  w.env.STATS.db.prepare("INSERT INTO release_story (version, status, image, picture, at) VALUES ('0.9.59', 'offered', 'old', ?, 'x')").run(JPEG);
+  w.env.STATS.db.prepare("INSERT INTO notify_settings (event, enabled, at) VALUES ('release-story', 0, 'x')").run();
+  assert.deepEqual(await w.run(), {version: '0.9.60', offered: false});
+  assert.deepEqual({...w.env.STATS.db.prepare("SELECT status, picture IS NULL AS gone FROM release_story WHERE version = '0.9.59'").get()}, {status: 'offered', gone: 0});
+});
+
 test('nothing happens without the Instagram token, or for a release older than a day', async () => {
   const off = world({on: {INSTAGRAM_TOKEN: ''}});
   assert.deepEqual(await off.run(), {});

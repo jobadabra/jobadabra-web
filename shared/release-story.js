@@ -54,7 +54,7 @@ async function offer(env, now, fetcher) {
     if (status !== 200) throw new Error(`Telegram did not take it (${body.why})`);
     // Switched off in Admin: the version is settled, nobody is asked later.
     await env.STATS.prepare("UPDATE release_story SET status = ?, message = ?, reason = '' WHERE version = ? AND status = 'waiting'").bind(body.sent ? 'offered' : 'skipped', body.id ?? null, version).run();
-    await env.STATS.prepare("UPDATE release_story SET picture = NULL, status = CASE WHEN status = 'posted' THEN status ELSE 'skipped' END WHERE version <> ? AND status <> 'posting'").bind(version).run();   // an older story nobody pressed is replaced, but only once this one is with the owner (Gitar on web #730)
+    if (body.sent) await env.STATS.prepare("UPDATE release_story SET picture = NULL, status = CASE WHEN status = 'posted' THEN status ELSE 'skipped' END WHERE version <> ? AND status <> 'posting'").bind(version).run();   // an older story nobody pressed is replaced, but only once this one is with the owner (Gitar on web #730)
     return {version, offered: body.sent};
   } catch (error) {
     await env.STATS.prepare('UPDATE release_story SET reason = ? WHERE version = ?').bind(String(error.message).slice(0, 200), version).run();
