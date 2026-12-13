@@ -14,9 +14,9 @@ const GOOD = ['reply', 'screening', 'offer'];
 // {key: {label, values, format?, higherIsBetter?}}
 export async function appTrends(db, now = new Date()) {
   const from = since(now);
-  const health = await rows(db, "SELECT day, install, data FROM telemetry WHERE kind = 'health' AND day >= ?", from);
-  const setup = (await rows(db, "SELECT day, install, data FROM telemetry WHERE kind = 'setup' AND day >= ?", from)).map(row => ({...row, data: json(row.data)}));
-  const firsts = await rows(db, 'SELECT install, MIN(day) AS day FROM telemetry GROUP BY install HAVING MIN(day) >= ?', from);
+  const health = await rows(db, "SELECT day, install, data FROM telemetry_users WHERE kind = 'health' AND day >= ?", from);
+  const setup = (await rows(db, "SELECT day, install, data FROM telemetry_users WHERE kind = 'setup' AND day >= ?", from)).map(row => ({...row, data: json(row.data)}));
+  const firsts = await rows(db, 'SELECT install, MIN(day) AS day FROM telemetry_users GROUP BY install HAVING MIN(day) >= ?', from);
   const problems = await rows(db, `SELECT day FROM telemetry WHERE kind IN ${PROBLEMS} AND day >= ?`, from);
   const fills = await rows(db, 'SELECT day, SUM(n) AS n FROM form_exposure WHERE day >= ? AND source = \'user\' GROUP BY day', from);
   const guard = await rows(db, 'SELECT day, n FROM anomalies WHERE day >= ?', from);

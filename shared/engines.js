@@ -27,7 +27,7 @@ export async function familyOfInstall(db, install) {
 
 // Installs seen since `from`, by engine (their latest health report): [{engine, label, family, n}], the four engines always listed.
 export async function installsByEngine(db, from) {
-  const rows = (await db.prepare(`WITH latest AS (${LATEST_ENGINE}), seen AS (SELECT DISTINCT install FROM telemetry WHERE day >= ?)
+  const rows = (await db.prepare(`WITH latest AS (${LATEST_ENGINE}), seen AS (SELECT DISTINCT install FROM telemetry_users WHERE day >= ?)
     SELECT COALESCE(latest.engine, 'unknown') AS engine, COUNT(*) AS n FROM seen LEFT JOIN latest ON latest.install = seen.install GROUP BY 1`).bind(from).all()).results || [];
   const count = engine => rows.filter(row => (ENGINES[row.engine] ? row.engine : 'unknown') === engine).reduce((sum, row) => sum + (row.n || 0), 0);
   return [...Object.keys(ENGINES), 'unknown'].map(engine => ({engine, label: ENGINES[engine] || 'Not reported yet', family: familyOf(engine), n: count(engine)}));
