@@ -175,7 +175,11 @@ export const sourceBackCard = facts => card({level: 'green', headline: `${facts.
 
 // The Monday message about how people use the app (shared/app-usage-weekly.js): counts of the last 7 days against the 7 before; `loss` = the step that loses most people over 90 days, or null.
 const usageLink = {text: 'Open App usage', url: site('/admin/growth/app-usage')};
+// One line, only when 2 or more people met it: {button, screen, people, searches, searchers} from shared/app-usage-weekly.js stuckOf.
+const stuckLine = stuck => [stuck.button && `Seems stuck: "${stuck.button}" in ${stuck.screen[0].toUpperCase()}${stuck.screen.slice(1)}, nothing happened for ${people(stuck.people)}`,
+  stuck.searches && `${stuck.searches} ⌘K searches found nothing, ${people(stuck.searchers)}`].filter(Boolean).join('. ');
 export const usageWeekCard = facts => card({level: 'green', headline: `${people(facts.people)} used the app in the last 7 days, ${facts.before} in the 7 before`,
   facts: [`🧭 Setup: ${facts.started} started · ${facts.finished} finished`, `🔎 ${facts.searched} searched · 📄 ${facts.kits} made a kit · ✅ ${facts.applied} applied`, `⏱ ${facts.minutes} min in the app, ${facts.minutesBefore} in the 7 days before`],
+  ...(facts.stuck ? {verdict: {ok: false, text: `${stuckLine(facts.stuck)}.`}} : {}),   // not a fact line: the card keeps three of those and drops the rest
   why: facts.loss ? [{icon: '📍', text: `${facts.loss.lost} of ${facts.loss.of} got to ${facts.loss.after} but not to ${facts.loss.before}`}] : [], whyTitle: 'Where most people stop, 90 days', link: usageLink});
 export const usageWeekUnreadCard = () => card({level: 'orange', headline: 'The app usage of the last 7 days could not be read', verdict: {ok: false, text: 'PostHog did not answer between 9:00 and 12:00.'}, link: usageLink});

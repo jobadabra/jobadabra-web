@@ -39,8 +39,9 @@ Each needs its id and steps in `shared/flow-report.js` first (site PR), then the
 
 ### Where people get stuck (owner, 13 Dec 2026: "yes" to the anonymous signals)
 Our own watch in the app's window, not PostHog's SDK: its autocapture reads the pressed element's text.
-- [ ] app: `ui_stuck` (a press that changed nothing for a second, or 3+ in a row) and `palette_empty` (a ⌘K search that found nothing)
-- [ ] site: the cards "Buttons that seem stuck" and "Tried once, not again" on App usage
+- [x] app (jobadabra #4645): `ui_stuck` (a press that changed nothing for a second, or 3+ in a row) and `palette_empty` (a ⌘K search that found nothing)
+- [x] site (#713): the cards "Buttons that seem stuck" and "Tried once, not again" on App usage
+- [x] site: one line in the Monday message when 2 or more people met it in the last 7 days
 - Not decided: masked recordings of testers who agree
 
 ### Waiting

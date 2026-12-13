@@ -45,6 +45,7 @@ const SAMPLES = {
   'source down': cards.sourceDownCard({label: 'TechTree', why: 'it now leads to other-company.example', days: 2}),
   'source back': cards.sourceBackCard({label: 'TechTree', why: '', days: 0}),
   'usage week': cards.usageWeekCard({people: 3, before: 2, started: 3, finished: 2, searched: 3, kits: 2, applied: 2, minutes: 75, minutesBefore: 17, loss: {lost: 10, of: 20, after: 'starting setup', before: 'finishing setup'}}),
+  'usage week, a stuck button': cards.usageWeekCard({people: 3, before: 2, started: 3, finished: 2, searched: 3, kits: 2, applied: 2, minutes: 75, minutesBefore: 17, loss: {lost: 10, of: 20, after: 'starting setup', before: 'finishing setup'}, stuck: {button: 'kit-go', screen: 'jobs', people: 3, searches: 5, searchers: 2}}),
   'usage quiet week': cards.usageWeekCard({people: 0, before: 1, started: 0, finished: 0, searched: 0, kits: 0, applied: 0, minutes: 0, minutesBefore: 4, loss: null}),
   'usage unread': cards.usageWeekUnreadCard(),
   'job red no run': cards.jobRedCard({name: 'Lab · Board discovery', repo: 'jobadabra-lab', url: ''}),
