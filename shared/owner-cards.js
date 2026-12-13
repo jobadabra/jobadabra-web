@@ -134,6 +134,20 @@ export const releaseMailCard = facts => card({level: 'green', headline: `What's 
 export const releaseMailSentCard = facts => card({level: facts.refused ? 'amber' : 'green', headline: facts.refused ? `What's new mail for ${facts.version} was not sent` : `What's new mail for ${facts.version} ${facts.more ? 'is sending: ' : ''}sent to ${facts.sent} ${facts.sent === 1 ? 'person' : 'people'}${facts.more ? ' so far, the rest in the next minutes' : ''}`,
   body: facts.refused ? `Why: ${facts.refused}. It is kept as a draft you can send by hand.` : facts.headline, link: {text: 'Open the mail', url: site(`/admin/growth/email?release=${facts.version}`)}});
 
+/** The release's Instagram story, the caption under its picture: {version, account, state: 'offered' | 'posting' | 'posted' | 'skipped' | 'failed', why}. Pressing Post is the only way it goes out. */
+export function storyCard({version, account = '', state = 'offered', why = ''}) {
+  const to = account ? `@${account}` : 'Instagram', link = {text: `What's new in ${version}`, url: site('/changelog')};
+  if (state === 'posting') return card({level: 'grey', headline: `Posting the ${version} story to ${to}…`, link});
+  if (state === 'posted') return card({level: 'green', headline: `The ${version} story is on ${to}`, verdict: {ok: true, text: 'Instagram shows it for 24 hours.'}, link});
+  if (state === 'skipped') return card({level: 'grey', headline: `The ${version} story was skipped`, verdict: {text: 'Nothing was posted.'}, link});
+  if (state === 'failed') return card({level: 'orange', headline: `The ${version} story is not posted yet`, verdict: {ok: false, text: `Why: ${String(why || 'no reason given').slice(0, 200)}`}, link});
+  return card({level: 'green', headline: `Instagram story for ${version} is ready`, verdict: {text: `Post puts it on ${to} for 24 hours.`}, link});
+}
+
+/** Instagram's token could not be renewed: {days left, or null when Instagram never said; why}. */
+export const instagramTokenCard = ({days, why}) => card({level: days === null || days > 14 ? 'orange' : 'red', headline: days === null ? 'Instagram access could not be renewed' : days ? `Instagram access ends in ${plural(days, 'day')}` : 'Instagram access has ended',
+  why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '', verdict: {ok: false, text: 'It is tried again every day. If it keeps failing, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
+
 /** The daily Build Log: {day, count, groups: [{emoji, title, lead, more}], open}. One message, top 3 goals + N more. */
 export const digestCard = facts => card({level: facts.count ? 'green' : 'grey', headline: facts.count ? `Build log ${facts.day}: about ${plural(facts.count, 'PR')} merged` : `Build log ${facts.day}: nothing merged`,
   why: facts.groups.map(group => ({icon: group.emoji, text: `${group.title}: ${group.lead}${group.more > 0 ? ` +${group.more}` : ''}`})), whyTitle: facts.groups.length ? 'What we achieved' : '',
