@@ -10,7 +10,7 @@ const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3]);
 const data = JSON.stringify({version: '0.9.60', sections: [{kind: 'features', title: 'Faster jobs', text: 'Open a job.', emoji: '📧', version: '0.9.60'}]});
 
 // A world with Instagram's container states (`states`, the last one repeats) and what every call saw. `publish` answers media_publish.
-function world({states = ['FINISHED'], publish = () => Response.json({id: 'media-1'}), me = () => Response.json({user_id: '77', username: 'example.account'}), shot = () => new Response(JPEG), on = {}} = {}) {
+function world({states = ['FINISHED'], publish = () => Response.json({id: 'media-1'}), me = () => Response.json({data: [{id: '77', username: 'example.account'}]}), shot = () => new Response(JPEG), on = {}} = {}) {
   const STATS = d1();
   for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql']) STATS.db.exec(sql(file));
   STATS.db.prepare("INSERT INTO release_mail (version, status, data, created_at) VALUES ('0.9.60', 'sent', ?, ?)").run(data, NOW.toISOString());
@@ -21,7 +21,7 @@ function world({states = ['FINISHED'], publish = () => Response.json({id: 'media
     if (url.startsWith('https://api.telegram.org/')) { telegram.push({method: url.split('/').pop(), body: init.body instanceof FormData ? Object.fromEntries(init.body) : JSON.parse(init.body)}); return Response.json({ok: true, result: {message_id: 7}}); }
     const path = new URL(url).pathname.replace('/v27.0', '');
     instagram.push({path, body: init.body ? JSON.parse(init.body) : null});
-    if (path === '/me') return me();
+    if (path === '/me/assigned_instagram_accounts') return me();
     if (path === '/77/media') return Response.json({id: 'box-1'});
     if (path === '/77/media_publish') return publish(states);
     if (path === '/box-1') return Response.json({status_code: states.length > 1 ? states.shift() : states[0]});
@@ -48,7 +48,7 @@ test('a new release is drawn at 1080x1920 as a JPEG and offered once with Post a
   assert.deepEqual([w.telegram.length, sent.method, sent.body.chat_id], [1, 'sendPhoto', '42']);
   assert.match(sent.body.caption, /Instagram story for 0\.9\.60 is ready[\s\S]*@example\.account/);
   assert.deepEqual(JSON.parse(sent.body.reply_markup).inline_keyboard[0].map(button => button.callback_data), ['rs:p:0.9.60', 'rs:s:0.9.60']);
-  assert.ok(w.instagram.every(call => call.path === '/me'), 'only the account\'s name was asked');
+  assert.ok(w.instagram.every(call => call.path === '/me/assigned_instagram_accounts'), 'only the account\'s name was asked');
 });
 
 test('the owner\'s press posts the picture\'s public address as a story, once, and the message says so', async () => {
@@ -71,7 +71,7 @@ test('the owner\'s press posts the picture\'s public address as a story, once, a
 test('Skip posts nothing, and a later press on Post posts nothing either', async () => {
   const w = world();
   await w.run(); await w.press('s'); await w.press('p');
-  assert.deepEqual([w.row().status, w.instagram.filter(call => call.path !== '/me').length], ['skipped', 0]);
+  assert.deepEqual([w.row().status, w.instagram.filter(call => call.path !== '/me/assigned_instagram_accounts').length], ['skipped', 0]);
 });
 
 test('a press that is not the owner\'s, or on a version never offered, reaches Instagram with nothing', async () => {
@@ -79,7 +79,7 @@ test('a press that is not the owner\'s, or on a version never offered, reaches I
   await w.run();
   assert.equal(await w.press('p', {secret: 'wrong'}), 404);
   await w.press('p', {chat: 99}); await w.press('p', {version: '0.1.0'});
-  assert.equal(w.instagram.filter(call => call.path !== '/me').length, 0);
+  assert.equal(w.instagram.filter(call => call.path !== '/me/assigned_instagram_accounts').length, 0);
   assert.equal(w.row().status, 'offered');
 });
 

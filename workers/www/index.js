@@ -73,7 +73,7 @@ import {rulePress} from '../../admin/email-rules.js';
 import {withSwitches} from '../../shared/mail-switches.js';
 import * as mailLifecycle from '../../admin/mail-lifecycle.js';
 import * as releaseStory from '../../shared/release-story.js';   // the Instagram story of a stable release: drawn, offered in Telegram, posted on the owner's press
-import {keepTokenAlive} from '../../shared/instagram-token.js';
+import {checkInstagram} from '../../shared/instagram-token.js';
 import * as releaseMail from '../../admin/release-mail.js';   // the What's new mail at a stable release (made and sent at the promotion; the 5-minute tick finishes a large audience)
 import {ingest as benchmarkIngest, view as benchmarkView} from '../../admin/benchmark.js';
 import {ingest as benchmarkSearchIngest, view as benchmarkSearchView} from '../../admin/benchmark-search.js';
@@ -432,7 +432,7 @@ export default {
       if (isFeedTick(tickAt)) ctx.waitUntil(readNorway(env, {now: tickAt}).then(done => { if (done.status !== 'off') console.log(`national feed: ${JSON.stringify(done)}`); }).catch(error => console.error(`national feed: ${error.message}`)));   // Norway's NAV feed, once an hour (api/national-feed.js; nothing without NATIONAL_FEEDS and the key)
       return;
     }
-    ctx.waitUntil(keepTokenAlive(env).then(done => { if (done.refreshed || done.failed) console.log(`instagram token: ${JSON.stringify(done)}`); }).catch(error => console.error(`instagram token: ${error.message}`)));   // Instagram's 60-day token, renewed weekly
+    ctx.waitUntil(checkInstagram(env).then(done => { if (done.unknown || done.refused) console.log(`instagram token: ${JSON.stringify(done)}`); }).catch(error => console.error(`instagram token: ${error.message}`)));   // is Instagram's access still good?
     ctx.waitUntil(sentryAlert.purge(env).catch(error => console.error(`sentry alert purge: ${error.message}`)));
     ctx.waitUntil(retryImpact(env).catch(error => { console.error(`feedback impact retry: ${error.message}`); throw error; }));   // feedback the AI could not rate yet (shared/feedback-impact.js); rethrown so an outage makes this invocation fail, not only a log line (Gitar on #339)
     if (env.LAB_FILLS) ctx.waitUntil(pruneBundles(env.LAB_FILLS).catch(error => console.error(`bug bundles purge: ${error.message}`)));   // bundles older than 90 days (shared/bug-bundles.js)

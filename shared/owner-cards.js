@@ -150,9 +150,9 @@ export function storyCard({version, account = '', state = 'offered', why = ''}) 
   return card({level: 'green', headline: `Instagram story for ${version} is ready`, verdict: {text: `Post puts it on ${to} for 24 hours.`}, link});
 }
 
-/** Instagram's token could not be renewed: {days left, or null when Instagram never said; why}. */
-export const instagramTokenCard = ({days, why}) => card({level: days === null || days > 14 ? 'orange' : 'red', headline: days === null ? 'Instagram access could not be renewed' : days ? `Instagram access ends in ${plural(days, 'day')}` : 'Instagram access has ended',
-  why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '', verdict: {ok: false, text: 'It is tried again every day. If it keeps failing, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
+/** Instagram no longer accepts the token the stories are posted with: {why}. */
+export const instagramTokenCard = ({why}) => card({level: 'orange', headline: 'Instagram access stopped working', why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '',
+  verdict: {ok: false, text: 'Release stories cannot be posted. It is checked every day; if this keeps coming, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
 
 /** The daily Build Log: {day, count, groups: [{emoji, title, lead, more}], open}. One message, top 3 goals + N more. */
 export const digestCard = facts => card({level: facts.count ? 'green' : 'grey', headline: facts.count ? `Build log ${facts.day}: about ${plural(facts.count, 'PR')} merged` : `Build log ${facts.day}: nothing merged`,
