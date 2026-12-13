@@ -54,7 +54,7 @@ export async function hold(env, account, item, now = new Date()) {
   // Why (spec PR 5): `mail_row` is written only when the mail names its row, so a deploy whose migration did not apply (site.yml only warns) never loses a mail from today's app.
   const column = item.row ? ', mail_row' : '', slot = item.row ? ', ?' : '', values = [account.id, now.toISOString(), item.subject, item.html, item.text, JSON.stringify(item.buttons || []), ...(item.row ? [item.row] : [])];
   const put = (more, slots, extra) => env.STATS.prepare(`INSERT INTO mail_held (account, at, subject, html, text, buttons${column}${more}) VALUES (?, ?, ?, ?, ?, ?${slot}${slots})`).bind(...values, ...extra).run();
-  if (item.install) await put(', install', ', ?', [item.install]).catch(error => { if (!/install/.test(error.message)) throw error; return put('', '', []); });   // only a missing `install` column (0172 not applied) is written without it
+  if (item.install) await put(', install', ', ?', [item.install]).catch(error => { if (!/install/.test(error.message)) throw error; return put('', '', []); });   // only a missing `install` column (0173 not applied) is written without it
   else await put('', '', []);
   return {ok: true, held: true};
 }
