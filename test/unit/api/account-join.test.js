@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {address, notify} from '../../../api/account-email.js';
-import {JOINS_PER_DAY, MAX_TRIES, joinStart, joinVerify, start} from '../../../api/pro-signin.js';
+import {JOINS_PER_DAY, JOIN_ADDRESSES_PER_DAY, MAX_TRIES, joinStart, joinVerify, start} from '../../../api/pro-signin.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {createAccount, link} from '../../../shared/pro.js';
 
@@ -52,6 +52,39 @@ test('nobody joins an address without its inbox', async () => {
   assert.equal((await ask(joinVerify, e, 'install-new1', {email: ME, code})).error, 'locked');
   assert.deepEqual(devices(e, id), ['install-old1']);
   assert.equal((await joinStart(new Request('https://x/api', {method: 'POST', body: '{}'}), e, now)).status, 401);
+});
+
+// Why (Gitar on #716): a new code put the tries back to 0, so 5 codes a day were 25 guesses.
+test('wrong tries count for the address over the whole day: a new code gives no new guesses', async () => {
+  const {e, sent} = setup(); await held(e);
+  const wrongFor = code => (code === '000000' ? '111111' : '000000'), at = minutes => ({at: new Date(now.getTime() + minutes * 60000)});
+  await ask(joinStart, e, 'install-new1', {email: ME});
+  for (let i = 0; i < MAX_TRIES - 1; i++) await ask(joinVerify, e, 'install-new1', {email: ME, code: wrongFor(codeIn(sent))});
+  assert.equal((await ask(joinStart, e, 'install-new2', {email: ME}, at(30))).ok, true, 'also for another install, also after the old code ended');
+  assert.equal((await ask(joinVerify, e, 'install-new2', {email: ME, code: wrongFor(codeIn(sent))}, at(31))).left, 0);
+  assert.equal((await ask(joinVerify, e, 'install-new2', {email: ME, code: codeIn(sent)}, at(31))).error, 'locked');
+  const mails = sent.length;
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: ME}, at(60))).error, 'locked');
+  assert.equal(sent.length, mails, 'no mail that cannot be used');
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: ME}, at(31 + 24 * 60))).ok, true, 'a day later');
+  assert.equal((await ask(joinVerify, e, 'install-new1', {email: ME, code: codeIn(sent)}, at(32 + 24 * 60))).ok, true);
+});
+
+test('guesses sent at the same moment do not share a try', async () => {
+  const {e, sent} = setup(); await held(e);
+  await ask(joinStart, e, 'install-new1', {email: ME});
+  const wrong = codeIn(sent) === '000000' ? '111111' : '000000';
+  const answers = await Promise.all(Array.from({length: 20}, () => ask(joinVerify, e, 'install-new1', {email: ME, code: wrong})));
+  assert.equal(answers.filter(answer => answer.error === 'wrong').length, MAX_TRIES);
+});
+
+test('one install mails codes to a few addresses a day, never to a list of people', async () => {
+  const {e, sent} = setup();
+  for (let i = 0; i <= JOIN_ADDRESSES_PER_DAY; i++) await createAccount(e, `person${i}@example.com`, now, {plan: 'trial'});
+  for (let i = 0; i < JOIN_ADDRESSES_PER_DAY; i++) assert.equal((await ask(joinStart, e, 'install-new1', {email: `person${i}@example.com`})).ok, true);
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: `person${JOIN_ADDRESSES_PER_DAY}@example.com`})).error, 'wait');
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: 'person0@example.com'})).ok, true, 'a new code to an address it already asked for');
+  assert.equal(sent.length, JOIN_ADDRESSES_PER_DAY + 1);
 });
 
 test('a full account drops the install not seen for the longest, by its own reports, without a question', async () => {

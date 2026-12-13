@@ -27,12 +27,17 @@ const proAccount = (env, hash) => env.STATS.prepare("SELECT * FROM pro_accounts 
 // Any account of the address: a join is about its mail, so the plan does not matter.
 const heldAccount = (env, hash) => env.STATS.prepare('SELECT * FROM pro_accounts WHERE email_hash = ?').bind(hash).first();
 
-// Mails a fresh code bound to the asking install and keeps its digest; a refused mail leaves the older code the live one. -> send()'s answer.
+const dayBefore = now => new Date(now.getTime() - 24 * 3600000).toISOString();
+
+// Mails a fresh code bound to the asking install and keeps its digest; a refused mail leaves the older code the live one. -> send()'s answer, or {ok: false, reason: 'locked'}.
+// Why (Gitar on #716): the wrong tries belong to the address for a day, not to one code: with a fresh count per code, whoever can ask for codes gets 5 more guesses with each. A locked address is mailed no code it could not use.
 async function mailCode(env, {email, hash, install, locale}, now) {
+  const last = await env.STATS.prepare('SELECT tries FROM pro_codes WHERE email_hash = ? AND created_at > ?').bind(hash, dayBefore(now)).first(), tries = last?.tries || 0;
+  if (tries >= MAX_TRIES) return {ok: false, reason: 'locked'};
   const code = newCode(), sent = await send(env, 'account-code', email, {code}, {now, locale});
   if (sent.ok) {
-    await env.STATS.prepare('INSERT OR REPLACE INTO pro_codes (email_hash, code_hash, install, expires_at, tries, created_at) VALUES (?, ?, ?, ?, 0, ?)')
-      .bind(hash, await codeHash(env, hash, code), install, new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), now.toISOString()).run();
+    await env.STATS.prepare('INSERT OR REPLACE INTO pro_codes (email_hash, code_hash, install, expires_at, tries, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(hash, await codeHash(env, hash, code), install, new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), tries, now.toISOString()).run();
   }
   return sent;
 }
@@ -53,8 +58,8 @@ export async function start(request, env, now = new Date()) {
 
 // POST /api/account/email/join {email}: the code for an address another install already uses (PUT /api/account/email answered 'taken', so nothing new is told here).
 // Why (13 Dec 2026, owner): one address is one account, and his new install was refused his own address because an older install of his held it, with no way on: the Pro sign-in is hidden while paying is off.
-// -> {ok, minutes} or {ok: false, error: 'wait' (too many today) | 'not_sent'}.
-export const JOINS_PER_DAY = 5;
+// -> {ok, minutes} or {ok: false, error: 'wait' (too many today, to this address or from this install) | 'locked' (too many wrong codes today) | 'not_sent'}.
+export const JOINS_PER_DAY = 5, JOIN_ADDRESSES_PER_DAY = 3;
 export async function joinStart(request, env, now = new Date()) {
   if (request.method !== 'POST') return json(405, {ok: false});
   const asked = await who(request, env, true);
@@ -62,11 +67,13 @@ export async function joinStart(request, env, now = new Date()) {
   if (asked.body.language !== undefined && !NOTIFICATION_LANGUAGES.includes(asked.body.language)) return json(400, {ok: false, error: 'unsupported_language'});
   const email = clean(asked.body.email), hash = await addrOf(email);
   if (!await heldAccount(env, hash)) return json(200, {ok: false, error: 'not_sent'});   // nobody holds it any more: the app saves it the normal way
-  const since = new Date(now.getTime() - 24 * 3600000).toISOString();
+  const since = dayBefore(now);
+  const others = await env.STATS.prepare('SELECT COUNT(*) AS n FROM pro_codes WHERE install = ? AND email_hash != ? AND created_at > ?').bind(asked.install, hash, since).first();
+  if (others.n >= JOIN_ADDRESSES_PER_DAY) return json(200, {ok: false, error: 'wait'});   // one install never mails a list of people
   const {n} = await env.STATS.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE addr = ? AND template = 'account-code' AND status = 'sent' AND at >= ?").bind(hash, since).first();
   if (n >= JOINS_PER_DAY) return json(200, {ok: false, error: 'wait'});
   const sent = await mailCode(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
-  return json(200, sent.ok ? {ok: true, minutes: CODE_MINUTES} : {ok: false, error: sent.reason === 'rate' ? 'wait' : 'not_sent'});
+  return json(200, sent.ok ? {ok: true, minutes: CODE_MINUTES} : {ok: false, error: {rate: 'wait', locked: 'locked'}[sent.reason] || 'not_sent'});
 }
 
 // The device of a full account that reported longest ago (its health reports; one that never reported counts from when it was added).
@@ -96,13 +103,14 @@ async function check(request, env, now, join) {
   const email = clean(asked.body.email), code = String(asked.body.code || '').replace(/\s+/g, '');
   const hash = await addrOf(email), row = await env.STATS.prepare('SELECT * FROM pro_codes WHERE email_hash = ?').bind(hash).first();
   if (!row || row.install !== asked.install || Date.parse(row.expires_at) < now.getTime()) return json(400, {ok: false, error: 'expired'});
-  const full = row.tries >= MAX_TRIES;
+  // The try is taken before the code is compared, in one statement: guesses sent at the same moment cannot share one. A right code gives it back (a full Pro account sends the same code again with `remove`).
+  const full = !await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ? AND tries < ? RETURNING tries').bind(hash, MAX_TRIES).first();
   await installHit(env, 'signin-tries', asked.install, row.tries + 1, MAX_TRIES, {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
   if (full) return json(429, {ok: false, error: 'locked'});
   if (!equal(await codeHash(env, hash, code), row.code_hash)) {
-    await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ?').bind(hash).run();
     return json(400, {ok: false, error: 'wrong', left: Math.max(0, MAX_TRIES - row.tries - 1)});
   }
+  await env.STATS.prepare('UPDATE pro_codes SET tries = tries - 1 WHERE email_hash = ?').bind(hash).run();
   const account = await (join ? heldAccount : proAccount)(env, hash);
   if (!account) return json(400, {ok: false, error: 'expired'});
   const mine = await accountOf(env, asked.install);
