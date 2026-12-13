@@ -49,11 +49,11 @@ export async function run(env, now = new Date()) {
     }
   }
   // Hosted Always on paused (src/hosted tables, migration 0083_hosted): once per pause, never more than once a month.
-  const paused = (await env.STATS.prepare("SELECT a.email, h.pause_reason FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE h.state = 'paused' AND h.pause_reason IN ('trial-over', 'inactive') AND a.plan = 'trial' LIMIT ?")
+  const paused = (await env.STATS.prepare("SELECT a.email, h.pause_reason, h.install FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE h.state = 'paused' AND h.pause_reason IN ('trial-over', 'inactive') AND a.plan = 'trial' LIMIT ?")
     .bind(MAX_PER_RUN).all().catch(() => ({results: []}))).results || [];
   for (const row of paused) {
     if (await sentSince(env, row.email, 'always-on-paused', new Date(now.getTime() - 30 * DAY).toISOString())) continue;
-    if ((await send(env, 'always-on-paused', row.email, {reason: row.pause_reason, pricingUrl: PRICING_URL, pro: env.MARKETING_MAIL === 'on'}, {now})).ok) done.paused++;
+    if ((await send(env, 'always-on-paused', row.email, {reason: row.pause_reason, pricingUrl: PRICING_URL, pro: env.MARKETING_MAIL === 'on'}, {now, install: row.install})).ok) done.paused++;
   }
   return done;
 }

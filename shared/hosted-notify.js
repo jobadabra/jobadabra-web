@@ -15,7 +15,7 @@ export async function digest(env, account, matches, now = new Date()) {
   try {
     const good = matches.filter(worthMailing);
     if (!good.length) return {sent: false, why: matches.length ? 'below_bar' : 'empty'};
-    const row = await env.STATS.prepare('SELECT a.email, s.email_channel FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.account = ?').bind(account).first();
+    const row = await env.STATS.prepare('SELECT a.email, s.email_channel, s.install FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.account = ?').bind(account).first();
     if (!row?.email || !row.email_channel) return {sent: false, why: 'no_channel'};
     const addr = await addrOf(row.email);
     const last = await env.STATS.prepare("SELECT at FROM mail_log WHERE addr = ? AND template = 'digest' AND status = 'sent' ORDER BY at DESC LIMIT 1").bind(addr).first();
@@ -26,7 +26,7 @@ export async function digest(env, account, matches, now = new Date()) {
     const search = config ? JSON.parse(new TextDecoder().decode(config)).search : null;
     // Why (#4375): best score first, a job not scored yet after every scored one, and its row with no score (no chip, shared/mail-frame.js jobRows)
     const top = [...good].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
-    const done = await send(env, 'digest', row.email, {matches: top, total: good.length, search}, {now});
+    const done = await send(env, 'digest', row.email, {matches: top, total: good.length, search}, {now, install: row.install});
     return done.ok ? {sent: true} : stop(env, account, done.reason);
   } catch (error) {
     console.error(`hosted digest: ${error.message}`);
