@@ -132,6 +132,12 @@ export const messages = {
     "other": "De ellas, {count} necesitan una respuesta tuya.",
     "many": "De ellas, {count} necesitan una respuesta tuya."
   },
+  "matchesPart": "Nuevas ofertas",
+  "readyPart": "Formularios rellenados, listos para revisar",
+  "readyShort": {
+    "one": "{count} formulario por revisar",
+    "other": "{count} formularios por revisar"
+  },
   "readyButton": "Revisar y enviar",
   "pressDone": "Hecho",
   "pressDismiss": "Descartar",

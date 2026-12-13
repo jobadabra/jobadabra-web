@@ -148,6 +148,14 @@ export const messages = {
     "many": "Из них {count} ждут вашего ответа.",
     "other": "Из них {count} ждёт вашего ответа."
   },
+  "matchesPart": "Новые вакансии",
+  "readyPart": "Заполненные формы, можно проверять",
+  "readyShort": {
+    "one": "{count} форма на проверку",
+    "few": "{count} формы на проверку",
+    "many": "{count} форм на проверку",
+    "other": "{count} формы на проверку"
+  },
   "readyButton": "Проверить и отправить",
   "pressDone": "Готово",
   "pressDismiss": "Отклонить",

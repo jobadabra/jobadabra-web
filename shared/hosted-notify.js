@@ -3,6 +3,11 @@
 import {scoreOf} from './hosted.js';
 import {read} from './hosted-storage.js';
 import {addrOf, mailAllowed, send} from './mail.js';
+import {hold} from '../api/mail-held.js';
+import {joinsDaily} from './daily-mail.js';
+import {mailText} from './mail-copy.js';
+import {SITE, jobRows, jobText} from './mail-frame.js';
+import {recipientNotificationLanguage} from './notification-preference.js';
 
 export const DIGEST_GAP_MS = 4 * 60 * 60 * 1000, TOP = 5;
 // The app's own digest bar (engine src/digest.py MIN_DIGEST_SCORE, preference digest_min_score, default 50): a scored job below it is no "match" in a mail.
@@ -18,20 +23,32 @@ export async function digest(env, account, matches, now = new Date()) {
     const row = await env.STATS.prepare('SELECT a.email, s.email_channel, s.install FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.account = ?').bind(account).first();
     if (!row?.email || !row.email_channel) return {sent: false, why: 'no_channel'};
     const addr = await addrOf(row.email);
+    // Why (#4375): best score first, a job not scored yet after every scored one, and its row with no score (no chip, shared/mail-frame.js jobRows)
+    const byFit = [...good].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
+    if (await joinsDaily(env, account)) return await forDaily(env, account, {addr, row, good, byFit}, now);
     const last = await env.STATS.prepare("SELECT at FROM mail_log WHERE addr = ? AND template = 'digest' AND status = 'sent' ORDER BY at DESC LIMIT 1").bind(addr).first();
     if (last && now.getTime() - Date.parse(last.at) < DIGEST_GAP_MS) return {sent: false, why: 'gap'};
     const allowed = await mailAllowed(env, row.email, 'service');
     if (!allowed.ok) return stop(env, account, allowed.reason);
     const config = env.HOSTED_STATE ? await read(env, account, 'config.json') : null;
     const search = config ? JSON.parse(new TextDecoder().decode(config)).search : null;
-    // Why (#4375): best score first, a job not scored yet after every scored one, and its row with no score (no chip, shared/mail-frame.js jobRows)
-    const top = [...good].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
-    const done = await send(env, 'digest', row.email, {matches: top, total: good.length, search}, {now, install: row.install});
+    const done = await send(env, 'digest', row.email, {matches: byFit, total: good.length, search}, {now, install: row.install});
     return done.ok ? {sent: true} : stop(env, account, done.reason);
   } catch (error) {
     console.error(`hosted digest: ${error.message}`);
     return {sent: false, why: 'failed'};
   }
+}
+
+// The run's matches as a line of the one daily message (api/daily.js; owner, 14 Dec 2026: "Yes, new matches join").
+async function forDaily(env, account, {addr, row, good, byFit}, now) {
+  const allowed = await mailAllowed(env, row.email, 'service');
+  if (!allowed.ok) return stop(env, account, allowed.reason);
+  const locale = await recipientNotificationLanguage(env, addr), count = good.length, button = {text: mailText(locale, 'openInApp'), url: `${SITE}/open?view=jobs`};
+  const part = {id: 'matches', n: count, title: mailText(locale, 'matchesPart'), once: true, button, keys: good.map(m => `m:${m.job}`.slice(0, 40)),
+    lines: byFit.slice(0, 3).map(job => [job.title, job.company, job.fit == null ? '' : `${mailText(locale, 'digestFit')} ${job.fit}`].filter(Boolean).join(' · '))};
+  const held = await hold(env, {id: account}, {subject: mailText(locale, 'digestSubject', {count}), html: jobRows(byFit), text: jobText(byFit, locale), buttons: [button], install: row.install, part}, now);
+  return {sent: false, why: held.ok ? 'daily' : held.reason};
 }
 
 // A bounce or complaint (suppressed) or an unsubscribe turns the email channel off for this schedule; other refusals (off, rate, failed) do not.

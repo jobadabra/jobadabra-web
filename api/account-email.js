@@ -9,6 +9,7 @@ import {addrOf, confirmLink, heldRefusal, send, validAddress, clean} from '../sh
 import {APP_ROWS} from '../shared/mail-registry.js';
 import {newsAnswer, newsFacts, recordNews} from '../shared/mail-lists.js';
 import {fromTelegram} from './mail-html.js';
+import {joinsDaily} from '../shared/daily-mail.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
 import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
@@ -161,6 +162,8 @@ export async function notify(request, env, now = new Date()) {
   const row = APP_ROWS.includes(body.mail) ? body.mail : '';
   const toHold = async () => { const refused = await heldRefusal(env, account.email, row, now); return refused ? {ok: false, reason: refused} : hold(env, account, {...item, row, install}, now); };
   if (body.kind === 'activity') return json(200, await toHold());   // not new matches, not urgent: waits for the daily or weekly digest (api/mail-held.js)
+  // Why (owner, 14 Dec 2026, "Yes, new matches join"): a search's matches are a line of the one daily message; the engine on a person's own GitHub still asks to send them at once.
+  if (row === 'app-matches' && await joinsDaily(env, account.id)) return json(200, await toHold());
   const result = await deliver(env, account, item, now, {row, install, locale});
   if (result.reason === 'unconfirmed') return json(200, await toHold());   // today's one mail to an unconfirmed address went: this one waits for the digest, never dropped
   return json(200, result.ok ? {ok: true} : {ok: false, reason: result.reason});

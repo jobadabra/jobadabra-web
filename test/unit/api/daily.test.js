@@ -1,0 +1,211 @@
+// The one daily message (api/daily.js, shared/daily-mail.js): one e-mail a day at 10:00 the person's time with everything that waits, nothing when nothing changed, less often when they stay away. Fake sender only.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {address, notify} from '../../../api/account-email.js';
+import {list, tick} from '../../../api/daily.js';
+import {choices} from '../../../api/mail-choices.js';
+import {sendDigests} from '../../../api/mail-held.js';
+import {mailNight} from '../../../api/ready-mail.js';
+import {cleanPart, dueNow, gapDays, localOf} from '../../../shared/daily-mail.js';
+import {tokenFor} from '../../../shared/guard.js';
+import {digest} from '../../../shared/hosted-notify.js';
+import {dropInstall} from '../../../shared/install-names.js';
+import {mailText} from '../../../shared/mail-copy.js';
+import {resetRuleCache} from '../../../shared/mail-registry.js';
+import {NOTIFICATION_LANGUAGES} from '../../../shared/notification-language.js';
+
+const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
+const FILES = ['0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_mail.sql', '0085_mail_held.sql', '0135_mail_on.sql', '0138_mail_rule.sql', '0139_mail_held_row.sql', '0141_notification_language.sql', '0172_mail_presses.sql', '0173_install_names.sql'];
+function d1(files) {
+  resetRuleCache();
+  const db = new DatabaseSync(':memory:');
+  for (const file of files) db.exec(sql(file));
+  db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
+  db.exec('CREATE TABLE revoked (who TEXT PRIMARY KEY, reason TEXT, created_at TEXT)');
+  db.exec('CREATE TABLE hosted_schedules (account TEXT, install TEXT, email_channel INTEGER)');
+  db.exec('CREATE TABLE ready_batches (id TEXT, install TEXT, mailed_at TEXT)');
+  db.exec('CREATE TABLE ready_jobs (batch TEXT, state TEXT, cleared_at TEXT)');
+  const statement = (text, args = []) => ({bind: (...values) => statement(text, values), run: async () => db.prepare(text).run(...args),
+    all: async () => ({results: db.prepare(text).all(...args)}), first: async () => db.prepare(text).get(...args) ?? null});
+  return {db, prepare: text => statement(text), batch: async all => { for (const one of all) await one.run(); }};
+}
+const at = text => new Date(text);
+const MON = '2026-12-14', ten = day => at(`${day}T09:00:00Z`);   // 10:00 in Zurich (winter)
+const PARTS = [
+  {id: 'forms', row: 'app-ready', n: 3, short: '3 forms to send', title: 'Forms filled, ready to send', lines: ['Dialysis Nurse · Demo Klinik'], button: {text: 'Review the 3 forms', url: 'https://www.jobadabra.top/open?view=sessions'}, keys: ['f1', 'f2', 'f3']},
+  {id: 'reply', n: 1, short: '1 reply', title: 'Person waits for your answer', lines: [{text: 'Anna Example, Demo Pflege', press: {page: 'a'.repeat(32), who: 'Demo Pflege', kinds: ['done', 'drop']}}], keys: ['r1']},
+  {id: 'sent', row: 'app-applied', title: 'Done for you: 2 applications sent.', keys: ['s1', 's2'], quiet: true, once: true},
+];
+async function person({files = [...FILES, '0174_daily_message.sql'], installs = ['install-aaaa']} = {}) {
+  const sent = [], store = new Map();
+  const e = {MAIL: 'on', STATS: d1(files), STATS_SALT: 'salt', UNSUB_SECRET: 'u', WAITLIST: {get: async k => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); }},
+    EMAIL: {send: async mail => { if (e.broken) throw new Error('down'); sent.push(mail); return {messageId: `m${sent.length}`}; }}};
+  const call = async (fn, method, body, {install = installs[0], now = at(`${MON}T07:00:00Z`)} = {}) =>
+    (await fn(new Request('https://x/api', {method, headers: {'x-api-key': `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`}, ...(body && {body: JSON.stringify(body)})}), e, now)).json();
+  await call(address, 'PUT', {email: 'me@example.com'});
+  e.STATS.db.prepare("UPDATE pro_accounts SET email_confirmed_at = 'x'").run();
+  const account = e.STATS.db.prepare('SELECT id FROM pro_accounts').get().id;
+  for (const install of installs.slice(1)) e.STATS.db.prepare("INSERT INTO pro_devices (account, install, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(account, install);
+  sent.length = 0;
+  const give = (parts = PARTS, when = `${MON}T07:00:00Z`, {install, cameAt = when, tz = 'Europe/Zurich'} = {}) => call(list, 'PUT', {tz, cameAt, parts}, {install, now: at(when)});
+  return {e, sent, call, give, account, held: () => e.STATS.db.prepare('SELECT COUNT(*) AS n FROM mail_held').get().n};
+}
+
+test('one mail at 10:00 the person\'s time joins everything, with one main button and Done / Dismiss', async () => {
+  const {e, sent, give, call, held} = await person();
+  assert.deepEqual(await give(), {ok: true, sentAt: ''});
+  await call(notify, 'POST', {subject: 'Weekly', html: '<b>Weekly report</b>', kind: 'activity', mail: 'app-weekly'});
+  await call(notify, 'POST', {subject: '5 new matches', html: '<b>5 new matches</b>', mail: 'app-matches'});
+  assert.equal(sent.length, 0, 'new matches join, they do not go by themselves');
+  await sendDigests(e, at(`${MON}T05:30:00Z`));
+  await tick(e, at(`${MON}T08:55:00Z`));
+  assert.equal(sent.length, 0, 'nothing before 10:00, not even the old digest');
+  assert.equal((await tick(e, ten(MON))).sent, 1);
+  const [mail] = sent;
+  assert.equal(mail.subject, '3 forms to send, 1 reply');
+  for (const words of ['Forms filled, ready to send', 'Dialysis Nurse · Demo Klinik', 'Anna Example', 'Weekly report', '5 new matches', '2 applications sent']) assert.ok(mail.html.includes(words) && mail.text.includes(words), words);
+  assert.equal(mail.html.split('Review the 3 forms').length - 1, 1);
+  assert.match(mail.html, /\/act\/[0-9a-f]{40}\/done/);
+  assert.ok(!/\[\[press/.test(mail.html + mail.text));
+  assert.equal(held(), 0);
+  await tick(e, at(`${MON}T09:05:00Z`));
+  assert.equal(sent.length, 1, 'one a day');
+});
+
+test('nothing goes out when nothing changed; one new thing is enough, and what was done once is not said twice', async () => {
+  const {e, sent, give} = await person();
+  await give();
+  await tick(e, ten(MON));
+  await give(PARTS, '2026-12-15T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-15'))).nothing, 1);
+  assert.equal(sent.length, 1);
+  await give([{...PARTS[0], n: 4, short: '4 forms to send', keys: ['f1', 'f2', 'f3', 'f4']}, PARTS[2]], '2026-12-16T07:00:00Z');
+  await tick(e, ten('2026-12-16'));
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].subject, '4 forms to send');
+  assert.ok(!sent[1].html.includes('applications sent'));
+});
+
+test('it goes less often the longer the person stays away, and daily again when they are back', () => {
+  const now = at('2026-12-20T09:00:00Z'), ago = days => new Date(now - days * 86400000).toISOString();
+  assert.deepEqual([0, 2.9, 3, 6.9, 7, 40].map(days => gapDays(ago(days), now)), [1, 1, 2, 2, 7, 7]);
+  const due = (away, last, cadence) => dueNow({now, tz: 'Europe/Zurich', cameAt: ago(away), sentAt: ago(last), cadence});
+  assert.deepEqual([due(0, 1), due(4, 1), due(4, 2), due(10, 6), due(10, 7), due(0, 1, 'weekly')], [true, false, true, false, true, false]);
+});
+
+test('a press on Done in a mail counts as coming back', async () => {
+  const {e, sent, give} = await person();
+  await give(PARTS, `${MON}T07:00:00Z`, {cameAt: '2026-12-01T07:00:00Z'});
+  await tick(e, ten(MON));
+  await give([{...PARTS[0], keys: ['new']}], '2026-12-15T07:00:00Z', {cameAt: '2026-12-01T07:00:00Z'});
+  await tick(e, ten('2026-12-15'));
+  assert.equal(sent.length, 1, 'away for two weeks: once a week');
+  e.STATS.db.prepare('UPDATE mail_presses SET pressed_at = ?').run('2026-12-14T12:00:00Z');
+  await tick(e, at('2026-12-15T09:05:00Z'));
+  assert.equal(sent.length, 2);
+});
+
+test('each person\'s switch leaves its own part out; all off sends nothing', async () => {
+  const {e, sent, give, call} = await person();
+  await give([PARTS[0], PARTS[2]]);
+  await call(choices, 'POST', {mail: 'app-ready', on: false});
+  await tick(e, ten(MON));
+  assert.ok(sent[0].html.includes('2 applications sent') && !sent[0].html.includes('Forms filled'));
+  await call(choices, 'POST', {mail: 'app-applied', on: false});
+  await give([{...PARTS[0], keys: ['x']}, {...PARTS[2], keys: ['y']}], '2026-12-15T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-15'))).nothing, 1);
+  assert.equal(sent.length, 1);
+});
+
+test('a choice that cannot be read holds the mail, and a failed send is tried again half an hour later', async () => {
+  const {e, sent, give} = await person();
+  await give();
+  e.broken = true;
+  assert.equal((await tick(e, ten(MON))).kept, 1);
+  e.broken = false;
+  assert.equal((await tick(e, at(`${MON}T09:05:00Z`))).sent, 0);
+  assert.equal((await tick(e, at(`${MON}T09:35:00Z`))).sent, 1);
+  assert.equal(sent.length, 1);
+  await give([{...PARTS[0], keys: ['x']}], '2026-12-15T07:00:00Z');
+  const prepare = e.STATS.prepare;
+  e.STATS.prepare = text => { if (/FROM mail_off WHERE addr = \? AND list IN/.test(text)) throw new Error('D1 down'); return prepare(text); };
+  assert.equal((await tick(e, ten('2026-12-15'))).kept, 1);
+  assert.equal(sent.length, 1);
+});
+
+test('what our servers did while the app was closed joins as lines; what the app has seen since is the app\'s to say', async () => {
+  const {e, sent, give, account} = await person();
+  await give([PARTS[1]], '2026-12-13T18:00:00Z');
+  e.STATS.db.prepare('INSERT INTO hosted_schedules VALUES (?, ?, 1)').run(account, 'install-aaaa');
+  const match = (job, fit) => ({job, title: `Nurse ${job}`, company: 'Demo Spital', fit, url: 'https://example.com/1'});
+  assert.equal((await digest(e, account, [match('a', 91), match('b', 70)], at(`${MON}T02:00:00Z`))).why, 'daily');
+  await digest(e, account, [match('c', 80)], at(`${MON}T06:00:00Z`));
+  e.STATS.db.exec("INSERT INTO ready_batches VALUES ('night', 'install-aaaa', NULL); INSERT INTO ready_jobs VALUES ('night', 'prepared', NULL)");
+  assert.equal((await mailNight(e, {id: 'night', install: 'install-aaaa'}, at(`${MON}T05:00:00Z`))).skipped, 'daily');
+  assert.equal(sent.length, 0);
+  await tick(e, ten(MON));
+  assert.equal(sent[0].subject, '1 form to check, 1 reply, 3 new matches');
+  assert.ok(sent[0].text.includes('3 · New matches') && sent[0].text.includes('Nurse a · Demo Spital · fit 91'));
+  await digest(e, account, [match('d', 80)], at('2026-12-15T02:00:00Z'));
+  await give([{...PARTS[0], keys: ['x']}], '2026-12-15T07:00:00Z');
+  await tick(e, ten('2026-12-15'));
+  assert.ok(!sent[1].text.includes('Nurse d'));
+});
+
+test('two installs on one address: one mail, each press belongs to its own install', async () => {
+  const {e, sent, give} = await person({installs: ['install-aaaa', 'install-bbbb']});
+  await give();
+  await give([{...PARTS[1], lines: [{...PARTS[1].lines[0], text: 'Ben Example', press: {...PARTS[1].lines[0].press, page: 'b'.repeat(32)}}], keys: ['r2']}], `${MON}T07:30:00Z`, {install: 'install-bbbb'});
+  await tick(e, ten(MON));
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0].html.includes('Anna Example') && sent[0].html.includes('Ben Example'));
+  assert.deepEqual(e.STATS.db.prepare('SELECT install, page FROM mail_presses ORDER BY install').all().map(row => `${row.install} ${row.page[0]}`), ['install-aaaa a', 'install-bbbb b']);
+  await dropInstall(e, e.STATS.db.prepare('SELECT id FROM pro_accounts').get().id, 'install-bbbb');
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM daily_lists').get().n, 1);
+});
+
+test('only the app\'s own key hands over a list; turning e-mail off takes it back; old lists are deleted', async () => {
+  const {e, give, call} = await person();
+  assert.equal((await list(new Request('https://x/api', {method: 'PUT', body: '{}'}), e)).status, 401);
+  assert.equal((await call(list, 'PUT', {parts: 'x'})).reason, 'bad_request');
+  assert.equal((await call(list, 'PUT', {parts: [], more: 'x'.repeat(40000)})).reason, 'too_large');
+  await give();
+  assert.equal((await call(list, 'DELETE')).ok, true);
+  const lists = () => e.STATS.db.prepare('SELECT COUNT(*) AS n FROM daily_lists').get().n;
+  assert.equal(lists(), 0);
+  await give();
+  await tick(e, at('2027-01-20T00:00:00Z'));
+  assert.equal(lists(), 0);
+});
+
+test('a part is plain text with a link to our own site only', async () => {
+  const part = cleanPart({id: 'forms', title: ' A [[press:0]] b ', n: -4, button: {text: 'Go', url: 'https://evil.example/'}, lines: ['x'], keys: [1]});
+  assert.deepEqual([part.title, part.n, part.button, part.keys], ['A b', 0, null, ['1']]);
+  assert.equal(cleanPart({id: 'forms'}), null);
+  const {e, sent, give} = await person();
+  await give([{...PARTS[0], title: '<img src=x>'}]);
+  await tick(e, ten(MON));
+  assert.ok(sent[0].html.includes('&lt;img src=x&gt;') && !sent[0].html.includes('<img src=x>'));
+  assert.deepEqual(localOf(at('2026-12-14T23:30:00Z'), 'Asia/Tokyo'), {day: '2026-12-15', hour: 8, monday: false});
+});
+
+test('an older app, or a site without the new tables, keeps today\'s mails', async () => {
+  for (const files of [[...FILES, '0174_daily_message.sql'], FILES]) {
+    const {e, sent, call, held} = await person({files});
+    await call(notify, 'POST', {subject: 'New', html: '<b>New matches</b>', mail: 'app-matches'});
+    assert.equal(sent.length, 1);
+    await call(notify, 'POST', {subject: 'Done', html: '<b>Done</b>', kind: 'activity'});
+    await sendDigests(e, at('2026-12-15T05:30:00Z'));
+    assert.deepEqual([sent.length, held()], [2, 0]);
+  }
+});
+
+test('the lines our servers write exist in every language', () => {
+  for (const locale of NOTIFICATION_LANGUAGES) for (const key of ['matchesPart', 'readyPart', 'readyShort']) for (const count of [1, 3, 5, 21]) {
+    const words = mailText(locale, key, {count});
+    assert.ok(words && !/[{}]/.test(words), `${locale} ${key}`);
+    if (key !== 'readyShort' && locale !== 'en') assert.notEqual(words, mailText('en', key, {count}));
+  }
+});

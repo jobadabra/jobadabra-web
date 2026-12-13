@@ -132,6 +132,12 @@ export const messages = {
     "other": "Tra queste, {count} richiedono una tua risposta.",
     "many": "Tra queste, {count} richiedono una tua risposta."
   },
+  "matchesPart": "Nuove offerte",
+  "readyPart": "Moduli compilati, pronti da controllare",
+  "readyShort": {
+    "one": "{count} modulo da controllare",
+    "other": "{count} moduli da controllare"
+  },
   "readyButton": "Controlla e invia",
   "pressDone": "Fatto",
   "pressDismiss": "Ignora",

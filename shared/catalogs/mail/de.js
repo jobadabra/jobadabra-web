@@ -121,6 +121,12 @@ export const messages = {
     "one": "Davon braucht {count} noch eine Antwort von dir.",
     "other": "Davon brauchen {count} noch eine Antwort von dir."
   },
+  "matchesPart": "Neue Treffer",
+  "readyPart": "Ausgefüllte Formulare, bereit zum Prüfen",
+  "readyShort": {
+    "one": "{count} Formular zu prüfen",
+    "other": "{count} Formulare zu prüfen"
+  },
   "readyButton": "Prüfen und senden",
   "pressDone": "Fertig",
   "pressDismiss": "Verwerfen",
