@@ -136,3 +136,16 @@ test('a deploy whose migration did not apply still joins and mails, only without
   assert.equal((await ask(notify, e, 'install-new1', {subject: 'Later', html: 'Later', kind: 'activity'})).held, true);
   assert.equal((await sendDigests(e, now)).sent, 1);
 });
+
+// Why (Gitar on #721): the other profile was stopped first, and the join then refused because this computer is on another Pro account: one profile lost its mail for nothing.
+test('a join that is refused stops nobody', async () => {
+  const {e, sent} = setup(), id = await held(e);
+  const pro = await createAccount(e, 'pro@example.com', now); await link(e, pro, 'install-new1', now);
+  await ask(language, e, 'install-old1', {language: 'en', ...OLD}, 'PUT');
+  await ask(notify, e, 'install-old1', {subject: 'Waiting', html: 'Waiting', kind: 'activity'});
+  const body = await asked(e, sent);
+  const {digestOf} = await import('../../../shared/guard.js');
+  assert.equal((await ask(joinVerify, e, 'install-new1', {...body, stop: [await digestOf('install-old1')]})).error, 'other');
+  assert.deepEqual([devices(e, id), devices(e, pro)], [['install-old1'], ['install-new1']]);
+  assert.deepEqual(['mail_held', 'install_names'].map(table => e.STATS.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n), [1, 1]);
+});

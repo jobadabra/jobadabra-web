@@ -120,23 +120,24 @@ async function check(request, env, now, join) {
   await env.STATS.prepare('UPDATE pro_codes SET tries = tries - 1 WHERE email_hash = ?').bind(hash).run();
   const account = await (join ? heldAccount : proAccount)(env, hash);
   if (!account) return json(400, {ok: false, error: 'expired'});
+  const mine = await accountOf(env, asked.install);
+  if (mine && mine.id !== account.id && mine.plan === 'pro') return json(409, {ok: false, error: 'other'});   // this computer already belongs to another Pro account
+  let stop = [];
   const others = join && asked.body.ask === true && account.plan !== 'pro' ? await otherInstalls(env, account.id, asked.install) : [];
   if (others.length) {
-    const stop = Array.isArray(asked.body.stop) ? others.filter(other => asked.body.stop.includes(other.id)) : null, noRoom = others.length >= DEVICES_PER_ACCOUNT;
+    stop = Array.isArray(asked.body.stop) ? others.filter(other => asked.body.stop.includes(other.id)) : null;
+    const noRoom = others.length >= DEVICES_PER_ACCOUNT;
     if (!stop || stop.length !== asked.body.stop.length || (noRoom && !stop.length)) return json(409, {ok: false, error: 'choose', full: noRoom, installs: others.map(({id, profile, computer, lastSeen}) => ({id, profile, computer, lastSeen}))});
-    for (const other of stop) await dropInstall(env, account.id, other.install);
   }
-  const mine = await accountOf(env, asked.install);
-  if (mine && mine.id !== account.id) {
-    if (mine.plan === 'pro') return json(409, {ok: false, error: 'other'});   // this computer already belongs to another Pro account
-    await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to the Pro account
-  }
+  // Why (Gitar on #721): every refusal comes before this line, so a join that is refused has stopped nobody.
+  for (const other of stop) await dropInstall(env, account.id, other.install);
+  if (mine && mine.id !== account.id) await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to this account
   const devices = await devicesOf(env, account.id);
   if (!devices.some(device => device.install === asked.install) && devices.length >= DEVICES_PER_ACCOUNT) {
     const oldest = join && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
     const gone = devices.find(device => (oldest ? device.install === oldest : device.id === asked.body.remove));
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
-    await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();
+    await dropInstall(env, account.id, gone.install);
   }
   const linked = await link(env, account.id, asked.install, now);
   if (!linked.ok) return json(409, {ok: false, error: 'devices', message: linked.error});
