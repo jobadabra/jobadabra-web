@@ -34,7 +34,7 @@ async function night(e = env()) {
 }
 
 test('off, or any install but the owner, reaches nothing: a class check over every route', async () => {
-  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held', 'consent', 'runs', 'takeback'];
+  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held', 'consent', 'runs', 'takeback', 'caught'];
   const routed = [...readFileSync(new URL('../../../../api/ready.js', import.meta.url), 'utf8').matchAll(/sub === '(\w+)'/g)].map(match => match[1]);
   for (const sub of routed) assert.ok(subs.includes(sub), `the route ${sub} is in this class check`);
   const off = env({READY_TO_SEND: 'off'});
@@ -44,8 +44,9 @@ test('off, or any install but the owner, reaches nothing: a class check over eve
   for (const sub of subs) for (const method of ['GET', 'POST', 'DELETE']) {
     const response = await call(e, method, sub, method === 'POST' ? {job: 'j1'} : undefined, stranger);
     // The readiness routes are open to any install with its own key (api/ready-read-access.js), and it only ever reaches its own: batch/run/reads/stop answer it as they answer anyone (never the owner's data; test/unit/api/ready/ready-read.test.js).
+    // caught (api/ready-form.js): not there for anyone but a named test install.
     const own = ['batch', 'run', 'reads', 'stop', 'consent', 'runs', 'takeback'].includes(sub);
-    assert.ok(own ? [200, 400, 401, 404, 405].includes(response.status) : [401, 405].includes(response.status), `${method} ${sub} -> ${response.status}`);
+    assert.ok(own ? [200, 400, 401, 404, 405].includes(response.status) : sub === 'caught' ? response.status === 404 : [401, 405].includes(response.status), `${method} ${sub} -> ${response.status}`);
   }
   assert.equal((await call(env({READY_OWNER: ''}), 'GET', 'state', undefined, await owner())).status, 404);   // no owner set: closed
 });

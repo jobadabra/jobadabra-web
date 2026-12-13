@@ -9,7 +9,7 @@ import {LIVE} from './ready-line.js';
 import {isPro} from './ready-read-access.js';
 import {notify} from '../shared/notify.js';
 import {installHit} from '../shared/install-caps.js';
-import {cloudOn} from './ready-consent.js';
+import {autoOn, cloudOn} from './ready-consent.js';
 import {dataRefusal} from './ready-scheduled.js';
 
 export const OWN_SUBMITS = 500;   // the abuse-only ceiling per install and UTC day (owner, 10 Nov 2026: "~500/day + alert")
@@ -25,9 +25,9 @@ const isTime = value => (typeof value === 'number' && Number.isFinite(value)) ||
 
 export const ownSubmits = env => num(env.READY_AUTO_MAX) || OWN_SUBMITS;
 
-/** Who may queue or start an auto night: a Pro account with credit (Always on, not the owner's Ready to send), while READY_AUTO is on (default off: a kill switch). -> null, or {status, error}. */
+/** Who may queue or start an auto night: a Pro account with credit (Always on, not the owner's Ready to send), while it is on for this install. -> null, or {status, error}. */
 export async function autoRefusal(env, install) {
-  if (env.READY_AUTO !== 'on') return {status: 404, error: 'Full automation from the cloud is not available yet.'};
+  if (!autoOn(env, install)) return {status: 404, error: 'Full automation from the cloud is not available yet.'};
   if (!(await isPro(env, install))) return {status: 402, error: 'Full automation from the cloud is part of Pro.'};
   return null;
 }
@@ -61,7 +61,7 @@ export async function reserve(env, row, given, now = new Date()) {
   if (row.task !== 'auto') return {status: 400, body: {ok: false, error: 'not an auto night'}};
   if (!/^[\w.:-]{1,64}$/.test(job)) return {status: 400, body: {ok: false, error: 'bad job'}};
   if (row.state !== 'running') return {status: 409, body: {ok: false, error: 'stopped'}};   // Why (code review of cs 2/4): a capped night answered ok and counted the slot
-  const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
+  const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env, row.install) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
   if (off) return {status: off.status, body: {ok: false, error: 'off'}};
   const attempt = crypto.randomUUID();
   const taken = await env.STATS.prepare(`UPDATE ready_jobs SET attempt = ?, at = ? WHERE batch = ? AND job = ? AND attempt IS NULL AND session IS NOT NULL AND cleared_at IS NULL AND state IN ${LIVE}`).bind(attempt, at, row.id, job).run();

@@ -1,6 +1,7 @@
 // Our e-mail sender (Cloudflare Email Sending, binding EMAIL): send(env, template, to, data) is the one way any code mails a person. It refuses (never throws) on a bad address,
 // a bounce/complaint, a stop from the template's list, news its rules hold back (shared/mail-lists.js), the owner's stop on that mail (shared/mail-registry.js), or more than DAILY_MAX mails a day to one address; it adds the footer, the one-click
 // unsubscribe link and headers, and logs the mail (hash of the address, never the body) in mail_log. Switch: env.MAIL = "on" (anything else sends nothing). Guard: test/unit/shared/mail/mail.test.js.
+import {TEST_MAIL} from './ready-test.js';
 import {appVersionOf, fromMail} from './app-needs.js';
 import {digestOf, tokenFor} from './guard.js';
 import {frameHtml, frameText, REPLY_TO, SITE} from './mail-frame.js';
@@ -47,6 +48,7 @@ export async function settingsLink(env, to) {
 
 // -> {ok: true} or {ok: false, reason}. For a caller that builds an expensive mail (the digest) and wants to know first.
 export async function mailAllowed(env, to, list = 'service', {essential = false, test = false, ownerTest = false, waitlistToo = false} = {}) {
+  if (String(to).trim().toLowerCase() === TEST_MAIL) return {ok: false, reason: 'bad_address'};   // the first real test's made-up person (shared/ready-test.js): a mail would only bounce
   if (!validAddress(to)) return {ok: false, reason: 'bad_address'};
   const news = NEWS.includes(list);
   if (news && env.MARKETING_MAIL !== 'on') return {ok: false, reason: 'marketing_off'};   // owner, 17 Oct 2026: no promotional mail until he turns it on

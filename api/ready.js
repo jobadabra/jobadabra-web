@@ -21,6 +21,8 @@ import {agreed, cloudOn, consent} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
+import {listed, testRefusal} from '../shared/ready-test.js';
+import {catchingForm, caught} from './ready-form.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
 
@@ -120,12 +122,12 @@ async function batch(request, env, now) {
   const task = taskOf(given?.task);   // fill (none named), readiness (api/ready-read.js) or auto (api/ready-auto.js); anything else is refused
   if (!task) return bad('bad task');
   const run = runOf(given?.run);   // the scheduled time this batch is for; '' = a night as before
-  if (!reader.owner && task === 'fill' && !cloudOn(env)) return deny();
+  if (!reader.owner && task === 'fill' && !cloudOn(env, install)) return deny();
   if (run === null || (run && task === 'readiness') || (!run && !reader.owner && task === 'fill')) return bad('bad run');
   const autoNo = task === 'auto' ? await autoRefusal(env, install) || await dataRefusal(env, install) : null;   // a Pro account, READY_AUTO on: the owner's install too, it gets no other way in
   if (autoNo) return json({ok: false, error: autoNo.error, ...(autoNo.code ? {code: autoNo.code} : {})}, autoNo.status);
   // Why (13 Dec 2026, Gitar on #720): once the switch is on, the stored yes is asked of every batch that carries application data, the owner's plain night too. While it is off nobody can be asked, and only the owner's own night exists.
-  const fillNo = task === 'fill' && !run && cloudOn(env) ? await dataRefusal(env, install) : null;
+  const fillNo = task === 'fill' && !run && cloudOn(env, install) ? await dataRefusal(env, install) : null;
   if (fillNo) return json({ok: false, error: fillNo.error, code: fillNo.code}, fillNo.status);
   const jobs = Array.isArray(given?.jobs) ? given.jobs : [];
   const good = job => typeof job?.id === 'string' && /^[\w.:-]{1,64}$/.test(job.id) && /^https:\/\/[^\s/]+/.test(String(job.url)) && String(job.url).length <= 2000;
@@ -145,6 +147,8 @@ async function batch(request, env, now) {
   }
   const same = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).all()).results.find(row => (row.run || '') === run);   // `run` read here, not in the SQL: a deploy whose migration did not apply must not stop the nights from before
   if (run && same) return json({ok: true, batch: same.id, already: true, state: same.state});   // Why (13 Dec 2026): the app that heard no answer asks again; the first run stands and nothing is counted twice
+  const testNo = await testRefusal(env, install, jobs);   // a named test install: our own catching form only, within its money limit; null for everyone else
+  if (testNo) return json({ok: false, error: testNo.error, code: testNo.code}, testNo.status);
   const old = same;
   // Why (code review of cs 2/4): replacing an auto night deleted its rows, so its attempts and sealed outcomes, and its container's token; a night that started or pressed is never replaced
   if (old && task === 'auto' && (old.state !== 'queued' || await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND attempt IS NOT NULL').bind(old.id).first())) return json({ok: false, error: 'this night already started'}, 409);
@@ -298,10 +302,12 @@ export async function sweep(env, now = new Date()) {
   return out;
 }
 
-// /api/ready/<consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<form/…|caught|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
+  if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
+  if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
   if (sub === 'consent') return consent(request, env, now);   // the person's yes to their application data here (api/ready-consent.js)
   if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
     const install = await installOf(request, env);

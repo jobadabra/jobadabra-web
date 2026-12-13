@@ -397,6 +397,8 @@ export default {
   async scheduled(event, rawEnv, ctx) {
     // Why (1 Nov 2026, owner: "Timers to site Worker, delete bot"): the old bot Worker's on-time starts (shared/timers.js, dormant until TIMERS=on). The 47 cron is its own trigger and is awaited, so a refused start fails the cron in Cloudflare's history; it never falls through to the daily jobs.
     if (event.cron === TIMERS_OWN_CRON) return runTimers(event, rawEnv, {dispatch}).then(() => {});   // starts the e2e run and nothing else: no mail, so no switch read (test/unit/shared/timers.test.js)
+    // Staging's own clock (tools/staging-config.mjs): the Apply runs and their clean-up, nothing else: no alert, no mail, no collector, no other schedule.
+    if (rawEnv.TICK_ONLY === 'ready') { await readyTick(rawEnv); await readySweep(rawEnv); return; }
     const env = await withSwitches(rawEnv);   // the pressed mail switches, like a request (shared/mail-switches.js)
     if (event.cron === SENTRY_CRON) {   // every 5 minutes: only the Sentry alerts (admin/sentry-alert.js); the daily jobs below run once a day
       ctx.waitUntil(hostedTick(env).then(done => { if (done.enqueued || Object.keys(done.paused).length) console.log(`hosted tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`hosted tick: ${error.message}`)));   // hosted Always on: due schedules to the Queue (api/hosted-tick.js; nothing while HOSTED_ALWAYS_ON is off)

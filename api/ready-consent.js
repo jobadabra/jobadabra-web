@@ -3,12 +3,15 @@
 // Invariants: no stored yes to the current words = no application data is taken (api/ready-scheduled.js asks here); a store that cannot answer counts as no. READY_CLOUD = the feature's switch, off by default: while off the app is told `open: false` and asks nobody.
 // Guard: test/unit/api/ready/ready-scheduled.test.js.
 import {installOf} from '../shared/hosted.js';
+import {listed} from '../shared/ready-test.js';
 import {erase} from './ready-erase.js';
 
 /** The version of the words the app shows (desktop/i18n/catalogs/pages/cloud-consent.js). Raise it when what leaves the computer, how long it is kept or who reads it changes: everyone is then asked again. */
 export const CONSENT_VERSION = 1;
-/** The switch of scheduled runs on our servers for everyone (wrangler.toml). */
-export const cloudOn = env => env.READY_CLOUD === 'on';
+/** Scheduled runs on our servers for THIS install: the switch for everyone (wrangler.toml), or a test install named in the secret list (shared/ready-test.js). Asked without an install it is the switch alone. */
+export const cloudOn = (env, install) => env.READY_CLOUD === 'on' || listed(env, install);
+/** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), or a test install named in the secret list (shared/ready-test.js). */
+export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install);
 
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
 const rowOf = (env, install) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM ready_consents WHERE install = ?').bind(install).first();
@@ -25,14 +28,14 @@ export async function consent(request, env, now = new Date()) {
   if (!install) return json({ok: false, error: 'unauthorized'}, 401);
   if (request.method === 'DELETE') return json({ok: true, receipt: await withdraw(env, install, now)});
   if (request.method === 'PUT') {
-    if (!cloudOn(env)) return json({ok: false, error: 'not available yet'}, 404);
+    if (!cloudOn(env, install)) return json({ok: false, error: 'not available yet'}, 404);
     const given = await request.json().catch(() => null);
     if (given?.version !== CONSENT_VERSION) return json({ok: false, error: 'other words', version: CONSENT_VERSION}, 409);   // an app with older words: its yes was to something else
     await env.STATS.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, ?, ?) ON CONFLICT (install) DO UPDATE SET version = excluded.version, agreed_at = excluded.agreed_at, withdrawn_at = NULL')
       .bind(install, CONSENT_VERSION, now.toISOString()).run();
   } else if (request.method !== 'GET') return json({ok: false, error: 'Use GET, PUT or DELETE'}, 405);
   const row = await rowOf(env, install).catch(() => null);
-  return json({ok: true, open: cloudOn(env), version: CONSENT_VERSION, agreed: await agreed(env, install), agreedAt: row && !row.withdrawn_at ? row.agreed_at : null});
+  return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: await agreed(env, install), agreedAt: row && !row.withdrawn_at ? row.agreed_at : null});
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */
