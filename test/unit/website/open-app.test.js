@@ -18,7 +18,7 @@ function run(query) {
   return {elements, location, document, timers, fire: (name, type) => (listeners[`${name}:${type}`] || []).forEach(fn => fn())};
 }
 
-for (const [query, expected] of [['?view=jobs', 'jobs'], ['?view=sessions', 'sessions'], ['?view=https://evil.example', 'jobs']]) {
+for (const [query, expected] of [['?view=jobs', 'jobs'], ['?view=sessions', 'sessions'], ['?view=interviews', 'interviews'], ['?view=https://evil.example', 'jobs']]) {
   test(`email landing ${query} opens only ${expected}`, () => {
     const {elements, location} = run(query);
     assert.equal(location.href, `jobadabra://${expected}`);
