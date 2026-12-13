@@ -212,3 +212,19 @@ test('taking back a run the server gave up on: never started = the computer does
   db.prepare("UPDATE ready_jobs SET started_at = NULL, state = 'stopped' WHERE batch = ?").run(made.batch);
   assert.equal(await back(MORNING), true, 'the person stopped it: not done again behind their back');
 });
+
+test('the app hears how each form ended: when, how many required fields are empty, and whether a robot check is on it', async () => {
+  const e = await pro(), {batch} = await answer(e, 'POST', 'batch', fill(MORNING, 0, 2)), id = batch || e.STATS.db.prepare('SELECT id FROM ready_batches').get().id;
+  const bearer = await bearerOf(e, id), ended = new Date('2026-12-14T08:20:00Z');
+  e.STATS.db.prepare("UPDATE ready_batches SET state = 'running', expires_at = '2026-12-14T11:00:00Z' WHERE id = ?").run(id);
+  await answer(e, 'POST', 'result', {job: 'j0', state: 'prepared', filled: 9, left: 0, humanCheck: true}, bearer, ended);
+  await answer(e, 'POST', 'result', {job: 'j1', state: 'partial', filled: 7, left: 2}, bearer, ended);
+  const [run] = (await answer(e, 'GET', 'runs')).runs;
+  assert.deepEqual(run.jobs.map(job => [job.job, job.state, job.at, job.left, job.human]), [['j0', 'prepared', ended.toISOString(), 0, true], ['j1', 'partial', ended.toISOString(), 2, false]]);
+
+  const other = await pro(), made = await answer(other, 'POST', 'batch', auto(MORNING, 1, 's1'));
+  await tick(other, now);
+  await answer(other, 'POST', 'result', {job: 'j1', state: 'not_submitted', wall: 'bot_check', ms: 1000}, await bearerOf(other, made.batch), ended);
+  const [sent] = (await answer(other, 'GET', 'runs')).runs[0].jobs;
+  assert.deepEqual([sent.at, sent.left, sent.human], [ended.toISOString(), null, null], 'an Apply for me run measures neither: null, not zero');
+});
