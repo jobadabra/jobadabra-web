@@ -221,4 +221,10 @@ test('the app hears how each form ended: when, how many required fields are empt
   await answer(e, 'POST', 'result', {job: 'j1', state: 'partial', filled: 7, left: 2}, bearer, ended);
   const [run] = (await answer(e, 'GET', 'runs')).runs;
   assert.deepEqual(run.jobs.map(job => [job.job, job.state, job.at, job.left, job.human]), [['j0', 'prepared', ended.toISOString(), 0, true], ['j1', 'partial', ended.toISOString(), 2, false]]);
+
+  const other = await pro(), made = await answer(other, 'POST', 'batch', auto(MORNING, 1, 's1'));
+  await tick(other, now);
+  await answer(other, 'POST', 'result', {job: 'j1', state: 'not_submitted', wall: 'bot_check', ms: 1000}, await bearerOf(other, made.batch), ended);
+  const [sent] = (await answer(other, 'GET', 'runs')).runs[0].jobs;
+  assert.deepEqual([sent.at, sent.left, sent.human], [ended.toISOString(), null, null], 'an Apply for me run measures neither: null, not zero');
 });
