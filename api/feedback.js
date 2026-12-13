@@ -7,8 +7,9 @@ import {escTags} from '../shared/html.js';
 import {TEXT_FILES} from '../shared/feedback.js';
 import {suggestImpact} from '../shared/feedback-impact.js';
 import {alertOwner} from '../shared/notify-send.js';
-import {feedbackCard, fitWords} from '../shared/owner-cards.js';
+import {feedbackCard, fitWords, shortAddress} from '../shared/owner-cards.js';
 import {sendPhoto} from '../shared/notify-telegram.js';
+import {accountOf} from '../shared/pro.js';
 import {installHit} from '../shared/install-caps.js';
 
 const PER_INSTALL_PER_DAY = 10;
@@ -34,15 +35,17 @@ export function decodeShot(value) {
 }
 
 // Messages to the owner: the words first (with the logs link), then the screenshot as a photo under it. -> 'sent' | 'off' | 'failed: <why>'
-async function tell(env, fetcher, row, shot) {
+async function tell(env, fetcher, row, shot, mailTold) {
   const legacy = env.BRAIN_BOT_TOKEN && env.BRAIN_CHAT_ID ? {token: env.BRAIN_BOT_TOKEN, chat: env.BRAIN_CHAT_ID} : null;
   // Why (10 Nov 2026, owner: every message reads like the Central scout one): one card (shared/owner-cards.js feedbackCard): headline with version and platform, the person's words as a folded quote,
-  // the screen and attachments as facts, one link. Why (5 Nov 2026, owner: an alert never carries a name or e-mail address): the reporter's optional address is read on /admin, not in Telegram.
+  // the screen and attachments as facts, one link. Why (14 Dec 2026, owner: "if the email is known, let's add the email next the installation id"; replaces his 5 Nov rule for this card only): the address they left,
+  // else the install's own, but only from an app whose dialog said we see it (mailTold): an older one promised "Clear it to stay anonymous".
   const {text: shown, cut} = fitWords(row.text, TELEGRAM_TEXT);   // TELEGRAM_TEXT counts escaped characters: what Telegram counts
   const attachments = [cut && 'Full text', row.shot && 'Screenshot', row.logs && 'Logs', row.page && 'Screen data', row.profile && 'Profile', row.contact && 'Reply address'].filter(Boolean);
-  const message = feedbackCard({version: row.version, platform: row.platform, screen: row.screen, install: row.install, ref: row.ref, attachments, text: shown}).text;
+  const address = shortAddress(row.contact) || (mailTold && !row.contact ? shortAddress((await accountOf(env, row.install))?.email) : '');
+  const message = feedbackCard({version: row.version, platform: row.platform, screen: row.screen, install: row.install, address, ref: row.ref, attachments, text: shown}).text;
   // The switchboard (the owner's switch, channel) first; the Brain bot as before when it cannot deliver (shared/notify-send.js).
-  const first = await alertOwner(env, 'feedback-received', {text: message, html: true, legacy, fetcher});
+  const first = await alertOwner(env, 'feedback-received', {text: message, html: true, address, legacy, fetcher});
   if (first.via === 'none' && !first.sent) return first.why === 'no-bot' || first.why === 'channel-not-connected' ? 'off' : `failed: ${first.why}`.slice(0, 200);
   if (!first.sent) return first.via === 'switchboard' ? 'held' : `failed: ${first.why}`.slice(0, 200);
   if (!shot || !first.bot) return 'sent';
@@ -93,7 +96,7 @@ export async function feedback(request, env, fetcher = fetch, now = new Date(), 
     text, contact: clip(body.contact, 200).trim(), ref, screen: clip(body.screen, 60).trim(), shot: shot?.type || '', logs: kept.logs ? 1 : 0, page: kept.page ? 1 : 0, profile: kept.profile ? 1 : 0};
   await env.STATS.prepare('INSERT INTO feedback (at, day, install, version, platform, text, contact, ref, screen, shot, logs, page, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .bind(row.at, row.day, row.install, row.version, row.platform, row.text, row.contact, row.ref, row.screen, row.shot, row.logs, row.page, row.profile).run();
-  const notified = await tell(env, fetcher, row, shot);
+  const notified = await tell(env, fetcher, row, shot, body.mailTold === true);
   await env.STATS.prepare('UPDATE feedback SET notified = ? WHERE ref = ?').bind(notified, ref).run().catch(error => console.log('feedback notified not saved', error.message));
   if (notified.startsWith('failed')) console.log('feedback notify failed', notified);
   // The AI's suggested impact (shared/feedback-impact.js) runs after the answer is ready when a context is given (the Worker), else before it returns (tests); it never fails the request.

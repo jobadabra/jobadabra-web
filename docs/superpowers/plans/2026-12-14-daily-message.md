@@ -4,7 +4,7 @@ Owner, 13 Dec 2026: "Messages that bring people back: One a day, joined". Pictur
 
 ## Progress
 - [x] 1/2 Site: the list, the 10:00 mail, the rule, what our servers found (`api/daily.js`, `shared/daily-mail.js`)
-- [ ] 2/2 App: hands over the list, sends the same by Telegram, stops its old e-mails
+- [x] 2/2 App: hands over the list, sends the same by Telegram, stops its old e-mails. jobadabra#4701
 
 ## What joins, what stays
 | Message | Now |

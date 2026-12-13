@@ -19,14 +19,40 @@ const send = (e, body, sent = []) => feedback(new Request('https://x/api/feedbac
   async (url, init) => { sent.push(JSON.parse(init.body)); return new Response('{}'); });
 const good = {install: 'install-aaaa-bbbb', version: '0.5.70', platform: 'darwin', text: 'The kit is great; setup took 20 min', contact: 'ana@example.com'};
 
-test('feedback is stored and sent to the owner with the version, never the reply address (owner, 5 Nov 2026)', async () => {
+test('feedback is stored and sent to the owner with the version and the address they left (owner, 14 Dec 2026)', async () => {
   const e = env(), sent = [];
   assert.equal((await send(e, good, sent)).status, 200);
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM feedback').get().n, 1);
   assert.equal(sent[0].chat_id, '42');
   assert.match(sent[0].text, /setup took 20 min/);
-  assert.doesNotMatch(sent[0].text, /ana@example\.com/, 'an alert never carries an address; the row on /admin has it');
+  assert.match(sent[0].text, /install install- · ana@example\.com/);
   assert.match(sent[0].text, /Reply address/, 'it says one was left');
+});
+
+const withAccount = email => {
+  const e = env();
+  e.STATS.db.exec('CREATE TABLE pro_accounts (id INTEGER PRIMARY KEY, email TEXT); CREATE TABLE pro_devices (install TEXT, account INTEGER)');
+  e.STATS.db.prepare('INSERT INTO pro_accounts VALUES (1, ?)').run(email);
+  e.STATS.db.prepare('INSERT INTO pro_devices VALUES (?, 1)').run(good.install);
+  return e;
+};
+const line = async (e, body) => { const sent = []; await send(e, body, sent); return sent[0].text.split('\n').find(row => row.includes('📍')); };
+
+test('a cleared address: the install\'s own is named only when the app said that we see it; an older app promised "stay anonymous"', async () => {
+  const cleared = {...good, contact: ''};
+  assert.match(await line(withAccount('bo@example.com'), {...cleared, mailTold: true}), /· bo@example\.com$/);
+  assert.doesNotMatch(await line(withAccount('bo@example.com'), cleared), /@/);
+  assert.doesNotMatch(await line(withAccount('bo@example.com'), {...cleared, mailTold: 'yes'}), /@/);
+  assert.doesNotMatch(await line(withAccount(null), {...cleared, mailTold: true}), /@/);
+  assert.doesNotMatch(await line(env(), {...cleared, mailTold: true}), /@/, 'no account, or it cannot be read: the line as before');
+  assert.match(await line(withAccount('bo@example.com'), {...good, mailTold: true}), /· ana@example\.com$/, 'the address they left comes first');
+  assert.doesNotMatch(await line(withAccount('bo@example.com'), {...good, contact: '@ana_on_telegram', mailTold: true}), /@/, 'a handle is read in the inbox');
+});
+
+test('another address in the person\'s words stays replaced', async () => {
+  const sent = [];
+  await send(env(), {...good, text: 'My friend eve@example.org has it too'}, sent);
+  assert.doesNotMatch(sent[0].text, /eve@example\.org/);
 });
 
 // Owner, 3 Nov 2026: "this should be mandatory for every feedback sent" (the app version, the OS platform, the install id); the e-mail stays optional.

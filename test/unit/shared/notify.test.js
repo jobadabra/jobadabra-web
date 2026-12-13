@@ -170,6 +170,14 @@ test('the text never carries an e-mail address, is cut to Telegram\'s size, and 
   assert.equal(words('hi', 'javascript:alert(1)'), 'hi');
 });
 
+test('only the feedback alert may name one address, in the message only: the stored copy keeps it replaced', async () => {
+  const e = env(), tg = await withBot(e, 'users');
+  for (const event of ['feedback-received', 'email-added']) await notify(e, {event, text: 'install abc · ada@example.com · eve@example.org', address: 'ada@example.com'}, {fetcher: tg.fetcher, now: NOW});
+  const said = tg.calls.map(call => call.body?.text).filter(text => /^install abc/.test(text || ''));
+  assert.deepEqual(said, ['install abc · ada@example.com · [e-mail]', 'install abc · [e-mail] · [e-mail]']);
+  assert.ok(e.STATS.db.prepare('SELECT text FROM notify_log').all().every(row => !/ada@|eve@/.test(row.text || '')));
+});
+
 test('last sent and the 7-day count come from the same log; older rows fall out of the week', async () => {
   const e = env(), tg = await withBot(e), day = 86400000;
   await notify(e, {event: 'beta-published', text: 'a'}, {fetcher: tg.fetcher, now: new Date(NOW.getTime() - 9 * day)});
