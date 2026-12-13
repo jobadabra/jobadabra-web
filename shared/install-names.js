@@ -42,5 +42,6 @@ export const forgetNames = (env, install) => env.STATS.prepare('DELETE FROM inst
 export async function dropInstall(env, account, install) {
   await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account, install).run();
   await env.STATS.prepare('DELETE FROM mail_held WHERE account = ? AND install = ?').bind(account, install).run().catch(() => {});   // no column yet: those mails go out with the digest, as before
+  await env.STATS.prepare('DELETE FROM daily_lists WHERE install = ?').bind(install).run().catch(() => {});
   await forgetNames(env, install);
 }

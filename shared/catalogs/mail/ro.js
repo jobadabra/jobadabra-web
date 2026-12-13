@@ -132,6 +132,13 @@ export const messages = {
     "few": "Dintre ele, {count} au nevoie de un răspuns de la tine.",
     "other": "Dintre ele, {count} au nevoie de un răspuns de la tine."
   },
+  "matchesPart": "Potriviri noi",
+  "readyPart": "Formulare completate, gata de verificat",
+  "readyShort": {
+    "one": "{count} formular de verificat",
+    "few": "{count} formulare de verificat",
+    "other": "{count} de formulare de verificat"
+  },
   "readyButton": "Verifică și trimite",
   "pressDone": "Gata",
   "pressDismiss": "Respinge",

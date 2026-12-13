@@ -132,6 +132,13 @@ export const messages = {
     "other": "Parmi elles, {count} attendent une réponse de votre part.",
     "many": "Parmi elles, {count} attendent une réponse de votre part."
   },
+  "matchesPart": "Nouvelles offres",
+  "readyPart": "Formulaires remplis, prêts à vérifier",
+  "readyShort": {
+    "one": "{count} formulaire à vérifier",
+    "other": "{count} formulaires à vérifier",
+    "many": "{count} formulaires à vérifier"
+  },
   "readyButton": "Vérifier et envoyer",
   "pressDone": "Terminé",
   "pressDismiss": "Ignorer",

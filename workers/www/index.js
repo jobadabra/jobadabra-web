@@ -121,6 +121,7 @@ import * as mail from '../../shared/mail.js';
 import * as mailPress from '../../api/mail-press.js';
 import * as mailUnsub from '../../api/mail-unsub.js';
 import * as mailHeld from '../../api/mail-held.js';
+import * as daily from '../../api/daily.js';
 import * as mailSettings from '../../api/mail-settings.js';
 import * as accountEmail from '../../api/account-email.js';
 import {choices as mailChoices} from '../../api/mail-choices.js';
@@ -346,6 +347,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/account/email/resend') return accountEmail.resend(request, env);   // the confirm link again (api/account-email.js)
   if (pathname === '/api/account/email') return accountEmail.address(request, env, new Date(), fetch, ctx);   // the person's address and marketing opt-in (api/account-email.js)
   if (pathname === '/api/account/language') return accountEmail.language(request, env);   // derived delivery language; desktop preference stays authoritative
+  if (pathname === '/api/notify/daily') return daily.list(request, env);   // the app's newest list of what waits, for the one daily message
   if (pathname === '/api/notify/email') return accountEmail.notify(request, env);   // a Telegram-style message by e-mail (api/account-email.js)
   if (pathname === '/api/mail/choices') return mailChoices(request, env);   // the person's choice per app mail, read and set by the app (api/mail-choices.js)
   if (pathname === '/api/trial/status') return trialStatus(request, env);   // the free trial, one answer for the app and Always on (shared/trial.js)
@@ -406,6 +408,7 @@ export default {
       ctx.waitUntil(cloudHealth(env).then(done => { if (done.told.length || done.skipped.length) console.log(`cloud health: ${JSON.stringify(done)}`); }).catch(error => console.error(`cloud health: ${error.message}`)));   // memory/CPU/disk, Worker errors, failed runs: 🟠 / 🔴 (shared/cloud-health.js)
       ctx.waitUntil(readyTick(env).then(done => { if (done.started || done.finished) console.log(`ready tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`ready tick: ${error.message}`)));   // Ready to send: due nights to the Queue, over-time nights finished (api/ready-tick.js; nothing while READY_TO_SEND is off)
       ctx.waitUntil(readySweep(env).catch(error => console.error(`ready sweep: ${error.message}`)));   // Ready to send: a batch older than a day loses its data (api/ready.js)
+      ctx.waitUntil(daily.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.sent || done.kept) console.log(`daily message: ${JSON.stringify(done)}`); }).catch(error => console.error(`daily message: ${error.message}`)));   // the one daily message at 10:00 each person's time (api/daily.js)
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));
       ctx.waitUntil(releaseMail.resumeSending(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.length) console.log(`release mail: ${JSON.stringify(done)}`); }).catch(error => console.error(`release mail: ${error.message}`)));   // a What's new mail still 'sending': its next batch (admin/release-mail.js)
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)

@@ -8,6 +8,7 @@ import {mailText} from '../shared/mail-copy.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {accountOf} from '../shared/pro.js';
 import {SITE} from '../shared/mail-frame.js';
+import {joinsDaily} from '../shared/daily-mail.js';
 import {deliver, hold} from './mail-held.js';
 
 export const READY_ROW = 'app-ready';
@@ -34,6 +35,7 @@ export async function mailNight(env, batch, now = new Date()) {
     // Why (Gitar on #496): the claim comes after everything that can fail before the mail exists, so a night is never claimed with no mail built; from here a refusal or a throw is held for the digest.
     const claim = await env.STATS.prepare('UPDATE ready_batches SET mailed_at = ? WHERE id = ? AND mailed_at IS NULL').bind(now.toISOString(), batch.id).run();
     if (!(claim.meta?.changes ?? claim.changes)) return {skipped: 'already'};
+    if (await joinsDaily(env, account.id)) return {skipped: await toDigest(env, account, {...item, part: {id: 'ready', row: READY_ROW, n: count, title: mailText(locale, 'readyPart'), lines: needs ? [mailText(locale, 'readyNeeds', {count: needs})] : [], button: {text: mailText(locale, 'readyButton'), url: `${SITE}/open?view=jobs`}, keys: [`ready:${batch.id}`]}}, now) ? 'daily' : 'person_off'};   // a line of the one daily message (api/daily.js)
     const sent = await deliver(env, account, item, now, {row: READY_ROW, install: batch.install, locale});
     if (sent.ok) return {sent: true};
     if (['person_off', 'rule_off'].includes(sent.reason)) return {skipped: sent.reason};   // the person's no, or the owner's stop: nothing is held
