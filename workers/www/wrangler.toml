@@ -136,6 +136,10 @@ NATIONAL_FEEDS = "no"
 binding = "REPORTS"
 bucket_name = "form-reports"
 
+# Draws the Instagram story of a stable release (shared/release-story.js): one screenshot per release, far inside the 10 browser hours a month of the Workers Paid plan.
+# The secret INSTAGRAM_TOKEN turns the stories on: docs/superpowers/specs/2026-12-14-instagram-story-design.md.
+[browser]
+binding = "BROWSER"
 # The Lab's fill videos (admin/lab-video.js): one per pool row from CI's run, 14 days (the code drops older ones on each upload), owner-only. The deploy (site.yml) creates the bucket when missing.
 [[r2_buckets]]
 binding = "LAB_FILLS"

@@ -72,6 +72,8 @@ import {switchPress} from '../../admin/email-switches.js';
 import {rulePress} from '../../admin/email-rules.js';
 import {withSwitches} from '../../shared/mail-switches.js';
 import * as mailLifecycle from '../../admin/mail-lifecycle.js';
+import * as releaseStory from '../../shared/release-story.js';   // the Instagram story of a stable release: drawn, offered in Telegram, posted on the owner's press
+import {keepTokenAlive} from '../../shared/instagram-token.js';
 import * as releaseMail from '../../admin/release-mail.js';   // the What's new mail at a stable release (made and sent at the promotion; the 5-minute tick finishes a large audience)
 import {ingest as benchmarkIngest, view as benchmarkView} from '../../admin/benchmark.js';
 import {ingest as benchmarkSearchIngest, view as benchmarkSearchView} from '../../admin/benchmark-search.js';
@@ -249,6 +251,7 @@ async function route(request, env, ctx) {
   if (isReleasesPath(pathname)) return releases(request, env, ctx);   // the app's update check (api/releases.js)
   if (pathname === '/admin/mail/launch') return launchRoute(request, env);   // the Pro-launch mail, by hand (admin/signups.js)
   if (pathname === '/admin/mail/release') return releaseMail.releaseRoute(request, env);   // review/edit/send the release draft (admin/release-mail.js)
+  if (pathname.startsWith(releaseStory.PATH)) return releaseStory.picture(request, env, pathname);   // the story's JPEG: Instagram fetches it by its public address
   if (pathname === '/release-mail/draft') return releaseMail.ingest(request, env);   // the stable promotion drafts a version (Bearer SELFHEAL_PUBLISH_KEY)
   if (pathname === '/admin/test-mail') return testMail.view(request, env);   // Bearer only (admin/test-mail.js)
   // The owner's admin pages (admin/admin.js): one menu on all, the same key; never in public/, or they would be served to anyone.
@@ -367,7 +370,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/pro/signin/start') return proSignin.start(request, env);   // "I have Pro": a 6-digit code by e-mail (api/pro-signin.js)
   if (pathname === '/api/pro/signin/verify') return proSignin.verify(request, env);   // the code adds this install to the Pro account
   if (pathname === '/api/pro/status') return proStatus(request, env);   // the Pro plan: plan and AI credit for the app (shared/pro.js)
-  if (pathname === '/api/brain/telegram') return brain(request, env, dispatch);
+  if (pathname === '/api/brain/telegram') return brain(request, env, dispatch, fetch, ctx);
   if (pathname === '/api/brain/log') return brainLog(request, env);   // tools/product_brain.py, the scripts' key
   if (pathname === '/telemetry/version') return telemetryEvidence(request, env);
   if (pathname === '/api/waitlist') return waitlist(request, env);
@@ -411,6 +414,7 @@ export default {
       ctx.waitUntil(daily.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.sent || done.kept) console.log(`daily message: ${JSON.stringify(done)}`); }).catch(error => console.error(`daily message: ${error.message}`)));   // the one daily message at 10:00 each person's time (api/daily.js)
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));
       ctx.waitUntil(releaseMail.resumeSending(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.length) console.log(`release mail: ${JSON.stringify(done)}`); }).catch(error => console.error(`release mail: ${error.message}`)));   // a What's new mail still 'sending': its next batch (admin/release-mail.js)
+      ctx.waitUntil(releaseStory.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.version) console.log(`release story: ${JSON.stringify(done)}`); }).catch(error => console.error(`release story: ${error.message}`)));   // a new release's Instagram story: offered to the owner; a cut-off post finished
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again
       ctx.waitUntil(sourceAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`source alert: ${error.message}`)));   // a fixed job source that stopped working: read once a day, told once, and once when it is back
@@ -428,6 +432,7 @@ export default {
       if (isFeedTick(tickAt)) ctx.waitUntil(readNorway(env, {now: tickAt}).then(done => { if (done.status !== 'off') console.log(`national feed: ${JSON.stringify(done)}`); }).catch(error => console.error(`national feed: ${error.message}`)));   // Norway's NAV feed, once an hour (api/national-feed.js; nothing without NATIONAL_FEEDS and the key)
       return;
     }
+    ctx.waitUntil(keepTokenAlive(env).then(done => { if (done.refreshed || done.failed) console.log(`instagram token: ${JSON.stringify(done)}`); }).catch(error => console.error(`instagram token: ${error.message}`)));   // Instagram's 60-day token, renewed weekly
     ctx.waitUntil(sentryAlert.purge(env).catch(error => console.error(`sentry alert purge: ${error.message}`)));
     ctx.waitUntil(retryImpact(env).catch(error => { console.error(`feedback impact retry: ${error.message}`); throw error; }));   // feedback the AI could not rate yet (shared/feedback-impact.js); rethrown so an outage makes this invocation fail, not only a log line (Gitar on #339)
     if (env.LAB_FILLS) ctx.waitUntil(pruneBundles(env.LAB_FILLS).catch(error => console.error(`bug bundles purge: ${error.message}`)));   // bundles older than 90 days (shared/bug-bundles.js)

@@ -20,6 +20,18 @@ export async function sendPhoto(fetcher, token, form) {
     return response.ok && answer.ok !== false ? {ok: true, result: answer.result} : {ok: false, why: `${response.status} ${String(answer.description || '').split(token).join('<token>')}`.trim()};
   } catch (error) { return {ok: false, why: `network ${String(error.message).split(token).join('<token>')}`}; }
 }
+/** The form of a JPEG with an HTML caption and buttons, for sendPhoto. */
+export function photoForm(chat, bytes, caption, buttons) {
+  const form = new FormData();
+  form.set('chat_id', String(chat)); form.set('photo', new Blob([bytes], {type: 'image/jpeg'}), 'story.jpg');
+  form.set('caption', caption); form.set('parse_mode', 'HTML');
+  if (buttons) form.set('reply_markup', JSON.stringify({inline_keyboard: buttons}));
+  return form;
+}
+/** Rewrites a photo's caption and buttons (none = the buttons go). */
+export const editCaption = (fetcher, token, chat, id, caption, buttons = []) => call(fetcher, token, 'editMessageCaption', {chat_id: chat, message_id: id, caption, parse_mode: 'HTML', reply_markup: {inline_keyboard: buttons}});
+/** The short note Telegram shows on a pressed button. */
+export const answerTap = (fetcher, token, id, text) => call(fetcher, token, 'answerCallbackQuery', {callback_query_id: id, text});
 /** The bot's @name, or why not. */
 export async function botName(fetcher, token) {
   const answer = await call(fetcher, token, 'getMe');

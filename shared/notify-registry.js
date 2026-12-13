@@ -22,6 +22,9 @@ export const ALERTS = [
   a('stable-promoted', '✅ Stable promoted', 'releases', 'every', 'engineering', {wired: true, jobs: ['canary-promote.yml']}),
   a('msstore-status', '🏪 Microsoft Store accepted / refused / recovered', 'releases', 'every', 'engineering', {wired: true, jobs: ['msix-store-watch.yml', 'msix-store.yml']}),
   a('chrome-store-failed', '🧩 Chrome Web Store publish failed', 'releases', 'problems', 'engineering', {wired: true, jobs: ['extension-store-publish.yml']}),
+  // Why (14 Dec 2026, owner: "One press to post"): `taps` = its buttons only work from the bot whose taps reach this site (api/brain.js), so it is sent by that bot whatever channel is picked.
+  a('release-story', '📸 Instagram story of a release, with Post and Skip', 'releases', 'every', 'users', {wired: true, taps: true}),
+  a('instagram-token', '🔑 Instagram access could not be renewed', 'marketing', 'daily', 'marketing', {wired: true}),
   a('release-guard', '🛡 Release guard stopped a release', 'releases', 'every', 'engineering', {wired: true, jobs: ['release-guard.yml']}),
   a('release-mail-draft', '📰 "What\'s new" mail draft ready', 'releases', 'every', 'marketing', {jobs: ['jobadabra-web/changelog-publish.yml'], wired: true}),
   a('main-red', '🔴 Main went red · back to green', 'main', 'changes', 'engineering', {wired: true, modes: ['every', 'changes'], jobs: ['e2e.yml', 'desktop.yml']}),
