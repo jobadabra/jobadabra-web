@@ -132,5 +132,23 @@ export const messages = {
     "few": "Dintre ele, {count} au nevoie de un răspuns de la tine.",
     "other": "Dintre ele, {count} au nevoie de un răspuns de la tine."
   },
-  "readyButton": "Verifică și trimite"
+  "readyButton": "Verifică și trimite",
+  "pressDone": "Gata",
+  "pressDismiss": "Respinge",
+  "pressDoneTitle": "Marchezi {who} ca rezolvat?",
+  "pressDismissTitle": "Respingi {who}?",
+  "pressOfferTitle": "Respingi oferta de la {who}?",
+  "pressOfferButton": "Respinge oferta",
+  "press_done": "Jobadabra nu îți va mai aminti. Candidatura rămâne așa cum este.",
+  "press_drop": "Jobadabra nu îți va mai aminti, iar candidatura trece la „Retras”.",
+  "press_ask": "Candidatura trece la „Retras”. Compania nu primește niciun mesaj.",
+  "press_req": "Jobadabra va nota că ai cerut feedback.",
+  "press_skip": "Jobadabra nu îți va mai sugera să ceri feedback.",
+  "press_rev": "Jobadabra va nota că ai citit feedbackul.",
+  "pressSavedTitle": "Salvat",
+  "pressSavedBody": "Jobadabra îl va actualiza data viitoare când este deschisă.",
+  "pressUsedTitle": "Deja salvat",
+  "pressUsedBody": "Ai apăsat deja aici. Nu mai ai nimic de făcut.",
+  "pressOldTitle": "Acest link a expirat",
+  "pressOldBody": "Linkurile sunt valabile 14 zile. Deschide Jobadabra și fă asta în Priorități."
 };

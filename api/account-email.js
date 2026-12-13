@@ -10,6 +10,7 @@ import {APP_ROWS} from '../shared/mail-registry.js';
 import {newsAnswer, newsFacts, recordNews} from '../shared/mail-lists.js';
 import {fromTelegram} from './mail-html.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
+import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
 import {accountOf, createAccount, link} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
@@ -140,7 +141,7 @@ export async function resend(request, env, now = new Date()) {
   return json(200, {ok: false, error: sent.reason === 'off' ? 'off' : sent.reason === 'rate' ? 'wait' : 'not_sent'});
 }
 
-// POST /api/notify/email {subject, html, buttons?: [{text, url}], kind?: 'activity' | 'test', mail?: 'app-matches' | ... (shared/mail-registry.js APP_ROWS)}: `mail` says which of the app's
+// POST /api/notify/email {subject, html, presses?: [{page, who, kinds}] (api/mail-press.js), buttons?: [{text, url}], kind?: 'activity' | 'test', mail?: 'app-matches' | ... (shared/mail-registry.js APP_ROWS)}: `mail` says which of the app's
 // own mails this is, so the owner's stop on it and the person's choice for it are obeyed (spec #447 PR 3); an older app names none, or one this site does not know, and keeps today's path. 'activity' is held for the digest; 'test' (the GitHub way's Test) sends the
 // alert test mail instead of the body, once a day, outside the per-address cap (api/mail-held.js testAlert: a stolen repo key gets one mail a day); anything else goes at once; `html` is the Telegram HTML the engine built (tgcard.py); only a safe subset reaches the mail (mail-html.js).
 export async function notify(request, env, now = new Date()) {
@@ -152,8 +153,9 @@ export async function notify(request, env, now = new Date()) {
   const body = await request.json().catch(() => ({}));
   const locale = NOTIFICATION_LANGUAGES.includes(body.language) ? body.language : undefined;
   if (body.kind === 'test') { const sent = await testAlert(env, account, now, {install, locale}); return json(200, sent.ok ? {ok: true, earlier: !!sent.earlier} : {ok: false, reason: sent.reason}); }
-  const {html, text} = fromTelegram(body.html);
-  if (!text) return json(400, {ok: false, reason: 'empty'});
+  const read = fromTelegram(body.html);
+  if (!read.text) return json(400, {ok: false, reason: 'empty'});
+  const {html, text} = await withPresses(env, install, read, body.presses, locale || 'en', now);   // the Done / Dismiss links where the engine marked them (api/mail-press.js)
   const buttons = (Array.isArray(body.buttons) ? body.buttons : []).slice(0, 6).filter(b => b && /^https:\/\//.test(b.url) && b.text).map(b => ({text: String(b.text).slice(0, 80), url: String(b.url).slice(0, 500)}));
   const item = {subject: String(body.subject || '').slice(0, 150), html, text, buttons};
   const row = APP_ROWS.includes(body.mail) ? body.mail : '';

@@ -118,6 +118,7 @@ import {tick as flowAlert} from '../../shared/flow-alert.js';
 import {tick as sourceAlert} from '../../shared/source-alert.js';
 import {tick as usageWeekly} from '../../shared/app-usage-weekly.js';
 import * as mail from '../../shared/mail.js';
+import * as mailPress from '../../api/mail-press.js';
 import * as mailUnsub from '../../api/mail-unsub.js';
 import * as mailHeld from '../../api/mail-held.js';
 import * as mailSettings from '../../api/mail-settings.js';
@@ -336,6 +337,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/ai/caps') return freeAiCaps(request, env);   // where this install stands with our AI: credit, or the Free line it is past (shared/free-ai-caps.js)
   if (pathname.startsWith('/api/ai/')) return freeAi(request, env, new Date(), ctx);
   if (pathname === '/email-settings') return mailSettings.settings(request, env);   // the signed e-mail settings page (api/mail-settings.js)
+  if (pathname.startsWith('/act/')) return mailPress.act(request, env);   // Done / Dismiss in an e-mail: asks, then saves the press (api/mail-press.js)
+  if (pathname === '/api/mail/presses' || pathname === '/api/mail/presses/applied') return mailPress.presses(request, env);   // the app collects the presses and writes them
   if (pathname === '/unsubscribe') return mailUnsub.unsubscribe(request, env);   // one-click unsubscribe from a mail list (api/mail-unsub.js)
   if (pathname === '/confirm') return accountEmail.confirm(request, env);   // confirm an e-mail address (api/account-email.js)
   if (pathname === '/api/account/email/join') return proSignin.joinStart(request, env);   // a code to an address another install already uses (api/pro-signin.js)

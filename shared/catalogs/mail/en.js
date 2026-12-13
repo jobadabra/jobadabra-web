@@ -121,5 +121,23 @@ export const messages = {
     "one": "Of these, {count} needs an answer from you.",
     "other": "Of these, {count} need an answer from you."
   },
-  "readyButton": "Check and send"
+  "readyButton": "Check and send",
+  "pressDone": "Done",
+  "pressDismiss": "Dismiss",
+  "pressDoneTitle": "Mark {who} as done?",
+  "pressDismissTitle": "Dismiss {who}?",
+  "pressOfferTitle": "Dismiss the offer from {who}?",
+  "pressOfferButton": "Dismiss the offer",
+  "press_done": "Focus will stop reminding you. The application stays as it is.",
+  "press_drop": "Focus will stop reminding you, and the application ends as Withdrawn.",
+  "press_ask": "The application ends as Withdrawn. This does not write to the company.",
+  "press_req": "Focus will note that you asked for feedback.",
+  "press_skip": "Focus will stop suggesting that you ask for feedback.",
+  "press_rev": "Focus will note that you read the feedback.",
+  "pressSavedTitle": "Saved",
+  "pressSavedBody": "Jobadabra will update it the next time it is open.",
+  "pressUsedTitle": "Already saved",
+  "pressUsedBody": "You pressed this before. Nothing more to do.",
+  "pressOldTitle": "This link has expired",
+  "pressOldBody": "Links work for 14 days. Open Jobadabra to do this in Focus."
 };

@@ -37,8 +37,9 @@ form.fields button{align-self:center}
 const esc = text => String(text).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
 // -> the HTML. `body` is trusted HTML built by the caller; `tone` colours the title ('ok' | 'bad' | '').
-export function cardHtml({title, body = '', tone = ''}) {
-  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+export function cardHtml({title, body = '', tone = '', lang = 'en'}) {
+  return `<!doctype html><html lang="${esc(lang)}">`
+    + '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
     + `<title>${esc(title)} · Jobadabra</title><style>${CSS}</style></head><body>`
     + '<span class="spark" style="top:12%;left:14%" aria-hidden="true">✦</span><span class="spark" style="bottom:16%;right:12%;animation-delay:1.2s" aria-hidden="true">✦</span>'
     + `<main>${LOGO}<h1${tone ? ` class="${tone}"` : ''}>${esc(title)}</h1>${body}</main></body></html>`;

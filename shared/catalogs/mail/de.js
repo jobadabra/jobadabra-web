@@ -121,5 +121,23 @@ export const messages = {
     "one": "Davon braucht {count} noch eine Antwort von dir.",
     "other": "Davon brauchen {count} noch eine Antwort von dir."
   },
-  "readyButton": "Prüfen und senden"
+  "readyButton": "Prüfen und senden",
+  "pressDone": "Fertig",
+  "pressDismiss": "Verwerfen",
+  "pressDoneTitle": "{who} als fertig markieren?",
+  "pressDismissTitle": "{who} verwerfen?",
+  "pressOfferTitle": "Angebot von {who} verwerfen?",
+  "pressOfferButton": "Angebot verwerfen",
+  "press_done": "Fokus erinnert dich nicht mehr daran. Die Bewerbung bleibt, wie sie ist.",
+  "press_drop": "Fokus erinnert dich nicht mehr daran, und die Bewerbung endet als „Zurückgezogen“.",
+  "press_ask": "Die Bewerbung endet als „Zurückgezogen“. Das Unternehmen bekommt davon keine Nachricht.",
+  "press_req": "Fokus merkt sich, dass du um Feedback gebeten hast.",
+  "press_skip": "Fokus schlägt dir nicht mehr vor, um Feedback zu bitten.",
+  "press_rev": "Fokus merkt sich, dass du das Feedback gelesen hast.",
+  "pressSavedTitle": "Gespeichert",
+  "pressSavedBody": "Jobadabra übernimmt es, sobald die App das nächste Mal geöffnet ist.",
+  "pressUsedTitle": "Bereits gespeichert",
+  "pressUsedBody": "Du hast das schon gedrückt. Mehr ist nicht zu tun.",
+  "pressOldTitle": "Dieser Link ist abgelaufen",
+  "pressOldBody": "Links gelten 14 Tage. Öffne Jobadabra und erledige es im Fokus."
 };

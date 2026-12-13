@@ -23,6 +23,8 @@ const STYLE = `<style>
 @media only screen and (max-width: 520px) { .jp-pad { padding:18px !important; } .jp-foot { padding:0 18px !important; } }
 </style>`;
 
+// Only in a mail that has press buttons (api/mail-press.js), so every other mail keeps its bytes.
+const PRESS_STYLE = `<style>@media (prefers-color-scheme: dark) { .jp-press { color:${DARK.ink} !important; border-color:${DARK.muted} !important; } }</style>`;
 export const button = ({label, url}) => `<p style="margin:18px 0 0"><a href="${esc(url)}" style="display:inline-block;background:${C.fill};color:${C.onFill};text-decoration:none;font-weight:600;border-radius:8px;padding:11px 18px">${esc(label)}</a></p>`;
 
 // The job rows of a digest: title, "company · place · mode" and a fit chip. rows: [{title, company, place, mode, fit, url}].
@@ -52,7 +54,7 @@ const personalHtml = locale => `<table role="presentation" cellpadding="0" cells
 const footLinks = (links, trust, locale) => [links && [mailText(locale, 'stopEmails'), links.stop], links?.settings && [mailText(locale, 'emailSettings'), links.settings], trust && [mailText(locale, 'trust'), `${SITE}/trust`], ['jobadabra.top', SITE]].filter(Boolean);
 export function frameHtml({title, body, button: action, from = '', why, links, trust = false, download = false, locale = 'en'}) {
   const foot = footLinks(links, trust, locale).map(([label, url]) => link(url, label)).join(' · ');
-  return `<!doctype html><html lang="${notificationLocale(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(title)}</title>${STYLE}</head>`
+  return `<!doctype html><html lang="${notificationLocale(locale)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(title)}</title>${STYLE}${body.includes('class="jp-press"') ? PRESS_STYLE : ''}</head>`
     + `<body class="jp-bg" style="margin:0;background:${C.bg}"><table role="presentation" data-jp-frame="1" width="100%" cellpadding="0" cellspacing="0" class="jp-bg" style="background:${C.bg}"><tr><td align="center" style="padding:22px 14px">`
     + `<table role="presentation" width="560" cellpadding="0" cellspacing="0" class="jp-card" style="width:100%;max-width:560px;background:${C.card};border:1px solid ${C.line};border-radius:12px;font:15px/1.55 ${FONT};color:${C.ink}">`
     + `<tr><td class="jp-line" style="padding:16px 22px;border-bottom:1px solid ${C.line}"><img src="${LOGO}" width="32" height="28" alt="" style="vertical-align:middle;border:0"> <b class="jp-ink" style="vertical-align:middle;margin-left:8px;font-size:15px">Jobadabra</b></td></tr>`
