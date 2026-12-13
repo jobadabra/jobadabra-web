@@ -4,15 +4,16 @@
 //             (owner, 18 Oct 2026: "Yes, sealed, 24 h max"; deploys and the container's sleep drop its held tabs).
 // The night's container PUTs each with its night token; only the owner reads it back; it is deleted with the form's data (Done, the 24-hour sweep, Delete everything)
 // and never kept past its kind's age, whatever else happens. Never logged. Guard: test/unit/api/ready/ready-to-send.test.js.
-import {open, seal} from './hosted-state.js';
+import {open, seal} from '../shared/hosted-storage.js';
 
 const DAY = 86400000;
 export const KINDS = {
-  video: {ext: 'webm', type: 'video/webm', max: 25 * 1024 * 1024, keepMs: 7 * DAY},
+  video: {ext: 'webm', type: 'video/webm', max: 25 * 1024 * 1024, keepMs: DAY},
   handoff: {ext: 'json', type: 'application/json', max: 2 * 1024 * 1024, keepMs: DAY},
   read: {ext: 'json', type: 'application/json', max: 64 * 1024, keepMs: DAY},   // a readiness night's read (api/ready-read.js): not a route of this file, sealed and dropped with the others
   submit: {ext: 'json', type: 'application/json', max: 8 * 1024, keepMs: 30 * DAY},   // a Full automation night's outcome and the page's proof (api/ready-auto.js). Why (code review of cs 2/4): kept until the app takes it, whatever the Mac's time off (30 days, the counts' age), never a day: a press the app never hears of is the worst outcome
 };
+export const FORM_KINDS = ['video', 'handoff', 'read'];   // what holds a form's content: never kept past 24 h, also while a sent application's proof still waits for the app
 export const VIDEO_MAX_SECS = 180;
 export const keptPrefix = (install, kind, batch) => `ready/${install}/${kind}/${batch}/`;
 export const keptKey = (install, kind, batch, job) => `${keptPrefix(install, kind, batch)}${encodeURIComponent(job)}.${KINDS[kind].ext}`;
@@ -54,7 +55,8 @@ export async function videoGet(request, env, install) {
   return bytes ? new Response(bytes, {headers: {'Content-Type': 'video/webm', 'Content-Length': String(bytes.byteLength), 'Cache-Control': 'no-store'}}) : json({ok: false, error: 'no video for this form'}, 404);
 }
 
-async function listed(env, prefix) {
+/** Every stored object under a prefix, page by page (R2 lists at most 1000 a call). */
+export async function listed(env, prefix) {
   const out = [];
   let cursor;
   do {
@@ -72,9 +74,9 @@ export async function jobsWithKept(env, install, kind, batch) {
 }
 
 // Deletes what is kept of the listed jobs of a batch (all of them when `jobs` is null), and anything of this install older than its kind's age. -> how many objects.
-export async function dropKept(env, install, batch, jobs, now = new Date()) {
+export async function dropKept(env, install, batch, jobs, now = new Date(), kinds = Object.keys(KINDS)) {
   const keys = [];
-  for (const kind of Object.keys(KINDS)) {
+  for (const kind of kinds) {
     if (jobs) keys.push(...jobs.map(job => keptKey(install, kind, batch, job)));
     else keys.push(...(await listed(env, keptPrefix(install, kind, batch))).map(object => object.key));
     for (const object of await listed(env, `ready/${install}/${kind}/`)) if (now.getTime() - new Date(object.uploaded).getTime() > KINDS[kind].keepMs) keys.push(object.key);

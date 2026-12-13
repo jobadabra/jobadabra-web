@@ -14,7 +14,7 @@ import {checkItem} from '../../../../api/ready-auto.js';
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql']) db.exec(sql(file));
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
@@ -35,6 +35,7 @@ const kv = () => { const m = new Map(); return {m, get: async key => m.get(key) 
 const always = (extra = {}, state = 'on') => {
   const e = env({HOSTED_ALWAYS_ON: 'on', ...extra});
   e.STATS.db.prepare('INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, 24, ?, ?, ?, ?)').run('acct-1', 'member-1', '2026-11-10T00:00:00Z', state, '2026-11-09T00:00:00Z', '2026-11-09T00:00:00Z');
+  e.STATS.db.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, 1, ?)').run('member-1', '2026-11-09T00:00:00Z');   // the yes to application data on our servers (api/ready-consent.js)
   return e;
 };
 const forms = (n, base = 0) => Array.from({length: n}, (_, i) => ({id: `j${base + i}`, url: `https://boards.example.com/acme/jobs/${base + i}`, title: 'SRE', company: 'Acme'}));
@@ -193,7 +194,9 @@ test('the Mac off for 40 days: the 30-day purge keeps the outcome rows the app h
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE job = ?').get('j0').n, 1, 'its row stays');
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n, 1, 'the item can never be reserved again');
   const taken = await (await call(e, 'POST', 'reads', {}, await member(), new Date(evening.getTime() + 41 * 24 * 3600 * 1000))).json();
-  assert.deepEqual(taken.submits.map(each => [each.job, each.state]), [['j0', 'submitted']]);
+  assert.deepEqual(taken.submits.map(each => [each.job, each.state, each.why, each.outcome]), [['j0', 'unknown', 'gone', null]]);   // Why (owner, 13 Dec 2026): the proof is kept 30 days at most, whoever collects it; the row still tells the app to have the person check
+  const asked = await (await call(e, 'GET', 'runs', undefined, await member(), new Date(evening.getTime() + 20 * 24 * 3600 * 1000))).json();
+  assert.deepEqual(asked.attempts.map(each => [each.job, each.state]), [['j0', 'submitted']], 'and the lock itself remembers that it was sent');
   const later = await sweep(e, new Date(evening.getTime() + 42 * 24 * 3600 * 1000));
   assert.equal(later.purged >= 1, true, 'once taken, the night goes with the counts');
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ?').get(made.batch).n, 0);

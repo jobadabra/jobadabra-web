@@ -5,6 +5,7 @@ import {keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
+import {withdrawAccount} from './ready-consent.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
 const notFound = () => new Response('Not found', {status: 404});
@@ -66,8 +67,15 @@ export async function wipe(env, account) {
 export async function own(request, env) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env), account = install && await accountOf(env, install);
-  if (!account) return deny();
-  if (request.method === 'DELETE') return Response.json({ok: true, receipt: await wipe(env, account.id)});
+  if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
+    const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install) : null;
+    return applications ? Response.json({ok: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
+  }
+  if (request.method === 'DELETE') {
+    // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
+    const receipt = await wipe(env, account.id), applications = await withdrawAccount(env, account.id, install);
+    return Response.json({ok: true, receipt: {...receipt, ...(applications ? {applications} : {})}});
+  }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   const {results} = await env.STATS.prepare('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id').bind(account.id).all();
   const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;

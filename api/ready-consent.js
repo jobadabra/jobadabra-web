@@ -1,0 +1,55 @@
+// The person's yes before any application data (CV, letters, answers) reaches our servers: stored with the version of the words they read and the time, and taken back when they turn Always on off.
+// Owner, 13 Dec 2026 (relayed by the coordinator): "once the user wants to enable Always ON, we inform and ask for their confirmation. If they don't agree/confrim, the always on gets back to disabled state. If they agree. we go forward and we keep their consent".
+// Invariants: no stored yes to the current words = no application data is taken (api/ready-scheduled.js asks here); a store that cannot answer counts as no. READY_CLOUD = the feature's switch, off by default: while off the app is told `open: false` and asks nobody.
+// Guard: test/unit/api/ready/ready-scheduled.test.js.
+import {installOf} from '../shared/hosted.js';
+import {erase} from './ready-erase.js';
+
+/** The version of the words the app shows (desktop/i18n/catalogs/pages/cloud-consent.js). Raise it when what leaves the computer, how long it is kept or who reads it changes: everyone is then asked again. */
+export const CONSENT_VERSION = 1;
+/** The switch of scheduled runs on our servers for everyone (wrangler.toml). */
+export const cloudOn = env => env.READY_CLOUD === 'on';
+
+const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
+const rowOf = (env, install) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM ready_consents WHERE install = ?').bind(install).first();
+
+/** True when this install agreed to the current words and has not taken it back. Never throws: unknown is no. */
+export async function agreed(env, install) {
+  const row = await rowOf(env, install).catch(() => null);
+  return !!row && !row.withdrawn_at && row.version === CONSENT_VERSION;
+}
+
+/** GET (what the app needs to ask or not), PUT {version} (Agree), DELETE (take it back: everything of these runs is deleted at once), each with the install's own key. */
+export async function consent(request, env, now = new Date()) {
+  const install = await installOf(request, env);
+  if (!install) return json({ok: false, error: 'unauthorized'}, 401);
+  if (request.method === 'DELETE') return json({ok: true, receipt: await withdraw(env, install, now)});
+  if (request.method === 'PUT') {
+    if (!cloudOn(env)) return json({ok: false, error: 'not available yet'}, 404);
+    const given = await request.json().catch(() => null);
+    if (given?.version !== CONSENT_VERSION) return json({ok: false, error: 'other words', version: CONSENT_VERSION}, 409);   // an app with older words: its yes was to something else
+    await env.STATS.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, ?, ?) ON CONFLICT (install) DO UPDATE SET version = excluded.version, agreed_at = excluded.agreed_at, withdrawn_at = NULL')
+      .bind(install, CONSENT_VERSION, now.toISOString()).run();
+  } else if (request.method !== 'GET') return json({ok: false, error: 'Use GET, PUT or DELETE'}, 405);
+  const row = await rowOf(env, install).catch(() => null);
+  return json({ok: true, open: cloudOn(env), version: CONSENT_VERSION, agreed: await agreed(env, install), agreedAt: row && !row.withdrawn_at ? row.agreed_at : null});
+}
+
+/** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */
+export async function withdraw(env, install, now = new Date()) {
+  await env.STATS.prepare('UPDATE ready_consents SET withdrawn_at = COALESCE(withdrawn_at, ?) WHERE install = ?').bind(now.toISOString(), install).run();
+  return erase(env, install, now);
+}
+
+/**
+ * "Turn off and delete" of Always on (api/hosted-state.js): the application data of every computer of the account that ever agreed, so the screen's "all of the above is deleted at once" is true.
+ * Also one already withdrawn: a deletion that failed half way is finished by the next press. -> {objects, jobs}, or null when no computer of the account ever agreed.
+ */
+export async function withdrawAccount(env, account, install, now = new Date()) {
+  const found = await env.STATS.prepare('SELECT install FROM ready_consents WHERE install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)').bind(install, account).all()
+    .catch(error => { if (/no such table/i.test(error.message)) return {results: []}; throw error; });   // the migration not applied yet: nobody can have agreed
+  if (!found.results.length) return null;
+  const sum = {objects: 0, jobs: 0};
+  for (const row of found.results) { const one = await withdraw(env, row.install, now); sum.objects += one.objects; sum.jobs += one.jobs; }
+  return sum;
+}

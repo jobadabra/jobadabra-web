@@ -1,0 +1,27 @@
+// Guard: privacy — without it /privacy could promise the CV stays home while we take it, or announce a feature nobody can use. The words follow READY_CLOUD (shared/cloud-words.js), never a merge.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {test} from 'node:test';
+import {WORDS, cloudPage, withCloudWords} from '../../../shared/cloud-words.js';
+
+const page = name => readFileSync(new URL(`../../../web/public/${name}.html`, import.meta.url), 'utf8');
+const visit = (path, env) => cloudPage(new Request(`https://x${path}`), env, new Response(page(path.slice(1)), {headers: {etag: 'old', 'content-type': 'text/html'}}));
+
+test('switch off: the pages say what is true today, untouched', async () => {
+  for (const path of ['/privacy', '/faq']) assert.equal(await (await visit(path, {READY_CLOUD: 'off'})).text(), page(path.slice(1)));
+  assert.match(page('privacy'), /For Always on, your CV file is not sent to our servers\./);
+});
+
+test('switch on: the old promises are gone, the new words are there, and a cached old page is not confirmed', async () => {
+  const privacy = await visit('/privacy', {READY_CLOUD: 'on'}), text = await privacy.text(), faq = await (await visit('/faq', {READY_CLOUD: 'on'})).text();
+  assert.doesNotMatch(text, /For Always on, your CV file is not sent|being tested; not offered yet/);
+  for (const words of [/24 hours at most/, /30 days at most/, /video of the fill/, /cookies and storage/, /asks for your agreement/, /turn Always on off in Settings and all of it is deleted at once/, /Our server decrypts it/]) assert.match(text, words);
+  assert.doesNotMatch(faq, /only on your computer, even with hosted Always on/);
+  assert.equal(privacy.headers.get('etag'), null);
+  assert.equal(text.includes('<!--cloud:'), false);
+});
+
+test('a page that lost its marks fails loudly, and no words claim what is not so', () => {
+  assert.throws(() => withCloudWords('/privacy', '<p>rewritten</p>'), /no mark privacyCv/);
+  assert.doesNotMatch(Object.values(WORDS).join(' '), /only you can read|end-to-end encrypted|everything is encrypted/i);
+});

@@ -1,0 +1,156 @@
+// Guard: privacy, money — without it a person's CV could reach our servers with no yes of theirs, a second run could delete the first one's forms, a job could be sent twice, or one install (or everyone) could fill without end.
+// Scheduled apply 9/10 (api/ready-scheduled.js, api/ready-consent.js; plan jobadabra docs/superpowers/plans/2026-12-13-scheduled-apply.md). Everyone here is made up.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {tokenFor} from '../../../../shared/guard.js';
+import {ready, readyToken} from '../../../../api/ready.js';
+import {isLinkedIn, runOf} from '../../../../api/ready-scheduled.js';
+import {tick} from '../../../../api/ready-tick.js';
+
+const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql',
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql']) db.exec(sql(file));
+  db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
+  db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
+  db.exec('CREATE TABLE IF NOT EXISTS install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER NOT NULL DEFAULT 0, credit_added_micro INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
+    all: async () => ({results: db.prepare(text).all(...args).map(r => ({...r}))}), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
+  return {db, prepare: text => statement(text), batch: async list => { for (const item of list) await item.run(); }};
+}
+const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).buffer.slice(m.get(k).byteOffset, m.get(k).byteOffset + m.get(k).byteLength)} : null),
+  delete: async k => { for (const one of [k].flat()) m.delete(one); }, list: async ({prefix}) => ({objects: [...m.keys()].filter(k => k.startsWith(prefix)).map(key => ({key, uploaded: now}))})}; };
+const kv = () => { const m = new Map(); return {get: async key => m.get(key) ?? null, put: async (key, value) => { m.set(key, value); }, delete: async key => { m.delete(key); }}; };
+const now = new Date('2026-12-14T06:00:00Z');
+const keyOf = async install => ({'x-api-key': `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`});
+const call = async (e, method, path, body, headers, at = now) => ready(new Request(`https://x/api/ready/${path}`, {method, headers: headers || await keyOf('member-1'), body: body === undefined ? undefined : JSON.stringify(body)}), e, at);
+const answer = async (...args) => { const response = await call(...args); return {status: response.status, ...(await response.json())}; };
+
+// A Pro install with credit, the switch on; `yes`: it agreed.
+async function pro(extra = {}, {yes = true, installs = ['member-1']} = {}) {
+  const queue = [], closed = [];
+  const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', READY_KEK: 'kek-for-tests', READY_TO_SEND: 'on', READY_OWNER: 'owner-install-1', READY_OWNER_SECRET: 'owner-secret', READY_CLOUD: 'on', READY_AUTO: 'on', PRO_PLAN: 'promo', HOSTED_ALWAYS_ON: 'on', WAITLIST: kv(),
+    READY_QUEUE: {send: async message => { queue.push(message); }}, READY_RUNNER: {fetch: async request => { closed.push(new URL(request.url).pathname); return new Response('{}'); }}, queue, closed, ...extra};
+  for (const install of installs) {
+    e.STATS.db.prepare('INSERT INTO install_credit VALUES (?, 5000000, 5000000, ?)').run(install, 'x');
+    if (yes) e.STATS.db.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, 1, ?)').run(install, '2026-12-13T09:00:00Z');
+  }
+  return e;
+}
+const formOf = n => ({id: `j${n}`, url: `https://boards.example.com/acme/jobs/${n}`, title: 'Nurse', company: 'Acme', kit: {answers: {notice: 'secretanswer'}}, letter: 'secretletter', cv: 'JVBERi0='});
+const fill = (run, from = 0, n = 1) => ({night: run.slice(0, 10), run, contact: {name: 'Alex Example'}, jobs: Array.from({length: n}, (_, i) => formOf(from + i))});
+const auto = (run, n, session) => ({...fill(run, n), task: 'auto', jobs: [{...formOf(n), stage: 'Kit ready', kit: {eligible: true}, item: {job: `j${n}`, url: formOf(n).url, session, state: 'cloud', manualOverride: false, mode: 'auto', chosenAt: '2026-12-01T10:00:00.000Z', autoConfirmedAt: '2026-12-13T20:00:00.000Z', queuedAt: Date.parse('2026-12-13T20:01:00Z'), waitMin: 0}}]});
+const bearerOf = async (e, batch) => ({authorization: `Bearer ${await readyToken(e, batch)}`});
+const MORNING = '2026-12-14T08:00', NOON = '2026-12-14T12:00';
+
+test('a run names its time; LinkedIn is told by its host only', () => {
+  assert.deepEqual([undefined, '', MORNING, '2026-12-14', '2026-12-14T25:00', 5].map(runOf), ['', '', MORNING, null, null, null]);
+  assert.deepEqual(['https://www.linkedin.com/jobs/1', 'https://lnkd.in/x', 'https://linkedin.com./x', 'https://notlinkedin.com/x', 'https://example.com/?u=linkedin.com'].map(isLinkedIn), [true, true, true, false, false]);
+});
+
+test('no yes, no data: each task is refused and nothing is stored or counted; the yes is kept with its date and version; taking it back closes the door', async () => {
+  const e = await pro({}, {yes: false});
+  for (const body of [fill(MORNING), auto(MORNING, 1, 's1')]) {
+    const refused = await answer(e, 'POST', 'batch', body);
+    assert.deepEqual([refused.status, refused.code], [403, 'consent']);
+  }
+  const unasked = {...auto(MORNING, 1, 's1')}; delete unasked.run;
+  assert.equal((await answer(e, 'POST', 'batch', unasked)).code, 'consent', 'a Full automation night with no run needs it too');
+  assert.equal(e.HOSTED_STATE.m.size, 0);
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_read_days').get().n, 0);
+  assert.equal((await answer(e, 'PUT', 'consent', {version: 99})).status, 409, 'a yes to other words is no yes');
+  assert.deepEqual(await answer(e, 'PUT', 'consent', {version: 1}), {status: 200, ok: true, open: true, version: 1, agreed: true, agreedAt: now.toISOString()});
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING))).status, 200);
+  assert.equal((await answer(e, 'DELETE', 'consent')).receipt.jobs, 1);
+  assert.equal(e.HOSTED_STATE.m.size, 0, 'taking it back deletes at once');
+  assert.equal((await answer(e, 'GET', 'consent')).agreed, false);
+  assert.equal((await answer(e, 'POST', 'batch', fill(NOON))).code, 'consent');
+});
+
+test('the switch off (as merged): the app is told to ask nobody, a fill is refused as before, and a run already queued does not start', async () => {
+  const e = await pro();
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING))).status, 200);
+  e.READY_CLOUD = 'off';
+  assert.equal((await tick(e, now)).started, 0);
+  assert.equal((await answer(e, 'GET', 'consent')).open, false);
+  assert.equal((await answer(e, 'PUT', 'consent', {version: 1})).status, 404);
+  assert.equal((await answer(e, 'POST', 'batch', fill(NOON))).status, 401);
+  assert.equal((await answer(e, 'POST', 'batch', auto(NOON, 4, 's4'))).code, 'off');
+  e.READY_CLOUD = 'on';
+  assert.equal((await tick(e, now)).started, 1);
+});
+
+test('a second run of the same day keeps the first one\'s forms; the same run sent twice is the first one, counted once', async () => {
+  const e = await pro();
+  const first = await answer(e, 'POST', 'batch', fill(MORNING, 1, 2)), second = await answer(e, 'POST', 'batch', fill(NOON, 3, 2));
+  assert.notEqual(first.batch, second.batch);
+  assert.equal(e.HOSTED_STATE.m.size, 2, 'both batches are there');
+  const again = await answer(e, 'POST', 'batch', fill(MORNING, 8, 3));
+  assert.deepEqual([again.batch, again.already], [first.batch, true], 'an answer the app never heard: the first run stands');
+  assert.equal(e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-1'").get().fills, 4);
+  const told = await answer(e, 'GET', 'runs');
+  assert.deepEqual(told.runs.map(each => [each.run, each.task, each.jobs.map(job => job.job)]), [[MORNING, 'fill', ['j1', 'j2']], [NOON, 'fill', ['j3', 'j4']]], 'what the app asks on wake');
+  assert.deepEqual((await answer(e, 'GET', 'runs', undefined, await keyOf('member-2'))).runs, [], 'its own runs only');
+  assert.equal((await answer(e, 'POST', 'stop', {})).stopped, 4, 'Stop reaches every run still waiting');
+});
+
+test('limits: 3 forms a run, LinkedIn never, Pro with credit, 6 forms a day, and a total for everyone that tells the owner near and at the end', async () => {
+  const e = await pro({READY_FILL_ALL_DAY_MAX: '10'}, {installs: ['member-1', 'member-2']});
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 4))).code, 'too-many');
+  for (const body of [fill(MORNING), auto(MORNING, 1, 's1')]) { const linked = {...body, jobs: body.jobs.map(job => ({...job, url: 'https://www.linkedin.com/jobs/view/1', ...(job.item ? {item: {...job.item, url: 'https://www.linkedin.com/jobs/view/1'}} : {})}))}; assert.equal((await answer(e, 'POST', 'batch', linked)).code, 'linkedin'); }
+  const free = await pro(); free.STATS.db.exec('DELETE FROM install_credit');
+  assert.equal((await answer(free, 'POST', 'batch', fill(MORNING))).status, 402);
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 3))).status, 200);
+  assert.equal((await answer(e, 'POST', 'batch', fill(NOON, 3, 3))).status, 200);
+  const full = await answer(e, 'POST', 'batch', fill('2026-12-14T18:00', 6, 1));
+  assert.deepEqual([full.status, full.code, full.limit], [429, 'day', 6]);
+  const other = await keyOf('member-2');
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 3), other)).status, 200);   // 9 of 10
+  const alerted = () => e.STATS.db.prepare("SELECT fills, fills_alerted FROM ready_read_days WHERE install = 'all'").get();
+  assert.deepEqual({...alerted()}, {fills: 9, fills_alerted: 1});
+  assert.equal((await answer(e, 'POST', 'batch', fill(NOON, 3, 2), other)).code, 'all');
+  assert.deepEqual({...alerted()}, {fills: 9, fills_alerted: 2});
+  assert.equal(e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-2'").get().fills, 3, 'a run the total refused does not eat the person\'s own day');
+});
+
+test('a run that could not be stored leaves no file and gives its forms back', async () => {
+  const e = await pro(), real = e.STATS.batch;
+  e.STATS.batch = async () => { throw new Error('store down'); };
+  await assert.rejects(call(e, 'POST', 'batch', fill(MORNING, 0, 2)), /store down/);
+  assert.equal(e.HOSTED_STATE.m.size, 0);
+  assert.equal(e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-1'").get().fills, 0);
+  e.STATS.batch = real;
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 2))).status, 200);
+});
+
+test('the server closes right after the last form, its time is charged to the person\'s credit, and the filled form stays theirs to open', async () => {
+  const e = await pro(), made = await answer(e, 'POST', 'batch', fill(MORNING, 0, 1));
+  await tick(e, now);
+  const bearer = await bearerOf(e, made.batch);
+  const put = await ready(new Request('https://x/api/ready/handoff?job=j0', {method: 'PUT', headers: {...bearer, 'content-type': 'application/json'}, body: JSON.stringify({url: 'https://boards.example.com/acme/apply', storage: {cookies: [{name: 'sid', value: 'secretcookie'}]}})}), e, now);
+  assert.equal(put.status, 200);
+  await answer(e, 'POST', 'result', {job: 'j0', state: 'prepared', filled: 5, left: 0, ms: 60000, costMicro: 720}, bearer);
+  assert.deepEqual(e.closed, ['/close']);
+  assert.ok(e.STATS.db.prepare("SELECT credit_micro FROM install_credit WHERE install = 'member-1'").get().credit_micro <= 5000000 - 720, 'a minute of server time (12 micro-USD a second) came out of the credit, at the rate every AI call is charged');
+  assert.equal((await answer(e, 'GET', 'handoff?job=j0')).url, 'https://boards.example.com/acme/apply');
+  assert.equal((await call(e, 'GET', 'handoff?job=j0', undefined, await keyOf('member-2'))).status, 401);
+  assert.equal((await answer(e, 'POST', 'done', {job: 'j0'})).cleared, 1);
+  assert.equal(e.HOSTED_STATE.m.size, 0, 'Done works for everyone, not only the owner');
+});
+
+test('one attempt per install and job: queued again under a new session, in another run, it is never pressed twice; the yes taken back stops the next press', async () => {
+  const e = await pro();
+  const start = async body => { const made = await answer(e, 'POST', 'batch', body); await tick(e, now); return bearerOf(e, made.batch); };
+  const one = await start(auto(MORNING, 1, 's1')), got = await answer(e, 'POST', 'reserve', {job: 'j1'}, one);
+  assert.equal(got.ok, true);
+  await answer(e, 'POST', 'result', {job: 'j1', state: 'submitted', attempt: got.attempt, ms: 1000, proof: {signature: 'sig', submitControl: 'Send application', requiredComplete: true}}, one);
+  const two = await start(auto(NOON, 1, 's2'));
+  assert.deepEqual(await answer(e, 'POST', 'reserve', {job: 'j1'}, two), {status: 409, ok: false, error: 'already'});
+  assert.deepEqual((await answer(e, 'GET', 'runs')).attempts.map(each => [each.job, each.state]), [['j1', 'submitted']]);
+  const three = await start(auto('2026-12-14T18:00', 2, 's3'));
+  e.STATS.db.exec("UPDATE ready_consents SET withdrawn_at = 'x'");
+  assert.equal((await answer(e, 'POST', 'reserve', {job: 'j2'}, three)).status, 403);
+});
