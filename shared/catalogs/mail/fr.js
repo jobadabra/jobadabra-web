@@ -132,5 +132,23 @@ export const messages = {
     "other": "Parmi elles, {count} attendent une réponse de votre part.",
     "many": "Parmi elles, {count} attendent une réponse de votre part."
   },
-  "readyButton": "Vérifier et envoyer"
+  "readyButton": "Vérifier et envoyer",
+  "pressDone": "Terminé",
+  "pressDismiss": "Ignorer",
+  "pressDoneTitle": "Marquer {who} comme terminé ?",
+  "pressDismissTitle": "Ignorer {who} ?",
+  "pressOfferTitle": "Ignorer l’offre de {who} ?",
+  "pressOfferButton": "Ignorer l’offre",
+  "press_done": "Jobadabra ne vous le rappellera plus. La candidature reste telle quelle.",
+  "press_drop": "Jobadabra ne vous le rappellera plus, et la candidature passe à « Retirée ».",
+  "press_ask": "La candidature passe à « Retirée ». L’entreprise n’est pas prévenue.",
+  "press_req": "Jobadabra note que vous avez demandé un retour.",
+  "press_skip": "Jobadabra ne vous proposera plus de demander un retour.",
+  "press_rev": "Jobadabra note que vous avez lu le retour.",
+  "pressSavedTitle": "Enregistré",
+  "pressSavedBody": "Jobadabra le mettra à jour à sa prochaine ouverture.",
+  "pressUsedTitle": "Déjà enregistré",
+  "pressUsedBody": "Vous avez déjà appuyé ici. Rien de plus à faire.",
+  "pressOldTitle": "Ce lien a expiré",
+  "pressOldBody": "Les liens fonctionnent 14 jours. Ouvrez Jobadabra pour le faire dans Priorités."
 };

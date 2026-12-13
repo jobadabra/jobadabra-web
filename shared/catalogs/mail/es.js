@@ -132,5 +132,23 @@ export const messages = {
     "other": "De ellas, {count} necesitan una respuesta tuya.",
     "many": "De ellas, {count} necesitan una respuesta tuya."
   },
-  "readyButton": "Revisar y enviar"
+  "readyButton": "Revisar y enviar",
+  "pressDone": "Hecho",
+  "pressDismiss": "Descartar",
+  "pressDoneTitle": "¿Marcar {who} como hecho?",
+  "pressDismissTitle": "¿Descartar {who}?",
+  "pressOfferTitle": "¿Descartar la oferta de {who}?",
+  "pressOfferButton": "Descartar la oferta",
+  "press_done": "Jobadabra dejará de recordártelo. La candidatura sigue como está.",
+  "press_drop": "Jobadabra dejará de recordártelo y la candidatura pasa a «Retirada».",
+  "press_ask": "La candidatura pasa a «Retirada». La empresa no recibe ningún mensaje.",
+  "press_req": "Jobadabra anotará que pediste una valoración.",
+  "press_skip": "Jobadabra dejará de sugerirte que pidas una valoración.",
+  "press_rev": "Jobadabra anotará que leíste la valoración.",
+  "pressSavedTitle": "Guardado",
+  "pressSavedBody": "Jobadabra lo actualizará la próxima vez que se abra.",
+  "pressUsedTitle": "Ya estaba guardado",
+  "pressUsedBody": "Ya lo habías pulsado. No hay nada más que hacer.",
+  "pressOldTitle": "Este enlace ha caducado",
+  "pressOldBody": "Los enlaces duran 14 días. Abre Jobadabra para hacerlo en Prioridades."
 };
