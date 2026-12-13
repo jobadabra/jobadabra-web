@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {mailAllowed} from '../../../../shared/mail.js';
-import {TEST_MAIL, isCatchingForm, testInstalls} from '../../../../shared/ready-test.js';
+import {formTag, TEST_MAIL, isCatchingForm, testInstalls} from '../../../../shared/ready-test.js';
 import {ready, readyToken} from '../../../../api/ready.js';
 import {sweepKept} from '../../../../api/ready-erase.js';
 import {tick} from '../../../../api/ready-tick.js';
@@ -42,7 +42,8 @@ function site(list, extra = {}) {
   }
   return e;
 }
-const job = (id = 'j1', url = `${SITE}/api/ready/form/${id}`) => ({id, url, title: 'Office Assistant', company: 'Practice Co', kit: {eligible: true}, letter: '', cv: 'JVBERi0='});
+const TAG = await formTag(ME);
+const job = (id = 'j1', url = `${SITE}/api/ready/form/${id}-${TAG}`) => ({id, url, title: 'Office Assistant', company: 'Practice Co', kit: {eligible: true}, letter: '', cv: 'JVBERi0='});
 const fill = (jobs = [job()], run = RUN) => ({night: run.slice(0, 10), run, contact: {name: 'Alex Example'}, jobs});
 const item = one => ({...one, stage: 'Kit ready', item: {job: one.id, url: one.url, session: 's1', state: 'cloud', manualOverride: false, mode: 'auto', chosenAt: '2026-12-01T10:00:00.000Z', autoConfirmedAt: '2026-12-13T20:00:00.000Z', queuedAt: Date.parse('2026-12-13T20:01:00Z'), waitMin: 0}});
 const auto = (jobs = [job()], run = RUN) => { const body = {...fill(jobs.map(item), run || RUN), task: 'auto'}; if (!run) delete body.run; return body; };
@@ -92,15 +93,16 @@ test('staging\'s clock (TICK_ONLY) starts a named install\'s runs only, also whe
 });
 
 test('a test install sends our own form only, also when the feature is on for everyone', async () => {
-  const others = ['https://boards.example.com/jobs/1', `${SITE}.evil.example/api/ready/form/j1`, `${SITE}/api/ready/form/j1?to=x`, `${SITE}/api/ready/form/../batch`, `${SITE}/jobs/1`, 'https://x@www.jobadabra.top/api/ready/form/j1', 'https://www-staging.jobpilotto.workers.dev/api/ready/form/j1', `${SITE}:8443/api/ready/form/j1`];
+  const others = ['https://boards.example.com/jobs/1', `${SITE}.evil.example/api/ready/form/j1-${TAG}`, `${SITE}/api/ready/form/j1-${TAG}?to=x`, `${SITE}/api/ready/form/../batch`, `${SITE}/jobs/1`, `https://x@www.jobadabra.top/api/ready/form/j1-${TAG}`, `https://www-staging.jobpilotto.workers.dev/api/ready/form/j1-${TAG}`, `${SITE}:8443/api/ready/form/j1-${TAG}`,
+    `${SITE}/api/ready/form/j1`, `${SITE}/api/ready/form/j1-${await formTag(OTHER)}`];
   for (const extra of [{}, {READY_CLOUD: 'on', READY_AUTO: 'on'}]) {
     const e = site(ME, extra);
     for (const url of others) for (const body of [fill([job('j1', url)]), auto([job('j1', url)]), auto([job('j1', url)], ''), fill([job('j0'), job('j1', url)])]) assert.deepEqual([(await call(e, 'POST', 'batch', body)).code, stored(e)], ['test-form', 0], url);
     assert.equal((await call(e, 'POST', 'batch', {night: '2026-12-14', task: 'readiness', jobs: [{id: 'j1', url: others[0]}]})).code, 'test-form');
   }
   const staging = {READY_SITE: 'https://www-staging.jobpilotto.workers.dev'};
-  assert.ok(isCatchingForm(staging, 'https://www-staging.jobpilotto.workers.dev/api/ready/form/j1'));
-  assert.ok(!isCatchingForm(staging, `${SITE}/api/ready/form/j1`), 'staging never sends to the real site');
+  assert.ok(isCatchingForm(staging, `https://www-staging.jobpilotto.workers.dev/api/ready/form/j1-${TAG}`));
+  assert.ok(!isCatchingForm(staging, `${SITE}/api/ready/form/j1-${TAG}`), 'staging never sends to the real site');
 });
 
 test('the money: what ran and what may still run stay within the limit; the same run asked again is still answered', async () => {
@@ -121,9 +123,9 @@ test('the money: what ran and what may still run stay within the limit; the same
 });
 
 test('the form counts every Submit and keeps no value; closed while nobody is named', async () => {
-  const e = site(ME), at = `${SITE}/api/ready/form/j1`;
+  const e = site(ME), at = `${SITE}/api/ready/form/j1-${TAG}`;
   const page = await ready(new Request(at), e, now), html = await page.text();
-  assert.ok(page.status === 200 && /<form method="post"/.test(html) && /type="submit"/.test(html));
+  assert.ok(page.status === 200 && /<form [^>]*method="post"/.test(html) && /type="submit"/.test(html));
   const press = async () => {
     const form = new FormData(); form.set('first_name', 'Alexandra'); form.set('resume', new File(['%PDF-'], 'cv.pdf'));
     const sent = new Request(at, {method: 'POST', body: form}), bytes = await sent.arrayBuffer();
@@ -132,12 +134,15 @@ test('the form counts every Submit and keeps no value; closed while nobody is na
   assert.match(await (await press()).text(), /your application has been received/);
   await press();
   const seen = await call(e, 'GET', 'caught');
-  assert.deepEqual([seen.presses, seen.jobs.j1.length, seen.jobs.j1[0].fields], [2, 2, {first_name: 9, resume: 5}], 'two presses are two');
+  assert.deepEqual([seen.presses, seen.jobs[`j1-${TAG}`].length, seen.jobs[`j1-${TAG}`][0].fields], [2, 2, {first_name: 9, resume: 5}], 'two presses are two');
   assert.ok(![...e.HOSTED_STATE.m.values()].some(value => new TextDecoder().decode(value).includes('Alexandra')));
   assert.equal(await sweepKept(e, new Date(now.getTime() + 25 * 3600000)), 2, 'gone after a day at the latest');
   await press();
   assert.equal((await call(e, 'DELETE', 'caught')).deleted, 1);
-  for (const list of ['', 'on']) assert.equal((await ready(new Request(at), site(list), now)).status, 404);
+  for (const list of ['', 'on', OTHER]) assert.equal((await ready(new Request(at), site(list), now)).status, 404);
+  for (const stranger of ['j1', `j1-${await formTag(OTHER)}`, `j1-${TAG}x`]) assert.equal((await ready(new Request(`${SITE}/api/ready/form/${stranger}`, {method: 'POST', body: 'a=1', headers: {'content-length': '3'}}), e, now)).status, 404, stranger);
+  for (const headers of [{}, {'content-length': ''}, {'content-length': '99999999'}, {'content-length': 'x'}]) assert.equal((await ready(new Request(at, {method: 'POST', body: 'a=1', headers}), e, now)).status, 413, 'no length or too long: not read');
+  assert.equal((await call(e, 'GET', 'caught')).presses, 0, 'and none of these is a press');
 });
 
 test('no door forgets to say whose: the switches are read in api/ready-consent.js only, each with the install', () => {

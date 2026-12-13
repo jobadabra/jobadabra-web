@@ -19,15 +19,25 @@ export function testInstalls(value) {
 /** Is this install named in the list? Never throws: unknown is no. */
 export const listed = (env, install) => typeof install === 'string' && testInstalls(env.READY_TEST_INSTALLS).includes(install);
 
-/** Is a test going on at all (the catching form answers only then)? */
-export const testing = env => testInstalls(env.READY_TEST_INSTALLS).length > 0;
-
 /** Is `url` a page of our own catching form, on this very site? No other address of ours or anyone's passes. */
 export function isCatchingForm(env, url) {
   try {
     const at = new URL(String(url));
     return at.origin === new URL(env.READY_SITE || SITE).origin && !at.username && !at.password && !at.search && !at.hash && at.pathname.startsWith(FORM_PATH) && /^[\w-]{1,64}$/.test(at.pathname.slice(FORM_PATH.length));
   } catch { return false; }
+}
+
+/** The end of every form address of one install. Only the test's own app and this site know the install id, so a stranger cannot make up an address that answers. The app makes the same one (jobadabra desktop/lib/cloud-test.js formTag). */
+export async function formTag(install) {
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`ready-test-form:${install}`));
+  return [...new Uint8Array(hash)].slice(0, 16).map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Does this form page belong to a named install (`installs`: the ones asked about)? */
+export async function ownsForm(env, job, installs = testInstalls(env.READY_TEST_INSTALLS)) {
+  if (!/^[\w-]{1,64}$/.test(job)) return false;
+  for (const install of installs) if (job.endsWith(`-${await formTag(install)}`)) return true;
+  return false;
 }
 
 const usdOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -47,7 +57,9 @@ export async function testCost(env) {
 /** What a named install may not send: any job that is not our catching form, or a run that could pass the money limit. Asked of every kind of batch. -> null (also for everyone not named), or {status, code, error}. */
 export async function testRefusal(env, install, jobs) {
   if (!listed(env, install)) return null;
-  if (!jobs.every(job => isCatchingForm(env, job.url))) return {status: 403, code: 'test-form', error: 'A test install may only use our own test form.'};
+  for (const job of jobs) {
+    if (!isCatchingForm(env, job.url) || !await ownsForm(env, new URL(job.url).pathname.slice(FORM_PATH.length), [install])) return {status: 403, code: 'test-form', error: 'A test install may only use our own test form.'};
+  }
   const {micro, openMicro} = await testCost(env);
   if (micro + openMicro + nightMicro(env) > maxMicro(env)) return {status: 402, code: 'test-money', error: 'The test runs reached their money limit.'};
   return null;
