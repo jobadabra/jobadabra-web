@@ -123,9 +123,9 @@ async function claimSend(env, alert, mine, row) {
 }
 const sentSince = async (env, event, since) => Number((await env.STATS.prepare('SELECT COUNT(*) AS n FROM notify_log WHERE event = ? AND sent = 1 AND at >= ?').bind(event, since.toISOString()).first())?.n) || 0;
 
-/** The text as sent: an e-mail address replaced (an alert never carries personal data), cut to Telegram's size, the Admin link last. */
-export function words(text, link, html = false) {
-  const scrub = value => String(value || '').replace(/[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/g, '[e-mail]');
+/** The text as sent: an e-mail address replaced (an alert never carries personal data) except exactly `named`, cut to Telegram's size, the Admin link last. */
+export function words(text, link, html = false, named = '') {
+  const scrub = value => String(value || '').replace(/[^\s@<>()]+@[^\s@<>()]+\.[A-Za-z]{2,}/g, found => (named && found === named ? found : '[e-mail]'));
   // Why (10 Nov 2026, code review of web#509): an HTML message that fits Telegram's 4096 is sent whole; slicing it at 3750 could leave a <blockquote> or <a> open and Telegram answers 400. Cards are built under that (shared/owner-cards.js).
   const whole = scrub(text).trim(), cut = html && whole.length <= TELEGRAM_MAX ? whole : whole.slice(0, html ? MAX_HTML : MAX_TEXT), body = html ? cut.replace(/<[^>]*$/, '').replace(/&[#\w]*$/, '') : cut, url = String(link || '').replace(/[?#].*$/, rest => (/@|%40/i.test(rest) ? '' : rest));   // a link keeps its address; a query that carries an e-mail address is cut
   return /^https:\/\/[^\s]{1,300}$/.test(url) ? `${body}\n${url}` : body;
@@ -146,6 +146,8 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     const untold = await untoldSearchText(env, payload, mine.channel, now);
     if (untold === null) return held('cause-already-told');
     const text = words(untold, payload.link, payload.html);
+    // Why (owner, 14 Dec 2026: "let's add the email next the installation id when a feedback is received"): one alert may name one address, in the message only; `text`, the stored copy, keeps it replaced.
+    const said = alert.namesAddress && payload.address ? words(untold, payload.link, payload.html, payload.address) : text;
     const row = {event: alert.id, at: now, channel: mine.channel, state, text, html: payload.html};
     if (mine.mode === 'daily' || (mine.mode === 'changes' && state)) {
       const claim = await claimSend(env, alert, mine, row);
@@ -155,7 +157,7 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     const bot = alert.taps ? tapBot(env) : await botOf(env, mine.channel);
     if (!bot) { await log(env, {...row, sent: 0, reason: 'channel-not-connected'}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
     // `photo` ({bytes}) and `buttons` (Telegram's inline_keyboard) come from in-process senders only: the text is then the picture's caption (shared/release-story.js).
-    const sent = payload.photo ? await sendPhoto(fetcher, bot.token, photoForm(bot.chat, payload.photo.bytes, text, payload.buttons)) : await sendMessage(fetcher, bot.token, bot.chat, text, payload.html ? {parse_mode: 'HTML'} : {});
+    const sent = payload.photo ? await sendPhoto(fetcher, bot.token, photoForm(bot.chat, payload.photo.bytes, text, payload.buttons)) : await sendMessage(fetcher, bot.token, bot.chat, said, payload.html ? {parse_mode: 'HTML'} : {});
     // Why (8 Dec 2026, nd; notify_log 410/411): Telegram delivered before its reply timed out; 503 made the caller post again. Unknown delivery is final, accepting a possible missed alert over a duplicate.
     await log(env, {...row, sent: sent.ok || sent.unknown ? 1 : 0, reason: sent.unknown ? `telegram-outcome-unknown: ${sent.why}` : sent.ok ? '' : sent.why});
     if (sent.unknown) return {...answer(200, {ok: true, sent: true, outcome: 'unknown', why: 'telegram-outcome-unknown'}), bot};

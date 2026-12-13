@@ -76,6 +76,13 @@ test('a person\'s words are a folded quote, escaped; their address and the marku
   assert.equal((text.match(/<a /g) || []).length, 1);
 });
 
+test('an address on the feedback line is short and never needs escaping; anything else is left out', () => {
+  assert.equal(cards.shortAddress(' ana@example.com '), 'ana@example.com');
+  assert.equal(cards.shortAddress(`${'a'.repeat(40)}@example.com`), `${'a'.repeat(23)}…@example.com`);
+  assert.equal(cards.shortAddress(`ana@${'b'.repeat(40)}.example.com`).length, 'ana@'.length + 30);
+  for (const odd of ['', null, '@ana', 'a<b>@example.com', 'a&b@example.com', 'ana@example', 'two a@example.com']) assert.equal(cards.shortAddress(odd), '', String(odd));
+});
+
 // The owner's scenarios from the code review of web#509 (10 Nov 2026): a report must reach the owner whole, or say "Full text", and never be refused by Telegram.
 const send = text => { const {text: shown, cut} = cards.fitWords(text, TELEGRAM_TEXT); const card = cards.feedbackCard({version: '1', platform: 'Mac', screen: 'Jobs', install: 'abcdef123456', text: shown, attachments: cut ? ['Full text'] : [], ref: 'r1'}).text; return {cut, card, out: words(card, '', true)}; };
 const balanced = html => ['blockquote', 'a', 'b'].every(tag => (html.match(new RegExp(`<${tag}[ >]`, 'g')) || []).length === (html.match(new RegExp(`</${tag}>`, 'g')) || []).length);

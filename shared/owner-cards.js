@@ -1,5 +1,5 @@
 // Every owner Telegram message the Workers send, as one pure card builder each (shared/tg-card.js, the shape of the Central scout alert; owner, 10 Nov 2026: "how I should like to see all the others,
-// in terms of readability"). A sender passes raw facts (never escaped, never a name or an e-mail address) and hands the payload's `text` to alertOwner with html: true.
+// in terms of readability"). A sender passes raw facts (never escaped, never a name or an e-mail address; the one exception is feedbackCard's address) and hands the payload's `text` to alertOwner with html: true.
 // Why (10 Nov 2026): ~14 Worker files each built their own string (plain, HTML, emoji by taste); one file means a new alert cannot be a wall of text, and one test loops every builder
 // through checkCard (test/unit/shared/owner-cards.test.js). The link is inside the card, so senders pass no `link` to alertOwner.
 // Job: report health
@@ -101,9 +101,15 @@ export function fitWords(text, max = 3000) {
   return {text: `${all.slice(0, end).trimEnd()}…`, cut: true};
 }
 
-/** A feedback: facts = {version, platform, screen, install, text (already fitted by fitWords), attachments: ['Screenshot', ...], ref}. The person's words are a folded quote. */
+/** An e-mail address short enough for a card's line ("averylongname…@example.com"), or '' when the value is not one (a handle, or anything that needs escaping). */
+export function shortAddress(value) {
+  const [, name, host] = /^([\w.+%-]{1,64})@([\w-]+(?:\.[\w-]+)*\.[A-Za-z]{2,24})$/.exec(String(value ?? '').trim()) || [];
+  return host ? `${name.length > 24 ? `${name.slice(0, 23)}…` : name}@${host.length > 30 ? `…${host.slice(-29)}` : host}` : '';
+}
+
+/** A feedback: facts = {version, platform, screen, install, address (a shortAddress, or ''; api/feedback.js decides which), text (already fitted by fitWords), attachments: ['Screenshot', ...], ref}. The person's words are a folded quote. */
 export const feedbackCard = facts => card({level: 'grey', headline: `New feedback · v${facts.version} · ${facts.platform}`, body: facts.text, bodyMax: Infinity,
-  facts: [`📍 ${facts.screen ? `${facts.screen} · ` : ''}install ${String(facts.install).slice(0, 8)}`, ...(facts.attachments?.length ? [`📎 ${facts.attachments.join(' · ')}`] : [])], link: {text: 'Open in the inbox', url: site(`/admin/feedback/inbox#${facts.ref}`)}});
+  facts: [`📍 ${facts.screen ? `${facts.screen} · ` : ''}install ${String(facts.install).slice(0, 8)}${facts.address ? ` · ${facts.address}` : ''}`, ...(facts.attachments?.length ? [`📎 ${facts.attachments.join(' · ')}`] : [])], link: {text: 'Open in the inbox', url: site(`/admin/feedback/inbox#${facts.ref}`)}});
 
 /** A form was reported: {cause, requests, who, time}. */
 export const formReportedCard = facts => card({level: 'orange', headline: `A form was reported: ${facts.cause}`, facts: [`📍 ${plural(Number(facts.requests) || 0, 'page response')} · install ${String(facts.who).slice(0, 8)} · ${facts.time} UTC`], link: {text: 'Open the reports', url: site('/admin/form-filling/reports')}});
