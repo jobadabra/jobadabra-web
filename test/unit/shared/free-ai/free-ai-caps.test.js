@@ -63,3 +63,35 @@ test('a wrong key is refused; only GET', async () => {
   assert.equal((await ask(env, A, 'POST')).status, 405);
   assert.equal((await (await ask(site({FREE_AI: 'off'}))).json()).capped, 'off');
 });
+
+// Why (14 Dec 2026, owner: Pro by a promo code, yet the app said "Free · today's use reached"; his rule: the Pro lane, no daily cap): the plan was read from the code, the caps only from paid accounts.
+async function promoPro(env, {ends = '2099-01-01T00:00:00Z', revoked = null} = {}) {
+  env.STATS.db.prepare('INSERT INTO pro_promo_codes (id, label, code_hash, last4, cap, ends_at, created_at, revoked_at) VALUES (?, ?, ?, ?, 5, ?, ?, ?)').run('c1', 'test', 'hash', 'ABCD', ends, '2026-12-01T00:00:00Z', revoked);
+  env.STATS.db.prepare('INSERT INTO pro_promo_uses (install, code, at, last_seen) VALUES (?, ?, ?, ?)').run(A, 'c1', '2026-12-01T00:00:00Z', new Date().toISOString());
+  const me = await who(`JPF1.${A}.${await tokenFor(A, env, 'ai')}`, env), day = new Date().toISOString().slice(0, 10), keys = keysOf(me.who, day, day.slice(0, 7), new Date().toISOString().slice(0, 16));
+  for (const key of [keys.dayUsd, keys.monthUsd, keys.life, keys.usd]) env.kv.set(key, String(500_000_000));   // past every Free line, the install's and everyone's
+  return {me, keys};
+}
+const call = async env => worker.fetch(new Request(`${ORIGIN}/api/ai/v1/messages`, {method: 'POST', headers: {'x-api-key': `JPF1.${A}.${await tokenFor(A, env, 'ai')}`, 'x-jp-action': 'score'},
+  body: JSON.stringify({max_tokens: 10, messages: [{role: 'user', content: 'x'}]})}), env, {});
+const AI = {run: async () => ({choices: [{message: {content: 'hi'}, finish_reason: 'stop'}], usage: {prompt_tokens: 1000, completion_tokens: 10}})};
+
+for (const PRO_PLAN of ['promo', 'live']) test(`Pro by a promo code has no Free line, in the caps answer and in the call itself (PRO_PLAN ${PRO_PLAN})`, async () => {
+  const env = site({PRO_PLAN, AI});
+  const {keys} = await promoPro(env);
+  assert.deepEqual(await (await ask(env)).json(), {ok: true, lane: 'pro', capped: null, message: null, resetsAt: null});
+  assert.equal((await call(env)).status, 200);
+  assert.ok(env.STATS.db.prepare('SELECT SUM(micro_usd) AS micro FROM ai_calls').get().micro > 0, 'the cost is still recorded');
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM pro_credit').get().n, 0, 'and no credit pays for it');
+  env.kv.set(keys.minute, '50');
+  assert.equal((await call(env)).status, 429, 'the per-minute brake stays');
+});
+
+test('a promo code past its end or revoked gives the Free lines back', async () => {
+  for (const dead of [{ends: '2026-01-01T00:00:00Z'}, {revoked: '2026-12-02T00:00:00Z'}]) {
+    const env = site({AI});
+    await promoPro(env, dead);
+    assert.equal((await (await ask(env)).json()).lane, 'free');
+    assert.notEqual((await call(env)).status, 200);
+  }
+});
