@@ -10,7 +10,7 @@ const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? n
 const ROWS = {
   weeks: [['2026-11-29', 2], ['2026-12-06', 3]], path: [[20, 10, 9, 7, 4]], features: [['Open jobs', 8, 89, 3], ['Application kit', 3, 33, 0]],
   screens: [['jobs', 8, 85, 55], ['settings', 7, 49, 4]], buttons: [['find-card', 'jobs', 6, 22]], last: [['jobs', 5], ['focus', 2]],
-  stuck: [['kit-go', 'job-panel', 'jobs', 3, 5, 7, 4], ['qr-next', 'qr-next', 'jobs', 1, 2, 6, 0]], missed: [[2, 9]], once: [['Application kit', 4, 3], ['Open jobs', 7, 0]],
+  stuck: [['kit-go', 'job-panel', 'jobs', 3, 5, 7, 4], ['qr-next', 'qr-next', 'jobs', 1, 2, 6, 0]], missed: [[2, 9]], once: [['Application kit', 4, 3], ['Open jobs', 7, 0]], steps: [['record', 5, 2, 1, 1]],
   back: [['2026-11-29', 0, 2], ['2026-11-29', 1, 1], ['2026-12-06', 0, 2]],
 };
 function posthog() {
