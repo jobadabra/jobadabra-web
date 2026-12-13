@@ -75,3 +75,13 @@ test('the page lists every computer, those only tried once folded below, and nev
   assert.match(used, /<code>111111<\/code>/); assert.ok(!/<code>000000<\/code>/.test(used));
   assert.equal(once.match(/<code>0000\d\d<\/code>/g).length, 60); assert.ok(!html.includes(MINE));
 });
+
+test('a marked computer whose reports are gone (kept 90 days) stays in the list and can be counted again', async () => {
+  const env = world();
+  await press(env, {computer: MINE.slice(0, 12), counted: '0'});
+  env.STATS.db.prepare('DELETE FROM telemetry WHERE install = ?').run(MINE);
+  const marked = /<tr class="out">.*?<\/tr>/s.exec(await look(env))?.[0] || '';
+  assert.match(marked, /<code>111111</); assert.match(marked, /no longer reports/); assert.match(marked, /Count again/);
+  assert.equal((await press(env, {computer: MINE.slice(0, 12), counted: '1'})).status, 303);
+  assert.deepEqual(await notUsers(env), []); assert.ok(!(await look(env)).includes('<code>111111<'));
+});

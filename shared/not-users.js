@@ -13,9 +13,9 @@ export async function notUsers(env) {
   return ((await env.STATS.prepare('SELECT install FROM not_users ORDER BY install').all()).results || []).map(row => row.install);
 }
 
-/** Marks or unmarks the computer whose short id this is. False when no such computer reported. */
+/** Marks or unmarks the computer whose short id this is. False when no such computer reported (to mark) or is marked (to unmark: its reports may be gone after 90 days). */
 export async function setCounted(env, computer, counted, now = new Date()) {
-  const found = (await env.STATS.prepare('SELECT DISTINCT install FROM telemetry WHERE substr(install, 1, ?) = ?').bind(SHORT, String(computer)).all()).results || [];
+  const found = (await env.STATS.prepare(counted ? 'SELECT install FROM not_users WHERE substr(install, 1, ?) = ?' : 'SELECT DISTINCT install FROM telemetry WHERE substr(install, 1, ?) = ?').bind(SHORT, String(computer)).all()).results || [];
   if (found.length !== 1) return false;
   if (counted) await env.STATS.prepare('DELETE FROM not_users WHERE install = ?').bind(found[0].install).run();
   else await env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?) ON CONFLICT(install) DO NOTHING').bind(found[0].install, now.toISOString()).run();
