@@ -3,13 +3,13 @@
 // would need a public link to the data; a read-only key (POSTHOG_READ_KEY, scope "query:read", a Worker secret) does not.
 // Asked at most once an hour (the answer is kept in KV); when PostHog fails, the last answer is returned with its time and PostHog is left alone for 10 minutes. Counts only: no install id leaves PostHog.
 // A person = an install that opened a screen or started setup: 30 machines that only started the app once (3 Dec 2026) are in no number, nor are the computers the owner marked "Not a user" (shared/not-users.js). Guard: test/unit/admin/app-usage.test.js.
-import {notUsers, without} from './not-users.js';
+import {notUsers, released, without} from './not-users.js';
 
 export const DASHBOARD = 'https://eu.posthog.com/project/291442/dashboard/1204682';
 const ASK = 'https://eu.posthog.com/api/projects/291442/query/', KEPT = 'app-usage', HOUR = 3600_000, RETRY = 600_000, AT_ONCE = 3, WEEK = 7 * 24 * HOUR;
 
-/** name -> the question; the same definitions as the dashboard's charts (checked against them on 12 Dec 2026). */
-export const QUERIES = {
+/** name -> the question; the same definitions as the dashboard's charts (checked against them on 12 Dec 2026), without our own builds, which the dashboard still counts. */
+export const QUERIES = Object.fromEntries(Object.entries({
   weeks: "SELECT toDate(toStartOfWeek(timestamp)) AS week, uniq(distinct_id) FROM events WHERE event = 'page_view' AND timestamp > now() - INTERVAL 90 DAY GROUP BY week ORDER BY week",
   path: "SELECT countIf(level >= 1), countIf(level >= 2), countIf(level >= 3), countIf(level >= 4), countIf(level >= 5) FROM (SELECT distinct_id, windowFunnel(2592000)(toDateTime(timestamp), event = 'setup_step', event = 'setup_step' AND properties.step = 'done', event = 'search_done', event = 'kit_prepared', event = 'applied') AS level FROM events WHERE timestamp > now() - INTERVAL 90 DAY AND event IN ('setup_step', 'search_done', 'kit_prepared', 'applied') GROUP BY distinct_id)",
   features: "WITH real AS (SELECT DISTINCT distinct_id FROM events WHERE event IN ('page_view', 'setup_step') AND timestamp > now() - INTERVAL 30 DAY), used AS (SELECT distinct_id, toDate(timestamp) AS day, multiIf(event = 'search_done', 'Find jobs (also automatic)', event = 'kit_prepared', 'Application kit', event = 'apply_started', 'Apply (one job)', event = 'applied', 'Marked applied', event = 'page_view', concat('Open ', toString(properties.page)), '') AS feature FROM events WHERE timestamp > now() - INTERVAL 30 DAY AND distinct_id IN (SELECT distinct_id FROM real)) SELECT feature, count() AS people, round(100 * count() / (SELECT count() FROM real)), countIf(days > 1) AS again FROM (SELECT feature, distinct_id, uniq(day) AS days FROM used WHERE feature != '' GROUP BY feature, distinct_id) GROUP BY feature ORDER BY people DESC, again DESC",
@@ -17,7 +17,7 @@ export const QUERIES = {
   buttons: "SELECT properties.control AS button, properties.page AS screen, uniq(distinct_id) AS people, count() AS clicks FROM events WHERE event = 'ui_click' AND timestamp > now() - INTERVAL 30 DAY AND properties.control NOT IN (SELECT DISTINCT properties.page FROM events WHERE event = 'page_view') AND NOT match(toString(properties.control), '(-body|-backdrop|-list|-title|-panel|-details|-folds)$') AND properties.control != 'app' GROUP BY button, screen ORDER BY people DESC, clicks DESC LIMIT 15",
   last: "SELECT last_screen, count() AS people FROM (SELECT distinct_id, argMax(properties.page, timestamp) AS last_screen, max(timestamp) AS seen FROM events WHERE event IN ('page_view', 'screen_time') AND timestamp > now() - INTERVAL 90 DAY GROUP BY distinct_id) WHERE seen < now() - INTERVAL 7 DAY GROUP BY last_screen ORDER BY people DESC",
   back: "SELECT toDate(first_week) AS first, dateDiff('week', first_week, week) AS later, uniq(distinct_id) FROM (SELECT distinct_id, toStartOfWeek(timestamp) AS week, min(toStartOfWeek(timestamp)) OVER (PARTITION BY distinct_id) AS first_week FROM events WHERE event = 'page_view') WHERE first_week > now() - INTERVAL 84 DAY GROUP BY first, later ORDER BY first, later",
-};
+}).map(([name, query]) => [name, released(query)]));
 
 /** The rows of one question (HogQL). Throws 'PostHog answered <status>' on a refusal. */
 export async function askPosthog(env, query, fetcher = fetch) {

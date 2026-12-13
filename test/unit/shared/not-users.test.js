@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {QUERIES, usage} from '../../../shared/app-usage.js';
 import {WEEK_QUERY} from '../../../shared/app-usage-weekly.js';
-import {notUsers, without} from '../../../shared/not-users.js';
+import {UNRELEASED, notUsers, without} from '../../../shared/not-users.js';
 
 const SITE = 'https://www.jobadabra.top', PAGE = `${SITE}/admin/growth/app`, MINE = '11111111-aaaa-4aaa-8aaa-aaaaaaaaaaaa', OTHER = '22222222-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 function d1() {
@@ -49,6 +49,13 @@ test('every read of events in every question skips the marked computers; none ma
   }
   assert.throws(() => without('SELECT count() FROM events', [MINE]), /WHERE/);
   assert.ok(!without(QUERIES.weeks, [`x') OR 1 = 1 --`]).includes('1 = 1'), 'only an id-shaped value reaches a question');
+});
+
+test('every App usage question and the Monday one leave out computers that only ever ran our own builds', () => {
+  for (const query of [...Object.values(QUERIES), WEEK_QUERY]) {
+    const own = `distinct_id IN (SELECT distinct_id FROM events WHERE NOT match(toString(properties.app_version), '${UNRELEASED}')) AND `;
+    assert.equal(query.split(own).length - 1, query.replaceAll(own, '').match(/FROM events\b/g).length, query);
+  }
 });
 
 test('the list of marked computers cannot be read: the last numbers with a note, never numbers that count them', async () => {

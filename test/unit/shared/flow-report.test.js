@@ -9,7 +9,7 @@ import {attempts, clean, summarize} from '../../../shared/flow-report.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0002_telemetry.sql', '0167_not_users.sql', '0168_telemetry_users.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0002_telemetry.sql', '0167_not_users.sql', '0168_telemetry_users.sql', '0169_telemetry_users_alpha.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => db.prepare(sql).run(...args),
     all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args)});
   return {db, prepare: sql => statement(sql)};
