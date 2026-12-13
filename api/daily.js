@@ -89,11 +89,11 @@ async function gather(env, account, lists, said, now) {
   if (!rows) return null;
   const known = row => lists.some(each => row.at < each.at && (!row.install || each.install === row.install));
   const ours = mergeParts(rows.filter(row => row.part && !known(row)).map(row => cleanPart(JSON.parse(row.part))).filter(Boolean)).map(part => ({...part, short: mailText(locale, SHORT[part.id], {count: part.n})})), waiting = rows.filter(row => !row.part);
-  // Why (Gitar on #729): every key the lists hold is kept as said, also of a part this mail leaves out, or an application sent once would be told again two mails later.
+  // Why (Gitar on #729): every key the lists hold is kept as said, also of a part this mail leaves out, or an application sent once would be told again two mails later. Of a part the person switched off only the keys already told are kept: what came meanwhile was never said.
   const blocks = [], listed = [];
   for (const each of lists) {
     const parts = [];
-    for (const part of JSON.parse(each.parts)) { const no = await wanted(part.row); if (no === 'choice_held') return null; if (!no) { parts.push(part); listed.push(...part.keys); } }
+    for (const part of JSON.parse(each.parts)) { const no = await wanted(part.row); if (no === 'choice_held') return null; listed.push(...(no ? part.keys.filter(key => said.includes(key)) : part.keys)); if (!no) parts.push(part); }
     const left = fresh(parts, said);
     if (left.length) blocks.push({install: each.install, parts: left});
   }

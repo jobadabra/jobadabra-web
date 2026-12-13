@@ -92,6 +92,22 @@ test('nothing goes out when nothing changed; one new thing is enough, and what w
   assert.ok(!sent[2].html.includes('applications sent'), 'still listed by the app, still not said again');
 });
 
+test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {
+  const days = async later => {
+    const {e, sent, give, call} = await person(), form = n => ({...PARTS[0], n, keys: [`new${n}`]});
+    await give(); await tick(e, ten(MON));
+    await call(choices, 'POST', {mail: 'app-applied', on: false});
+    await give([form(4), later], '2026-12-15T07:00:00Z'); await tick(e, ten('2026-12-15'));
+    await call(choices, 'POST', {mail: 'app-applied', on: true});
+    await give([form(5), later], '2026-12-16T07:00:00Z'); await tick(e, ten('2026-12-16'));
+    assert.equal(sent.length, 3);
+    assert.ok(!sent[1].html.includes('applications sent'), 'off: left out');
+    return sent[2].html.includes('applications sent');
+  };
+  assert.equal(await days(PARTS[2]), false, 'both were told on Monday');
+  assert.equal(await days({...PARTS[2], keys: ['s1', 's2', 's3']}), true, 's3 was sent while the switch was off');
+});
+
 test('it goes less often the longer the person stays away, and daily again when they are back', () => {
   const now = at('2026-12-20T09:00:00Z'), ago = days => new Date(now - days * 86400000).toISOString();
   assert.deepEqual([0, 2.9, 3, 6.9, 7, 40].map(days => gapDays(ago(days), now)), [1, 1, 2, 2, 7, 7]);
