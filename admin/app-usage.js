@@ -3,6 +3,7 @@
 import {viewer, remember} from '../shared/auth.js';
 import {esc} from '../shared/html.js';
 import {DASHBOARD, usage, usageNow} from '../shared/app-usage.js';
+import {featureSteps} from './feature-steps.js';
 import {VIZ_STYLE, VIZ_TOOLTIP, bars, columns} from './viz.js';
 
 const people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -50,6 +51,7 @@ ${tile('⏱ Time in the app', `${minutes} min`, '30 days, without idle time')}<a
 <div class="grid">${card('Active people per week', 'weeks start on Sunday', weeksChart(rows.weeks, now))}
 ${card('Where people stop', '90 days, each step within 30 days of starting setup', pathChart(rows.path))}
 ${card('Features: who uses them and who returns', '30 days. A batch Apply is not counted yet', bars(rows.features.map(([label, n, share, again]) => ({label, value: n, text: people(n), hint: `${share}% of people · ${again} on 2 or more days`}))))}
+${card('Features never used', 'how far each person got, since the app reports it. Not ready yet: for example no interview, so nothing to record', featureSteps(rows.steps), true)}
 ${card('Buttons that seem stuck', '30 days: pressed and nothing changed for a second, or pressed 3 or more times in a row. By their names in the code', stuckList(rows))}
 ${card('Tried once, not again', '90 days, only people who came back to the app on a later day', droppedList(rows))}
 ${card('Last screen before leaving', 'people not seen for 7 days, of the last 90', bars(rows.last.map(([label, n]) => ({label: label || 'unknown', value: n, text: people(n)}))))}
