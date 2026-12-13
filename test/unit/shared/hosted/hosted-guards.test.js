@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {PAUSE_AFTER_DAYS} from '../../../../app-core/src/always-on.js';
 import {freeAi} from '../../../../shared/free-ai.js';
 import {digestOf, tokenFor} from '../../../../shared/guard.js';
 import {inbox, result, schedule, startRun} from '../../../../shared/hosted.js';
@@ -45,6 +46,16 @@ test('the switch off enqueues nothing; no Queue binding holds the run', async ()
   const f = env(); await on(f, 'install-aaaa1', 'a@example.com'); delete f.HOSTED_QUEUE;
   assert.equal((await tick(f, later(2))).held, 1);
   assert.equal(rows(f, 'SELECT COUNT(*) AS n FROM hosted_runs')[0].n, 0);
+});
+
+// Why (13 Dec 2026, Gitar on #726): the desktop app's pop-up says "Open Jobadabra at least every N days" with the public repo's own N, so the tick itself is held to that N, to the hour.
+test('the searches run until the days the desktop app tells the person, and pause an hour later', async () => {
+  for (const [hours, expected] of [[PAUSE_AFTER_DAYS * 24, [1, {}]], [PAUSE_AFTER_DAYS * 24 + 1, [0, {inactive: 1}]]]) {
+    const e = env();
+    await on(e, 'install-aaaa1', 'a@example.com');
+    const out = await tick(e, later(hours));
+    assert.deepEqual([out.enqueued, out.paused], expected, `${hours} h after the app was last open`);
+  }
 });
 
 test('four days without app contact pauses; opening the app two days ago keeps searches running', async () => {

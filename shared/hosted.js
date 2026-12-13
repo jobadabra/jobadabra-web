@@ -1,6 +1,7 @@
 // Hosted Always on, server side part 1 (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md): the schedule an install sets, the run token a container gets,
 // the one result post, and the inbox the app pulls. The cron tick, Queue and container start are the next PR. Guard: test/unit/shared/hosted/hosted-schedule.test.js.
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
+import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
 import {accountOf, createAccount, link} from './pro.js';
 import {chargeCompute} from './hosted-budget.js';
@@ -8,7 +9,8 @@ import {digest} from './hosted-notify.js';
 import {recordNews} from './mail-lists.js';
 
 export const hostedOn = env => env.HOSTED_ALWAYS_ON === 'on';
-export const RUN_TOKEN_MINUTES = 30, INACTIVE_DAYS = 3, INBOX_MAX = 200, TRIAL_FREQ_HOURS = 24, MIN_FREQ_HOURS = 4;
+export const INACTIVE_DAYS = PAUSE_AFTER_DAYS;   // one number with the desktop app's words ("Open Jobadabra at least every 3 days"), kept in the public repo
+export const RUN_TOKEN_MINUTES = 30, INBOX_MAX = 200, TRIAL_FREQ_HOURS = 24, MIN_FREQ_HOURS = 4;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
 const iso = ms => new Date(ms).toISOString();
