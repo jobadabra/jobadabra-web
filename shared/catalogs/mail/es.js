@@ -95,6 +95,8 @@ export const messages = {
   "openJobadabra": "Abrir la aplicación Jobadabra",
   "update": "Actualizar",
   "updateJobadabra": "Actualizar Jobadabra",
+  "mailFrom": "De {profile} en {computer}",
+  "mailFromOne": "De {name}",
   "footerYours": "Los elegiste en la aplicación: Ajustes → Notificaciones.",
   "footerSecurity": "Un correo de seguridad, enviado aunque hayas desactivado otros.",
   "footerWelcome": "Esta dirección se introdujo en Jobadabra.",

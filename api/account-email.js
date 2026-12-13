@@ -14,6 +14,7 @@ import {page, switchOff} from './mail-unsub.js';
 import {accountOf, createAccount, link} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
 import {alertOwner} from '../shared/notify-send.js';
+import {keepNames} from '../shared/install-names.js';
 import {emailCard} from '../shared/owner-cards.js';
 
 const parseKey = key => { const [tag, install, token] = String(key || '').split('.'); return tag === 'JPF1' && install && token ? {install, token} : null; };
@@ -84,12 +85,13 @@ export async function address(request, env, now = new Date(), fetcher = fetch, c
     if (ctx?.waitUntil) ctx.waitUntil(ping); else await ping;
     await welcome(env, email, now, body.language);
   }
+  await keepNames(env, install, body, now);
   await recordNews(env, account.id, body, now);
   if (CADENCES.includes(body.cadence)) await env.STATS.prepare('UPDATE pro_accounts SET digest_cadence = ? WHERE id = ?').bind(body.cadence, account.id).run();   // how often the digest comes: daily or weekly
   return json(200, {ok: true});
 }
 
-/** Refresh the authenticated install account's derived notification language without changing address, consent or sending mail. */
+/** Refresh the authenticated install account's derived notification language, and the names its mails carry (shared/install-names.js), without changing address, consent or sending mail. */
 export async function language(request, env) {
   const install = await who(request, env);
   if (!install || !env.STATS) return json(401, {ok: false, error: 'unauthorized'});
@@ -98,6 +100,7 @@ export async function language(request, env) {
   if (!NOTIFICATION_LANGUAGES.includes(body.language)) return json(400, {ok: false, error: 'unsupported_language'});
   const account = await accountOf(env, install);
   if (!account) return json(409, {ok: false, error: 'no_account'});
+  await keepNames(env, install, body);
   try { await cacheNotificationLanguage(env, account.id, body.language); }
   catch { return json(503, {ok: false, error: 'language_not_saved'}); }
   return json(200, {ok: true, language: body.language});
@@ -148,15 +151,15 @@ export async function notify(request, env, now = new Date()) {
   if (!account?.email) return json(200, {ok: false, reason: 'no_address'});
   const body = await request.json().catch(() => ({}));
   const locale = NOTIFICATION_LANGUAGES.includes(body.language) ? body.language : undefined;
-  if (body.kind === 'test') { const sent = await testAlert(env, account, now, {locale}); return json(200, sent.ok ? {ok: true, earlier: !!sent.earlier} : {ok: false, reason: sent.reason}); }
+  if (body.kind === 'test') { const sent = await testAlert(env, account, now, {install, locale}); return json(200, sent.ok ? {ok: true, earlier: !!sent.earlier} : {ok: false, reason: sent.reason}); }
   const {html, text} = fromTelegram(body.html);
   if (!text) return json(400, {ok: false, reason: 'empty'});
   const buttons = (Array.isArray(body.buttons) ? body.buttons : []).slice(0, 6).filter(b => b && /^https:\/\//.test(b.url) && b.text).map(b => ({text: String(b.text).slice(0, 80), url: String(b.url).slice(0, 500)}));
   const item = {subject: String(body.subject || '').slice(0, 150), html, text, buttons};
   const row = APP_ROWS.includes(body.mail) ? body.mail : '';
-  const toHold = async () => { const refused = await heldRefusal(env, account.email, row, now); return refused ? {ok: false, reason: refused} : hold(env, account, {...item, row}, now); };
+  const toHold = async () => { const refused = await heldRefusal(env, account.email, row, now); return refused ? {ok: false, reason: refused} : hold(env, account, {...item, row, install}, now); };
   if (body.kind === 'activity') return json(200, await toHold());   // not new matches, not urgent: waits for the daily or weekly digest (api/mail-held.js)
-  const result = await deliver(env, account, item, now, {row, locale});
+  const result = await deliver(env, account, item, now, {row, install, locale});
   if (result.reason === 'unconfirmed') return json(200, await toHold());   // today's one mail to an unconfirmed address went: this one waits for the digest, never dropped
   return json(200, result.ok ? {ok: true} : {ok: false, reason: result.reason});
 }

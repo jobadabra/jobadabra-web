@@ -29,12 +29,12 @@ export async function mailNight(env, batch, now = new Date()) {
     const text = [mailText(locale, 'readyIntro'), needs ? mailText(locale, 'readyNeeds', {count: needs}) : ''].filter(Boolean).join('\n\n');
     const html = [mailText(locale, 'readyIntro'), needs ? mailText(locale, 'readyNeeds', {count: needs}) : ''].filter(Boolean).map(line => `<p>${line}</p>`).join('');
     // Why (review of 2/5): /open reaches only 'jobs' and 'sessions'; the forms the night filled are marked in the Jobs list.
-    item = {subject: mailText(locale, 'readySubject', {count}), html, text, buttons: [{text: mailText(locale, 'readyButton'), url: `${SITE}/open?view=jobs`}]};
+    item = {subject: mailText(locale, 'readySubject', {count}), html, text, buttons: [{text: mailText(locale, 'readyButton'), url: `${SITE}/open?view=jobs`}], install: batch.install};
     held = account;
     // Why (Gitar on #496): the claim comes after everything that can fail before the mail exists, so a night is never claimed with no mail built; from here a refusal or a throw is held for the digest.
     const claim = await env.STATS.prepare('UPDATE ready_batches SET mailed_at = ? WHERE id = ? AND mailed_at IS NULL').bind(now.toISOString(), batch.id).run();
     if (!(claim.meta?.changes ?? claim.changes)) return {skipped: 'already'};
-    const sent = await deliver(env, account, item, now, {row: READY_ROW, locale});
+    const sent = await deliver(env, account, item, now, {row: READY_ROW, install: batch.install, locale});
     if (sent.ok) return {sent: true};
     if (['person_off', 'rule_off'].includes(sent.reason)) return {skipped: sent.reason};   // the person's no, or the owner's stop: nothing is held
     // Why (Gitar on #496): nothing retries a night after it ended, so a refusal must not lose the mail: it waits for the digest, as POST /api/notify/email does for an unconfirmed address.

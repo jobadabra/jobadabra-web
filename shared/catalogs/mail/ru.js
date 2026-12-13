@@ -108,6 +108,8 @@ export const messages = {
   "openJobadabra": "Открыть приложение Jobadabra",
   "update": "Обновить",
   "updateJobadabra": "Обновить Jobadabra",
+  "mailFrom": "От профиля {profile} на компьютере {computer}",
+  "mailFromOne": "От: {name}",
   "footerYours": "Вы выбрали их в приложении: Настройки → Уведомления.",
   "footerSecurity": "Письмо безопасности, отправляемое даже при отключении остальных.",
   "footerWelcome": "Этот адрес был указан в Jobadabra.",

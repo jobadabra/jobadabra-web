@@ -7,6 +7,7 @@ import {authorize, digestOf, equal} from '../shared/guard.js';
 import {addrOf, clean, send} from '../shared/mail.js';
 import {DEVICES_PER_ACCOUNT, accountOf, link, planOn} from '../shared/pro.js';
 import {installHit} from '../shared/install-caps.js';
+import {dropInstall, forgetNames, keepNames, otherInstalls} from '../shared/install-names.js';
 
 export const CODE_MINUTES = 10, MAX_TRIES = 5;
 const parseKey = key => { const [tag, install, token] = String(key || '').split('.'); return tag === 'JPF1' && install && token ? {install, token} : null; };
@@ -96,7 +97,10 @@ async function devicesOf(env, account) {
 // With 3 devices already, the first answer is 409 {error: 'devices', devices: [{id, added, lastSeen}]} (the code is kept); the same call with remove: <id> replaces that device.
 export const verify = (request, env, now = new Date()) => check(request, env, now, false);
 
-// POST /api/account/email/join/verify {email, code, remove?}: the same check for a join; the code read from the inbox also confirms the address.
+// POST /api/account/email/join/verify {email, code, ask?, stop?, profile?, computer?}: the same check for a join; the code read from the inbox also confirms the address.
+// `ask: true` (an app that can ask): when the address has other installs the first answer is 409 {error: 'choose', full, installs: [{id, profile, computer, lastSeen}]} and nothing changes; the same call with
+// `stop: []` uses both, with `stop: [id, …]` takes those installs off the address. Why (13 Dec 2026, owner): "unsubscribing from the previous email should be secure. The user should prove that he has access": the
+// code travels with the choice, so a press alone stops nobody. A full address must stop one; an app that does not ask keeps the old way (longestUnseen). A Pro account keeps `remove`: a computer there carries its credit.
 export const joinVerify = (request, env, now = new Date()) => check(request, env, now, true);
 
 async function check(request, env, now, join) {
@@ -117,20 +121,30 @@ async function check(request, env, now, join) {
   const account = await (join ? heldAccount : proAccount)(env, hash);
   if (!account) return json(400, {ok: false, error: 'expired'});
   const mine = await accountOf(env, asked.install);
-  if (mine && mine.id !== account.id) {
-    if (mine.plan === 'pro') return json(409, {ok: false, error: 'other'});   // this computer already belongs to another Pro account
-    await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to the Pro account
+  if (mine && mine.id !== account.id && mine.plan === 'pro') return json(409, {ok: false, error: 'other'});   // this computer already belongs to another Pro account
+  let stop = [];
+  const others = join && asked.body.ask === true && account.plan !== 'pro' ? await otherInstalls(env, account.id, asked.install) : [];
+  if (others.length) {
+    stop = Array.isArray(asked.body.stop) ? others.filter(other => asked.body.stop.includes(other.id)) : null;
+    const noRoom = others.length >= DEVICES_PER_ACCOUNT;
+    if (!stop || stop.length !== asked.body.stop.length || (noRoom && !stop.length)) return json(409, {ok: false, error: 'choose', full: noRoom, installs: others.map(({id, profile, computer, lastSeen}) => ({id, profile, computer, lastSeen}))});
   }
+  // Why (Gitar on #721): the refusals a person can meet (code, Pro computer, the choice itself) come before this line, so such a join has stopped nobody. The stop makes the room the checks below
+  // count, so after it only another install joining in the same moment can still be refused by them.
+  for (const other of stop) await dropInstall(env, account.id, other.install);
+  if (mine && mine.id !== account.id) await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to this account
   const devices = await devicesOf(env, account.id);
   if (!devices.some(device => device.install === asked.install) && devices.length >= DEVICES_PER_ACCOUNT) {
     const oldest = join && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
     const gone = devices.find(device => (oldest ? device.install === oldest : device.id === asked.body.remove));
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
-    await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();
+    await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();   // nobody chose this one, so its waiting mails still go out
+    await forgetNames(env, gone.install);
   }
   const linked = await link(env, account.id, asked.install, now);
   if (!linked.ok) return json(409, {ok: false, error: 'devices', message: linked.error});
   await env.STATS.prepare('DELETE FROM pro_codes WHERE email_hash = ?').bind(hash).run();
+  await keepNames(env, asked.install, asked.body, now);
   if (join) {   // as the confirm link does (api/account-email.js confirm)
     await env.STATS.prepare('UPDATE pro_accounts SET email_confirmed_at = ? WHERE id = ? AND email_confirmed_at IS NULL').bind(now.toISOString(), account.id).run();
     await env.STATS.prepare("DELETE FROM mail_off WHERE addr = ? AND list = 'service' AND reason = 'unconfirmed'").bind(hash).run();

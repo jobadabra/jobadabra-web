@@ -9,6 +9,7 @@ import {choiceRefusal} from './mail-choices.js';
 import {ruleRefusal} from './mail-registry.js';
 import {TEMPLATES} from './mail-templates.js';
 import {footerOf} from './mail-footer.js';
+import {sourceLine} from './install-names.js';
 import {notificationLocale} from './notification-language.js';
 import {recipientNotificationLanguage} from './notification-preference.js';
 
@@ -83,7 +84,7 @@ export function compose(template, data = {}, given = null, locale = 'en') {
   // Why each mail came and which links it carries: by who owns it (shared/mail-footer.js, spec PR 5). An Account mail has no stop link and no List-Unsubscribe header.
   const foot = footerOf(template, WHY[spec.list], data.locale, WHY_KEY[spec.list]);
   const links = given && foot.stop ? {stop: given.stop, settings: foot.settings ? given.settings : null} : null;
-  const frame = {title: spec.title(data), why: foot.why, button: fromMail(spec.button?.(data), template, data.locale) || null, links, trust: foot.trust, download: foot.download, locale: data.locale};
+  const frame = {title: spec.title(data), from: data.from || '', why: foot.why, button: fromMail(spec.button?.(data), template, data.locale) || null, links, trust: foot.trust, download: foot.download, locale: data.locale};
   const headers = links ? {'List-Unsubscribe': `<${links.stop}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click'} : undefined;
   return {subject: spec.subject(data), text: frameText({...frame, body: spec.text(data)}), html: frameHtml({...frame, body: spec.html(data)}), headers};
 }
@@ -105,9 +106,10 @@ export async function heldRefusal(env, to, row, now = new Date()) {
  * (site.yml), and a missing column would stop every mail.
  * `ownerTest`: the owner's own test from Admin (test inbox, a release test). It skips the owner's stop on that mail, so a stopped mail can be checked before it is turned back on
  * (review of hr-29). A person's Test press is `test` only and stays stoppable.
+ * `install`: whose mail this is (the raw install id): the footer names it when the address has two or more installs (shared/install-names.js).
  * `row`: which of the app's own mails this `message` is (POST /api/notify/email `mail`); the person's choice for it holds it. An older app names none.
  */
-export async function send(env, template, to, data = {}, {now = new Date(), test = false, ownerTest = false, row = '', locale} = {}) {
+export async function send(env, template, to, data = {}, {now = new Date(), test = false, ownerTest = false, row = '', install = '', locale} = {}) {
   const spec = TEMPLATES[template];
   const logged = test ? `test:${template}` : template;
   if (!spec) return {ok: false, reason: 'bad_template'};
@@ -140,7 +142,7 @@ export async function send(env, template, to, data = {}, {now = new Date(), test
     const stop = !spec.essential && footerOf(template).stop ? await stopLink(env, to, spec.list) : null;
     // Why (7 Nov 2026): test=true also means the end-user's Test button; only ownerTest identifies operational English rendering.
     const language = ownerTest ? 'en' : locale === undefined ? await recipientNotificationLanguage(env, addr) : notificationLocale(locale);
-    const {subject, text, html, headers} = compose(template, {...data, appVersion}, stop && {stop, settings: await settingsLink(env, to)}, language);
+    const {subject, text, html, headers} = compose(template, {...data, appVersion, from: await sourceLine(env, install, language)}, stop && {stop, settings: await settingsLink(env, to)}, language);
     const result = await env.EMAIL.send({from: FROM[spec.list], replyTo: REPLY_TO, to: clean(to), subject, text, html, ...(headers && {headers})});
     const id = result?.messageId || null, mine = claimed;
     claimed = null;   // the mail is gone: whatever happens next, its room is not given back
