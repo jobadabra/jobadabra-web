@@ -11,7 +11,7 @@ export const FIELDS = {
   country: v => /^[A-Z]{2}$/.test(v),
   city: v => typeof v === 'string' && v.length <= 40 && /^[\p{L} .'-]+$/u.test(v),
   in_places: count, scored: count, fit70: count, first_s: count, tenth_s: count, first_fit70_s: count, nth: count, runs_to_fit70: count,
-  engine: v => ['api', 'cli', 'openai', 'codex'].includes(v),
+  engine: v => ['api', 'cli', 'openai', 'codex', 'gemini', 'antigravity', 'openrouter'].includes(v),
   trigger: v => ['first', 'you', 'schedule', 'telegram', 'other'].includes(v),
   result: v => ['done', 'failed', 'stopped'].includes(v),   // a search that did not finish sends only this, its engine and its trigger
   ...READ_FIELDS,   // read_<method>_<measure>: how its sources were read (shared/readmethods.js; /admin/job-search/scouting)
