@@ -52,7 +52,7 @@ export async function takeForms(env, install, n, now = new Date()) {
   await tellOwner(env, total ? total.fills : null, all, now);
   return total ? null : {status: 429, code: 'all', limit: all, error: 'Our servers have filled all the forms they can today. They start again tomorrow (00:00 UTC).'};
 }
-/** The run was not stored after all: its forms are not counted. */
+/** The run was not stored after all, or the computer took it back: its forms are not counted on the day (`now`) they were taken. */
 export async function giveBack(env, install, n, now = new Date()) { await back(env, install, n, now); await back(env, ALL, n, now); }
 
 // The owner hears once a day that the total is near, and once that it is reached. Never throws: an alert never refuses a run.
@@ -64,6 +64,34 @@ async function tellOwner(env, used, all, now) {
     if (told.meta?.changes) await notify(env, {event: 'ready-fill-total', text: level === 2 ? `☁️ Scheduled runs reached today's total (${all} forms for everyone). New runs are refused until 00:00 UTC; people's apps run them when the computer is on.`
       : `☁️ Scheduled runs are near today's total: ${used} of ${all} forms for everyone.`});
   } catch { /* see above */ }
+}
+
+/**
+ * POST /api/ready/takeback {task, run}: the computer is on again and wants to do this run itself. One answer decides who does it: `held: false` = the server will never run it, `held: true` = it started, so the computer must not.
+ * Why (13 Dec 2026): asking "do you have it?" is not enough: a hand-over still on its way would arrive after the "no" and both would apply. A run the server does not know is written as taken back, so a late arrival finds it
+ * (the same run sent twice is the first one); a queued one is taken with the same one-statement claim the cron starts it with. Needs no consent and no switch: it only takes work away. -> {status, body}
+ */
+export async function takeBack(env, install, given, now = new Date()) {
+  const run = runOf(given?.run), task = given?.task;
+  if (!run || !['fill', 'auto'].includes(task)) return {status: 400, body: {ok: false, error: 'bad run'}};
+  const at = now.toISOString(), night = run.slice(0, 10);
+  const find = () => env.STATS.prepare('SELECT id, state, created_at FROM ready_batches WHERE install = ? AND night = ? AND task = ? AND run = ?').bind(install, night, task, run).first();
+  const answer = held => ({status: 200, body: {ok: true, held}});
+  let row = await find();
+  if (!row) {
+    const closed = await env.STATS.prepare("INSERT INTO ready_batches (id, install, night, created_at, task, run, state, deleted_at) VALUES (?, ?, ?, ?, ?, ?, 'deleted', ?) ON CONFLICT DO NOTHING").bind(crypto.randomUUID(), install, night, at, task, run, at).run();
+    if (closed.meta?.changes) return answer(false);
+    row = await find();   // it arrived between the two
+  }
+  const took = await env.STATS.prepare("UPDATE ready_batches SET state = 'deleted', deleted_at = ? WHERE id = ? AND state = 'queued'").bind(at, row.id).run();
+  if (took.meta?.changes) {
+    const gone = await env.STATS.prepare('UPDATE ready_jobs SET cleared_at = ? WHERE batch = ? AND cleared_at IS NULL').bind(at, row.id).run();
+    await giveBack(env, install, gone.meta?.changes || 0, new Date(row.created_at));
+    await env.HOSTED_STATE.delete(`ready/${install}/${row.id}.json`);
+    return answer(false);
+  }
+  const ran = await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND (state != 'queued' OR started_at IS NOT NULL OR attempt IS NOT NULL)").bind(row.id).first();
+  return answer((await find())?.state !== 'deleted' || !!ran);   // deleted: taken back before, or swept without ever starting; a run that did something stays the server's, also after its data went
 }
 
 /**

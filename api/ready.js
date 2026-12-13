@@ -19,7 +19,7 @@ import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
 import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
 import {agreed, cloudOn, consent} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
-import {dataRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeForms} from './ready-scheduled.js';
+import {dataRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -293,7 +293,7 @@ export async function sweep(env, now = new Date()) {
   return out;
 }
 
-// /api/ready/<consent|runs|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
@@ -302,6 +302,13 @@ export async function ready(request, env, now = new Date()) {
     const install = await installOf(request, env);
     if (!install) return deny();
     return request.method === 'GET' ? json({ok: true, ...(await runs(env, install, new URL(request.url).searchParams.get('since'), now))}) : json({ok: false, error: 'Use GET'}, 405);
+  }
+  if (sub === 'takeback') {   // the app does a run itself after all: one answer decides who runs it (api/ready-scheduled.js)
+    const install = await installOf(request, env);
+    if (!install) return deny();
+    if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
+    const done = await takeBack(env, install, await request.json().catch(() => null), now);
+    return json(done.body, done.status);
   }
   if (sub === 'batch') return batch(request, env, now);
   if (sub === 'result') return result(request, env, now);

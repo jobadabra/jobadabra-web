@@ -154,3 +154,23 @@ test('one attempt per install and job: queued again under a new session, in anot
   e.STATS.db.exec("UPDATE ready_consents SET withdrawn_at = 'x'");
   assert.equal((await answer(e, 'POST', 'reserve', {job: 'j2'}, three)).status, 403);
 });
+
+test('taking a run back: one answer decides who does it. Not there yet: a late arrival is refused; still waiting: gone, uncounted; started: the server keeps it, also after its data went', async () => {
+  const e = await pro(), back = (run, task = 'fill') => answer(e, 'POST', 'takeback', {run, task});
+  assert.equal((await back(MORNING)).held, false);
+  const late = await answer(e, 'POST', 'batch', fill(MORNING));
+  assert.deepEqual([late.already, late.state], [true, 'deleted'], 'the hand-over that arrived after the answer');
+  assert.deepEqual([e.HOSTED_STATE.m.size, (await tick(e, now)).started], [0, 0]);
+  await answer(e, 'POST', 'batch', fill(NOON, 0, 2));
+  assert.equal((await back(NOON)).held, false);
+  assert.deepEqual([e.HOSTED_STATE.m.size, e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-1'").get().fills, (await tick(e, now)).started], [0, 0, 0]);
+  assert.equal((await back(NOON)).held, false, 'asked twice: the same answer');
+  const made = await answer(e, 'POST', 'batch', auto('2026-12-14T18:00', 1, 's1'));
+  await tick(e, now);
+  assert.equal((await back('2026-12-14T18:00', 'auto')).held, true);
+  const bearer = await bearerOf(e, made.batch), got = await answer(e, 'POST', 'reserve', {job: 'j1'}, bearer);
+  await answer(e, 'POST', 'result', {job: 'j1', state: 'submitted', attempt: got.attempt, ms: 1}, bearer);
+  await answer(e, 'DELETE', 'consent');
+  assert.equal((await back('2026-12-14T18:00', 'auto')).held, true, 'never "run it yourself" for a run that may have sent');
+  assert.equal((await answer(e, 'POST', 'takeback', {run: 'tomorrow', task: 'fill'})).status, 400);
+});
