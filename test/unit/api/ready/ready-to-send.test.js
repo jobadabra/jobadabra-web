@@ -10,7 +10,7 @@ import {dropKept} from '../../../../api/ready-kept.js';
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql']) db.exec(sql(file));
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
@@ -34,7 +34,7 @@ async function night(e = env()) {
 }
 
 test('off, or any install but the owner, reaches nothing: a class check over every route', async () => {
-  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held'];
+  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held', 'consent', 'runs', 'takeback'];
   const routed = [...readFileSync(new URL('../../../../api/ready.js', import.meta.url), 'utf8').matchAll(/sub === '(\w+)'/g)].map(match => match[1]);
   for (const sub of routed) assert.ok(subs.includes(sub), `the route ${sub} is in this class check`);
   const off = env({READY_TO_SEND: 'off'});
@@ -44,7 +44,7 @@ test('off, or any install but the owner, reaches nothing: a class check over eve
   for (const sub of subs) for (const method of ['GET', 'POST', 'DELETE']) {
     const response = await call(e, method, sub, method === 'POST' ? {job: 'j1'} : undefined, stranger);
     // The readiness routes are open to any install with its own key (api/ready-read-access.js), and it only ever reaches its own: batch/run/reads/stop answer it as they answer anyone (never the owner's data; test/unit/api/ready/ready-read.test.js).
-    const own = ['batch', 'run', 'reads', 'stop'].includes(sub);
+    const own = ['batch', 'run', 'reads', 'stop', 'consent', 'runs', 'takeback'].includes(sub);
     assert.ok(own ? [200, 400, 401, 404, 405].includes(response.status) : [401, 405].includes(response.status), `${method} ${sub} -> ${response.status}`);
   }
   assert.equal((await call(env({READY_OWNER: ''}), 'GET', 'state', undefined, await owner())).status, 404);   // no owner set: closed
@@ -177,7 +177,7 @@ test('a video is refused when it is not a video of this night\'s job, too long o
   assert.equal((await putVideo(e, bearer)).status, 401, 'the night is over: its token is too');
 });
 
-test('a video is deleted with its job: Done, the 24 h sweep, Delete everything; never kept past 7 days', async () => {
+test('a video is deleted with its job: Done, the 24 h sweep, Delete everything; never kept past 24 h', async () => {
   const {e, bearer} = await night();
   await putVideo(e, bearer, 'j1'); await putVideo(e, bearer, 'j2');
   const videos = () => [...e.HOSTED_STATE.m.keys()].filter(k => k.includes('/video/')).length;
@@ -192,9 +192,9 @@ test('a video is deleted with its job: Done, the 24 h sweep, Delete everything; 
   const third = await night();
   await putVideo(third.e, third.bearer, 'j1');
   const [old] = [...third.e.HOSTED_STATE.m.keys()].filter(k => k.includes('/video/'));
-  third.e.HOSTED_STATE.at.set(old, new Date(now.getTime() - 8 * 86400000));
+  third.e.HOSTED_STATE.at.set(old, new Date(now.getTime() - 25 * 3600000));
   await dropKept(third.e, 'owner-install-1', 'another-batch', [], now);
-  assert.equal(third.e.HOSTED_STATE.m.has(old), false, 'older than 7 days goes on any clean-up');
+  assert.equal(third.e.HOSTED_STATE.m.has(old), false, 'older than 24 h goes on any clean-up');
 });
 
 // Open in my browser after the night's container is gone (owner, 18 Oct 2026: "Yes, sealed, 24 h max"): the night keeps each held form's hand-off sealed beside the batch;

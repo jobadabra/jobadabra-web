@@ -9,6 +9,8 @@ import {LIVE} from './ready-line.js';
 import {isPro} from './ready-read-access.js';
 import {notify} from '../shared/notify.js';
 import {installHit} from '../shared/install-caps.js';
+import {cloudOn} from './ready-consent.js';
+import {dataRefusal} from './ready-scheduled.js';
 
 export const OWN_SUBMITS = 500;   // the abuse-only ceiling per install and UTC day (owner, 10 Nov 2026: "~500/day + alert")
 export const AUTO_OUTCOMES = ['submitted', 'not_submitted', 'unknown', 'failed'];   // what an auto night may report: pressed with a receipt, not pressed (why), pressed without a receipt, could not run
@@ -59,16 +61,17 @@ export async function reserve(env, row, given, now = new Date()) {
   if (row.task !== 'auto') return {status: 400, body: {ok: false, error: 'not an auto night'}};
   if (!/^[\w.:-]{1,64}$/.test(job)) return {status: 400, body: {ok: false, error: 'bad job'}};
   if (row.state !== 'running') return {status: 409, body: {ok: false, error: 'stopped'}};   // Why (code review of cs 2/4): a capped night answered ok and counted the slot
-  const off = await autoRefusal(env, row.install);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
+  const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
   if (off) return {status: off.status, body: {ok: false, error: 'off'}};
   const attempt = crypto.randomUUID();
   const taken = await env.STATS.prepare(`UPDATE ready_jobs SET attempt = ?, at = ? WHERE batch = ? AND job = ? AND attempt IS NULL AND session IS NOT NULL AND cleared_at IS NULL AND state IN ${LIVE}`).bind(attempt, at, row.id, job).run();
   if (!taken.meta?.changes) return {status: 409, body: {ok: false, error: 'already'}};
   const end = (wall, status, error) => env.STATS.prepare("UPDATE ready_jobs SET state = 'not_submitted', wall = ?, at = ?, step = NULL, step_n = NULL WHERE batch = ? AND job = ?").bind(wall, at, row.id, job).run()
+    .then(() => markAttempt(env, row, job, 'not_submitted'))
     .then(() => ({status, body: {ok: false, error}}));
   try {
-    const owned = await env.STATS.prepare('INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, session, job, ?, batch, ? FROM ready_jobs WHERE batch = ? AND job = ? ON CONFLICT DO NOTHING')
-      .bind(row.install, attempt, at, row.id, job).run();
+    const owned = await env.STATS.prepare('INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, session, job, ?, batch, ? FROM ready_jobs WHERE batch = ? AND job = ? AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING')
+      .bind(row.install, attempt, at, row.id, job, row.install, job).run();   // Why (13 Dec 2026): the lock was per queued item, so a job queued again (a new session) could be pressed a second time; one attempt per install AND job, in one statement
     if (!owned.meta?.changes) return end('already', 409, 'already');   // this queued item was pressed in another night
     const day = dayOf(now), max = ownSubmits(env);
     // Why (10 Nov 2026, owner "~500/day + alert"): one statement takes the slot, so two jobs cannot both slip under the ceiling; the attempt above stays used either way (a refused job is never tried again).
@@ -82,6 +85,9 @@ export async function reserve(env, row, given, now = new Date()) {
     return end('reserve', 503, 'reserve failed');   // never pressed: told as not sent, never "check the employer's page"
   }
 }
+
+/** How the job's one press ended, beside its lock: kept after the outcome is deleted, so the app can always learn a job was applied to (api/ready-scheduled.js `runs`). The first word stands. Never throws. */
+export const markAttempt = (env, row, job, state) => env.STATS.prepare('UPDATE ready_attempts SET state = ? WHERE state IS NULL AND attempt = (SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?)').bind(state, row.id, job).run().catch(() => {});
 
 /** Pure: an auto night's result body, checked. -> {state, why, outcome} (outcome: what is sealed for the app: the attempt and the page's own proof, no field value) or null. */
 export function checkSubmit(given) {

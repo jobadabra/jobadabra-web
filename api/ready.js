@@ -1,6 +1,7 @@
 // Ready to send, phase 1, the Worker's side (spec docs/superpowers/specs/2026-10-17-ready-to-send.md): the owner's app pushes tonight's batch (url, kit, CV, letter, contact) encrypted into R2; a container reads
 // it with a one-night token, fills each form and posts only counts; the owner's page asks what is ready. A fill night never presses Submit: its outcomes never include "submitted"; only a Full automation night (task auto, a Pro Always on install, api/ready-auto.js) may, through the container's one gate.
 // Ready to send's own routes are the owner's install (env.READY_OWNER); an Always on install reaches the readiness and auto nights only (api/ready-read-access.js, api/ready-auto.js). READY_TO_SEND = off answers 404. The data is deleted on Done, after 24 h (sweep, from the cron) and on Delete everything.
+// A scheduled run (`run` in the batch; api/ready-scheduled.js) opens `fill` to a Pro install that agreed (api/ready-consent.js), while READY_CLOUD is on.
 // Counts, hosts and states stay 30 days for the morning measure; never a field value or an address. Guard: test/unit/api/ready/ready-to-send.test.js.
 import {equal, tokenFor} from '../shared/guard.js';   // tokenFor: the night token is checked in batchOf
 import {installOf} from '../shared/hosted.js';
@@ -12,10 +13,13 @@ import {ENDED, LIVE, progress, stop} from './ready-line.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {closeNight, morning, readyToken} from './ready-morning.js';
-import {dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
+import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
 import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
-import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, reserve, takeSubmits} from './ready-auto.js';
+import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
+import {agreed, cloudOn, consent} from './ready-consent.js';
+import {erase, sweepKept} from './ready-erase.js';
+import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -42,6 +46,13 @@ async function ownerOf(request, env) {
   const install = await installOf(request, env);
   return install && equal(install, env.READY_OWNER) ? install : null;
 }
+// The person the form data belongs to: the owner, or an install that agreed to its data being here (api/ready-consent.js): it reaches its own rows only.
+async function personOf(request, env) {
+  const owner = await ownerOf(request, env);
+  if (owner) return owner;
+  const install = await installOf(request, env);
+  return install && await agreed(env, install) ? install : null;
+}
 // A night token: good only while its batch is running (or capped, to read "stop") and unexpired.
 export async function batchOf(env, bearer, now = new Date()) {
   const [tag, id, token] = String(bearer || '').replace(/^Bearer /, '').split('.');
@@ -64,9 +75,10 @@ const stamp = at => at.toISOString();
 
 // Takes the listed jobs' data out of a batch (all of them when `jobs` is null): the blob shrinks or goes, the rows keep their counts. -> how many jobs were cleared.
 async function clear(env, install, id, jobs, now) {
-  const data = await readBlob(env, install, id).catch(() => null);
+  const data = jobs ? await readBlob(env, install, id).catch(() => null) : null;
+  if (!jobs) await env.HOSTED_STATE.delete(keyOf(install, id));   // Why (13 Dec 2026): a batch that could not be decrypted was marked deleted and kept; all of it goes without reading it
   if (data) {
-    const left = jobs ? data.jobs.filter(job => !jobs.includes(job.id)) : [];
+    const left = data.jobs.filter(job => !jobs.includes(job.id));
     if (left.length) await writeBlob(env, install, id, {...data, jobs: left}); else await env.HOSTED_STATE.delete(keyOf(install, id));
   }
   await dropKept(env, install, id, jobs, now).catch(() => {});   // the kept video and hand-off (api/ready-kept.js) go with the data
@@ -99,41 +111,64 @@ async function batch(request, env, now) {
   if (!reader) return deny();
   const install = reader.install;
   if (!env.READY_KEK) return notSetUp();
+  const early = reader.owner ? null : await earlyRefusal(env, install, request);   // from the headers alone: a CV nobody agreed to send is not read in
+  if (early) return json({ok: false, error: early.error, code: early.code}, early.status);
   const text = await request.text();
   if (text.length > MAX_BYTES) return json({ok: false, error: 'too large'}, 413);
   let given;
   try { given = JSON.parse(text); } catch { return bad('Send JSON'); }
   const task = taskOf(given?.task);   // fill (none named), readiness (api/ready-read.js) or auto (api/ready-auto.js); anything else is refused
   if (!task) return bad('bad task');
-  if (!reader.owner && task === 'fill') return deny();
-  const autoNo = task === 'auto' ? await autoRefusal(env, install) : null;   // a Pro account, READY_AUTO on: the owner's install too, it gets no other way in
-  if (autoNo) return json({ok: false, error: autoNo.error}, autoNo.status);
+  const run = runOf(given?.run);   // the scheduled time this batch is for; '' = a night as before
+  if (!reader.owner && task === 'fill' && !cloudOn(env)) return deny();
+  if (run === null || (run && task === 'readiness') || (!run && !reader.owner && task === 'fill')) return bad('bad run');
+  const autoNo = task === 'auto' ? await autoRefusal(env, install) || await dataRefusal(env, install) : null;   // a Pro account, READY_AUTO on: the owner's install too, it gets no other way in
+  if (autoNo) return json({ok: false, error: autoNo.error, ...(autoNo.code ? {code: autoNo.code} : {})}, autoNo.status);
+  // Why (13 Dec 2026, Gitar on #720): once the switch is on, the stored yes is asked of every batch that carries application data, the owner's plain night too. While it is off nobody can be asked, and only the owner's own night exists.
+  const fillNo = task === 'fill' && !run && cloudOn(env) ? await dataRefusal(env, install) : null;
+  if (fillNo) return json({ok: false, error: fillNo.error, code: fillNo.code}, fillNo.status);
   const jobs = Array.isArray(given?.jobs) ? given.jobs : [];
   const good = job => typeof job?.id === 'string' && /^[\w.:-]{1,64}$/.test(job.id) && /^https:\/\/[^\s/]+/.test(String(job.url)) && String(job.url).length <= 2000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(given?.night)) || !jobs.length || jobs.length > MAX_JOBS || !jobs.every(good) || new Set(jobs.map(job => job.id)).size !== jobs.length) return bad('bad batch');
   if (task !== 'fill' && !reader.owner && !jobs.every(job => publicHost(job.url))) return bad('bad batch');   // an Always on install's forms are public pages: never our container's own network (code review of 3/4)
+  if ((run || task === 'auto') && jobs.some(job => isLinkedIn(job.url))) return json({ok: false, code: 'linkedin', error: 'LinkedIn jobs are only filled on your own computer.'}, 400);
   const items = task === 'auto' ? jobs.map(job => checkItem(job)) : [];   // every job carries the Mac's own queued item; the site never makes one (spec "auto")
   if (items.some(item => !item)) return bad('bad item');
-  let strict = task === 'auto' ? 0 : 1;   // the daily cap can apply to this night (ready_batches.strict): not a Pro account's (api/ready-read-access.js, "Design") An auto night is Pro's: no daily cap, the ~500 ceiling is at /reserve.
+  const refusedRun = run ? await runRefusal(env, install, jobs, now) : null;
+  if (refusedRun) return json({ok: false, error: refusedRun.error, code: refusedRun.code}, refusedRun.status);
+  let strict = task === 'auto' || run ? 0 : 1;   // the daily cap can apply to this night (ready_batches.strict): not a Pro account's (api/ready-read-access.js, "Design") An auto night is Pro's: no daily cap, the ~500 ceiling is at /reserve.
   if (task === 'readiness') {   // the lane follows who pays: a claimed own key is not trusted, only an answer from Anthropic proves it (aiCall); until then a trial's reads take the daily cap as their results arrive
     const own = /^sk-ant-[\w-]{20,300}$/.test(String(given.ai?.key || '')), pro = await isPro(env, install);
     strict = pro ? 0 : 1;
     const refused = (own ? null : await creditRefusal(env, install, now)) || (own ? (pro ? null : await claimedRefusal(env, install, given.ai.key, now)) || await reserveOwn(env, install, jobs.length, now) : pro ? null : await reserveReads(env, install, jobs.length, now));
     if (refused) return json({ok: false, error: refused.error, ...(refused.limit ? {limit: refused.limit, used: refused.used} : {})}, refused.status);
   }
-  const old = await env.STATS.prepare('SELECT id, state FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).first();
+  const same = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).all()).results.find(row => (row.run || '') === run);   // `run` read here, not in the SQL: a deploy whose migration did not apply must not stop the nights from before
+  if (run && same) return json({ok: true, batch: same.id, already: true, state: same.state});   // Why (13 Dec 2026): the app that heard no answer asks again; the first run stands and nothing is counted twice
+  const old = same;
   // Why (code review of cs 2/4): replacing an auto night deleted its rows, so its attempts and sealed outcomes, and its container's token; a night that started or pressed is never replaced
   if (old && task === 'auto' && (old.state !== 'queued' || await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND attempt IS NOT NULL').bind(old.id).first())) return json({ok: false, error: 'this night already started'}, 409);
   if (old) { await clear(env, install, old.id, null, now); await env.STATS.batch([env.STATS.prepare('DELETE FROM ready_jobs WHERE batch = ?').bind(old.id), env.STATS.prepare('DELETE FROM ready_batches WHERE id = ?').bind(old.id)]); }
+  const full = run ? await takeForms(env, install, jobs.length, now) : null;
+  if (full) return json({ok: false, error: full.error, code: full.code, limit: full.limit}, full.status);
   const id = crypto.randomUUID();
   const reading = task === 'readiness';   // a read needs the page only: no kit, letter, CV, contact or facts are sealed for it
   const kept = jobs.map((job, index) => ({id: job.id, url: job.url, title: String(job.title || '').slice(0, 200), company: String(job.company || '').slice(0, 200), fit: num(job.fit), kit: reading ? {} : job.kit || {}, letter: reading ? '' : String(job.letter || ''), cv: reading ? '' : String(job.cv || ''), letterPdf: reading ? '' : String(job.letterPdf || ''), ...(task === 'auto' ? {item: items[index], ...kitOf(job)} : {})}));
   const facts = Object.fromEntries(FACTS.map(name => [name, reading ? '' : String(given.facts?.[name] || '').slice(0, 40000)]));   // what the AI may answer from (profile, standard answers, ...): sealed with the batch, deleted with it
   const ai = /^sk-ant-[\w-]{20,300}$/.test(String(given.ai?.key || '')) ? {key: given.ai.key} : undefined;   // the user's own Claude key (BYOK): sealed with the batch, never sent back, deleted with it
+  const store = async () => {
   await writeBlob(env, install, id, {ai, contact: reading ? {} : given.contact || {}, readyBy: reading ? '' : String(given.readyBy || '').slice(0, 5), facts, jobs: kept});
   const fillAt = Number.isFinite(Date.parse(given.fillAt)) ? new Date(given.fillAt).toISOString() : null;   // when the night should start filling (the cron starts it then); none: at the next tick
-  await env.STATS.batch([env.STATS.prepare('INSERT INTO ready_batches (id, install, night, created_at, fill_at, task, strict) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, install, given.night, stamp(now), fillAt, task, strict),
+  await env.STATS.batch([env.STATS.prepare(`INSERT INTO ready_batches (id, install, night, created_at, fill_at, task, strict${run ? ', run' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?${run ? ', ?' : ''})`).bind(id, install, given.night, stamp(now), fillAt, task, strict, ...(run ? [run] : [])),
     ...kept.map(job => env.STATS.prepare('INSERT INTO ready_jobs (batch, job, host, session) VALUES (?, ?, ?, ?)').bind(id, job.id, new URL(job.url).hostname, job.item?.session ?? null))]);   // session: the auto item's, the key of its one attempt (api/ready-auto.js)
+  };
+  try { await store(); } catch (error) {   // nothing half stored: the file goes, the day's forms are given back
+    await env.HOSTED_STATE.delete(keyOf(install, id)).catch(() => {});
+    if (run) await giveBack(env, install, jobs.length, now);
+    const twin = run && await env.STATS.prepare('SELECT id, state FROM ready_batches WHERE install = ? AND night = ? AND task = ? AND run = ?').bind(install, given.night, task, run).first();   // the same run sent twice at the same moment: the first one stands
+    if (twin) return json({ok: true, batch: twin.id, already: true, state: twin.state});
+    throw error;
+  }
   return json({ok: true, batch: id, queued: kept.length});
 }
 
@@ -143,11 +178,12 @@ async function result(request, env, now) {
   const row = await batchOf(env, request.headers.get('authorization'), now);
   if (!row) return deny();
   const given = await request.json().catch(() => null);
-  const reading = row.task === 'readiness', auto = row.task === 'auto', cloud = reading || auto;   // cloud: a night that holds nothing for the morning (no mail, its container closes at its end)
+  const reading = row.task === 'readiness', auto = row.task === 'auto', cloud = reading || auto, brief = cloud || !!row.run;   // brief: its container closes at its end (a scheduled run keeps no tab: the app opens the kept hand-off)
+  // cloud: a night that holds nothing for the morning (no mail, its container closes at its end)
   const checked = reading ? checkRead(given) : auto ? checkSubmit(given) : null;   // the batch's task decides what it may report, whatever the body says (api/ready-read.js, api/ready-auto.js)
   if (!given || (cloud ? !checked : !OUTCOMES.includes(given.state))) return bad('bad outcome');
   if (((reading && checked.read) || auto) && !env.READY_KEK) return notSetUp();
-  if (auto) await claimAttempt(env, row, String(given.job), checked);
+  if (auto) { await claimAttempt(env, row, String(given.job), checked); await markAttempt(env, row, String(given.job), checked.state); }
   const live = reading && checked.read && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();   // Why (Gitar on #504): a repeated result for a form already read must not overwrite or delete its stored read
   const liveAuto = auto && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();
   let kept = live ? checked : null;   // sealed BEFORE the row takes the outcome, so a take can never find a "read" row without its object (code review of 2/4)
@@ -165,7 +201,7 @@ async function result(request, env, now) {
   }
   // A read within the person's AI credit (no own Claude key): its container seconds come out of the credit meter, and today's budget can end the night (api/ready-read-access.js).
   let spent = false;
-  if (auto) await chargeContainer(env, row.install, (num(given.ms) || 0) / 1000 * MICRO_PER_SECOND, now);   // a Pro night: its container seconds come out of its credit, like a read
+  if (auto || row.run) await chargeContainer(env, row.install, (num(given.ms) || 0) / 1000 * MICRO_PER_SECOND, now);   // a Pro night: its container seconds come out of its credit, like a read
   if (row.task === 'readiness') {
     const claimed = !!(await readBlob(env, row.install, row.id).catch(() => null))?.ai?.key;
     if (!(claimed && row.own_ok)) await chargeContainer(env, row.install, (num(given.ms) || 0) / 1000 * MICRO_PER_SECOND, now);   // our container is paid from their credit until Anthropic has answered their own key (a made-up key must not read free)
@@ -177,12 +213,13 @@ async function result(request, env, now) {
   }
   const total = row.cost_micro + micro, capped = total >= cap(env) || spent;
   await installHit(env, 'night-cost', row.install, total, cap(env), {now, reached: total >= cap(env)});   // Why (13 Nov 2026, owner, "Grouped hourly (Recommended)"): a night near or at its cost cap, on the hourly card (shared/install-caps.js); never throws
-  if (cloud && capped) await env.STATS.prepare(`UPDATE ready_jobs SET state = ${ENDED}, wall = 'cap', at = ? WHERE batch = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(stamp(now), row.id).run();   // a read the cap kept from starting is told to the app as a form it could not read, never left "reading"
+  if (brief && capped) await env.STATS.prepare(`UPDATE ready_jobs SET state = ${ENDED}, wall = 'cap', at = ? WHERE batch = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(stamp(now), row.id).run();   // a read the cap kept from starting is told to the app as a form it could not read, never left "reading"
   const waiting = (await env.STATS.prepare(`SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ? AND state IN ${LIVE}`).bind(row.id).first()).n;
-  const next = capped && !cloud ? 'capped' : waiting ? row.state : 'finished';
+  const next = capped && !brief ? 'capped' : waiting ? row.state : 'finished';
   await env.STATS.prepare('UPDATE ready_batches SET cost_micro = ?, state = ?, finished_at = ? WHERE id = ?').bind(total, next, next === row.state ? null : stamp(now), row.id).run();
   if (next !== row.state) await reportNight(env, {...row, cost_micro: total}, now);
-  if (next === 'finished') await (cloud ? closeNight(env, row.id) : mailNight(env, row, now));   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
+  if (next === 'finished' && !cloud) await mailNight(env, row, now);
+  if (next === 'finished' && brief) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
   return json({ok: true, stop: next !== 'running'});
 }
 
@@ -206,16 +243,11 @@ async function aiCall(request, env, now) {
 // The owner's calls: Done (a job's data deleted), "I submitted it" (his word, from the app's Applied status), the morning's rows, the measure, Delete everything.
 async function mine(request, env, now, sub) {
   const linked = sub === 'submitted' && !(await installOf(request, env)) ? await viaLink(request, env, now) : null;   // the page's "I submitted it": the link, for its own job only
-  const install = linked || await ownerOf(request, env);
+  const install = linked || await personOf(request, env);
   if (!install) return deny();
   const latest = job => env.STATS.prepare(`SELECT b.id FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.task = 'fill' AND j.job = ? ORDER BY b.created_at DESC LIMIT 1`).bind(install, job).first();
   if (sub === 'data' && request.method === 'DELETE') {
-    let objects = 0;
-    for (const item of (await env.HOSTED_STATE.list({prefix: `ready/${install}/`})).objects || []) { await env.HOSTED_STATE.delete(item.key); objects++; }
-    const {results} = await env.STATS.prepare('SELECT id FROM ready_batches WHERE install = ? AND deleted_at IS NULL').bind(install).all();
-    let jobs = 0;
-    for (const batch_ of results) jobs += await clear(env, install, batch_.id, null, now);
-    return json({ok: true, receipt: {objects, jobs}});
+    return json({ok: true, receipt: await erase(env, install, now)});
   }
   if (sub === 'done' || sub === 'submitted') {
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
@@ -229,8 +261,8 @@ async function mine(request, env, now, sub) {
   if (request.method !== 'GET') return json({ok: false, error: 'Use GET'}, 405);
   if (sub === 'state') {
     const night = new URL(request.url).searchParams.get('night');
-    const row = night ? await env.STATS.prepare("SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = 'fill'").bind(install, night).first()
-      : await env.STATS.prepare("SELECT * FROM ready_batches WHERE install = ? AND task = 'fill' ORDER BY night DESC LIMIT 1").bind(install).first();
+    const row = night ? await env.STATS.prepare("SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = 'fill' ORDER BY created_at DESC LIMIT 1").bind(install, night).first()
+      : await env.STATS.prepare("SELECT * FROM ready_batches WHERE install = ? AND task = 'fill' ORDER BY night DESC, created_at DESC LIMIT 1").bind(install).first();
     if (!row) return json({ok: true, batch: null, jobs: []});
     const {results} = await env.STATS.prepare('SELECT job, host, state, filled, left_empty, human_check, wall, ms, submitted_at, cleared_at, step, step_n, started_at FROM ready_jobs WHERE batch = ? ORDER BY job').bind(row.id).all();
     const videos = await jobsWithKept(env, install, 'video', row.id).catch(() => new Set());   // Watch the fill: which rows have the night's video
@@ -247,13 +279,14 @@ async function mine(request, env, now, sub) {
 // The cron: batches older than a day lose their data, counts older than 30 days go. -> {swept, purged}
 export async function sweep(env, now = new Date()) {
   const out = {swept: 0, purged: 0};
-  if (!readyOn(env) || !env.STATS) return out;
+  if (!env.HOSTED_STATE || !env.STATS) return out;   // Why (13 Dec 2026): also while READY_TO_SEND is off: closing the feature must not keep anyone's data
   const {results} = await env.STATS.prepare('SELECT id, install, task FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
   for (const row of results) {
     // Why (code review of cs 2/4): an auto night's outcome waits for the app however long the Mac is off (a press it never hears of is the worst case); its form data still goes after a day
-    if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }
+    if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); await dropKept(env, row.install, row.id, null, now, FORM_KINDS).catch(() => {}); continue; }
     await clear(env, row.install, row.id, null, now); out.swept++;
   }
+  await sweepKept(env, now);   // whatever the rows say: no file past its age (api/ready-erase.js)
   const old = stamp(new Date(now.getTime() - COUNTS_KEEP_DAYS * 24 * HOUR));
   // Why (retro review of web #514, Gitar, 10 Nov 2026): an auto night's outcome the app has not taken (the Mac off past 30 days) is not a count to age out: its row is what tells the app a press happened ("check it"), so the purge
   // leaves those rows and their night until `takeSubmits` clears them (the sealed proof itself still ages out at 30 days: the row then reads `unknown`, never silence). `ready_attempts` is never purged: the one-attempt key
@@ -265,19 +298,32 @@ export async function sweep(env, now = new Date()) {
   return out;
 }
 
-// /api/ready/<batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
+  if (sub === 'consent') return consent(request, env, now);   // the person's yes to their application data here (api/ready-consent.js)
+  if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
+    const install = await installOf(request, env);
+    if (!install) return deny();
+    return request.method === 'GET' ? json({ok: true, ...(await runs(env, install, new URL(request.url).searchParams.get('since'), now))}) : json({ok: false, error: 'Use GET'}, 405);
+  }
+  if (sub === 'takeback') {   // the app does a run itself after all: one answer decides who runs it (api/ready-scheduled.js)
+    const install = await installOf(request, env);
+    if (!install) return deny();
+    if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
+    const done = await takeBack(env, install, await request.json().catch(() => null), now);
+    return json(done.body, done.status);
+  }
   if (sub === 'batch') return batch(request, env, now);
   if (sub === 'result') return result(request, env, now);
   if (sub === 'ai') return aiCall(request, env, now);
   if (sub === 'video' || (sub === 'handoff' && request.method === 'PUT')) {   // api/ready-kept.js: the night's container puts a form's video (Watch the fill) or its hand-off (Open in my browser)
     if (request.method === 'PUT') { const row = await batchOf(env, request.headers.get('authorization'), now); return row ? (env.READY_KEK ? keptPut(request, env, row, sub, now) : notSetUp()) : deny(); }
-    const install = await ownerOf(request, env);
+    const install = await personOf(request, env);
     return install ? videoGet(request, env, install) : deny();
   }
-  if (['live', 'handoff', 'held'].includes(sub)) { const install = await ownerOf(request, env) || (sub === 'live' ? await viaLink(request, env, now) : null); return install ? morning(request, env, install, sub) : deny(); }   // the live view also opens with the 10-minute link   // the morning: the container's tabs (api/ready-morning.js)
+  if (['live', 'handoff', 'held'].includes(sub)) { const install = await (sub === 'handoff' ? personOf : ownerOf)(request, env) || (sub === 'live' ? await viaLink(request, env, now) : null); return install ? morning(request, env, install, sub) : deny(); }   // the live view also opens with the 10-minute link   // the morning: the container's tabs (api/ready-morning.js)
   if (sub === 'link') {   // the owner's app asks for the 10-minute link to one form's live view
     const install = await ownerOf(request, env);
     if (!install) return deny();
@@ -321,7 +367,7 @@ export async function ready(request, env, now = new Date()) {
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
     const job = String((await request.json().catch(() => null))?.job || '');
     if (job && !/^[\w.:-]{1,64}$/.test(job)) return bad('bad job');
-    const done = await stop(env, install, job, now, reader.owner ? null : ['readiness', 'auto']);
+    const done = await stop(env, install, job, now, reader.owner ? null : ['readiness', 'auto', ...(await agreed(env, install) ? ['fill'] : [])]);
     return json(done.body, done.status);
   }
   if (sub === 'run') {   // the owner starts his queued night now (a manual test; the cron would start it at its fill time); an Always on install starts its readiness or auto night

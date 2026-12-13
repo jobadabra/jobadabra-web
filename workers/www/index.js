@@ -136,6 +136,7 @@ import {runnerCheck} from '../../shared/cap-alerts.js';
 import {cloudHealth} from '../../shared/cloud-health.js';
 import {test as hostedTest} from '../../api/hosted-test.js';
 import {ready, sweep as readySweep} from '../../api/ready.js';
+import {cloudPage} from '../../shared/cloud-words.js';
 import {tick as readyTick} from '../../api/ready-tick.js';
 import {checkout as proCheckout, webhook as proWebhook} from '../../api/pro-pay.js';
 import {isReleasesPath, releases} from '../../api/releases.js';
@@ -379,6 +380,7 @@ async function route(request, env, ctx) {
   if (pathname === linkedinImport.CALLBACK) return linkedinImport.callback(request, env);
   if (pathname === '/api/linkedin-import/revoke') return linkedinImport.revoke(request, env);
   if (/^\/(old\/)?(media|images\/app)\//.test(pathname)) return mediaRange(request, env);   // videos need 206 for Safari (worker/range.js)
+  if (env.READY_CLOUD === 'on' && ['/privacy', '/faq'].includes(pathname)) return cloudPage(request, env, await env.ASSETS.fetch(new Request(request.url, {method: request.method})));   // their words about the CV follow the switch (shared/cloud-words.js); no If-None-Match passed on, so a cached old page is never confirmed
   return env.ASSETS.fetch(request);
 }
 
