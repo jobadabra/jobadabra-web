@@ -19,7 +19,7 @@ import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
 import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
 import {agreed, cloudOn, consent} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
-import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
+import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {listed, testRefusal} from '../shared/ready-test.js';
 import {catchingForm, caught} from './ready-form.js';
@@ -308,7 +308,7 @@ export async function ready(request, env, now = new Date()) {
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
   if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
   if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
-  if (sub === 'consent') return consent(request, env, now);   // the person's yes to their application data here (api/ready-consent.js)
+  if (sub === 'consent') return consent(request, env, now, {refusedNow});   // the person's yes to their application data here (api/ready-consent.js)
   if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
     const install = await installOf(request, env);
     if (!install) return deny();
