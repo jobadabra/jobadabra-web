@@ -12,7 +12,7 @@ import {createAccount, link} from '../../../shared/pro.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 const FILES = ['0002_telemetry.sql', '0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_mail.sql', '0084_pro_codes.sql', '0085_mail_held.sql', '0170_join_asks.sql', '0135_mail_on.sql', '0139_mail_held_row.sql', '0141_notification_language.sql'];
-const NAMES = '0172_install_names.sql';
+const NAMES = '0173_install_names.sql';
 function d1(files) {
   const db = new DatabaseSync(':memory:');
   for (const file of files) db.exec(sql(file));
