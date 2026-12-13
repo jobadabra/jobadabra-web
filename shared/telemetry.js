@@ -42,6 +42,9 @@ export function describe(item) {
 // Whether a machine looks used: it reported on 2+ days, or sent anything past the first setup steps and the health line. One setup report on one day is "tried once"
 // (a person who stopped at setup, or a test run: the table can't say which, so it doesn't claim to).
 export const useOf = ({days = 0, beyond = 0} = {}) => days >= 2 || beyond > 0 ? 'in use' : 'tried once';
+// A build that was never released: its version is the number in the app's source (0.9.0; a release counts the last part up, public RELEASE.md) or the test package's 0.0.1.
+// Why (12 Dec 2026): 49 of the 80 computers ever seen were our own Windows CI tests, each a "started setup". The people numbers read the view telemetry_users, which has the same rule (migration 0168).
+export const unreleased = version => version === '0.0.1' || /^\d+\.\d+\.0$/.test(String(version));
 export async function hash(text) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   return [...digest.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -53,11 +56,11 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   const rows = (await db.prepare(`SELECT fingerprint, kind, MAX(summary) AS summary, COUNT(*) AS n, COUNT(DISTINCT install) AS users,
       GROUP_CONCAT(DISTINCT version) AS versions, MIN(day) AS first, MAX(at) AS last, MAX(data) AS sample
     FROM telemetry WHERE day >= ? AND kind NOT IN ('health', 'setup', 'search', 'advice', 'flow') AND NOT (kind = 'tab' AND json_extract(data, '$.outcome') = 'taken') GROUP BY fingerprint ORDER BY users DESC, n DESC LIMIT ?`).bind(from, limit).all()).results || [];
-  const installs = (await db.prepare(`SELECT version, platform, COUNT(DISTINCT install) AS n FROM telemetry WHERE day >= ?
+  const installs = (await db.prepare(`SELECT version, platform, COUNT(DISTINCT install) AS n FROM telemetry_users WHERE day >= ?
     GROUP BY version, platform ORDER BY n DESC`).bind(from).all()).results || [];
   // Machines, not (version, platform) rows: one install that updated twice reports under three versions but is one machine.
-  const unique = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry WHERE day >= ?').bind(from).first())?.n || 0;
-  const everSeen = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry').first())?.n || 0;
+  const unique = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry_users WHERE day >= ?').bind(from).first())?.n || 0;
+  const everSeen = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry_users').first())?.n || 0;
   // Each machine once: the version it last reported (what is installed now), when it first and last reported, and every version it has run.
   const machineSql = columns => `SELECT install, platform, version AS current, MAX(at) AS last${columns} FROM telemetry GROUP BY install ORDER BY last DESC LIMIT 500`;   // all of them: at 50, 36 one-off starts (3 Dec 2026) hid half of the computers in use
   const machines = (await db.prepare(machineSql(', (SELECT t.country FROM telemetry t WHERE t.install = telemetry.install AND t.country IS NOT NULL ORDER BY t.at DESC LIMIT 1) AS country')).all()
@@ -68,11 +71,12 @@ export async function problems(db, days, now = new Date(), limit = 50) {
     m.use = useOf(usage.get(m.install)); m.days = usage.get(m.install)?.days || 0;
     const own = history.filter(h => h.install === m.install);
     m.versions = own.map(h => h.version);
+    m.test = m.versions.length > 0 && m.versions.every(unreleased);
     m.first = own[0]?.at;
   }
-  const platforms = (await db.prepare('SELECT platform, COUNT(DISTINCT install) AS n FROM telemetry WHERE day >= ? GROUP BY platform ORDER BY n DESC').bind(from).all()).results || [];
+  const platforms = (await db.prepare('SELECT platform, COUNT(DISTINCT install) AS n FROM telemetry_users WHERE day >= ? GROUP BY platform ORDER BY n DESC').bind(from).all()).results || [];
   // How it helped: each install's latest daily health line, summed (anonymous counts; "ever reached" for the funnel).
-  const health = (await db.prepare(`SELECT t.data FROM telemetry t WHERE t.kind = 'health' AND t.day >= ?
+  const health = (await db.prepare(`SELECT t.data FROM telemetry_users t WHERE t.kind = 'health' AND t.day >= ?
     AND t.at = (SELECT MAX(at) FROM telemetry WHERE install = t.install AND kind = 'health')`).bind(from).all()).results || [];
   // Only installs that sent a count add to it; none yet → no number (shown "–", never a false 0).
   const outcomes = {}, counted = {};
@@ -97,7 +101,7 @@ export async function channels(db, days, now = new Date()) {
       SELECT install, MAX(json_extract(data, '$.source')) AS source,
         COUNT(DISTINCT CASE WHEN kind = 'health' THEN day END) AS health_days,
         MAX(CASE WHEN kind = 'setup' AND json_extract(data, '$.step') = 'done' THEN 1 ELSE 0 END) AS done
-      FROM telemetry WHERE day >= ? GROUP BY install)
+      FROM telemetry_users WHERE day >= ? GROUP BY install)
     SELECT COALESCE(source, 'unknown') AS source, COUNT(*) AS machines, SUM(done) AS done, SUM(health_days >= 2) AS active
     FROM per GROUP BY COALESCE(source, 'unknown') ORDER BY machines DESC, source LIMIT 30`).bind(from).all()).results || [];
 }
@@ -108,7 +112,7 @@ export const STOP_REASONS = {ai: 'AI key or cost', time: 'Too long', privacy: 'P
 export const SETUP_STEPS = ['welcome', 'ai', 'cv', 'draft', 'hosted', 'extras', 'done'];  // older apps also reported 'notion' (it left the wizard 3 Oct 2026; its row was dropped 25 Oct 2026): an unknown step is ignored
 export async function funnel(db, days, now = new Date()) {
   const from = day(new Date(now.getTime() - (days - 1) * 86400000));
-  const rows = (await db.prepare("SELECT install, data FROM telemetry WHERE kind = 'setup' AND day >= ?").bind(from).all()).results || [];
+  const rows = (await db.prepare("SELECT install, data FROM telemetry_users WHERE kind = 'setup' AND day >= ?").bind(from).all()).results || [];
   const furthest = {}, minutesDone = [];
   let trial = 0;
   const trialInstalls = new Set();

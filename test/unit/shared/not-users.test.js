@@ -53,7 +53,8 @@ test('every read of events in every question skips the marked computers; none ma
 
 test('the list of marked computers cannot be read: the last numbers with a note, never numbers that count them', async () => {
   const env = world(); let asked = 0;
-  env.STATS.db.exec('DROP TABLE not_users');
+  const {prepare} = env.STATS;
+  env.STATS.prepare = sql => { if (sql.startsWith('SELECT install FROM not_users')) throw new Error('D1 is down'); return prepare(sql); };
   const data = await usage(env, new Date('2026-12-12T10:00:00Z'), async () => { asked++; return new Response('{"results":[]}'); });
   assert.equal(asked, 0); assert.equal(data.rows, null); assert.match(data.problem, /not counted/);
   assert.equal((await worker.fetch(new Request(PAGE, {headers: OWNER}), env, {})).status, 200, 'the App page itself still opens');

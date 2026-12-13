@@ -12,13 +12,13 @@ import {page as learningPage} from '../../../admin/form-learning.js';
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of ['0002_telemetry.sql', '0004_recipes.sql', '0005_lab.sql', '0006_exposure.sql', '0009_knowledge.sql', '0017_alias_proposals.sql',
-    '0022_form_required.sql', '0044_family_counts.sql', '0053_form_starred.sql', '0069_exposure_source.sql', '0070_control_outcomes_source.sql', '0065_telemetry_health_index.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+    '0022_form_required.sql', '0044_family_counts.sql', '0053_form_starred.sql', '0069_exposure_source.sql', '0070_control_outcomes_source.sql', '0065_telemetry_health_index.sql', '0167_not_users.sql', '0168_telemetry_users.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => db.prepare(sql).run(...args),
     all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args) ?? null});
   return {db, d1: {prepare: sql => statement(sql)}};
 }
 const health = (db, install, aiEngine, at = '2026-10-09T10:00:00Z') => db.prepare(`INSERT INTO telemetry (day, at, kind, install, version, platform, fingerprint, summary, data)
-  VALUES (?, ?, 'health', ?, '0.6.0', 'darwin', 'health', 'health', ?)`).run(at.slice(0, 10), at, install, JSON.stringify({aiEngine}));
+  VALUES (?, ?, 'health', ?, '0.6.1', 'darwin', 'health', 'health', ?)`).run(at.slice(0, 10), at, install, JSON.stringify({aiEngine}));
 
 test('a family per engine: the CLI and the API key of a family run the same models', () => {
   assert.deepEqual(['api', 'cli', 'inhouse_trial', 'inhouse_pro', 'openai', 'codex', 'none', undefined].map(familyOf), ['claude', 'claude', 'claude', 'claude', 'openai', 'openai', 'unknown', 'unknown']);

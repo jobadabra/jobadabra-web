@@ -21,7 +21,7 @@ const stats = list => { const sorted = [...list].sort((a, b) => a - b); return {
 export async function collect(env, range = '30d', now = new Date()) {
   range = rangeOf(range);
   const db = env.STATS, since = RANGES[range].ms === Infinity ? '' : new Date(now.getTime() - RANGES[range].ms).toISOString();
-  const first = await rows(db, 'SELECT install, MIN(at) AS first FROM telemetry GROUP BY install') || [];
+  const first = await rows(db, 'SELECT install, MIN(at) AS first FROM telemetry_users GROUP BY install') || [];
   const done = new Set(((await rows(db, "SELECT DISTINCT install FROM telemetry WHERE kind = 'setup' AND json_extract(data, '$.step') = 'done'")) || []).map(r => r.install));
   const latest = new Map(((await rows(db, "SELECT install, data FROM (SELECT install, data, MAX(at) FROM telemetry WHERE kind = 'health' GROUP BY install)")) || []).map(r => [r.install, parse(r.data)]));
   const devices = await rows(db, "SELECT DISTINCT d.install, d.account FROM pro_devices d JOIN pro_purchases p ON p.account = d.account AND p.kind = 'pro' AND p.status = 'paid'");
