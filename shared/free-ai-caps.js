@@ -22,6 +22,7 @@ export async function caps(request, env, now = new Date(), fetcher = fetch) {
   if (!access) return Response.json({ok: false, error: 'unauthorized'}, {status: 401});
   const lane = await proLane(env, access.install);
   if (lane?.blocked) return json({ok: true, lane: 'pro', capped: 'credit', message: lane.blocked, resetsAt: null});
+  if (lane?.promo) return json({ok: true, lane: 'pro', capped: null, message: null, resetsAt: null});   // Pro by a promo code: no line and no credit to show
   if (lane) {
     const percent = percentOf(lane.account || await installCredit(env, access.install));
     return json({ok: true, lane: 'credit', capped: null, message: null, resetsAt: null, credit: {percent, warn: warnOf(percent)}});

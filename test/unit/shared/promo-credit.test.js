@@ -81,11 +81,17 @@ test('the cap, the end date and a revoke hold for credit codes', async () => {
 
 test('the credit lane serves install credit while it lasts, then says used up; off with the plan switch off', async () => {
   const env = site(); await make(env); await pro(env, A); await redeem(env, A, 'TOPUP-FAKE-TEN');
-  assert.deepEqual(await proLane(env, A), {install: A});
+  // Why-changed: behavior — Pro by a promo code is its own lane now, with no Free line and nothing charged (owner, 14 Dec 2026: "Pro lane, no daily cap"); its credit waits until the code ends.
+  assert.deepEqual(await proLane(env, A), {promo: true});
+  assert.equal(chargeCall(env, {promo: true}, 6_000_000, 'score'), null, 'no credit pays for it');
+  const endsAt = day => env.STATS.prepare("UPDATE pro_promo_codes SET ends_at = ? WHERE kind = 'pro'").bind(`${day}T00:00:00.000Z`).run();
+  await endsAt('2020-01-01');
+  assert.deepEqual(await proLane(env, A), {install: A}, 'the code ended: the credit, untouched');
   assert.equal(await proLane(env, B), null, 'no credit: the Free rules');
   await chargeCall(env, {install: A}, 6_000_000, 'score');   // $6 raw = more than €10 at our prices
   assert.ok((await installCredit(env, A)).credit_micro <= 0);
   assert.equal(await proLane(env, A), null, 'used up: no credit lane');
+  await endsAt('2099-01-01');
   const used = await status(env, A);
   assert.deepEqual([used.hasCredit, used.creditPercent, used.warn], [true, 0, 0], 'the app hears "used up" (warn 0) and offers Top up');
   await redeem(env, A, 'TOPUP-FAKE-TEN');
