@@ -20,13 +20,21 @@ export function installFrom(value) {
 
 /** Whose is it already? Any row means it is a real install (or an earlier test not closed): then nothing is written. Pure. */
 export const ownerSql = install => `SELECT (SELECT COUNT(*) FROM pro_devices WHERE install = ${q(install)} AND account != '${ACCOUNT}') + (SELECT COUNT(*) FROM pro_promo_uses WHERE install = ${q(install)})
-  + (SELECT COUNT(*) FROM install_credit WHERE install = ${q(install)}) AS n;`;
+  + (SELECT COUNT(*) FROM install_credit WHERE install = ${q(install)} AND NOT EXISTS (SELECT 1 FROM pro_devices WHERE install = ${q(install)} AND account = '${ACCOUNT}')) AS n;`;
 
-/** The made-up person's Pro account with credit and its one device. Pure. */
+// The credit's ledger rows, named as shared/install-credit.js names them.
+const ledger = install => `install:${createHash('sha256').update(install).digest('hex').slice(0, 16)}`;
+
+/**
+ * The made-up person's Pro account with credit and its one device, and the same credit on the install. Pure.
+ * Why (13 Dec 2026, the first staging run): while paying is off (PRO_PLAN = "promo", on staging and the real site) only a credit code's credit makes an install Pro (shared/pro-ai.js proLane), so the account alone got every run
+ * refused with 402 "part of Pro". Both rows: the test also holds once PRO_PLAN is "live".
+ */
 export function openSql(install, at) {
   const hash = createHash('sha256').update(`ready-test:${TEST_MAIL}`).digest('hex');
   return `INSERT INTO pro_accounts (id, email_hash, email, created_at, plan, credit_micro, credit_added_micro) VALUES ('${ACCOUNT}', ${q(hash)}, ${q(TEST_MAIL)}, ${q(at)}, 'pro', ${CREDIT}, ${CREDIT}) ON CONFLICT (id) DO NOTHING;
-INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (${q(install)}, '${ACCOUNT}', ${q(at)}, ${q(at)}) ON CONFLICT (install) DO NOTHING;`;
+INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (${q(install)}, '${ACCOUNT}', ${q(at)}, ${q(at)}) ON CONFLICT (install) DO NOTHING;
+INSERT INTO install_credit (install, credit_micro, credit_added_micro, updated_at) VALUES (${q(install)}, ${CREDIT}, ${CREDIT}, ${q(at)}) ON CONFLICT (install) DO NOTHING;`;
 }
 
 /** What the runs did and cost, without the install id. Pure. */
@@ -36,8 +44,9 @@ SELECT job, at, COALESCE(state, 'unknown') AS state FROM ready_attempts WHERE in
 
 /** Every row of the test install in the tables the runs write, then its account. Only ever this one install and this one account. Pure. */
 export const closeSql = install => `DELETE FROM ready_jobs WHERE batch IN (SELECT id FROM ready_batches WHERE install = ${q(install)});
-${['ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices'].map(table => `DELETE FROM ${table} WHERE install = ${q(install)};`).join('\n')}
+${['ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices', 'install_credit'].map(table => `DELETE FROM ${table} WHERE install = ${q(install)};`).join('\n')}
 ${['hosted_schedules', 'hosted_runs', 'hosted_inbox', 'pro_credit'].map(table => `DELETE FROM ${table} WHERE account = '${ACCOUNT}';`).join('\n')}
+DELETE FROM pro_credit WHERE account = ${q(ledger(install))};
 DELETE FROM pro_accounts WHERE id = '${ACCOUNT}';`;
 
 /** Files still kept and rows not finished: closing now would lose a run in the air. Pure. */
