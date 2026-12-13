@@ -3,7 +3,6 @@
 // Invariants: only the owner's press on this version's Post starts a publish; a version is claimed for posting by one step at a time (a crash right after sending can show the owner the same offer twice; only one press counts); Instagram's container id is stored before publishing and a container
 // is published at most once by Instagram, and Try again goes on with the same container, so a cut-off or repeated step can never post a second story. Guard: test/unit/shared/release-story.test.js.
 import {account, prepareStory, publishStory, storyStatus} from './instagram.js';
-import {instagramToken} from './instagram-token.js';
 import {SITE} from './mail-frame.js';
 import {notify, tapBot} from './notify.js';
 import {answerTap, editCaption} from './notify-telegram.js';
@@ -48,7 +47,7 @@ async function offer(env, now, fetcher) {
     const bytes = await draw(env, JSON.parse(mail.data));
     const image = `${version}-${[...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}.jpg`;
     await env.STATS.prepare('UPDATE release_story SET image = ?, picture = ? WHERE version = ?').bind(image, bytes, version).run();
-    const who = await account(fetcher, await instagramToken(env));
+    const who = await account(fetcher, env.INSTAGRAM_TOKEN);
     const card = who.ok ? storyCard({version, account: who.name}) : storyCard({version, state: 'failed', why: who.why});
     const {status, body} = await notify(env, {event: 'release-story', text: card.text, html: true, photo: {bytes}, buttons: buttons(version, !who.ok)}, {now, fetcher});
     if (status !== 200) throw new Error(`Telegram did not take it (${body.why})`);
@@ -73,7 +72,7 @@ async function show(env, row, state, fetcher, {account: name, why} = {}) {
 const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
 /** One publishing step of a version claimed as 'posting': prepare, wait until Instagram has the picture, publish. Leaves it 'posting' when Instagram is still busy or silent: the next tick goes on from the stored container. */
 async function publish(env, version, {fetcher, pause = wait, now}) {
-  const row = await rowOf(env, version), token = await instagramToken(env);
+  const row = await rowOf(env, version), token = env.INSTAGRAM_TOKEN;
   const end = async (status, {name, why = '', media = ''} = {}) => {
     await env.STATS.prepare('UPDATE release_story SET status = ?, reason = ?, media = ?, container = ?, at = ? WHERE version = ?').bind(status, why, media, row.container, now.toISOString(), version).run();
     await show(env, row, status, fetcher, {account: name, why});

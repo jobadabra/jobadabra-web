@@ -1,6 +1,6 @@
-// The four Instagram API calls a story needs (Instagram API with Instagram Login: no Facebook Page), for any token. Docs: developers.facebook.com/docs/instagram-platform/content-publishing.
+// The four Instagram API calls a story needs (Instagram API with Unified login: no Facebook Page; since 2026 Meta gives new apps no Instagram login), for any token. Docs: developers.facebook.com/documentation/instagram-platform/content-publishing.
 // Every answer is {ok: true, ...} or {ok: false, why}; `why` is Instagram's own reason and never carries the token. `fetcher` is injectable: no test reaches Instagram. Guard: test/unit/shared/instagram.test.js.
-const HOST = 'https://graph.instagram.com', API = `${HOST}/v27.0`;
+const API = 'https://graph.facebook.com/v27.0';
 
 async function call(fetcher, token, url, {method = 'GET', body} = {}) {
   const clean = text => String(text || '').split(token).join('<token>').split(encodeURIComponent(token)).join('<token>').slice(0, 200);
@@ -13,12 +13,14 @@ async function call(fetcher, token, url, {method = 'GET', body} = {}) {
   } catch (error) { return {ok: false, why: clean(`no answer from Instagram (${error.message})`)}; }
 }
 
-/** The account the token belongs to. -> {ok, id, name} */
+/** The one Instagram account the token was given. -> {ok, id, name} */
 export async function account(fetcher, token) {
-  const asked = await call(fetcher, token, `${API}/me?fields=user_id,username`);
+  const asked = await call(fetcher, token, `${API}/me/assigned_instagram_accounts?fields=id,username`);
   if (!asked.ok) return asked;
-  const me = asked.answer.data?.[0] || asked.answer;
-  return me.user_id ? {ok: true, id: String(me.user_id), name: String(me.username || '')} : {ok: false, why: 'Instagram did not say which account this is'};
+  const all = asked.answer.data || [];
+  // Two accounts: guessing could post on the wrong one.
+  if (all.length !== 1 || !all[0].id) return {ok: false, why: all.length > 1 ? 'the access covers more than one Instagram account' : 'the access covers no Instagram account'};
+  return {ok: true, id: String(all[0].id), name: String(all[0].username || '')};
 }
 /** Hands Instagram the picture's public address as a story; nothing is visible yet. -> {ok, container} */
 export async function prepareStory(fetcher, token, id, imageUrl) {
@@ -36,10 +38,4 @@ export async function publishStory(fetcher, token, id, container) {
   const asked = await call(fetcher, token, `${API}/${id}/media_publish`, {method: 'POST', body: {creation_id: container}});
   if (!asked.ok) return asked;
   return asked.answer.id ? {ok: true, media: String(asked.answer.id)} : {ok: false, why: 'Instagram gave no story id'};
-}
-/** A long-lived token for 60 more days; Instagram refuses one younger than a day or already expired. -> {ok, token, seconds} */
-export async function refresh(fetcher, token) {
-  const asked = await call(fetcher, token, `${HOST}/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(token)}`);
-  if (!asked.ok) return asked;
-  return asked.answer.access_token ? {ok: true, token: String(asked.answer.access_token), seconds: Number(asked.answer.expires_in) || 60 * 86400} : {ok: false, why: 'Instagram gave no new token'};
 }
