@@ -337,6 +337,8 @@ async function route(request, env, ctx) {
   if (pathname === '/email-settings') return mailSettings.settings(request, env);   // the signed e-mail settings page (api/mail-settings.js)
   if (pathname === '/unsubscribe') return mailUnsub.unsubscribe(request, env);   // one-click unsubscribe from a mail list (api/mail-unsub.js)
   if (pathname === '/confirm') return accountEmail.confirm(request, env);   // confirm an e-mail address (api/account-email.js)
+  if (pathname === '/api/account/email/join') return proSignin.joinStart(request, env);   // a code to an address another install already uses (api/pro-signin.js)
+  if (pathname === '/api/account/email/join/verify') return proSignin.joinVerify(request, env);   // the code gives this install that address's mail
   if (pathname === '/api/account/email/resend') return accountEmail.resend(request, env);   // the confirm link again (api/account-email.js)
   if (pathname === '/api/account/email') return accountEmail.address(request, env, new Date(), fetch, ctx);   // the person's address and marketing opt-in (api/account-email.js)
   if (pathname === '/api/account/language') return accountEmail.language(request, env);   // derived delivery language; desktop preference stays authoritative

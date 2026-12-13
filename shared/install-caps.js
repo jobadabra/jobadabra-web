@@ -36,7 +36,7 @@ export const INSTALL_CAPS = {
   'telemetry-day': {title: 'Telemetry per install today', sees: 'the app\'s health reports are dropped until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/telemetry.js'},
   'pool-minute': {title: 'Pool contributions a minute', sees: 'the app\'s shared finds wait a minute', fix: 'raise PER_MINUTE in api/pool.js'},
   'pay-attempts-hour': {title: 'Checkout attempts per install an hour', sees: 'Buy is refused for the hour', fix: 'raise the 20 in api/pro-pay.js'},
-  'signin-tries': {title: 'Wrong Pro sign-in codes', sees: 'that code is locked; they ask for a new one', fix: 'raise MAX_TRIES in api/pro-signin.js'},
+  'signin-tries': {title: 'Wrong Pro sign-in codes', sees: 'codes for that address are locked for a day', fix: 'raise MAX_TRIES in api/pro-signin.js'},
   'hosted-tests-day': {title: 'Always on tests per account today', sees: 'Test Always on is refused until 00:00 UTC', fix: 'raise TESTS_PER_DAY in api/hosted-test.js'},
 };
 
