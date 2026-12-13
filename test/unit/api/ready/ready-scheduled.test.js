@@ -82,9 +82,12 @@ test('GET consent says beforehand whether a run would be taken now, by the same 
   assert.deepEqual([await refused(free), run.code], ['pro', 'pro']);
   e.STATS.db.prepare("INSERT INTO ready_read_days (install, day, fills) VALUES ('member-1', '2026-12-14', 6)").run();
   assert.equal(await refused(e), 'day');
-  e.STATS.db.prepare("UPDATE ready_read_days SET fills = 5 WHERE install = 'member-1'").run();
-  assert.equal(await refused(e), '', 'one form is left');
-  e.STATS.db.prepare("INSERT INTO ready_read_days (install, day, fills) VALUES ('all', '2026-12-14', 300)").run();
+  // Why (13 Dec 2026, Gitar on #728): a run is taken whole, up to 3 forms, so with 4 of 6 used the app must not promise one.
+  e.STATS.db.prepare("UPDATE ready_read_days SET fills = 4 WHERE install = 'member-1'").run();
+  assert.equal(await refused(e), 'day', 'a whole run does not fit any more');
+  e.STATS.db.prepare("UPDATE ready_read_days SET fills = 3 WHERE install = 'member-1'").run();
+  assert.equal(await refused(e), '', 'a whole run still fits');
+  e.STATS.db.prepare("INSERT INTO ready_read_days (install, day, fills) VALUES ('all', '2026-12-14', 298)").run();
   assert.equal(await refused(e), 'all');
   const unasked = await answer(await pro({}, {yes: false}), 'GET', 'consent');
   assert.equal('refused' in unasked, false, 'no yes yet: nothing to say');
