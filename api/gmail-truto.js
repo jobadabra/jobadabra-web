@@ -18,7 +18,7 @@ export const SESSION_SECONDS = 900;   // Truto's default: 15 minutes, renewable 
 const JSON_HEADERS = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'};
 const reply = (status, body) => new Response(JSON.stringify(body), {status, headers: JSON_HEADERS});
 const page = (title, text, ok) => cardPage({title, body: `<p>${text}</p>`, tone: ok ? 'ok' : 'bad', status: ok ? 200 : 400});
-const NOT_SET_UP = 'Connect Gmail isn\'t set up on this server yet.';
+const NOT_SET_UP = 'Connect Gmail isn\'t set up on this server yet.';   // its answer carries notSetUp: true, so the staging probe (tools/probe-routes.mjs) knows it is on purpose
 
 export const TRUTO_WAIT_MS = 10000;   // a stalled Truto answers the app within 10 s (a 502), never holds the request open
 
@@ -42,7 +42,7 @@ async function tenantOf(request) {
 
 // POST /api/gmail/link {tenant, state} -> {url}: Truto's connect page for this tenant, coming back to CALLBACK with the app's state.
 export async function link(request, env, fetcher = fetch) {
-  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP});
+  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP, notSetUp: true});
   const asked = await tenantOf(request);
   if (!asked?.tenant || !asked.state) return reply(400, {ok: false, error: 'Start again from the Jobadabra app.'});
   const back = `${new URL(request.url).origin}${CALLBACK}?state=${asked.state}`;
@@ -66,7 +66,7 @@ export function callback(request) {
 
 // POST /api/gmail/session {tenant} -> {token, expires_in}: a Truto session token for this tenant only, so the app calls Truto without the API key.
 export async function session(request, env, fetcher = fetch) {
-  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP});
+  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP, notSetUp: true});
   const asked = await tenantOf(request);
   if (!asked?.tenant) return reply(400, {ok: false, error: 'No Gmail connection on this computer.'});
   const truto = await askTruto(env, '/session-token', {tenant_id: asked.tenant, expires_in: SESSION_SECONDS}, fetcher);
@@ -95,7 +95,7 @@ async function ownedBy(env, account, tenant, fetcher, now) {
 // POST /api/gmail/read {tenant, account, path, params} -> Gmail's own answer to GET <path> through Truto's proxy, for an account of this tenant only;
 // path `profile` -> {email}, the address Truto keeps on the connection.
 export async function read(request, env, fetcher = fetch, now = Date.now()) {
-  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP});
+  if (!env.TRUTO_API_TOKEN) return reply(503, {ok: false, error: NOT_SET_UP, notSetUp: true});
   const asked = await tenantOf(request);
   const {account, path, params = {}} = asked?.body || {};
   if (!asked?.tenant || !ACCOUNT.test(account || '') || !READS.test(path || '') || !params || typeof params !== 'object') {

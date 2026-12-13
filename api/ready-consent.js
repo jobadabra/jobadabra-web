@@ -22,8 +22,11 @@ export async function agreed(env, install) {
   return !!row && !row.withdrawn_at && row.version === CONSENT_VERSION;
 }
 
-/** GET (what the app needs to ask or not), PUT {version} (Agree), DELETE (take it back: everything of these runs is deleted at once), each with the install's own key. */
-export async function consent(request, env, now = new Date()) {
+/**
+ * `refusedNow(env, install, now)` (api/ready-scheduled.js): why a scheduled run would not be taken now, '' = it would; told in a GET after a yes, so the app never promises a run that is refused when the computer is already off.
+ * GET (what the app needs to ask or not), PUT {version} (Agree), DELETE (take it back: everything of these runs is deleted at once), each with the install's own key.
+ */
+export async function consent(request, env, now = new Date(), {refusedNow = null} = {}) {
   const install = await installOf(request, env);
   if (!install) return json({ok: false, error: 'unauthorized'}, 401);
   if (request.method === 'DELETE') return json({ok: true, receipt: await withdraw(env, install, now)});
@@ -35,7 +38,8 @@ export async function consent(request, env, now = new Date()) {
       .bind(install, CONSENT_VERSION, now.toISOString()).run();
   } else if (request.method !== 'GET') return json({ok: false, error: 'Use GET, PUT or DELETE'}, 405);
   const row = await rowOf(env, install).catch(() => null);
-  return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: await agreed(env, install), agreedAt: row && !row.withdrawn_at ? row.agreed_at : null});
+  const yes = await agreed(env, install), tells = request.method === 'GET' && yes && refusedNow;
+  return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: yes, agreedAt: row && !row.withdrawn_at ? row.agreed_at : null, ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */

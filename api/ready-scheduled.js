@@ -50,6 +50,15 @@ export async function runRefusal(env, install, jobs, now = new Date()) {
   return null;
 }
 
+/** Why a run of `n` forms would be refused now: '' (it would be taken), 'off', 'consent', 'credit', 'pro', 'day' (this install's forms of today) or 'all' (everyone's). `n` is a whole run, since takeForms takes all its forms or none. Reads only: nothing is counted. */
+export async function refusedNow(env, install, now = new Date(), n = RUN_FORMS) {
+  const no = await runRefusal(env, install, [], now);
+  if (no) return no.code;
+  const used = async who => (await env.STATS.prepare('SELECT fills FROM ready_read_days WHERE install = ? AND day = ?').bind(who, dayOf(now)).first())?.fills || 0;
+  if (await used(install) + n > over(env.READY_FILL_DAY_MAX, DAY_FORMS)) return 'day';
+  return await used(ALL) + n > over(env.READY_FILL_ALL_DAY_MAX, ALL_FORMS) ? 'all' : '';
+}
+
 const take = (env, who, n, max, now) => (n > max ? null : env.STATS.prepare(`INSERT INTO ready_read_days (install, day, fills) VALUES (?, ?, ?) ON CONFLICT (install, day) DO UPDATE SET fills = fills + excluded.fills
   WHERE fills + excluded.fills <= ? RETURNING fills`).bind(who, dayOf(now), n, max).first());
 const back = (env, who, n, now) => env.STATS.prepare('UPDATE ready_read_days SET fills = MAX(0, fills - ?) WHERE install = ? AND day = ?').bind(n, who, dayOf(now)).run();

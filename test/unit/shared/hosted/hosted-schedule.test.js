@@ -48,6 +48,27 @@ test('switching on needs the install key and an e-mail; it makes a trial account
   assert.equal(rows(e, 'SELECT state FROM hosted_schedules')[0].state, 'off');
 });
 
+const get = async (e, install, at = now) => (await (await schedule(new Request('https://x/api/hosted/schedule', {headers: {'x-api-key': await keyOf(install)}}), e, at)).json()).schedule;
+
+// Owner, 13 Dec 2026 ("Yes, stop them there too"): "Only when I ask" means the same everywhere; Always on itself stays on.
+test('"Only when I ask" (0 hours) is kept and shows no next search; hours again start within the hour', async () => {
+  const e = env();
+  const off = await (await put(e, 'install-aaaa1', {on: true, email: 'a@example.com', freqHours: 0})).json();
+  assert.deepEqual(off, {ok: true, state: 'on', freqHours: 0, nextRunAt: null});
+  const row = await get(e, 'install-aaaa1');
+  assert.deepEqual([row.state, row.freq_hours, row.next_run_at], ['on', 0, null]);
+  const later = new Date(now.getTime() + 50 * 3600000);
+  await put(e, 'install-aaaa1', {on: true, freqHours: 12}, later);
+  const again = await get(e, 'install-aaaa1');
+  assert.deepEqual([again.freq_hours, again.next_run_at], [24, new Date(later.getTime() + 3600000).toISOString()], 'never the old, long past time');
+});
+
+test('an app that sends no hours gets the daily search, as before', async () => {
+  const e = env();
+  assert.equal((await (await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'})).json()).freqHours, 24);
+  assert.equal((await (await put(e, 'install-aaaa1', {on: true, freqHours: null})).json()).freqHours, 24);
+});
+
 test('a run token is bound to one run, posts once, expires in 30 minutes, and a forged one is refused', async () => {
   const e = env();
   await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'});

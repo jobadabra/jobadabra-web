@@ -58,7 +58,7 @@ export async function revoke(request, env, fetcher = fetch) {
   try { body = await request.json(); } catch {}
   const token = String(body.token || '');
   if (token.length < 20 || token.length > 4096) return json(400, {ok: false, error: 'Bad token'});
-  if (!configured(env)) return json(503, {ok: false, error: 'Importing from LinkedIn is not set up on this server'});
+  if (!configured(env)) return json(503, {ok: false, error: 'Importing from LinkedIn is not set up on this server', notSetUp: true});
   const response = await fetcher('https://www.linkedin.com/oauth/v2/revoke', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
     body: new URLSearchParams({client_id: env.LINKEDIN_IMPORT_CLIENT_ID, client_secret: env.LINKEDIN_IMPORT_CLIENT_SECRET, token}).toString()}).catch(() => null);
   return json(200, {ok: !!response?.ok});
