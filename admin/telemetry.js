@@ -11,12 +11,13 @@ import {flags} from '../shared/guard.js';
 import {report as knowledgeReport} from '../shared/knowledge.js';
 import {esc} from '../shared/html.js';
 import {remember} from '../shared/auth.js';
+import {MACHINES_STYLE, OS_NAMES, act, machinesCard} from './machines-card.js';
+import {notUsers} from '../shared/not-users.js';
 import {CHIP_STYLE, chip as valueChip} from './chip.js';
 import {KEEP_DAYS, text, normal, problems, channels, STOP_REASONS, funnel, daily} from '../shared/telemetry.js';
 
 const chip = (data, key) => (data.trends?.[key] ? trendChip(data.trends[key].label, data.trends[key].values, data.trends[key]) : '');   // its weeks (admin/trends.js)
 const STEP_LABELS = {ai: 'AI', cv: 'CV'};
-const OS_NAMES = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'};
 
 // The newest build a problem was seen on, and whether that is the newest build any install reports now (versions: "0.7.12,0.7.16").
 // 20 Oct 2026: 9 of 18 problems filed as issues were fixed already and seen only on old builds; nothing here told them apart.
@@ -42,7 +43,7 @@ export function page(data) {
     <td><b>${row.users}</b></td><td>${row.n}</td><td title="${esc(row.versions)}">${built(row).old ? `<span class="muted">old builds only · ${esc(built(row).seen)}</span>` : `<span class="newest">on ${esc(built(row).seen || '?')}</span>`}</td><td class="muted">${esc(String(row.last).slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>App · Admin</title><link rel="icon" href="/favicon-32.png">
-<style>${CHIP_STYLE}
+<style>${CHIP_STYLE}${MACHINES_STYLE}
 :root{--bg:#0b0d10;--card:#14181d;--line:#262c33;--text:#f4efe3;--muted:#8d949c;--amber:#f5b54a;--red:#e5776b;--teal:#5ec4b6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px 16px 48px}h1{margin:0;font-size:24px}h2{margin:0 0 6px;font-size:15px}
@@ -63,9 +64,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--muted);margin:8px 0 0}.kind{
 ${table || '<tr><td colspan="6" class="muted">No problems reported. 🎉</td></tr>'}</table></section>
 ${flowCard(data.flows)}
 ${tabCard(data.tabs)}
-<section class="card" style="margin-bottom:12px"><h2>🖥️ Machines${chip(data, 'machines')}</h2><small class="muted">one row per install: the version it runs now, and every version it has run (id shown as a short prefix)</small>
-<div style="overflow-x:auto"><table class="machines"><tr><th>Install</th><th>OS</th><th>Country</th><th>Use</th><th>Version</th><th>First seen</th><th>Last seen</th><th>Earlier versions</th></tr>${data.machines.map(m => `<tr><td><code>${esc(String(m.install).slice(0, 6))}</code></td><td>${esc(OS_NAMES[m.platform] || m.platform)}</td><td>${esc(m.country || '–')}</td><td class="muted">${esc(m.use)}${m.days > 1 ? ` · ${m.days} days` : ''}</td><td><span class="v now">${esc(m.current)}</span></td><td class="muted num">${esc(String(m.first || '').slice(0, 10))}</td><td class="muted num">${esc(String(m.last || '').slice(0, 16).replace('T', ' '))}</td><td class="vs">${m.versions.filter(v => v !== m.current).map(v => `<span class="v">${esc(v)}</span>`).join('') || '<span class="muted">–</span>'}</td></tr>`).join('')
-  || '<tr><td colspan="8" class="muted">No machine has reported yet.</td></tr>'}</table></div></section>
+${machinesCard(data, chip(data, 'machines'))}
 <section class="card" style="margin-bottom:12px"><h2>How it helped${chip(data, 'helped')}</h2><small class="muted">all ${data.reporting} installs reporting, their latest totals</small>
 <div class="tiles" style="margin:10px 0 0">${[['🎯 Jobs matched', 'matches'], ['⭐ Good fits (70+)', 'goodFits'], ['🧩 Forms filled', 'formsFilled'],
   ['📨 Applications', 'applied'], ['💬 Human replies', 'replies'], ['📞 Screenings', 'screenings'], ['🧑‍💻 Interviews', 'interviews'], ['🏆 Offers', 'offers']]
@@ -113,14 +112,16 @@ ${(data.guard?.revoked || []).length ? `<small class="muted">Revoked: ${(data.gu
 
 // GET /telemetry?days=7 (same key or cookie as /stats)
 export async function view(request, env, now = new Date()) {
-  if (!await viewer(request, env) || !env.STATS) return new Response('Not found', {status: 404});
+  const who = await viewer(request, env);
+  if (!who || !env.STATS) return new Response('Not found', {status: 404});
   if (new URL(request.url).searchParams.has('key')) return remember(new URL(request.url), env, request);
+  if (request.method === 'POST') return act(request, env, now);
   const days = [1, 7, 30].includes(Number(new URL(request.url).searchParams.get('days'))) ? Number(new URL(request.url).searchParams.get('days')) : 7;
   try {
     const [data, feedback, setup, byChannel] = await Promise.all([problems(env.STATS, days, now), feedbackList(env.STATS, Math.max(days, 30), now).catch(() => []),
       funnel(env.STATS, Math.max(days, 30), now).catch(() => null), channels(env.STATS, Math.max(days, 30), now).catch(() => [])]);
-    const guardData = await flags(env.STATS, 7, now).catch(() => null), learned = await knowledgeReport(env.STATS, 7, now).catch(() => null), trends = await appTrends(env.STATS, now).catch(() => null);
-    return new Response(page({...data, feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
+    const guardData = await flags(env.STATS, 7, now).catch(() => null), learned = await knowledgeReport(env.STATS, 7, now).catch(() => null), trends = await appTrends(env.STATS, now).catch(() => null), out = await notUsers(env).catch(() => null);
+    return new Response(page({...data, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
   } catch (error) {  // e.g. the table isn't there yet: say what to do, not a blank error
     return new Response(`App reports can't be read yet: ${esc(error.message)}. Apply the database migrations: cd site && npx wrangler@4 d1 migrations apply www-stats --remote`,
       {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}});
