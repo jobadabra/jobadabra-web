@@ -38,6 +38,11 @@ test('installs are counted by their engines (Free AI, plan, API key), the rest a
   health(db, 'install-a0004', 'codex'); health(db, 'install-a0005', 'openai'); health(db, 'install-a0006', 'none'); health(db, 'install-a0007', 'inhouse_trial'); health(db, 'install-a0008', 'inhouse_trial'); health(db, 'install-a0009', 'inhouse_pro');
   const counts = Object.fromEntries((await installsByEngine(STATS, '2026-10-01')).map(row => [row.engine, row.n]));
   assert.deepEqual(counts, {inhouse_trial: 2, inhouse_pro: 1, api: 1, cli: 2, openai: 1, codex: 1, unknown: 1});
+  health(db, 'install-a0010', 'gemini');
+  const rows = await installsByEngine(STATS, '2026-10-01');
+  assert.deepEqual(rows.filter(row => row.engine === 'gemini'), [{engine: 'gemini', label: 'Gemini API key', family: 'unknown', n: 1}], 'a newer engine is named once an install reports it');
+  assert.equal(rows.find(row => row.engine === 'unknown').n, 1, 'and is not counted as "not reported yet" too');
+  assert.ok(!rows.some(row => row.engine === 'openrouter'));
 });
 
 test('a Codex install\'s form results land in the OpenAI row and under the OpenAI filter, never in Claude\'s', async () => {

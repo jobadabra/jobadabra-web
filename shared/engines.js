@@ -5,6 +5,9 @@
 // 'inhouse_trial' (our own relay on the trial) and 'inhouse_pro' (our relay after the Pro plan is bought; named for the AI, not the plan: a Pro user on their own key stays api) are their own engines since 25 Oct 2026 (owner: see them apart from real API keys); an app older than that still reports it as 'api'.
 // Its family stays 'claude' as before. test/unit/shared/engines.test.js.
 export const ENGINES = {inhouse_trial: 'Free · in-house AI', inhouse_pro: 'Pro · in-house AI', api: 'Anthropic API key', cli: 'Claude Code (Claude plan)', openai: 'OpenAI API key', codex: 'Codex (ChatGPT plan)'};
+// The engines the app gets next (Gemini, Antigravity, OpenRouter; owner, 14 Dec 2026): named in the installs count once an install reports one. Their family stays
+// 'unknown' until enough installs use them for a family row of their own: the admin pages draw Claude, OpenAI and Unknown, so a new family name would fall out of their totals.
+export const NEWER_ENGINES = {gemini: 'Gemini API key', antigravity: 'Antigravity (Google AI plan)', openrouter: 'OpenRouter API key'};
 export const FAMILIES = {claude: 'Claude', openai: 'OpenAI'};
 export const familyOf = engine => (engine === 'openai' || engine === 'codex' ? 'openai' : engine === 'api' || engine === 'cli' || engine === 'inhouse_trial' || engine === 'inhouse_pro' ? 'claude' : 'unknown');
 // The SQL of each install's latest engine, as a CTE body (install, engine). One grouped pass over the health rows (SQLite takes the bare `data` from the row that
@@ -25,12 +28,13 @@ export async function familyOfInstall(db, install) {
   }
 }
 
-// Installs seen since `from`, by engine (their latest health report): [{engine, label, family, n}], the four engines always listed.
+// Installs seen since `from`, by engine (their latest health report): [{engine, label, family, n}], the engines of ENGINES always listed, a newer one when an install reports it.
 export async function installsByEngine(db, from) {
   const rows = (await db.prepare(`WITH latest AS (${LATEST_ENGINE}), seen AS (SELECT DISTINCT install FROM telemetry_users WHERE day >= ?)
     SELECT COALESCE(latest.engine, 'unknown') AS engine, COUNT(*) AS n FROM seen LEFT JOIN latest ON latest.install = seen.install GROUP BY 1`).bind(from).all()).results || [];
-  const count = engine => rows.filter(row => (ENGINES[row.engine] ? row.engine : 'unknown') === engine).reduce((sum, row) => sum + (row.n || 0), 0);
-  return [...Object.keys(ENGINES), 'unknown'].map(engine => ({engine, label: ENGINES[engine] || 'Not reported yet', family: familyOf(engine), n: count(engine)}));
+  const labels = {...ENGINES, ...NEWER_ENGINES}, newer = Object.keys(NEWER_ENGINES).filter(engine => rows.some(row => row.engine === engine));
+  const count = engine => rows.filter(row => (labels[row.engine] ? row.engine : 'unknown') === engine).reduce((sum, row) => sum + (row.n || 0), 0);
+  return [...Object.keys(ENGINES), ...newer, 'unknown'].map(engine => ({engine, label: labels[engine] || 'Not reported yet', family: familyOf(engine), n: count(engine)}));
 }
 
 // ?family=claude|openai on an admin page: the filter, or '' for all.
