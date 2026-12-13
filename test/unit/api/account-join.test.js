@@ -12,7 +12,7 @@ import {createAccount, link} from '../../../shared/pro.js';
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0002_telemetry.sql', '0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_mail.sql', '0084_pro_codes.sql', '0085_mail_held.sql', '0135_mail_on.sql', '0141_notification_language.sql']) db.exec(sql(file));
+  for (const file of ['0002_telemetry.sql', '0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_mail.sql', '0084_pro_codes.sql', '0085_mail_held.sql', '0170_join_asks.sql', '0135_mail_on.sql', '0141_notification_language.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE revoked (who TEXT PRIMARY KEY, reason TEXT, created_at TEXT)');
   const statement = (text, args = []) => ({bind: (...values) => statement(text, values), run: async () => { const done = db.prepare(text).run(...args); return {...done, meta: {changes: Number(done.changes)}}; },
@@ -75,7 +75,7 @@ test('guesses sent at the same moment do not share a try', async () => {
   await ask(joinStart, e, 'install-new1', {email: ME});
   const wrong = codeIn(sent) === '000000' ? '111111' : '000000';
   const answers = await Promise.all(Array.from({length: 20}, () => ask(joinVerify, e, 'install-new1', {email: ME, code: wrong})));
-  assert.equal(answers.filter(answer => answer.error === 'wrong').length, MAX_TRIES);
+  assert.deepEqual(answers.filter(answer => answer.error === 'wrong').map(answer => answer.left).sort(), [...Array(MAX_TRIES).keys()], 'each says how many are really left');
 });
 
 test('one install mails codes to a few addresses a day, never to a list of people', async () => {
@@ -85,6 +85,10 @@ test('one install mails codes to a few addresses a day, never to a list of peopl
   assert.equal((await ask(joinStart, e, 'install-new1', {email: `person${JOIN_ADDRESSES_PER_DAY}@example.com`})).error, 'wait');
   assert.equal((await ask(joinStart, e, 'install-new1', {email: 'person0@example.com'})).ok, true, 'a new code to an address it already asked for');
   assert.equal(sent.length, JOIN_ADDRESSES_PER_DAY + 1);
+  assert.equal((await ask(joinStart, e, 'install-new2', {email: 'person0@example.com'})).ok, true);
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: `person${JOIN_ADDRESSES_PER_DAY}@example.com`})).error, 'wait', 'another install asking for the same address frees nothing (Gitar on #717)');
+  assert.equal((await ask(joinStart, e, 'install-new1', {email: `person${JOIN_ADDRESSES_PER_DAY}@example.com`}, {at: new Date(now.getTime() + 25 * 3600000)})).ok, true, 'a day later');
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM join_asks').get().n, 1, 'rows of the day before are gone');
 });
 
 test('a full account drops the install not seen for the longest, by its own reports, without a question', async () => {

@@ -68,8 +68,11 @@ export async function joinStart(request, env, now = new Date()) {
   const email = clean(asked.body.email), hash = await addrOf(email);
   if (!await heldAccount(env, hash)) return json(200, {ok: false, error: 'not_sent'});   // nobody holds it any more: the app saves it the normal way
   const since = dayBefore(now);
-  const others = await env.STATS.prepare('SELECT COUNT(*) AS n FROM pro_codes WHERE install = ? AND email_hash != ? AND created_at > ?').bind(asked.install, hash, since).first();
-  if (others.n >= JOIN_ADDRESSES_PER_DAY) return json(200, {ok: false, error: 'wait'});   // one install never mails a list of people
+  // One install never mails a list of people. Its own table, written before the mail: pro_codes holds one row per address, which the next install to ask takes over (Gitar on #717).
+  await env.STATS.prepare('DELETE FROM join_asks WHERE at <= ?').bind(since).run();
+  const asks = await env.STATS.prepare('INSERT INTO join_asks (install, email_hash, at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM join_asks WHERE install = ?1 AND email_hash != ?2) < ?4 ON CONFLICT (install, email_hash) DO UPDATE SET at = excluded.at RETURNING at')
+    .bind(asked.install, hash, now.toISOString(), JOIN_ADDRESSES_PER_DAY).first();
+  if (!asks) return json(200, {ok: false, error: 'wait'});
   const {n} = await env.STATS.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE addr = ? AND template = 'account-code' AND status = 'sent' AND at >= ?").bind(hash, since).first();
   if (n >= JOINS_PER_DAY) return json(200, {ok: false, error: 'wait'});
   const sent = await mailCode(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
@@ -104,11 +107,11 @@ async function check(request, env, now, join) {
   const hash = await addrOf(email), row = await env.STATS.prepare('SELECT * FROM pro_codes WHERE email_hash = ?').bind(hash).first();
   if (!row || row.install !== asked.install || Date.parse(row.expires_at) < now.getTime()) return json(400, {ok: false, error: 'expired'});
   // The try is taken before the code is compared, in one statement: guesses sent at the same moment cannot share one. A right code gives it back (a full Pro account sends the same code again with `remove`).
-  const full = !await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ? AND tries < ? RETURNING tries').bind(hash, MAX_TRIES).first();
-  await installHit(env, 'signin-tries', asked.install, row.tries + 1, MAX_TRIES, {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
+  const taken = await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ? AND tries < ? RETURNING tries').bind(hash, MAX_TRIES).first(), full = !taken;
+  await installHit(env, 'signin-tries', asked.install, taken?.tries ?? MAX_TRIES, MAX_TRIES, {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
   if (full) return json(429, {ok: false, error: 'locked'});
   if (!equal(await codeHash(env, hash, code), row.code_hash)) {
-    return json(400, {ok: false, error: 'wrong', left: Math.max(0, MAX_TRIES - row.tries - 1)});
+    return json(400, {ok: false, error: 'wrong', left: MAX_TRIES - taken.tries});
   }
   await env.STATS.prepare('UPDATE pro_codes SET tries = tries - 1 WHERE email_hash = ?').bind(hash).run();
   const account = await (join ? heldAccount : proAccount)(env, hash);
