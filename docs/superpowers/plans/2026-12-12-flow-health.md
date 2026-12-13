@@ -35,4 +35,13 @@ Each needs its id and steps in `shared/flow-report.js` first (site PR), then the
 - [x] 11 Check Gmail (jobadabra #4637)
 - [x] 12 Application kit (jobadabra #4637)
 - [x] 13 Connect the Chrome extension (jobadabra #4637; alerts only when the rate falls, as Setup: many people look at the store page and decide not to add it)
+- [x] extra (owner, 12-13 Dec 2026), site and app: computers that only ever ran our own builds are in no number (#711, #712, jobadabra #4642)
+
+### Where people get stuck (owner, 13 Dec 2026: "yes" to the anonymous signals)
+Our own watch in the app's window, not PostHog's SDK: its autocapture reads the pressed element's text.
+- [ ] app: `ui_stuck` (a press that changed nothing for a second, or 3+ in a row) and `palette_empty` (a ⌘K search that found nothing)
+- [ ] site: the cards "Buttons that seem stuck" and "Tried once, not again" on App usage
+- Not decided: masked recordings of testers who agree
+
+### Waiting
 - [ ] 14 Upgrade to Pro: waits. The app does not sell Pro yet (desktop/renderer/plan-line.js PRO_CHECKOUT is false, the button opens the waitlist); do it with the PR that turns it on
