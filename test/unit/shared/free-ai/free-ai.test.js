@@ -39,10 +39,16 @@ test('per install: the 31st call in a minute and $0.30 in a day are refused with
   const id = await who();
   e.WAITLIST.m.set(`freeai:min:${id}:2026-10-16T10:00`, String(LIMITS.perMinute));
   const slow = await call(e, apiKey);
-  assert.equal(slow.status, 429); assert.match((await slow.json()).error.message, /minute/);
+  const slowBody = await slow.json();
+  assert.equal(slow.status, 429); assert.match(slowBody.error.message, /minute/);
+  assert.equal('capped' in slowBody.error, false, 'a busy minute is no line of the install: the app may ask again');
+  assert.equal(slow.headers.get('x-should-retry'), null);
   e.WAITLIST.m.set(`freeai:min:${id}:2026-10-16T10:00`, '0'); e.WAITLIST.m.set(`freeai:dusd:${id}:2026-10-16`, String(0.3 * 1e6));
   const daily = await call(e, apiKey);
-  assert.equal(daily.status, 429); assert.equal((await daily.json()).error.message, DAY_MESSAGE);
+  assert.equal(daily.status, 429);
+  // The app reads `capped` and says "today's Built-in AI is used"; the header stops the SDK's own retries (owner's app, 13 Dec 2026: the day line read as a busy AI).
+  assert.equal(daily.headers.get('x-should-retry'), 'false');
+  assert.deepEqual((await daily.json()).error, {type: 'rate_limit_error', message: DAY_MESSAGE, capped: 'day'});
   assert.equal(e.seen.length, 1);
 });
 
@@ -77,7 +83,7 @@ test('per install: $3 in a month is refused with the month words, and a call add
   assert.equal(e.WAITLIST.m.get(`freeai:dusd:${id}:2026-10-16`), e.WAITLIST.m.get(`freeai:musd:${id}:2026-10`));
   e.WAITLIST.m.set(`freeai:musd:${id}:2026-10`, String(3 * 1e6));
   const refused = await call(e, apiKey);
-  assert.equal(refused.status, 429); assert.equal((await refused.json()).error.message, MONTH_MESSAGE); assert.match(MONTH_MESSAGE, /this month's/);
+  assert.equal(refused.status, 429); const refusedError = (await refused.json()).error; assert.equal(refusedError.capped, 'month'); assert.equal(refusedError.message, MONTH_MESSAGE); assert.match(MONTH_MESSAGE, /this month's/);
   const next = new Request('https://www.jobpilotto.top/api/ai/v1/messages', {method: 'POST', headers: {'x-api-key': apiKey}, body: JSON.stringify({max_tokens: 5, messages: [{role: 'user', content: 'x'}]})});
   assert.equal((await freeAi(next, e, new Date('2026-11-01T10:00:30Z'))).status, 200);   // a new month starts clean
 });
@@ -146,7 +152,8 @@ test('the trial: $2 for the install\'s life, counted apart from the day and mont
   e.WAITLIST.m.set(`freeai:life:${id}`, String(2 * 1e6));
   e.WAITLIST.m.set(`freeai:dusd:${id}:2026-10-16`, '0'); e.WAITLIST.m.set(`freeai:musd:${id}:2026-10`, '0');   // the day and the month are clean: only the trial refuses
   const refused = await call(e, apiKey);
-  assert.equal(refused.status, 429); assert.equal((await refused.json()).error.message, TRIAL_MESSAGE);
+  const refusedError = (await refused.json()).error;
+  assert.equal(refused.status, 429); assert.equal(refusedError.message, TRIAL_MESSAGE); assert.equal(refusedError.capped, 'trial');
   assert.equal((await call({...e, FREE_AI_TRIAL_USD: '5'}, apiKey)).status, 200, 'the budget is the wrangler var');
 });
 

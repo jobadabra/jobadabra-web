@@ -27,6 +27,8 @@ export const MONTH_MESSAGE = `You reached this month's Free AI use. It resets ne
 export const TRIAL_MESSAGE = `You've used the Free AI included in your trial. Get Pro, or connect your own Claude or ChatGPT key in Settings → Connections → AI.`;
 const BUSY_MONTH = `Free AI is busy this month. Try again next month, or ${ADD_KEY}`;
 const error = (status, message, type = 'api_error') => Response.json({type: 'error', error: {type, message}}, {status});
+// An install's own line: the same error plus which line it is, so the app never reads a day's use as a busy minute (the app's src/ai/providers/anthropic_api.py own_line), and the SDK's own "do not retry" header.
+const capped = ({status, message, capped: line}) => Response.json({type: 'error', error: {type: 'rate_limit_error', message, capped: line}}, {status, headers: {'x-should-retry': 'false'}});
 const num = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 // The two lines the admin Monetization page shows, read the same way the route enforces them.
 export const monthStopUsd = env => num(env.FREE_AI_MONTH_STOP_USD, LIMITS.monthStopUsd);
@@ -105,7 +107,7 @@ async function answerCall(request, env, now, ctx, fetcher, trace) {
   // Why (13 Nov 2026, owner, "Grouped hourly (Recommended)"): a person stopped by a line of their own is counted for the hourly card (shared/install-caps.js).
   if (perMinute >= (pro ? PRO_PER_MINUTE : lines.perMinute)) { if (!pro) await later(ctx, installHit(env, 'free-ai-minute', access.who, null, null, {now, reached: true})); return error(429, 'Free AI: too many requests in a minute. Jobadabra will retry.', 'rate_limit_error'); }
   const mine = pro ? null : installCap(lines, access, {life, installMonth, installDay, tokens});
-  if (mine) { await later(ctx, installHit(env, mine.line, access.who, null, null, {now, reached: true})); return error(mine.status, mine.message, 'rate_limit_error'); }
+  if (mine) { await later(ctx, installHit(env, mine.line, access.who, null, null, {now, reached: true})); return capped(mine); }
 
   let body;
   try { body = await request.json(); } catch { return error(400, 'Bad request.', 'invalid_request_error'); }
