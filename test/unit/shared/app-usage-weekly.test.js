@@ -79,6 +79,7 @@ test('a button where nothing happened for 2 or more people gets one line, with t
 
 test('the stuck line asks for 2 or more people in the last 7 days, and drops a name that is not in the fixed shape (anyone can send an event with the public key)', () => {
   assert.match(STUCK_QUERY, /INTERVAL 7 DAY[\s\S]*HAVING people >= 2/);
+  assert.match(STUCK_QUERY, /ORDER BY event = 'palette_empty' DESC, people DESC/, 'ten stuck buttons never push the empty searches out of the answer');
   assert.equal(stuckOf([['ui_stuck', '<b>call me</b>', 'x', 'jobs', 9, 9]]), null);
   assert.deepEqual(stuckOf([['ui_stuck', 'button', 'job-panel', 'jobs', 2, 4]]), {button: 'job-panel', screen: 'jobs', people: 2, searches: 0, searchers: 0}, 'a button without a name of its own: the place it sits in');
   assert.deepEqual(stuckOf([['palette_empty', null, null, '', 2, 5]]), {button: '', screen: '', people: 0, searches: 5, searchers: 2});
