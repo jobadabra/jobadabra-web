@@ -35,7 +35,7 @@ test("a call is counted under its own engine's family, even when the install's h
 test('an unknown engine, a call count of 0 and text are dropped; only fixed counts are stored', async () => {
   const {db, d1: STATS} = d1();
   const now = new Date('2026-10-09T12:00:00Z');
-  const result = await store({STATS}, {answers: [entry('gemini'), entry('api', {calls: 0}), entry('api', {label: 'Your salary?', unknownIds: ['salary']})]}, 'install-x0001', now);
+  const result = await store({STATS}, {answers: [entry('no-such-ai'), entry('api', {calls: 0}), entry('api', {label: 'Your salary?', unknownIds: ['salary']})]}, 'install-x0001', now);
   assert.equal(result.answers, 1);
   const columns = db.prepare('PRAGMA table_info(form_answers)').all().map(column => column.name);
   assert.ok(!columns.some(name => /label|id|text|answer/.test(name.replace('ai_family', ''))), columns.join());
