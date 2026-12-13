@@ -3,13 +3,13 @@
 // Invariants: one message per Monday; PostHog or Telegram down: tried again until 12:00, then one line says the numbers could not be read (silence would look like a quiet week); no key: nothing.
 // Guard: test/unit/shared/app-usage-weekly.test.js.
 import {askPosthog, usage} from './app-usage.js';
-import {notUsers, without} from './not-users.js';
+import {notUsers, released, without} from './not-users.js';
 import {alertOwner} from './notify-send.js';
 import {usageWeekCard, usageWeekUnreadCard} from './owner-cards.js';
 
 const STATE = 'app-usage:weekly', FROM = 9, UNTIL = 12;
 /** People this week and last, then this week's started setup, finished setup, searched, made a kit, applied, then active minutes this week and last. */
-export const WEEK_QUERY = "SELECT uniqIf(distinct_id, event = 'page_view' AND recent), uniqIf(distinct_id, event = 'page_view' AND NOT recent), uniqIf(distinct_id, event = 'setup_step' AND recent), uniqIf(distinct_id, event = 'setup_step' AND properties.step = 'done' AND recent), uniqIf(distinct_id, event = 'search_done' AND recent), uniqIf(distinct_id, event = 'kit_prepared' AND recent), uniqIf(distinct_id, event = 'applied' AND recent), round(sumIf(toFloat(properties.active), event = 'screen_time' AND recent) / 60), round(sumIf(toFloat(properties.active), event = 'screen_time' AND NOT recent) / 60) FROM (SELECT distinct_id, event, properties, timestamp > now() - INTERVAL 7 DAY AS recent FROM events WHERE timestamp > now() - INTERVAL 14 DAY AND event IN ('page_view', 'setup_step', 'search_done', 'kit_prepared', 'applied', 'screen_time'))";
+export const WEEK_QUERY = released("SELECT uniqIf(distinct_id, event = 'page_view' AND recent), uniqIf(distinct_id, event = 'page_view' AND NOT recent), uniqIf(distinct_id, event = 'setup_step' AND recent), uniqIf(distinct_id, event = 'setup_step' AND properties.step = 'done' AND recent), uniqIf(distinct_id, event = 'search_done' AND recent), uniqIf(distinct_id, event = 'kit_prepared' AND recent), uniqIf(distinct_id, event = 'applied' AND recent), round(sumIf(toFloat(properties.active), event = 'screen_time' AND recent) / 60), round(sumIf(toFloat(properties.active), event = 'screen_time' AND NOT recent) / 60) FROM (SELECT distinct_id, event, properties, timestamp > now() - INTERVAL 7 DAY AS recent FROM events WHERE timestamp > now() - INTERVAL 14 DAY AND event IN ('page_view', 'setup_step', 'search_done', 'kit_prepared', 'applied', 'screen_time'))");
 const STEPS = ['starting setup', 'finishing it', 'a finished search', 'an application kit', 'marking a job applied'];
 
 /** The step of the path that loses most people: {lost, of, after, before}, or null when nobody is lost. */

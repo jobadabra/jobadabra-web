@@ -5,6 +5,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {channels, funnel, problems, unreleased} from '../../../shared/telemetry.js';
+import {UNRELEASED} from '../../../shared/not-users.js';
 import {machinesCard} from '../../../admin/machines-card.js';
 
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -37,9 +38,11 @@ test('a computer marked "Not a user" leaves the people numbers of the App page t
 });
 
 test('the same versions are unreleased for the page and for the view', () => {
-  const w = world(), versions = ['0.0.1', '0.9.0', '0.10.0', '1.0.0', '0.9.1', '0.9.10', '0.9.47', '0.4.0-alpha.60', '0.9.100'];
+  const w = world(), versions = ['0.0.1', '0.9.0', '0.10.0', '1.0.0', '0.9.1', '0.9.10', '0.9.47', '0.4.0-alpha', '0.4.0-alpha.60', '0.9.100'];
   for (const version of versions) w.report(`install-${version}`, version);
   const counted = new Set(w.db.prepare('SELECT version FROM telemetry_users').all().map(row => row.version));
   for (const version of versions) assert.equal(counted.has(version), !unreleased(version), version);
-  assert.deepEqual(versions.filter(unreleased), ['0.0.1', '0.9.0', '0.10.0', '1.0.0']);
+  assert.deepEqual(versions.filter(unreleased), ['0.0.1', '0.9.0', '0.10.0', '1.0.0', '0.4.0-alpha']);
+  const asked = new RegExp(UNRELEASED);
+  for (const version of versions) assert.equal(asked.test(version), unreleased(version), `PostHog: ${version}`);
 });

@@ -5,6 +5,7 @@
 import {installsByEngine} from './engines.js';
 import {tabHandoff} from './tab-handoff.js';
 import {attempts, summarize} from './flow-report.js';
+import {unreleased} from './not-users.js';
 
 export const KINDS = ['crash', 'run_failed', 'run_warning', 'form_issue', 'stuck', 'health', 'setup', 'control', 'advice', 'tab', 'search', 'flow'];
 export const MAX_EVENTS = 50, MAX_BYTES = 8000, PER_INSTALL_PER_DAY = 1000, KEEP_DAYS = 90;
@@ -42,9 +43,8 @@ export function describe(item) {
 // Whether a machine looks used: it reported on 2+ days, or sent anything past the first setup steps and the health line. One setup report on one day is "tried once"
 // (a person who stopped at setup, or a test run: the table can't say which, so it doesn't claim to).
 export const useOf = ({days = 0, beyond = 0} = {}) => days >= 2 || beyond > 0 ? 'in use' : 'tried once';
-// A build that was never released: its version is the number in the app's source (0.9.0; a release counts the last part up, public RELEASE.md) or the test package's 0.0.1.
-// Why (12 Dec 2026): 49 of the 80 computers ever seen were our own Windows CI tests, each a "started setup". The people numbers read the view telemetry_users, which has the same rule (migration 0168).
-export const unreleased = version => version === '0.0.1' || /^\d+\.\d+\.0$/.test(String(version));
+// Our own builds. Why (12 Dec 2026): most computers ever seen were our Windows CI tests, each a "started setup". The people numbers read the view telemetry_users, which has the same rule (migration 0169).
+export {unreleased};
 export async function hash(text) {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
   return [...digest.slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');

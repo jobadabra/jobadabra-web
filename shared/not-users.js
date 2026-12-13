@@ -2,6 +2,12 @@
 // Why (12 Dec 2026, owner: "Add the button (Recommended)"): with so few installs, the owner's own use was a large part of every number, and nothing on the site could tell it from a user's.
 // Nothing is deleted: the mark is one row (D1 not_users), and "Count again" removes it. The app reports and sends its usage steps under the same random id (desktop/lib/app-feedback.js installId).
 // Guard: test/unit/shared/not-users.test.js.
+/** A version that was never released, as a pattern that reads the same in JavaScript and in PostHog: the number in the app's source (0.9.0, 0.4.0-alpha; a release counts the last part up, public RELEASE.md) or a test package's 0.0.1. */
+export const UNRELEASED = '^[0-9]+[.][0-9]+[.]0$|^0[.]0[.]1$|-alpha$';
+export const unreleased = version => new RegExp(UNRELEASED).test(String(version));
+/** A PostHog question without the computers that only ever ran such a build: our own tests and runs from source (13 Dec 2026: 4 of them counted as "started setup"). One that also ran a release stays. (A function as the replacement: the pattern holds $', which replaceAll reads as "the rest of the text".) */
+export const released = query => query.replaceAll('FROM events WHERE ', () => `FROM events WHERE distinct_id IN (SELECT distinct_id FROM events WHERE NOT match(toString(properties.app_version), '${UNRELEASED}')) AND `);
+
 const ID = /^[\w-]{8,64}$/, SHORT = 12;
 
 /** What a page shows and sends back in place of a whole id. */
