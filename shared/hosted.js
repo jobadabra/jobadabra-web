@@ -57,7 +57,7 @@ export async function schedule(request, env, now = new Date()) {
   let account = await accountOf(env, install);
   if (request.method === 'GET') {
     const row = account && await env.STATS.prepare('SELECT state, pause_reason, freq_hours, next_run_at, email_channel, last_seen_at FROM hosted_schedules WHERE account = ?').bind(account.id).first();
-    return Response.json({ok: true, schedule: row || null});
+    return Response.json({ok: true, schedule: row ? {...row, next_run_at: row.freq_hours > 0 ? row.next_run_at : null} : null});
   }
   if (request.method !== 'PUT') return Response.json({ok: false, error: 'Use GET or PUT'}, {status: 405});
   let body;
@@ -77,13 +77,15 @@ export async function schedule(request, env, now = new Date()) {
   // Why (owner, 5 Nov 2026): a ticked wizard box is the person's own press and must reach the site (shared/mail-lists.js recordNews); an unticked one takes nothing back. The app's copy of the box can be stale (a stop made through a mail link), so this never lifts a stop.
   if (body.marketing === true) await recordNews(env, account.id, {marketing: true}, now, {lift: false});
   const pro = account.plan === 'pro' && account.status === 'active';
-  const freq = pro ? Math.max(MIN_FREQ_HOURS, Math.min(24, Math.floor(Number(body.freqHours)) || TRIAL_FREQ_HOURS)) : TRIAL_FREQ_HOURS;
+  // Why (owner, 13 Dec 2026, asked via AskUserQuestion: "Yes, stop them there too (Recommended)"): "Only when I ask" is 0 hours and means no scheduled search here too; Always on itself stays on. Only a real 0: an app that sends no hours keeps the daily search.
+  const onlyAsked = body.freqHours === 0;
+  const freq = onlyAsked ? 0 : pro ? Math.max(MIN_FREQ_HOURS, Math.min(24, Math.floor(Number(body.freqHours)) || TRIAL_FREQ_HOURS)) : TRIAL_FREQ_HOURS;
   const next = iso(now.getTime() + HOUR);   // first run within the hour of switching on
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
-    next_run_at = CASE WHEN hosted_schedules.state = 'on' THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
+    next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
     .bind(account.id, install, freq, next, now.toISOString(), now.toISOString()).run();
-  return Response.json({ok: true, state: 'on', freqHours: freq, nextRunAt: next});
+  return Response.json({ok: true, state: 'on', freqHours: freq, nextRunAt: freq ? next : null});
 }
 
 // POST /api/hosted/result (Bearer run token) {status, matches: [{job, title, company, url, fit, line}], computeSeconds?}: the container's one post. The token stops working with it.

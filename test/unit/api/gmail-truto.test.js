@@ -33,7 +33,9 @@ test('a short or missing tenant or state, a GET, or no key: refused before Truto
   assert.equal((await gmail.link(post('/api/gmail/link', {tenant: TENANT}), env(), fetcher)).status, 400);
   assert.equal((await gmail.link(new Request('https://site.test/api/gmail/link'), env(), fetcher)).status, 400);
   assert.equal((await gmail.session(post('/api/gmail/session', {}), env(), fetcher)).status, 400);
-  assert.equal((await gmail.link(post('/api/gmail/link', {tenant: TENANT, state: STATE}), {}, fetcher)).status, 503);
+  const off = await gmail.link(post('/api/gmail/link', {tenant: TENANT, state: STATE}), {}, fetcher);
+  assert.equal(off.status, 503);
+  assert.equal((await off.json()).notSetUp, true, 'the staging probe reads it (tools/probe-routes.mjs)');
   assert.equal((await gmail.session(post('/api/gmail/session', {tenant: TENANT}), {}, fetcher)).status, 503);
   assert.equal(calls.length, 0);
 });

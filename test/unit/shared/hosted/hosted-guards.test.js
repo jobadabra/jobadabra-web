@@ -40,6 +40,18 @@ test('a due schedule is enqueued once with a run token; the schedule moves a day
   assert.equal((await tick(e, later(2))).enqueued, 0);
 });
 
+test('a schedule set to "Only when I ask" starts no search, also when its last run ends after the change', async () => {
+  const e = env();
+  await on(e, 'install-aaaa1', 'a@example.com');
+  await tick(e, later(1.5));
+  const set = async (hours, at) => schedule(new Request('https://x/s', {method: 'PUT', headers: {'x-api-key': await keyOf('install-aaaa1')}, body: JSON.stringify({on: true, freqHours: hours})}), e, at);
+  await set(0, later(1.6));
+  await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${e.HOSTED_QUEUE.sent[0].token}`}, body: '{"matches": []}'}), e, later(1.7));
+  assert.deepEqual(await tick(e, later(30)), {enqueued: 0, paused: {}, held: 0});
+  await set(24, later(31));
+  assert.equal((await tick(e, later(32.5))).enqueued, 1, 'hours chosen again: it searches again');
+});
+
 test('the switch off enqueues nothing; no Queue binding holds the run', async () => {
   const e = env({HOSTED_ALWAYS_ON: 'off'});
   assert.deepEqual(await tick(e, later(2)), {enqueued: 0, paused: {}, held: 0});

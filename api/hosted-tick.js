@@ -43,8 +43,9 @@ export async function tick(env, now = new Date()) {
   const stamp = now.toISOString(), day = stamp.slice(0, 10);
   // A run that never posted (container crashed, Worker restarted) is failed once its token has expired, so its slot is not stuck.
   await env.STATS.prepare("UPDATE hosted_runs SET status = 'failed', finished_at = ? WHERE finished_at IS NULL AND expires_at < ?").bind(stamp, stamp).run();
+  // freq_hours 0 is "Only when I ask" (shared/hosted.js schedule): on, with no scheduled search.
   const {results: due} = await env.STATS.prepare(`SELECT s.account, s.install, s.freq_hours, s.next_run_at, s.last_seen_at, a.plan, a.status AS payment FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account
-    WHERE s.state = 'on' AND s.next_run_at <= ? ORDER BY s.next_run_at LIMIT ?`).bind(stamp, BATCH).all();
+    WHERE s.state = 'on' AND s.freq_hours > 0 AND s.next_run_at <= ? ORDER BY s.next_run_at LIMIT ?`).bind(stamp, BATCH).all();
   const today = await runsToday(env, day);
   let allToday = today.all, trialToday = today.trial;
   const freeIsStopped = await freeStopped(env, stamp);
