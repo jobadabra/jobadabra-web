@@ -47,8 +47,9 @@ Our own watch in the app's window, not PostHog's SDK: its autocapture reads the 
 ### Features never used (owner, 13 Dec 2026: "yes")
 Why a feature is not used: nobody is ready for it, nobody saw it, or it was seen and left. The app sends `feature_step {feature, step}` once, when a person reaches a step: `not-ready`, `unseen`, `unused`, `used`.
 - [x] 1/3 site: the card "Features never used" on App usage, the privacy line
-- [ ] 2/3 app: the steps, with the interview features first
-- [ ] 3/3 app: the other features (18 in all: `admin/feature-steps.js` FEATURES)
+- [x] 2/3 app: the steps, with the interview features first
+- [x] 3/3 app: the other features (15 in all: `shared/feature-steps.js` FEATURES; the kit and the cover letter have no button of their own, Google Calendar is off)
+- [x] The Monday message names the least used feature
 
 ### Waiting
 - [ ] 14 Upgrade to Pro: waits. The app does not sell Pro yet (desktop/renderer/plan-line.js PRO_CHECKOUT is false, the button opens the waitlist); do it with the PR that turns it on

@@ -2,7 +2,8 @@
 // Run: tools/site-run.sh node --test test/unit/admin/feature-steps.test.js
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {FEATURES, featureSteps, says} from '../../../admin/feature-steps.js';
+import {featureSteps} from '../../../admin/feature-steps.js';
+import {FEATURES, leastUsed, says} from '../../../shared/feature-steps.js';
 import {page} from '../../../admin/app-usage.js';
 import {QUERIES} from '../../../shared/app-usage.js';
 
@@ -12,16 +13,24 @@ test('the reason: nobody ready, one person, hard to find, seen but not used, use
 });
 
 test('the least used comes first, what nobody is ready for last, and a name from outside is escaped', () => {
-  const html = featureSteps([['record', 9, 0, 0, 0], ['review', 8, 1, 0, 0], ['apply', 0, 0, 1, 5], ['kit', 1, 4, 1, 0], ['<img src=x>', 0, 0, 1, 1]]);
+  const html = featureSteps([['record', 9, 0, 0, 0], ['review', 8, 1, 0, 0], ['apply', 0, 0, 1, 5], ['import', 1, 4, 1, 0], ['<img src=x>', 0, 0, 1, 1]]);
   const at = words => { const i = html.indexOf(words); assert.ok(i > 0, words); return i; };
-  assert.ok(at('Application kit') < at('&lt;img') && at('&lt;img') < at('Apply (one job)') && at('Apply (one job)') < at('Review of a recording') && at('Review of a recording') < at('Record an interview'));
-  assert.match(html, /Application kit<\/td><td>1<\/td><td>4<\/td><td>1<\/td><td class="muted">0<\/td><td style="text-align:left">hard to find/);
-  assert.equal(Object.keys(FEATURES).length, 18);
+  assert.ok(at('Import a job') < at('&lt;img') && at('&lt;img') < at('Apply (one job)') && at('Apply (one job)') < at('Review of a recording') && at('Review of a recording') < at('Record an interview'));
+  assert.match(html, /Import a job<\/td><td>1<\/td><td>4<\/td><td>1<\/td><td class="muted">0<\/td><td style="text-align:left">hard to find/);
+  assert.equal(Object.keys(FEATURES).length, 15);
 });
 
 test('a person counts once, at the furthest step ever reached; with no reports yet the page still draws', () => {
   assert.match(QUERIES.steps, /max\(indexOf\(\['not-ready', 'unseen', 'unused', 'used'\]/);
   const rows = {weeks: [], path: [[0, 0, 0, 0, 0]], features: [], screens: [], buttons: [], last: [], back: []}, at = '2026-12-13T10:00:00.000Z';
   assert.match(page({rows, at}), /Features never used[\s\S]*Nothing yet/);
-  assert.match(page({rows: {...rows, steps: [['kit', 1, 4, 1, 0]]}, at}), /Features never used[\s\S]*Application kit[\s\S]*hard to find/);
+  assert.match(page({rows: {...rows, steps: [['import', 1, 4, 1, 0]]}, at}), /Features never used[\s\S]*Import a job[\s\S]*hard to find/);
+});
+
+test('the one feature to name: of those 2 or more people could use, the least used, then the one that concerns most people', () => {
+  assert.equal(leastUsed([]), null);
+  assert.equal(leastUsed(undefined), null);
+  assert.equal(leastUsed([['record', 9, 1, 0, 0], ['apply', 0, 0, 1, 5]]), null, 'one person is no pattern, and half of them using it is used');
+  assert.deepEqual(leastUsed([['gmail', 0, 2, 0, 0], ['import', 0, 5, 2, 0], ['telegram', 0, 1, 8, 1]]), {name: 'Import a job', unseen: 5, unused: 2, used: 0, hidden: true});
+  assert.equal(leastUsed([['<b>call me</b>', 0, 9, 0, 0]]), null, 'PostHog takes events from anyone who has the public key: only our own names go to Telegram');
 });

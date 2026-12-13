@@ -19,14 +19,14 @@ function d1() {
 const BOT = '123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw';
 
 async function world(extra = {}) {
-  const sends = [], net = {posthog: 200, telegram: true, asked: 0, stuck: []}, m = new Map();
+  const sends = [], net = {posthog: 200, telegram: true, asked: 0, stuck: [], steps: []}, m = new Map();
   const fetcher = async (url, init) => {
     const body = JSON.parse(init?.body || '{}');
     if (url.startsWith('https://eu.posthog.com/')) {
       net.asked++;
       const query = body.query.query;
       if (query === STUCK_QUERY) return net.stuck ? new Response(JSON.stringify({results: net.stuck})) : new Response('', {status: 500});
-      const rows = query === WEEK_QUERY ? [[3, 2, 4, 2, 3, 2, 1, 75, 17]] : query === QUERIES.path ? [[20, 10, 9, 7, 4]] : [];
+      const rows = query === WEEK_QUERY ? [[3, 2, 4, 2, 3, 2, 1, 75, 17]] : query === QUERIES.path ? [[20, 10, 9, 7, 4]] : query === QUERIES.steps ? net.steps : [];
       return new Response(JSON.stringify({results: rows}), {status: net.posthog});
     }
     const method = /\/(\w+)$/.exec(url)?.[1], reply = (ok, result) => new Response(JSON.stringify({ok, result}), {status: ok ? 200 : 400});
@@ -84,6 +84,16 @@ test('the stuck line asks for 2 or more people in the last 7 days, and drops a n
   assert.deepEqual(stuckOf([['ui_stuck', 'button', 'job-panel', 'jobs', 2, 4]]), {button: 'job-panel', screen: 'jobs', people: 2, searches: 0, searchers: 0}, 'a button without a name of its own: the place it sits in');
   assert.deepEqual(stuckOf([['palette_empty', null, null, '', 2, 5]]), {button: '', screen: '', people: 0, searches: 5, searchers: 2});
   assert.equal(stuckOf([]), null);
+});
+
+test('the feature that the fewest use of those who could gets one line; nothing to say: the message as it was', async () => {
+  const w = await world(); w.net.steps = [['import', 0, 1, 1, 5], ['prep', 4, 0, 6, 0], ['record', 9, 1, 0, 0], ['telegram', 0, 3, 1, 1]];
+  assert.equal(await w.at('2026-12-14T08:00:00Z'), 'sent');
+  assert.match(w.sends[0], /Interview preparation: 6 people saw it, none used it/); assert.match(w.sends[0], /10 of 20[\s\S]*\(90 days\)/);
+  assert.ok(!/Telegram:|Record an interview|Import a job/.test(w.sends[0]), 'one feature, not a list');
+  const quiet = await world(); quiet.net.steps = [['import', 0, 1, 1, 5], ['record', 9, 1, 0, 0]];
+  assert.equal(await quiet.at('2026-12-14T08:00:00Z'), 'sent');
+  assert.match(quiet.sends[0], /Where most people stop, 90 days/); assert.ok(!/Import a job|Record an interview/.test(quiet.sends[0]));
 });
 
 test('no key: nothing is asked or sent', async () => {
