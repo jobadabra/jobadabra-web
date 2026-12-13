@@ -1,5 +1,6 @@
 // "I have Pro" on another computer (Pro spec PR 5, owner 16 Oct 2026): the person gives the e-mail of their Pro account, we mail a 6-digit code (10 minutes, 5 tries, bound to the asking install,
 // rate-limited per address by shared/mail.js), and the code adds that install to pro_devices (max 3; a 4th asks which device to remove). It moves Pro only, never data (export/import does that).
+// The same code also joins an address another install already uses (joinStart, joinVerify: Settings → Notifications), open whatever PRO_PLAN says. Guard: test/unit/api/account-join.test.js.
 // The answer to "start" is the same whether or not the address has Pro, so it cannot be used to look addresses up. Hidden (404) while PRO_PLAN is off. Guard: test/unit/api/pro-signin.test.js.
 import {NOTIFICATION_LANGUAGES} from '../shared/notification-language.js';
 import {authorize, digestOf, equal} from '../shared/guard.js';
@@ -13,8 +14,8 @@ const json = (status, body) => Response.json(body, {status});
 const codeHash = async (env, hash, code) => digestOf(`${env.STATS_SALT || env.STATS_KEY || 'dev'}:${hash}:${code}`);
 const newCode = () => String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
 
-async function who(request, env) {
-  if (!planOn(env) || !env.STATS) return {response: new Response('Not found', {status: 404})};
+async function who(request, env, join = false) {
+  if (!(join || planOn(env)) || !env.STATS) return {response: new Response('Not found', {status: 404})};
   const given = parseKey(request.headers.get('x-api-key'));
   const access = given && await authorize(env, given.install, given.token, 'ai');
   if (!access?.ok) return {response: json(401, {ok: false, error: 'unauthorized'})};
@@ -22,6 +23,19 @@ async function who(request, env) {
   return {install: given.install, body};
 }
 const proAccount = (env, hash) => env.STATS.prepare("SELECT * FROM pro_accounts WHERE email_hash = ? AND plan = 'pro' AND status = 'active'").bind(hash).first();
+
+// Any account of the address: a join is about its mail, so the plan does not matter.
+const heldAccount = (env, hash) => env.STATS.prepare('SELECT * FROM pro_accounts WHERE email_hash = ?').bind(hash).first();
+
+// Mails a fresh code bound to the asking install and keeps its digest; a refused mail leaves the older code the live one. -> send()'s answer.
+async function mailCode(env, {email, hash, install, locale}, now) {
+  const code = newCode(), sent = await send(env, 'account-code', email, {code}, {now, locale});
+  if (sent.ok) {
+    await env.STATS.prepare('INSERT OR REPLACE INTO pro_codes (email_hash, code_hash, install, expires_at, tries, created_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .bind(hash, await codeHash(env, hash, code), install, new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), now.toISOString()).run();
+  }
+  return sent;
+}
 
 // POST /api/pro/signin/start {email} -> {ok: true, minutes} always (a code is mailed only when the address has an active Pro account).
 export async function start(request, env, now = new Date()) {
@@ -33,15 +47,33 @@ export async function start(request, env, now = new Date()) {
   const email = clean(asked.body.email);
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return json(400, {ok: false, error: 'Enter the email address you bought Pro with.'});
   const hash = await addrOf(email), account = await proAccount(env, hash);
-  if (account) {
-    const code = newCode();
-    const sent = await send(env, 'account-code', email, {code}, {now, locale: asked.body.language});
-    if (sent.ok) {
-      await env.STATS.prepare('INSERT OR REPLACE INTO pro_codes (email_hash, code_hash, install, expires_at, tries, created_at) VALUES (?, ?, ?, ?, 0, ?)')
-        .bind(hash, await codeHash(env, hash, code), asked.install, new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), now.toISOString()).run();
-    }
-  }
+  if (account) await mailCode(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
   return json(200, {ok: true, minutes: CODE_MINUTES});
+}
+
+// POST /api/account/email/join {email}: the code for an address another install already uses (PUT /api/account/email answered 'taken', so nothing new is told here).
+// Why (13 Dec 2026, owner): one address is one account, and his new install was refused his own address because an older install of his held it, with no way on: the Pro sign-in is hidden while paying is off.
+// -> {ok, minutes} or {ok: false, error: 'wait' (too many today) | 'not_sent'}.
+export const JOINS_PER_DAY = 5;
+export async function joinStart(request, env, now = new Date()) {
+  if (request.method !== 'POST') return json(405, {ok: false});
+  const asked = await who(request, env, true);
+  if (asked.response) return asked.response;
+  if (asked.body.language !== undefined && !NOTIFICATION_LANGUAGES.includes(asked.body.language)) return json(400, {ok: false, error: 'unsupported_language'});
+  const email = clean(asked.body.email), hash = await addrOf(email);
+  if (!await heldAccount(env, hash)) return json(200, {ok: false, error: 'not_sent'});   // nobody holds it any more: the app saves it the normal way
+  const since = new Date(now.getTime() - 24 * 3600000).toISOString();
+  const {n} = await env.STATS.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE addr = ? AND template = 'account-code' AND status = 'sent' AND at >= ?").bind(hash, since).first();
+  if (n >= JOINS_PER_DAY) return json(200, {ok: false, error: 'wait'});
+  const sent = await mailCode(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
+  return json(200, sent.ok ? {ok: true, minutes: CODE_MINUTES} : {ok: false, error: sent.reason === 'rate' ? 'wait' : 'not_sent'});
+}
+
+// The device of a full account that reported longest ago (its health reports; one that never reported counts from when it was added).
+// Why (13 Dec 2026): people reinstall, and nobody can tell their old installs apart, so a join asks nothing; a Pro account still asks, because a device there carries its credit.
+async function longestUnseen(env, account) {
+  return (await env.STATS.prepare(`SELECT d.install AS install FROM pro_devices d LEFT JOIN telemetry t ON t.install = d.install AND t.kind = 'health'
+    WHERE d.account = ? GROUP BY d.install ORDER BY COALESCE(MAX(t.at), d.added_at) LIMIT 1`).bind(account).first())?.install;
 }
 
 // The account's devices as the window may see them: a short id (a digest, never the raw install id), when it was added and last seen.
@@ -52,9 +84,14 @@ async function devicesOf(env, account) {
 
 // POST /api/pro/signin/verify {email, code, remove?} -> {ok: true}, or {ok: false, error: 'expired' | 'wrong' | 'locked' | 'devices' | 'other', ...}.
 // With 3 devices already, the first answer is 409 {error: 'devices', devices: [{id, added, lastSeen}]} (the code is kept); the same call with remove: <id> replaces that device.
-export async function verify(request, env, now = new Date()) {
+export const verify = (request, env, now = new Date()) => check(request, env, now, false);
+
+// POST /api/account/email/join/verify {email, code, remove?}: the same check for a join; the code read from the inbox also confirms the address.
+export const joinVerify = (request, env, now = new Date()) => check(request, env, now, true);
+
+async function check(request, env, now, join) {
   if (request.method !== 'POST') return json(405, {ok: false});
-  const asked = await who(request, env);
+  const asked = await who(request, env, join);
   if (asked.response) return asked.response;
   const email = clean(asked.body.email), code = String(asked.body.code || '').replace(/\s+/g, '');
   const hash = await addrOf(email), row = await env.STATS.prepare('SELECT * FROM pro_codes WHERE email_hash = ?').bind(hash).first();
@@ -66,7 +103,7 @@ export async function verify(request, env, now = new Date()) {
     await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ?').bind(hash).run();
     return json(400, {ok: false, error: 'wrong', left: Math.max(0, MAX_TRIES - row.tries - 1)});
   }
-  const account = await proAccount(env, hash);
+  const account = await (join ? heldAccount : proAccount)(env, hash);
   if (!account) return json(400, {ok: false, error: 'expired'});
   const mine = await accountOf(env, asked.install);
   if (mine && mine.id !== account.id) {
@@ -75,12 +112,17 @@ export async function verify(request, env, now = new Date()) {
   }
   const devices = await devicesOf(env, account.id);
   if (!devices.some(device => device.install === asked.install) && devices.length >= DEVICES_PER_ACCOUNT) {
-    const gone = devices.find(device => device.id === asked.body.remove);
+    const oldest = join && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
+    const gone = devices.find(device => (oldest ? device.install === oldest : device.id === asked.body.remove));
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
     await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();
   }
   const linked = await link(env, account.id, asked.install, now);
   if (!linked.ok) return json(409, {ok: false, error: 'devices', message: linked.error});
   await env.STATS.prepare('DELETE FROM pro_codes WHERE email_hash = ?').bind(hash).run();
+  if (join) {   // as the confirm link does (api/account-email.js confirm)
+    await env.STATS.prepare('UPDATE pro_accounts SET email_confirmed_at = ? WHERE id = ? AND email_confirmed_at IS NULL').bind(now.toISOString(), account.id).run();
+    await env.STATS.prepare("DELETE FROM mail_off WHERE addr = ? AND list = 'service' AND reason = 'unconfirmed'").bind(hash).run();
+  }
   return json(200, {ok: true});
 }
