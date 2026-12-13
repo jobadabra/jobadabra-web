@@ -27,6 +27,17 @@ export async function dataRefusal(env, install) {
   return await agreed(env, install) ? null : {status: 403, code: 'consent', error: 'Say yes in the app first: your CV and answers are not sent without it.'};
 }
 
+export const LIST_BYTES = 64 * 1024;   // the most a readiness list (links, titles and companies of 15 jobs) may take; a batch with CVs is larger
+/**
+ * What the headers alone can refuse, before the body is read: an install that may not send application data has only small job lists to post, so anything larger is a CV we must not read in (app versions before 13 Dec 2026 post one
+ * without asking). It does not stop the upload itself: the bytes were already on their way to Cloudflare. -> null, or {status, error, code}.
+ */
+export async function earlyRefusal(env, install, request) {
+  if (!(Number(request.headers.get('content-length')) > LIST_BYTES)) return null;
+  if (env.READY_AUTO !== 'on' && !cloudOn(env)) return {status: 404, code: 'off', error: 'Full automation from the cloud is not available yet.'};
+  return dataRefusal(env, install);
+}
+
 /** The rules of one scheduled run, before anything is stored or counted. -> null, or {status, error, code}. */
 export async function runRefusal(env, install, jobs, now = new Date()) {
   if (!cloudOn(env)) return {status: 404, code: 'off', error: 'Scheduled runs on our servers are not available yet.'};
@@ -90,8 +101,10 @@ export async function takeBack(env, install, given, now = new Date()) {
     await env.HOSTED_STATE.delete(`ready/${install}/${row.id}.json`);
     return answer(false);
   }
-  const ran = await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND (state != 'queued' OR started_at IS NOT NULL OR attempt IS NOT NULL)").bind(row.id).first();
-  return answer((await find())?.state !== 'deleted' || !!ran);   // deleted: taken back before, or swept without ever starting; a run that did something stays the server's, also after its data went
+  // Why (13 Dec 2026, Gitar on #720): a run the server gave up on before any form started (its container never came) is the computer's again, or nobody would ever do it. A form that started, was pressed or was stopped by the person is not:
+  // a finished run presses nothing more (api/ready-auto.js reserve refuses it), and a run still going may start its forms at any moment.
+  const touched = await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND (started_at IS NOT NULL OR attempt IS NOT NULL OR state NOT IN ('queued', 'failed'))").bind(row.id).first();
+  return answer(!!touched || !['deleted', 'finished'].includes((await find())?.state));
 }
 
 /**

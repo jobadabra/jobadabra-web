@@ -19,7 +19,7 @@ import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
 import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
 import {agreed, cloudOn, consent} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
-import {dataRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
+import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -111,6 +111,8 @@ async function batch(request, env, now) {
   if (!reader) return deny();
   const install = reader.install;
   if (!env.READY_KEK) return notSetUp();
+  const early = reader.owner ? null : await earlyRefusal(env, install, request);   // from the headers alone: a CV nobody agreed to send is not read in
+  if (early) return json({ok: false, error: early.error, code: early.code}, early.status);
   const text = await request.text();
   if (text.length > MAX_BYTES) return json({ok: false, error: 'too large'}, 413);
   let given;
@@ -122,6 +124,9 @@ async function batch(request, env, now) {
   if (run === null || (run && task === 'readiness') || (!run && !reader.owner && task === 'fill')) return bad('bad run');
   const autoNo = task === 'auto' ? await autoRefusal(env, install) || await dataRefusal(env, install) : null;   // a Pro account, READY_AUTO on: the owner's install too, it gets no other way in
   if (autoNo) return json({ok: false, error: autoNo.error, ...(autoNo.code ? {code: autoNo.code} : {})}, autoNo.status);
+  // Why (13 Dec 2026, Gitar on #720): once the switch is on, the stored yes is asked of every batch that carries application data, the owner's plain night too. While it is off nobody can be asked, and only the owner's own night exists.
+  const fillNo = task === 'fill' && !run && cloudOn(env) ? await dataRefusal(env, install) : null;
+  if (fillNo) return json({ok: false, error: fillNo.error, code: fillNo.code}, fillNo.status);
   const jobs = Array.isArray(given?.jobs) ? given.jobs : [];
   const good = job => typeof job?.id === 'string' && /^[\w.:-]{1,64}$/.test(job.id) && /^https:\/\/[^\s/]+/.test(String(job.url)) && String(job.url).length <= 2000;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(given?.night)) || !jobs.length || jobs.length > MAX_JOBS || !jobs.every(good) || new Set(jobs.map(job => job.id)).size !== jobs.length) return bad('bad batch');

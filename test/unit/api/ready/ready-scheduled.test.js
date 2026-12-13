@@ -174,3 +174,41 @@ test('taking a run back: one answer decides who does it. Not there yet: a late a
   assert.equal((await back('2026-12-14T18:00', 'auto')).held, true, 'never "run it yourself" for a run that may have sent');
   assert.equal((await answer(e, 'POST', 'takeback', {run: 'tomorrow', task: 'fill'})).status, 400);
 });
+
+test('a large batch from an install that may not send application data is refused from its headers: the body is never read', async () => {
+  const send = async (e, body, headers = {}) => {
+    const request = new Request('https://x/api/ready/batch', {method: 'POST', headers: {...(await keyOf('member-1')), 'content-length': String(body.length), ...headers}, body});
+    const response = await ready(request, e, now);
+    return {status: response.status, code: (await response.json()).code, read: request.bodyUsed};
+  };
+  const big = JSON.stringify({...auto(MORNING, 1, 's1'), facts: {profile: 'x'.repeat(70 * 1024)}});
+  assert.deepEqual(await send(await pro({}, {yes: false}), big), {status: 403, code: 'consent', read: false});
+  assert.deepEqual(await send(await pro({READY_AUTO: '', READY_CLOUD: 'off'}), big), {status: 404, code: 'off', read: false}, 'both switches off, as after the merge');
+  assert.equal((await send(await pro(), big)).status, 200, 'with the yes it is taken');
+  const list = JSON.stringify({task: 'readiness', night: '2026-12-14', jobs: [{id: 'j1', url: formOf(1).url, title: 'Nurse', company: 'Acme'}]});
+  assert.equal((await send(await pro({READY_AUTO: '', READY_CLOUD: 'off'}, {yes: false}), list)).read, true, 'a job list for a form check carries no CV: read as before');
+});
+
+test('the owner\'s plain night needs the yes too once the switch is on; before that it runs as it always did', async () => {
+  const night = {...fill(MORNING)}; delete night.run;
+  const own = async e => answer(e, 'POST', 'batch', night, {...(await keyOf('owner-install-1')), 'x-ready-owner': 'owner-secret'});
+  const e = await pro({}, {yes: false, installs: ['owner-install-1']});
+  const refused = await own(e);
+  assert.deepEqual([refused.status, refused.code, e.HOSTED_STATE.m.size], [403, 'consent', 0]);
+  assert.equal((await own(await pro({}, {installs: ['owner-install-1']}))).status, 200);
+  assert.equal((await own(await pro({READY_CLOUD: 'off'}, {yes: false, installs: ['owner-install-1']}))).status, 200);
+});
+
+test('taking back a run the server gave up on: never started = the computer does it; started, or stopped by the person = it does not', async () => {
+  const e = await pro(), db = e.STATS.db, back = async run => (await answer(e, 'POST', 'takeback', {run, task: 'fill'})).held;
+  const made = await answer(e, 'POST', 'batch', fill(MORNING));
+  await tick(e, now);
+  assert.equal(await back(MORNING), true, 'running: its form may start at any moment');
+  await tick(e, new Date(now.getTime() + 5 * 3600000));   // its container never came: the clean-up ends it
+  assert.deepEqual([{...db.prepare('SELECT state FROM ready_batches WHERE id = ?').get(made.batch)}, {...db.prepare('SELECT state, started_at FROM ready_jobs WHERE batch = ?').get(made.batch)}], [{state: 'finished'}, {state: 'failed', started_at: null}]);
+  assert.equal(await back(MORNING), false);
+  db.prepare("UPDATE ready_jobs SET started_at = '2026-12-14T06:01:00Z' WHERE batch = ?").run(made.batch);
+  assert.equal(await back(MORNING), true, 'a form was opened');
+  db.prepare("UPDATE ready_jobs SET started_at = NULL, state = 'stopped' WHERE batch = ?").run(made.batch);
+  assert.equal(await back(MORNING), true, 'the person stopped it: not done again behind their back');
+});
