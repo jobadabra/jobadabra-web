@@ -149,3 +149,15 @@ test('a join that is refused stops nobody', async () => {
   assert.deepEqual([devices(e, id), devices(e, pro)], [['install-old1'], ['install-new1']]);
   assert.deepEqual(['mail_held', 'install_names'].map(table => e.STATS.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n), [1, 1]);
 });
+
+// Why (Gitar on #721): "stop" deletes waiting mails because the person chose it; the install an older app's join pushes out was chosen by nobody.
+test('an install pushed out by an older app keeps its waiting mails', async () => {
+  const {e, sent} = setup(), id = await held(e);
+  for (const install of ['install-old2', 'install-old3']) await link(e, id, install, new Date(now.getTime() + 60_000));
+  await ask(notify, e, 'install-old1', {subject: 'Waiting', html: 'Waiting', kind: 'activity'});
+  const {ask: _asks, ...older} = await asked(e, sent);
+  assert.equal((await ask(joinVerify, e, 'install-new1', older)).ok, true);
+  assert.equal(devices(e, id).length, 3);
+  assert.equal(devices(e, id).includes('install-old1'), false, 'the one unseen for longest gave way');
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM mail_held').get().n, 1);
+});

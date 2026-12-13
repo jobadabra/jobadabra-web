@@ -129,7 +129,8 @@ async function check(request, env, now, join) {
     const noRoom = others.length >= DEVICES_PER_ACCOUNT;
     if (!stop || stop.length !== asked.body.stop.length || (noRoom && !stop.length)) return json(409, {ok: false, error: 'choose', full: noRoom, installs: others.map(({id, profile, computer, lastSeen}) => ({id, profile, computer, lastSeen}))});
   }
-  // Why (Gitar on #721): every refusal comes before this line, so a join that is refused has stopped nobody.
+  // Why (Gitar on #721): the refusals a person can meet (code, Pro computer, the choice itself) come before this line, so such a join has stopped nobody. The stop makes the room the checks below
+  // count, so after it only another install joining in the same moment can still be refused by them.
   for (const other of stop) await dropInstall(env, account.id, other.install);
   if (mine && mine.id !== account.id) await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to this account
   const devices = await devicesOf(env, account.id);
@@ -137,7 +138,7 @@ async function check(request, env, now, join) {
     const oldest = join && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
     const gone = devices.find(device => (oldest ? device.install === oldest : device.id === asked.body.remove));
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
-    await dropInstall(env, account.id, gone.install);
+    await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();   // nobody chose this one, so its waiting mails still go out
   }
   const linked = await link(env, account.id, asked.install, now);
   if (!linked.ok) return json(409, {ok: false, error: 'devices', message: linked.error});
