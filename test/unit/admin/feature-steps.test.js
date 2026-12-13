@@ -21,6 +21,8 @@ test('the least used comes first, what nobody is ready for last, and a name from
 });
 
 test('a person counts once, at the furthest step ever reached; with no reports yet the page still draws', () => {
+  for (const name of Object.keys(FEATURES)) assert.ok(QUERIES.steps.includes(`'${name}'`), `${name}: names from outside are dropped before the limit, so they cannot push ours out`);
+  assert.match(QUERIES.steps, /properties\.feature\) IN \('/);
   assert.match(QUERIES.steps, /max\(indexOf\(\['not-ready', 'unseen', 'unused', 'used'\]/);
   const rows = {weeks: [], path: [[0, 0, 0, 0, 0]], features: [], screens: [], buttons: [], last: [], back: []}, at = '2026-12-13T10:00:00.000Z';
   assert.match(page({rows, at}), /Features never used[\s\S]*Nothing yet/);
