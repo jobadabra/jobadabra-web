@@ -2,7 +2,7 @@
 // Used by the card "Features never used" (admin/feature-steps.js) and shared/app-usage-weekly.js. The app's side: desktop/lib/feature-rules.js, public repo. Guard: test/unit/admin/feature-steps.test.js.
 
 /** The app's fixed feature names -> what the owner reads. A name that is not here yet shows as it is. */
-export const FEATURES = {tailor: 'Tailor CV + cover letter', apply: 'Apply (one job)', batch: 'Apply to several jobs', import: 'Import a job', questions: 'Questions',
+export const FEATURES = {tailor: 'Tailor CV + cover letter', match: 'Check CV against the job', apply: 'Apply (one job)', batch: 'Apply to several jobs', import: 'Import a job', questions: 'Questions',
   record: 'Record an interview', review: 'Review of a recording', prep: 'Interview preparation', calendar: 'Calendar', gmail: 'Connect Gmail', linkedin: 'LinkedIn jobs',
   extension: 'Chrome extension', telegram: 'Telegram', strategy: 'Change the strategy', reports: 'Reports'};
 
