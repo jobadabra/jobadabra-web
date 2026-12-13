@@ -35,9 +35,12 @@ export async function otherInstalls(env, account, own) {
   return Promise.all(rows.map(async row => ({id: await digestOf(row.install), ...await namesOf(env, row.install), lastSeen: row.seen, install: row.install})));
 }
 
+/** Deletes what `install` is called: an install that is off its address has no mail to name. Never throws. */
+export const forgetNames = (env, install) => env.STATS.prepare('DELETE FROM install_names WHERE install = ?').bind(install).run().catch(() => {});
+
 /** Takes `install` off `account`: it gets and sends no more mail of that address; its waiting mails and its names go too. */
 export async function dropInstall(env, account, install) {
   await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account, install).run();
   await env.STATS.prepare('DELETE FROM mail_held WHERE account = ? AND install = ?').bind(account, install).run().catch(() => {});   // no column yet: those mails go out with the digest, as before
-  await env.STATS.prepare('DELETE FROM install_names WHERE install = ?').bind(install).run().catch(() => {});
+  await forgetNames(env, install);
 }
