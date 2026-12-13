@@ -1,6 +1,6 @@
 // The Instagram story of a stable release (owner, 14 Dec 2026: "One press to post"): the 5-minute tick draws the release's picture from the "What's new" mail's own data and sends it to the owner in Telegram with
 // [Post to Instagram] [Skip]; the press (api/brain.js) publishes it. Nothing happens until the Worker secret INSTAGRAM_TOKEN is set. Spec docs/superpowers/specs/2026-12-14-instagram-story-design.md.
-// Invariants: only the owner's press on this version's Post starts a publish; a version is offered once and claimed for posting by one step at a time; Instagram's container id is stored before publishing and a container
+// Invariants: only the owner's press on this version's Post starts a publish; a version is claimed for posting by one step at a time (a crash right after sending can show the owner the same offer twice; only one press counts); Instagram's container id is stored before publishing and a container
 // is published at most once by Instagram, and Try again goes on with the same container, so a cut-off or repeated step can never post a second story. Guard: test/unit/shared/release-story.test.js.
 import {account, prepareStory, publishStory, storyStatus} from './instagram.js';
 import {instagramToken} from './instagram-token.js';
@@ -48,13 +48,13 @@ async function offer(env, now, fetcher) {
     const bytes = await draw(env, JSON.parse(mail.data));
     const image = `${version}-${[...crypto.getRandomValues(new Uint8Array(8))].map(byte => byte.toString(16).padStart(2, '0')).join('')}.jpg`;
     await env.STATS.prepare('UPDATE release_story SET image = ?, picture = ? WHERE version = ?').bind(image, bytes, version).run();
-    await env.STATS.prepare("UPDATE release_story SET picture = NULL, status = CASE WHEN status = 'posted' THEN status ELSE 'skipped' END WHERE version <> ? AND status <> 'posting'").bind(version).run();   // an older story nobody pressed is replaced by this one
     const who = await account(fetcher, await instagramToken(env));
     const card = who.ok ? storyCard({version, account: who.name}) : storyCard({version, state: 'failed', why: who.why});
     const {status, body} = await notify(env, {event: 'release-story', text: card.text, html: true, photo: {bytes}, buttons: buttons(version, !who.ok)}, {now, fetcher});
     if (status !== 200) throw new Error(`Telegram did not take it (${body.why})`);
     // Switched off in Admin: the version is settled, nobody is asked later.
     await env.STATS.prepare("UPDATE release_story SET status = ?, message = ?, reason = '' WHERE version = ? AND status = 'waiting'").bind(body.sent ? 'offered' : 'skipped', body.id ?? null, version).run();
+    await env.STATS.prepare("UPDATE release_story SET picture = NULL, status = CASE WHEN status = 'posted' THEN status ELSE 'skipped' END WHERE version <> ? AND status <> 'posting'").bind(version).run();   // an older story nobody pressed is replaced, but only once this one is with the owner (Gitar on web #730)
     return {version, offered: body.sent};
   } catch (error) {
     await env.STATS.prepare('UPDATE release_story SET reason = ? WHERE version = ?').bind(String(error.message).slice(0, 200), version).run();

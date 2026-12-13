@@ -118,6 +118,17 @@ test('a drawing that fails is tried three times, with no message and the reason 
   assert.deepEqual([w.shots.length, w.telegram.length, w.row().reason], [3, 0, 'the picture could not be drawn (429)']);
 });
 
+test('an older story stays pressable until the new one is with the owner, then it is retired', async () => {
+  const w = world();
+  w.env.STATS.db.prepare("INSERT INTO release_story (version, status, image, picture, at) VALUES ('0.9.59', 'offered', 'old', ?, 'x')").run(JPEG);
+  const old = () => ({...w.env.STATS.db.prepare("SELECT status, picture IS NULL AS gone FROM release_story WHERE version = '0.9.59'").get()});
+  const telegram = w.env.BRAIN_BOT_TOKEN; w.env.BRAIN_BOT_TOKEN = '';
+  await w.run();
+  assert.deepEqual(old(), {status: 'offered', gone: 0}, 'the new story was drawn but Telegram did not take it');
+  w.env.BRAIN_BOT_TOKEN = telegram; await w.run(later(5));
+  assert.deepEqual(old(), {status: 'skipped', gone: 1});
+});
+
 test('nothing happens without the Instagram token, or for a release older than a day', async () => {
   const off = world({on: {INSTAGRAM_TOKEN: ''}});
   assert.deepEqual(await off.run(), {});

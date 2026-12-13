@@ -54,6 +54,7 @@ const SAMPLES = {
   'job not started': cards.jobNotStartedCard({name: 'Lab · Board discovery', repo: 'jobadabra-lab', why: 'GitHub answered 422'}),
   ...Object.fromEntries(['offered', 'posting', 'posted', 'skipped', 'failed'].map(state => [`story ${state}`, cards.storyCard({version: '0.9.17', account: 'example.account', state, why: '400 The picture could not be read'})])),
   'instagram token ends soon': cards.instagramTokenCard({days: 9, why: '400 Session has expired'}),
+  'instagram token, end unknown': cards.instagramTokenCard({days: null, why: '400 Session has expired'}),
   'instagram token ended': cards.instagramTokenCard({days: 0, why: ''}),
   'admin test': cards.testCard('Engineering'),
 };

@@ -17,5 +17,5 @@ CREATE TABLE IF NOT EXISTS instagram_token (
   seed TEXT NOT NULL,
   token_enc TEXT NOT NULL,
   refreshed_at TEXT NOT NULL,
-  expires_at TEXT NOT NULL
+  expires_at TEXT NOT NULL   -- as Instagram said at the last renewal; '' until the first one
 );

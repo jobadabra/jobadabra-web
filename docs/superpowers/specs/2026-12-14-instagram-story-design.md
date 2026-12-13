@@ -14,7 +14,7 @@
 1. `shared/release-story.js` tick (every 5 minutes): the newest `release_mail` row of the last 24 hours without a story is drawn (`shared/story-image.js`, the mail's own top three) by Cloudflare's browser (binding `BROWSER`) as a 1080x1920 JPEG, kept in its `release_story` row and served at `/release-story/<version>-<random>.jpg`.
 2. The Brain bot sends it (its taps are the only ones that reach this site, `api/brain.js`). Switch: Admin → Notifications → "Instagram story of a release".
 3. Post claims the version, asks Instagram for a container (`media_type=STORIES`), waits for it and publishes it. Instagram publishes a container once, and Try again uses the same one, so a version cannot go out twice. A post cut off half-way is finished by a later tick.
-4. `shared/instagram-token.js` (daily cron): the 60-day token is renewed weekly and kept sealed in D1 (a Worker cannot change its own secrets). A failed renewal tells the owner once a day with the days left.
+4. `shared/instagram-token.js` (daily cron): the 60-day token is renewed the day after it is set, then weekly, and kept sealed in D1 (a Worker cannot change its own secrets). A failed renewal tells the owner once a day with the days left.
 
 Cost: one browser call of some seconds per release, inside the 10 browser hours a month of the Workers Paid plan.
 

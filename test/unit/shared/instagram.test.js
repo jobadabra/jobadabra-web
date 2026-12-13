@@ -16,16 +16,28 @@ test('a refusal says Instagram\'s reason and never the token', async () => {
   for (const asked of [await refresh(down, SEED), await prepareStory(down, SEED, '1', 'https://x.example/a.jpg')]) { assert.equal(asked.ok, false); assert.ok(!asked.why.includes(SEED), asked.why); }
 });
 
-test('the token is renewed after a week, kept sealed, and used from then on', async () => {
+test('a new token is renewed the next day, then once a week, kept sealed, and used from then on', async () => {
   const e = env(), fetcher = answers(() => Response.json({access_token: 'IGtest-second', token_type: 'bearer', expires_in: 5183944}));
   assert.deepEqual(await keepTokenAlive(e, day(0), fetcher), {kept: true});
-  assert.deepEqual(await keepTokenAlive(e, day(6), fetcher), {kept: true});
-  assert.equal(fetcher.seen.length, 0, 'Instagram is asked once a week, not daily');
-  assert.deepEqual(await keepTokenAlive(e, day(7), fetcher), {refreshed: true});
+  assert.equal(fetcher.seen.length, 0, 'Instagram refuses to renew a token younger than a day');
+  assert.deepEqual(await keepTokenAlive(e, day(1), fetcher), {refreshed: true});
   assert.equal(await instagramToken(e), 'IGtest-second');
   const row = e.STATS.db.prepare('SELECT * FROM instagram_token').get();
   assert.ok(!JSON.stringify(row).includes('IGtest'), 'no plain token in the database');
-  assert.equal(row.expires_at.slice(0, 10), '2027-02-19');
+  assert.equal(row.expires_at.slice(0, 10), '2027-02-13');
+  assert.deepEqual(await keepTokenAlive(e, day(7), fetcher), {kept: true});
+  assert.deepEqual(await keepTokenAlive(e, day(8), fetcher), {refreshed: true});
+  assert.equal(fetcher.seen.length, 2);
+});
+
+test('a token that was already old when it was set is told the next day, with no made-up days left', async () => {
+  const e = env({BRAIN_BOT_TOKEN: 'b', BRAIN_CHAT_ID: '42'});
+  e.STATS.db.prepare("INSERT INTO notify_settings (event, channel, at) VALUES ('instagram-token', 'users', 'x')").run();
+  const fetcher = answers(url => (url.includes('telegram') ? Response.json({ok: true, result: {message_id: 1}}) : Response.json({error: {message: 'Session has expired'}}, {status: 400})));
+  await keepTokenAlive(e, day(0), fetcher); await keepTokenAlive(e, day(1), fetcher);
+  const text = JSON.parse(fetcher.seen.find(call => call.url.includes('telegram')).init.body).text;
+  assert.match(text, /could not be renewed[\s\S]*Session has expired/);
+  assert.doesNotMatch(text, /\d+ days?/);
 });
 
 test('a new secret from the owner replaces the kept token; without one Instagram is off', async () => {
@@ -41,12 +53,14 @@ test('a new secret from the owner replaces the kept token; without one Instagram
 test('a renewal that fails tells the owner once a day, with the days left, and keeps the old token', async () => {
   const e = env({BRAIN_BOT_TOKEN: 'b', BRAIN_CHAT_ID: '42'});
   e.STATS.db.prepare("INSERT INTO notify_settings (event, channel, at) VALUES ('instagram-token', 'users', 'x')").run();
-  const fetcher = answers(url => (url.includes('telegram') ? Response.json({ok: true, result: {message_id: 1}}) : Response.json({error: {message: 'Session has expired'}}, {status: 400})));
-  await keepTokenAlive(e, day(0), fetcher);
+  let alive = true;
+  const fetcher = answers(url => (url.includes('telegram') ? Response.json({ok: true, result: {message_id: 1}}) : alive ? Response.json({access_token: 'IGtest-second', expires_in: 59 * 86400}) : Response.json({error: {message: 'Session has expired'}}, {status: 400})));
+  await keepTokenAlive(e, day(0), fetcher); await keepTokenAlive(e, day(1), fetcher);
+  alive = false;
   assert.deepEqual(await keepTokenAlive(e, day(50), fetcher), {failed: '400 Session has expired'});
   await keepTokenAlive(e, day(50.1), fetcher);
   const told = fetcher.seen.filter(call => call.url.includes('telegram'));
   assert.equal(told.length, 1);
   assert.match(JSON.parse(told[0].init.body).text, /ends in 10 days[\s\S]*Session has expired/);
-  assert.equal(await instagramToken(e), SEED);
+  assert.equal(await instagramToken(e), 'IGtest-second');
 });
