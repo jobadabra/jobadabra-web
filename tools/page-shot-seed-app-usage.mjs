@@ -9,6 +9,8 @@ export async function appUsage({env}) {
     features: [['Open jobs', 52, 93, 31], ['Find jobs (also automatic)', 47, 84, 40], ['Open settings', 39, 70, 12], ['Application kit', 24, 43, 11], ['Marked applied', 18, 32, 9], ['Open calendar', 7, 13, 1]],
     screens: [['jobs', 52, 640, 210], ['settings', 39, 180, 22], ['strategy', 21, 75, 9], ['focus', 14, 60, 96], ['calendar', 7, 8, 1]],
     buttons: [['find-card', 'jobs', 44, 160], ['ext-setup', 'settings', 23, 41], ['google-connect', 'settings', 19, 26], ['filter-status', 'jobs', 12, 37]],
+    stuck: [['kit-go', 'job-panel', 'jobs', 9, 14, 6, 11], ['link', 'google-connect', 'settings', 5, 7, 4, 7], ['filter-more', 'jobs-toolbar', 'jobs', 3, 4, 5, 0]], missed: [[6, 17]],
+    once: [['Application kit', 18, 11], ['Open calendar', 7, 5], ['Open strategy', 15, 4], ['Apply (one job)', 16, 3]],
     last: [['jobs', 14], ['settings', 9], ['focus', 3]],
     back: [5, 4, 3, 2, 1, 0].flatMap(back => Array.from({length: back + 1}, (_, later) => [week(back), later, Math.max(1, Math.round((10 - back) * (later ? 0.55 - later * 0.07 : 1)))])),
   };

@@ -33,6 +33,15 @@ function backTable(rows, now) {
   return `<div style="overflow-x:auto"><table class="back"><tr><th>First week</th><th>New</th>${Array.from({length: most}, (_, i) => `<th>+${i + 1}</th>`).join('')}</tr>${firsts.map(line).join('')}</table></div>`;
 }
 
+// Dead presses and repeated ones, named as in the app's code, and the ⌘K searches that found nothing. `rows` kept from before 13 Dec 2026 has none of them.
+function stuckList({stuck = [], missed = []}) {
+  const [who = 0, searches = 0] = missed[0] || [];
+  return bars(stuck.map(([part, place, screen, n, times, most, dead]) => ({label: part === 'button' ? place : part, value: n, text: people(n),
+    hint: `${screen}${part === place ? '' : ` · in ${place}`} · ${dead ? `nothing happened ${dead} of ${times} times` : `pressed up to ${most} times in a row`}`})))
+    + (searches ? `<p>⌘K searches that found nothing: <b>${searches}</b>, ${people(who)}</p>` : '');
+}
+const droppedList = ({once = []}) => bars(once.filter(([, , dropped]) => dropped).map(([label, n, dropped]) => ({label, value: dropped, text: `${dropped} of ${n}`, hint: `${Math.round(100 * dropped / n)}% never used it on a second day`})));
+
 function graphs(rows, now) {
   const head = usageNow(rows, now), tile = (label, value, note) => `<div class="card tile"><span class="muted">${label}</span><b>${value}</b><small class="muted">${note}</small></div>`;
   const minutes = rows.screens.reduce((sum, row) => sum + row[2], 0);
@@ -41,6 +50,8 @@ ${tile('⏱ Time in the app', `${minutes} min`, '30 days, without idle time')}<a
 <div class="grid">${card('Active people per week', 'weeks start on Sunday', weeksChart(rows.weeks, now))}
 ${card('Where people stop', '90 days, each step within 30 days of starting setup', pathChart(rows.path))}
 ${card('Features: who uses them and who returns', '30 days. A batch Apply is not counted yet', bars(rows.features.map(([label, n, share, again]) => ({label, value: n, text: people(n), hint: `${share}% of people · ${again} on 2 or more days`}))))}
+${card('Buttons that seem stuck', '30 days: pressed and nothing changed for a second, or pressed 3 or more times in a row. By their names in the code', stuckList(rows))}
+${card('Tried once, not again', '90 days, only people who came back to the app on a later day', droppedList(rows))}
 ${card('Last screen before leaving', 'people not seen for 7 days, of the last 90', bars(rows.last.map(([label, n]) => ({label: label || 'unknown', value: n, text: people(n)}))))}
 ${card('Time on each screen', '30 days', bars(rows.screens.map(([label, n, used, idle]) => ({label, value: used, text: `${used} min`, hint: `${people(n)} · ${idle} min idle`}))))}
 ${card('Buttons people press', '30 days, the 15 most used, by their names in the code; without the menu', bars(rows.buttons.map(([label, screen, n, clicks]) => ({label, value: n, text: people(n), hint: `${screen} · ${clicks} clicks`}))))}

@@ -10,6 +10,7 @@ const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? n
 const ROWS = {
   weeks: [['2026-11-29', 2], ['2026-12-06', 3]], path: [[20, 10, 9, 7, 4]], features: [['Open jobs', 8, 89, 3], ['Application kit', 3, 33, 0]],
   screens: [['jobs', 8, 85, 55], ['settings', 7, 49, 4]], buttons: [['find-card', 'jobs', 6, 22]], last: [['jobs', 5], ['focus', 2]],
+  stuck: [['kit-go', 'job-panel', 'jobs', 3, 5, 7, 4], ['qr-next', 'qr-next', 'jobs', 1, 2, 6, 0]], missed: [[2, 9]], once: [['Application kit', 4, 3], ['Open jobs', 7, 0]],
   back: [['2026-11-29', 0, 2], ['2026-11-29', 1, 1], ['2026-12-06', 0, 2]],
 };
 function posthog() {
@@ -68,6 +69,21 @@ test('the page draws each graph with its numbers, and a name from outside is esc
 test('a week with nobody is a 0, not the number of the last week somebody came', () => {
   assert.deepEqual(usageNow(ROWS, T0), {people: 3, before: 2, started: 20, finished: 10});
   assert.deepEqual(usageNow(ROWS, new Date('2026-12-15T10:00:00Z')), {people: 0, before: 3, started: 20, finished: 10});
+});
+
+test('where people get stuck: the button, how many people, dead or only repeated; empty ⌘K searches; a feature nobody dropped is not listed', () => {
+  const html = page({rows: ROWS, at: T0.toISOString()}, T0), part = title => html.slice(html.indexOf(`<h2>${title}`), html.indexOf('</section>', html.indexOf(`<h2>${title}`)));
+  const stuck = part('Buttons that seem stuck');
+  assert.match(stuck, /kit-go[\s\S]*3 people[\s\S]*nothing happened 4 of 5 times/);
+  assert.match(stuck, /qr-next[\s\S]*pressed up to 6 times in a row/);
+  assert.match(stuck, /⌘K searches that found nothing: <b>9<\/b>, 2 people/);
+  const once = part('Tried once, not again');
+  assert.match(once, /Application kit[\s\S]*3 of 4/); assert.ok(!/Open jobs/.test(once));
+});
+
+test('an answer kept from before these questions still draws the page', () => {
+  const {stuck, missed, once, ...old} = ROWS;
+  assert.match(page({rows: old, at: T0.toISOString()}, T0), /Buttons that seem stuck[\s\S]*Nothing yet/);
 });
 
 test('owner only', async () => {
