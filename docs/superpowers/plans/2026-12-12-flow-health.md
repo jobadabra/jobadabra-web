@@ -21,6 +21,7 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 - [x] 3/8 site: the alert
 - [x] extra (owner, 12 Dec 2026), site: Growth → App usage, the PostHog graphs in Admin (#701)
 - [x] extra (owner, 12 Dec 2026), site: the Monday Telegram message with the same numbers
+- [x] extra (owner, 12 Dec 2026: "Add the button (Recommended)"), site: "Not a user" leaves the owner's and test computers out of App usage
 - [x] 4/8 app: Google sign-in / Calendar
 - [x] 5/8 app: AI setup + CV import
 - [x] 6/8 app: Tailor CV + cover letter (jobadabra #4635)
@@ -31,7 +32,7 @@ One "works again" follows. `cancelled`, `handoff` and `offline` never count, exc
 Each needs its id and steps in `shared/flow-report.js` first (site PR), then the app's reports.
 - [x] 9 Setup from start to finish (first: half of those who start do not finish). The site tells it from the setup steps the app already sends (`setupAttempts`), no app change: not finished 24 hours after the first step past the welcome page; it alerts only when the share falls 20 points (owner, 12 Dec 2026: "24 hours (Recommended)", "Only when it gets worse (Recommended)").
 - [x] 10 Batch Apply, site (#706) and app (jobadabra #4632) (it also sends no `apply_started` today, so App usage misses it)
-- [ ] 11 Check Gmail (site: ready)
-- [ ] 12 Application kit (site: ready)
-- [ ] 13 Connect the Chrome extension (site: ready; alerts only when the rate falls, as Setup: many people look at the store page and decide not to add it)
+- [x] 11 Check Gmail (jobadabra #4637)
+- [x] 12 Application kit (jobadabra #4637)
+- [x] 13 Connect the Chrome extension (jobadabra #4637; alerts only when the rate falls, as Setup: many people look at the store page and decide not to add it)
 - [ ] 14 Upgrade to Pro: waits. The app does not sell Pro yet (desktop/renderer/plan-line.js PRO_CHECKOUT is false, the button opens the waitlist); do it with the PR that turns it on
