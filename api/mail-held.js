@@ -11,8 +11,9 @@ import {ruleRefusal} from '../shared/mail-registry.js';
 import {sourceLine} from '../shared/install-names.js';
 import {esc} from '../shared/mail-frame.js';
 import {joinsDaily} from '../shared/daily-mail.js';
+import {hold} from '../shared/mail-hold.js';
+export {hold};
 
-const HOLD_MAX = 100;            // per account: a stuck mailbox cannot grow the table
 const KEEP_DAYS = 14;
 const UNCONFIRMED_PER_DAY = 1;   // an unconfirmed address gets one mail a UTC day, each with the confirm link; the rest waits for the digest (owner, 26 Oct 2026: "Soften it", was 2 mails ever)
 const UNCONFIRMED_DAYS = 14;     // after the first mail, an address still unconfirmed gets no more (owner, 26 Oct 2026: "Stop after 14 days"); confirming lifts it (api/account-email.js)
@@ -50,19 +51,6 @@ export async function testAlert(env, account, now = new Date(), {install = '', l
   const data = {locale: locale === undefined ? await recipientNotificationLanguage(env, await addrOf(account.email)) : notificationLocale(locale)};
   const sent = await sendTestMail(env, account.email, now, () => deliver(env, account, {subject: spec.subject(data), html: spec.html(data), text: spec.text(data)}, now, {install, locale: data.locale}));
   return sent.reason === 'unconfirmed' ? {ok: true, at: now.toISOString(), earlier: true} : sent;   // today's one mail with the confirm link already went
-}
-
-/** Keeps one mail for the digest. `item.part`: the same news as one line of the daily message (shared/daily-mail.js cleanPart), for what our servers made themselves. */
-export async function hold(env, account, item, now = new Date()) {
-  const {n} = await env.STATS.prepare('SELECT COUNT(*) AS n FROM mail_held WHERE account = ?').bind(account.id).first();
-  if (n >= HOLD_MAX) return {ok: false, reason: 'full'};
-  // Why (spec PR 5): `mail_row` is written only when the mail names its row, so a deploy whose migration did not apply (site.yml only warns) never loses a mail from today's app.
-  const column = `${item.row ? ', mail_row' : ''}${item.part ? ', part' : ''}`, slot = `${item.row ? ', ?' : ''}${item.part ? ', ?' : ''}`;
-  const values = [account.id, now.toISOString(), item.subject, item.html, item.text, JSON.stringify(item.buttons || []), ...(item.row ? [item.row] : []), ...(item.part ? [JSON.stringify(item.part)] : [])];
-  const put = (more, slots, extra) => env.STATS.prepare(`INSERT INTO mail_held (account, at, subject, html, text, buttons${column}${more}) VALUES (?, ?, ?, ?, ?, ?${slot}${slots})`).bind(...values, ...extra).run();
-  if (item.install) await put(', install', ', ?', [item.install]).catch(error => { if (!/install/.test(error.message)) throw error; return put('', '', []); });   // only a missing `install` column (0173 not applied) is written without it
-  else await put('', '', []);
-  return {ok: true, held: true};
 }
 
 // Each app mail among `rows` -> the person's verdict on it now ('' = still wanted): they may have turned it off after it was held (owner, 6 Nov 2026: "Keep promise, cut extras", in place of a digest kept on the Mac).

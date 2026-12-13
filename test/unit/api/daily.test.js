@@ -86,6 +86,10 @@ test('nothing goes out when nothing changed; one new thing is enough, and what w
   assert.equal(sent.length, 2);
   assert.equal(sent[1].subject, '4 forms to send');
   assert.ok(!sent[1].html.includes('applications sent'));
+  await give([{...PARTS[0], n: 5, keys: ['f1', 'f5']}, PARTS[2]], '2026-12-17T07:00:00Z');
+  await tick(e, ten('2026-12-17'));
+  assert.equal(sent.length, 3);
+  assert.ok(!sent[2].html.includes('applications sent'), 'still listed by the app, still not said again');
 });
 
 test('it goes less often the longer the person stays away, and daily again when they are back', () => {

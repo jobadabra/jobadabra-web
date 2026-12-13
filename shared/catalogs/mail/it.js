@@ -136,7 +136,8 @@ export const messages = {
   "readyPart": "Moduli compilati, pronti da controllare",
   "readyShort": {
     "one": "{count} modulo da controllare",
-    "other": "{count} moduli da controllare"
+    "other": "{count} moduli da controllare",
+    "many": "{count} moduli da controllare"
   },
   "readyButton": "Controlla e invia",
   "pressDone": "Fatto",

@@ -3,8 +3,8 @@
 import {scoreOf} from './hosted.js';
 import {read} from './hosted-storage.js';
 import {addrOf, mailAllowed, send} from './mail.js';
-import {hold} from '../api/mail-held.js';
 import {joinsDaily} from './daily-mail.js';
+import {hold} from './mail-hold.js';
 import {mailText} from './mail-copy.js';
 import {SITE, jobRows, jobText} from './mail-frame.js';
 import {recipientNotificationLanguage} from './notification-preference.js';

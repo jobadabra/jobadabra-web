@@ -89,10 +89,11 @@ async function gather(env, account, lists, said, now) {
   if (!rows) return null;
   const known = row => lists.some(each => row.at < each.at && (!row.install || each.install === row.install));
   const ours = mergeParts(rows.filter(row => row.part && !known(row)).map(row => cleanPart(JSON.parse(row.part))).filter(Boolean)).map(part => ({...part, short: mailText(locale, SHORT[part.id], {count: part.n})})), waiting = rows.filter(row => !row.part);
-  const blocks = [];
+  // Why (Gitar on #729): every key the lists hold is kept as said, also of a part this mail leaves out, or an application sent once would be told again two mails later.
+  const blocks = [], listed = [];
   for (const each of lists) {
     const parts = [];
-    for (const part of JSON.parse(each.parts)) { const no = await wanted(part.row); if (no === 'choice_held') return null; if (!no) parts.push(part); }
+    for (const part of JSON.parse(each.parts)) { const no = await wanted(part.row); if (no === 'choice_held') return null; if (!no) { parts.push(part); listed.push(...part.keys); } }
     const left = fresh(parts, said);
     if (left.length) blocks.push({install: each.install, parts: left});
   }
@@ -112,6 +113,6 @@ async function gather(env, account, lists, said, now) {
   const digest = waiting.length ? digestOf(waiting, locale) : null;
   if (digest) { html.push(digest.html); text.push(digest.text); }
   const main = parts.find(part => part.button)?.button;
-  return {news: !!waiting.length || changed(parts, said), keys: [...new Set(parts.flatMap(part => part.keys))], held: rows, locale,
+  return {news: !!waiting.length || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
     mail: {subject: subjectOf(parts) || digest?.subject || parts[0]?.title || '', html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: [...(main ? [main] : []), ...(digest?.buttons || [])].slice(0, 6)}};
 }

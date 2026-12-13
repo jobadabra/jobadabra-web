@@ -136,7 +136,8 @@ export const messages = {
   "readyPart": "Formulaires remplis, prêts à vérifier",
   "readyShort": {
     "one": "{count} formulaire à vérifier",
-    "other": "{count} formulaires à vérifier"
+    "other": "{count} formulaires à vérifier",
+    "many": "{count} formulaires à vérifier"
   },
   "readyButton": "Vérifier et envoyer",
   "pressDone": "Terminé",
