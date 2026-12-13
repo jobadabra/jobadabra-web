@@ -1,0 +1,54 @@
+// The first real test of scheduled runs (plan jobadabra docs/superpowers/plans/2026-12-13-scheduled-apply.md): a few made-up installs, named in the Worker secret READY_TEST_INSTALLS, get what READY_CLOUD and READY_AUTO
+// give everyone, while both stay off. Owner, 13 Dec 2026 (relayed by the coordinator): "Test copy, then one install", and at most $4 for these runs.
+// Invariants: an empty, unreadable or malformed list names nobody; a named install is ALWAYS a test install: its jobs may only be our own catching form (api/ready-form.js), whatever else is on, and it stops at its money limit.
+// Guard: test/unit/api/ready/ready-test-installs.test.js.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // the app's install id (desktop/lib/pool-share.js installId)
+export const MAX_LISTED = 3, MAX_USD = 4;
+export const FORM_PATH = '/api/ready/form/';
+/** The address of the made-up person: shared/mail.js never mails it. */
+export const TEST_MAIL = 'made-up-person@ready-test.invalid';
+const SITE = 'https://www.jobadabra.top';
+
+/** Pure: the named installs of a comma-separated list. One bad entry closes the whole list: a typing mistake must never open more than was meant. */
+export function testInstalls(value) {
+  if (typeof value !== 'string' || !value.trim()) return [];
+  const names = value.trim().split(',').map(name => name.trim());
+  return names.length <= MAX_LISTED && names.every(name => UUID.test(name)) ? names : [];
+}
+
+/** Is this install named in the list? Never throws: unknown is no. */
+export const listed = (env, install) => typeof install === 'string' && testInstalls(env.READY_TEST_INSTALLS).includes(install);
+
+/** Is a test going on at all (the catching form answers only then)? */
+export const testing = env => testInstalls(env.READY_TEST_INSTALLS).length > 0;
+
+/** Is `url` a page of our own catching form, on this very site? No other address of ours or anyone's passes. */
+export function isCatchingForm(env, url) {
+  try {
+    const at = new URL(String(url));
+    return at.origin === new URL(env.READY_SITE || SITE).origin && !at.username && !at.password && !at.search && !at.hash && at.pathname.startsWith(FORM_PATH) && /^[\w-]{1,64}$/.test(at.pathname.slice(FORM_PATH.length));
+  } catch { return false; }
+}
+
+const usdOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
+const nightMicro = env => Math.round(usdOf(env.READY_NIGHT_MAX_USD, 1) * 1e6);
+/** The money limit of all test runs together; READY_TEST_MAX_USD may only lower it. */
+export const maxMicro = env => Math.round(Math.min(usdOf(env.READY_TEST_MAX_USD, MAX_USD), MAX_USD) * 1e6);
+
+/** What the named installs' runs cost so far, and what those still open may yet cost (each up to the night's cap). -> {micro, openMicro} */
+export async function testCost(env) {
+  const names = testInstalls(env.READY_TEST_INSTALLS);
+  if (!names.length) return {micro: 0, openMicro: 0};
+  const row = await env.STATS.prepare(`SELECT COALESCE(SUM(cost_micro), 0) AS micro, COALESCE(SUM(CASE WHEN state IN ('queued', 'running', 'capped') THEN MAX(0, ? - cost_micro) ELSE 0 END), 0) AS open
+    FROM ready_batches WHERE install IN (${names.map(() => '?').join(',')})`).bind(nightMicro(env), ...names).first();
+  return {micro: row.micro, openMicro: row.open};
+}
+
+/** What a named install may not send: any job that is not our catching form, or a run that could pass the money limit. Asked of every kind of batch. -> null (also for everyone not named), or {status, code, error}. */
+export async function testRefusal(env, install, jobs) {
+  if (!listed(env, install)) return null;
+  if (!jobs.every(job => isCatchingForm(env, job.url))) return {status: 403, code: 'test-form', error: 'A test install may only use our own test form.'};
+  const {micro, openMicro} = await testCost(env);
+  if (micro + openMicro + nightMicro(env) > maxMicro(env)) return {status: 402, code: 'test-money', error: 'The test runs reached their money limit.'};
+  return null;
+}

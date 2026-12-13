@@ -2,6 +2,7 @@
 // (the runner Worker workers/ready-runner starts the container from it); a night still running past its end is finished (its unfilled jobs are "failed: timeout"), its cost reported and its tabs closed.
 // Nothing starts without the Queue binding (not created until the owner says so) or while READY_TO_SEND is off. Guard: test/unit/api/ready/ready-wiring.test.js.
 import {cloudOn} from './ready-consent.js';
+import {listed} from '../shared/ready-test.js';
 import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
@@ -25,7 +26,7 @@ export async function tick(env, now = new Date()) {
   }
   if (!env.READY_QUEUE) return out;
   const {results: due} = await env.STATS.prepare("SELECT * FROM ready_batches WHERE state = 'queued' AND (fill_at IS NULL OR fill_at <= ?) ORDER BY created_at LIMIT 100").bind(stamp).all();
-  for (const row of due.filter(each => !each.run || cloudOn(env)).slice(0, MAX_STARTS)) {   // the switch off also stops a scheduled run already queued (its data still goes after 24 h)
+  for (const row of due.filter(each => (!each.run || cloudOn(env, each.install)) && (env.TICK_ONLY !== 'ready' || listed(env, each.install))).slice(0, MAX_STARTS)) {   // the switch off also stops a scheduled run already queued (its data still goes after 24 h); on staging (TICK_ONLY) only a named test install's runs start: anyone can reach that address, and a container costs money
     const sent = await dispatch(env, row.id, now);   // 'taken' when another tick took it; a Queue that refuses puts the night back to queued: the next tick tries again
     if (sent === 'sent') out.started++;
   }

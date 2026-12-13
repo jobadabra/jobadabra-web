@@ -12,7 +12,7 @@ export class Browser extends Container {
 const TO_CONTAINER = {live: 'ws', handoff: 'handoff', held: 'state', close: 'close'};   // what the site Worker asks -> the container's path
 
 export default {
-  async queue(batch, env) { await consume(batch, night => getContainer(env.READY, night)); },
+  async queue(batch, env) { await consume(batch, night => getContainer(env.READY, night), console, env.ONLY_SITE); },
   async fetch(request, env) {
     const url = new URL(request.url), path = TO_CONTAINER[url.pathname.slice(1)], night = url.searchParams.get('batch');
     if (!path || !night) return new Response('Not found', {status: 404});

@@ -1,6 +1,6 @@
 name: Release · Website staging
 
-# A staging copy of the website on its own Worker (www-staging, https://www-staging.jobpilotto.workers.dev): no custom domain, no cron, none of production's secrets and its own Hosted data (D1, KV, bucket, queue: tools/staging-config.mjs), production untouched.
+# A staging copy of the website on its own Worker (www-staging, https://www-staging.jobpilotto.workers.dev): no custom domain, no mail, no scheduled job but the Apply clock, none of production's secrets and its own data (D1, KV, buckets, queues: tools/staging-config.mjs), production untouched.
 # Then every route of docs/site-routes.json is asked on both and the table goes to the run's summary. By hand only (the proof that this repo deploys the site, owner 20 Oct 2026).
 # Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID.
 on:
@@ -30,16 +30,19 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
-      - name: Staging config (own name, no routes, no cron)
+      - name: Staging config (own name, no routes, no mail, the Apply clock only)
         run: node tools/staging-config.mjs www-staging
       - name: Apply the migrations to staging's own database
         working-directory: workers/www
         run: ../../tools/cf-retry.sh npx --yes wrangler@4 d1 migrations apply www-stats-staging --remote --config wrangler.staging.toml
-      - name: Staging's queues, made when missing, and its Apply runner (the deploy refuses a queue or a service binding that does not exist)
+      - name: Staging's queues and buckets, made when missing, and its Apply runner (the deploy refuses a queue, a bucket or a service binding that does not exist)
         working-directory: workers/www
         run: |
           for queue in find-jobs-runs-staging apply-runs-staging; do
             npx --yes wrangler@4 queues info "$queue" >/dev/null 2>&1 || ../../tools/cf-retry.sh npx --yes wrangler@4 queues create "$queue" || npx --yes wrangler@4 queues info "$queue" >/dev/null
+          done
+          for bucket in form-reports-staging lab-fills-staging feedback-files-staging scout-memory-staging; do
+            npx --yes wrangler@4 r2 bucket info "$bucket" >/dev/null 2>&1 || ../../tools/cf-retry.sh npx --yes wrangler@4 r2 bucket create "$bucket" || npx --yes wrangler@4 r2 bucket info "$bucket" >/dev/null
           done
           curl -fsS -o /dev/null -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/apply-runner-staging/settings" \
             || { echo "::error::the Worker apply-runner-staging does not exist: run Release · Ready to send runner with target staging once, then this workflow again"; exit 1; }
@@ -52,7 +55,7 @@ jobs:
         working-directory: workers/www
         run: |
           have="$(npx --yes wrangler@4 secret list --config wrangler.staging.toml --format json)"
-          for name in STATS_SALT HOSTED_KEK; do
+          for name in STATS_SALT HOSTED_KEK READY_KEK READY_OWNER; do   # READY_OWNER is a random word here: it switches Apply on (api/ready.js readyOn) and is nobody's install
             echo "$have" | grep -q "\"$name\"" && { echo "$name: already set"; continue; }
             # The generator is inside the retried command: a retry makes a fresh value, never reads an emptied pipe and stores a blank secret (Gitar on #371).
             ../../tools/cf-retry.sh bash -c 'openssl rand -hex 32 | npx --yes wrangler@4 secret put "$0" --config wrangler.staging.toml' "$name"

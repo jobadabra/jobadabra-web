@@ -1,0 +1,55 @@
+name: Test · Scheduled runs, one made-up install
+
+# Opens scheduled runs for ONE made-up install on staging or the real site, says what its runs cost, or closes it again (tools/ready-test.mjs). By hand only; READY_CLOUD and READY_AUTO stay off.
+# Owner, 13 Dec 2026 (relayed by the coordinator): "Test copy, then one install", at most $4 for these runs.
+# Secrets: CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, READY_TEST_INSTALL (the test app's install id: never printed, deleted after the test).
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Which site'
+        type: choice
+        options: [staging, production]
+        default: staging
+      action:
+        description: 'open, status (what it cost) or close (everything of the made-up person goes)'
+        type: choice
+        options: [status, open, close]
+        default: status
+      usd:
+        description: 'open only: what the runs may still cost there. $4 for staging and the real site together'
+        default: '4'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ready-test
+  cancel-in-progress: false
+
+jobs:
+  ready-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .private
+      - name: Lay the public repo's tree under this one
+        run: .private/tools/tree.sh
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Staging config
+        if: inputs.target == 'staging'
+        run: node tools/staging-config.mjs www-staging
+      - name: Open, read or close
+        env:
+          READY_TEST_INSTALL: ${{ secrets.READY_TEST_INSTALL }}
+          TARGET: ${{ inputs.target }}
+          ACTION: ${{ inputs.action }}
+          USD: ${{ inputs.usd }}
+        run: node tools/ready-test.mjs "$TARGET" "$ACTION" "$USD"

@@ -3,14 +3,18 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
+import {consume} from '../../api/ready-consume.js';
+import {readConfig, stagingConfig} from '../../tools/runner-config.mjs';
 import {STAGING_DATA, stagingToml} from '../../tools/staging-config.mjs';
 
 const toml = readFileSync(new URL('../../workers/www/wrangler.toml', import.meta.url), 'utf8');
 const staging = stagingToml(toml);
 
-test('staging has its own name, no routes and no cron', () => {
+test('staging has its own name, no routes, and only the Apply clock', () => {
   assert.match(staging, /^name = "www-staging"/m);
-  assert.ok(!/custom_domain/.test(staging) && /^crons = \[\]/m.test(staging));
+  assert.ok(!/custom_domain/.test(staging) && /^crons = \["\*\/5 \* \* \* \*"\]/m.test(staging) && /^TICK_ONLY = "ready"/m.test(staging));
+  assert.ok(!/^TICK_ONLY/m.test(toml), 'production keeps its whole clock');
+  assert.match(stagingToml(toml, 'www-other'), /^crons = \[\]/m, 'a copy of another name has no clock');
 });
 
 test('the Hosted data is staging\'s own: D1, KV, bucket and queue', () => {
@@ -36,4 +40,32 @@ test('Always on is on in staging and production, and only staging\'s runs call s
 
 test('a config that lost a data binding the copy rewrites fails loudly', () => {
   assert.throws(() => stagingToml(toml.replace('queue = "find-jobs-runs"', 'queue = "renamed"')), /the queue was not switched/);
+});
+
+// Why (13 Dec 2026, owner: "Test copy, then one install"): without READY_SITE the staging runner got the real site's address (api/ready-tick.js) and would have called it with a night of staging's.
+test('the staging runner can never call the real site: staging names itself, and its runner refuses any other site', async () => {
+  assert.match(staging, /^READY_SITE = "https:\/\/www-staging\.jobpilotto\.workers\.dev"/m);
+  assert.ok(!/^READY_SITE/m.test(toml));
+  assert.throws(() => stagingToml(toml.replace(/^READY_TO_SEND = .*$/m, '')), /the Apply site was not switched/);
+  const config = readConfig(readFileSync(new URL('../../workers/ready-runner/wrangler.jsonc', import.meta.url), 'utf8')), only = stagingConfig(config, 'apply').vars.ONLY_SITE;
+  assert.equal(only, /^READY_SITE = "(.+)"/m.exec(staging)[1], 'the same address on both sides');
+  assert.equal(config.vars?.ONLY_SITE, undefined, 'production has no such limit');
+  assert.match(readFileSync(new URL('../../workers/ready-runner/worker.js', import.meta.url), 'utf8'), /consume\(batch, .*env\.ONLY_SITE\)/);
+  const started = [], acked = [], runner = night => ({fetch: async () => { started.push(night); return new Response('{}'); }});
+  const message = (batch, site) => ({body: {batch, token: 't', site}, ack: () => acked.push(batch)});
+  const done = await consume({messages: [message('real', 'https://www.jobadabra.top'), message('none', undefined), message('own', only)]}, runner, {error: () => {}}, only);
+  assert.deepEqual([done, started, acked.sort()], [{ok: 1, failed: 2}, ['own'], ['none', 'own', 'real']]);
+});
+
+test('no mail can leave staging, its switches for everyone are off, and no bucket is production\'s', () => {
+  assert.ok(!/^\[\[send_email|^name = "EMAIL"/m.test(staging) && /^MAIL = "off"/m.test(staging) && /^READY_CLOUD = "off"/m.test(staging) && /^TIMERS = "off"/m.test(staging));
+  const buckets = [...staging.matchAll(/^bucket_name = "(.+)"/gm)].map(([, name]) => name);
+  assert.ok(buckets.length === 5 && buckets.every(name => name.endsWith('-staging')), buckets.join());
+  assert.throws(() => stagingToml(`${toml}\n[[r2_buckets]]\nbinding = "NEW"\nbucket_name = "new-one"\n`), /the buckets was not switched/);
+});
+
+test('staging\'s clock starts Apply runs and nothing else, before any mail switch is read', () => {
+  const index = readFileSync(new URL('../../workers/www/index.js', import.meta.url), 'utf8'), scheduled = index.slice(index.indexOf('async scheduled('));
+  const only = scheduled.indexOf("if (rawEnv.TICK_ONLY === 'ready') { await readyTick(rawEnv); await readySweep(rawEnv); return; }");
+  assert.ok(only > 0 && only < scheduled.indexOf('withSwitches(rawEnv)'));
 });

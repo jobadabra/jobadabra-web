@@ -1,21 +1,24 @@
-// Makes workers/www/wrangler.staging.toml from workers/www/wrangler.toml: its own Worker name, no custom domains and no cron, so a staging deploy never takes traffic or runs the scheduled jobs.
+// Makes workers/www/wrangler.staging.toml from workers/www/wrangler.toml: its own Worker name, no custom domains and no scheduled job but the Apply clock, so a staging deploy never takes traffic or runs the scheduled jobs.
 // Usage: node tools/staging-config.mjs [name]  (default www-staging; the URL is https://<name>.jobpilotto.workers.dev).
 // Why (5 Nov 2026, hr 3/6): the staging copy used to keep production's data bindings ("staging only gets GET probes"). Always on is tested on staging with a fictional install, which writes (the schedule, the
 // profile, the queue), so the Hosted data is staging's own: D1 www-stats-staging, KV www-waitlist-staging, bucket hosted-state-staging, queue find-jobs-runs-staging. Always on is switched on there and its runs
-// call staging back (HOSTED_SITE). The other buckets stay shared: nothing in the hosted flow writes them.
+// call staging back (HOSTED_SITE).
+// Why (13 Dec 2026, owner: "Test copy, then one install"): staging also runs Apply nights of a made-up person. READY_SITE makes its runner call staging, never the real site; its own clock (TICK_ONLY) starts Apply runs only;
+// mail cannot leave (no EMAIL binding, MAIL off); and the four buckets it still shared with production are its own now, so a test app's report or screenshot cannot land beside a real person's.
 import {readFileSync, writeFileSync} from 'node:fs';
 
 export const STAGING_DATA = {
   d1: {name: 'www-stats-staging', id: '89319eeb-0413-4f5e-9aaf-291423825d75'},
   kv: {id: 'd4bcaa1e9f0e4fb0affa897b73c5fecb'},   // www-waitlist-staging
   hostedBucket: 'hosted-state-staging',
+  buckets: ['form-reports', 'lab-fills', 'feedback-files', 'scout-memory'],   // each becomes <name>-staging
   hostedQueue: 'find-jobs-runs-staging',
   readyQueue: 'apply-runs-staging',   // Why (13 Nov 2026, plan cloud-runners 3/3): staging's nights go to its own Apply runner, never production's
   readyRunner: 'apply-runner-staging',
 };
 const PRODUCTION = {d1Id: '61f8d0f7-82c2-4afe-a6e5-508aaaf2cfa0', kvId: 'a871d4644b614266b5bfa7f1b5e811c1', bucket: 'hosted-state', queue: 'find-jobs-runs', readyQueue: 'apply-runs', readyRunner: 'apply-runner'};
 
-/** The staging copy of wrangler.toml text: own name, no routes, no cron, its own Hosted data, Always on on. Throws when production's name, routes, cron or data would survive, or a staging value did not land. */
+/** The staging copy of wrangler.toml text: own name, no routes, no scheduled job but the Apply clock, no mail, its own data and buckets, Always on on. Throws when production's name, routes, cron or data would survive, or a staging value did not land. */
 export function stagingToml(toml, name = 'www-staging') {
   toml = toml.replace(/^name = "www"/m, `name = "${name}"`);
   toml = toml.replace(/^routes = \[[\s\S]*?^\]\n/m, '');
@@ -29,12 +32,20 @@ export function stagingToml(toml, name = 'www-staging') {
       .replace(`queue = "${PRODUCTION.readyQueue}"`, `queue = "${STAGING_DATA.readyQueue}"`)
       .replace(`service = "${PRODUCTION.readyRunner}"`, `service = "${STAGING_DATA.readyRunner}"`)
       .replace(/^HOSTED_ALWAYS_ON = "(off|on)"/m, `HOSTED_ALWAYS_ON = "on"\nHOSTED_SITE = "https://${name}.jobpilotto.workers.dev"`);   // Why (5 Nov 2026, hr flip): production is "on" now; matching "off" only dropped HOSTED_SITE, so staging's runs would call production
+    const site = `https://${name}.jobpilotto.workers.dev`;
+    toml = toml.replace(/^READY_TO_SEND = "(off|on)"/m, `READY_TO_SEND = "on"\nREADY_SITE = "${site}"\nTICK_ONLY = "ready"`)
+      .replace(/^(READY_CLOUD|LINKEDIN_CLOUD_TRIAL|TIMERS|MARKETING_MAIL|MAIL) = "(off|on)"/gm, '$1 = "off"')   // READY_CLOUD: staging opens by the same secret list as the real site, so the test proves that list
+      .replace(/^\[\[send_email\]\]\nname = "EMAIL"\n/m, '')
+      .replace(/^crons = \[\]/m, 'crons = ["*/5 * * * *"]');
+    for (const bucket of STAGING_DATA.buckets) toml = toml.replace(`bucket_name = "${bucket}"`, `bucket_name = "${bucket}-staging"`);
     // Each rewrite must have landed: a binding the file no longer has in the shape the replace expects would otherwise leave production's data in place without a word.
     for (const [what, landed] of [['D1', toml.includes(`database_id = "${STAGING_DATA.d1.id}"`) && !toml.includes(PRODUCTION.d1Id)], ['KV', toml.includes(`id = "${STAGING_DATA.kv.id}"`) && !toml.includes(PRODUCTION.kvId)],
       ['bucket', toml.includes(`bucket_name = "${STAGING_DATA.hostedBucket}"`)], ['queue', toml.includes(`queue = "${STAGING_DATA.hostedQueue}"`)], ['Apply queue', toml.includes(`queue = "${STAGING_DATA.readyQueue}"`) && !toml.includes(`queue = "${PRODUCTION.readyQueue}"`)],
-      ['Apply runner', toml.includes(`service = "${STAGING_DATA.readyRunner}"`) && !toml.includes(`service = "${PRODUCTION.readyRunner}"`)], ['switch', /^HOSTED_ALWAYS_ON = "on"/m.test(toml) && toml.includes(`HOSTED_SITE = "https://${name}.jobpilotto.workers.dev"`)]]) if (!landed) throw new Error(`staging config: the ${what} was not switched to staging's own`);
+      ['Apply runner', toml.includes(`service = "${STAGING_DATA.readyRunner}"`) && !toml.includes(`service = "${PRODUCTION.readyRunner}"`)], ['Apply site', toml.includes(`\nREADY_SITE = "${site}"`) && /^TICK_ONLY = "ready"/m.test(toml)],
+      ['mail', !/^\[\[send_email/m.test(toml) && /^MAIL = "off"/m.test(toml)], ['buckets', [...toml.matchAll(/^bucket_name = "(.+)"/gm)].every(([, bucket]) => bucket.endsWith('-staging'))],
+      ['switch', /^HOSTED_ALWAYS_ON = "on"/m.test(toml) && toml.includes(`HOSTED_SITE = "https://${name}.jobpilotto.workers.dev"`)]]) if (!landed) throw new Error(`staging config: the ${what} was not switched to staging's own`);
   }
-  if (/custom_domain/.test(toml) || !new RegExp(`^name = "${name}"`, 'm').test(toml) || /crons = \["/.test(toml)) throw new Error('staging config still has production routes, cron or name');
+  if (/custom_domain/.test(toml) || !new RegExp(`^name = "${name}"`, 'm').test(toml) || toml.match(/^crons = \[[^\]]*\]/m)?.[0] !== (name === 'www-staging' ? 'crons = ["*/5 * * * *"]' : 'crons = []')) throw new Error('staging config still has production routes, cron or name');
   return toml;
 }
 

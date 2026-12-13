@@ -3,7 +3,7 @@
 // Invariants: every run needs the switch, the stored consent, Pro with credit, at most 3 forms and no LinkedIn page; the same run sent twice is the first one, untouched; each limit is taken in one statement, and given back when the run is not stored.
 // Guard: test/unit/api/ready/ready-scheduled.test.js.
 import {notify} from '../shared/notify.js';
-import {agreed, cloudOn} from './ready-consent.js';
+import {agreed, autoOn, cloudOn} from './ready-consent.js';
 import {creditRefusal, isPro} from './ready-read-access.js';
 
 export const RUN_FORMS = 3, DAY_FORMS = 6, ALL_FORMS = 300;
@@ -34,13 +34,13 @@ export const LIST_BYTES = 64 * 1024;   // the most a readiness list (links, titl
  */
 export async function earlyRefusal(env, install, request) {
   if (!(Number(request.headers.get('content-length')) > LIST_BYTES)) return null;
-  if (env.READY_AUTO !== 'on' && !cloudOn(env)) return {status: 404, code: 'off', error: 'Full automation from the cloud is not available yet.'};
+  if (!autoOn(env, install) && !cloudOn(env, install)) return {status: 404, code: 'off', error: 'Full automation from the cloud is not available yet.'};
   return dataRefusal(env, install);
 }
 
 /** The rules of one scheduled run, before anything is stored or counted. -> null, or {status, error, code}. */
 export async function runRefusal(env, install, jobs, now = new Date()) {
-  if (!cloudOn(env)) return {status: 404, code: 'off', error: 'Scheduled runs on our servers are not available yet.'};
+  if (!cloudOn(env, install)) return {status: 404, code: 'off', error: 'Scheduled runs on our servers are not available yet.'};
   const no = await dataRefusal(env, install);
   if (no) return no;
   if (jobs.length > RUN_FORMS) return {status: 400, code: 'too-many', error: `A scheduled run takes at most ${RUN_FORMS} forms.`};

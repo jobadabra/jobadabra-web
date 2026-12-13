@@ -7,7 +7,7 @@ import {readFileSync, writeFileSync} from 'node:fs';
 
 export const RUNNERS = {
   'find-jobs': {dir: 'workers/hosted-runner', queue: 'find-jobs-runs', staging: {name: 'find-jobs-runner-staging', queue: 'find-jobs-runs-staging', maxInstances: 2}},
-  apply: {dir: 'workers/ready-runner', queue: 'apply-runs', staging: {name: 'apply-runner-staging', queue: 'apply-runs-staging', maxInstances: 2}},
+  apply: {dir: 'workers/ready-runner', queue: 'apply-runs', staging: {name: 'apply-runner-staging', queue: 'apply-runs-staging', maxInstances: 2, vars: {ONLY_SITE: 'https://www-staging.jobpilotto.workers.dev'}}},
 };
 export const STAGING = RUNNERS['find-jobs'].staging;
 
@@ -22,6 +22,7 @@ export function stagingConfig(config, runner = 'find-jobs') {
   out.name = staging.name;
   out.queues = {consumers: config.queues.consumers.map(consumer => ({...consumer, queue: staging.queue}))};
   out.containers = config.containers.map(container => ({...container, max_instances: staging.maxInstances}));
+  if (staging.vars) out.vars = {...config.vars, ...staging.vars};   // ONLY_SITE: this runner refuses a run that names another site (api/ready-consume.js)
   if (out.name === config.name || out.queues.consumers.some(consumer => consumer.queue === queue)) throw new Error('staging runner config still has the production name or queue');
   return out;
 }
