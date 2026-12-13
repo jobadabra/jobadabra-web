@@ -33,6 +33,8 @@ p { margin: 0; }
 .eyebrow::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 10px var(--signal); }
 /* In a section head the label is a gate: a small split-flap tile with the section's number. */
 body { counter-reset: gate; }
+/* Why (13 Dec 2026): "myaccount.google.com/apppasswords" on Privacy reached past a 390px phone in a wide fallback font, and main's tests stayed red for 6 days. Only the text pages (Privacy, Terms): on the whole site it stacked the names in Compare's table letter by letter. */
+.legal { overflow-wrap: break-word; }
 .section-head .eyebrow { counter-increment: gate; color: var(--ink); }
 .section-head .eyebrow::before { content: counter(gate, decimal-leading-zero); width: auto; height: auto; border-radius: 6px; padding: 6px 7px; box-shadow: none;
   background: var(--board-row) linear-gradient(180deg, transparent 50%, rgb(0 0 0 / .35) 50% 52%, transparent 52%); color: var(--amber);
