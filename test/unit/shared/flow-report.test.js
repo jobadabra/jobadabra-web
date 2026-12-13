@@ -67,6 +67,11 @@ test('the application kit, Gmail check and Chrome extension reports are stored w
   }
 });
 
+test('a tailoring that could not read the CV keeps its own step', () => {
+  const stored = clean(flow('aaaa1111', 'end', {flow: 'tailor', route: 'you', outcome: 'failed', step: 'cv', reason: 'limit'}));
+  assert.deepEqual([stored.step, stored.reason], ['cv', 'limit']);
+});
+
 test('a batch Apply report is stored with its step and reason', () => {
   const {flow: id, step, reason} = clean(flow('aaaa1111', 'end', {flow: 'batch', route: 'fill', outcome: 'failed', step: 'prepare', reason: 'not-prepared'}));
   assert.deepEqual([id, step, reason], ['batch', 'prepare', 'not-prepared']);
