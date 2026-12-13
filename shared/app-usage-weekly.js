@@ -3,6 +3,7 @@
 // Invariants: one message per Monday; PostHog or Telegram down: tried again until 12:00, then one line says the numbers could not be read (silence would look like a quiet week); no key: nothing.
 // Guard: test/unit/shared/app-usage-weekly.test.js.
 import {askPosthog, usage} from './app-usage.js';
+import {notUsers, without} from './not-users.js';
 import {alertOwner} from './notify-send.js';
 import {usageWeekCard, usageWeekUnreadCard} from './owner-cards.js';
 
@@ -33,7 +34,7 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
   };
   if (at === UNTIL) return await send(usageWeekUnreadCard(), `${day} unread`) ? 'unread' : 'retry';
   let week;
-  try { [week] = await askPosthog(env, WEEK_QUERY, fetcher); } catch { return 'retry'; }
+  try { [week] = await askPosthog(env, without(WEEK_QUERY, await notUsers(env)), fetcher); } catch { return 'retry'; }
   if (!week) return 'retry';
   const [people, before, started, finished, searched, kits, applied, minutes, minutesBefore] = week.map(Number), {rows} = await usage(env, now, fetcher);
   return await send(usageWeekCard({people, before, started, finished, searched, kits, applied, minutes, minutesBefore, loss: biggestLoss(rows?.path?.[0])}), day) ? 'sent' : 'retry';

@@ -2,7 +2,9 @@
 // Why (12 Dec 2026, owner: "Can we copy/transfer/mirror these graphs into Admin also ?"): the app sends its usage steps only to PostHog (desktop/lib/analytics.js), so the site asks there. An embed
 // would need a public link to the data; a read-only key (POSTHOG_READ_KEY, scope "query:read", a Worker secret) does not.
 // Asked at most once an hour (the answer is kept in KV); when PostHog fails, the last answer is returned with its time and PostHog is left alone for 10 minutes. Counts only: no install id leaves PostHog.
-// A person = an install that opened a screen or started setup: 30 machines that only started the app once (3 Dec 2026) are in no number. Guard: test/unit/admin/app-usage.test.js.
+// A person = an install that opened a screen or started setup: 30 machines that only started the app once (3 Dec 2026) are in no number, nor are the computers the owner marked "Not a user" (shared/not-users.js). Guard: test/unit/admin/app-usage.test.js.
+import {notUsers, without} from './not-users.js';
+
 export const DASHBOARD = 'https://eu.posthog.com/project/291442/dashboard/1204682';
 const ASK = 'https://eu.posthog.com/api/projects/291442/query/', KEPT = 'app-usage', HOUR = 3600_000, RETRY = 600_000, AT_ONCE = 3, WEEK = 7 * 24 * HOUR;
 
@@ -26,8 +28,8 @@ export async function askPosthog(env, query, fetcher = fetch) {
   return results;
 }
 
-async function ask(env, fetcher) {
-  const one = async ([name, query]) => [name, await askPosthog(env, query, fetcher)];
+async function ask(env, out, fetcher) {
+  const one = async ([name, query]) => [name, await askPosthog(env, without(query, out), fetcher)];
   const list = Object.entries(QUERIES), answers = [];   // PostHog runs 3 of a project's questions at a time and queues the rest, so more at once only time out
   for (let i = 0; i < list.length; i += AT_ONCE) answers.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(one)));
   return Object.fromEntries(answers);
@@ -36,10 +38,13 @@ async function ask(env, fetcher) {
 /** The numbers, at most an hour old: {rows: {name: [[…]]} | null, at, problem?, tried?, noKey?}. `rows` is null when nothing was ever read; `problem` says why `at` is old. Never throws. */
 export async function usage(env, now = new Date(), fetcher = fetch) {
   const kept = JSON.parse(await env.WAITLIST?.get(KEPT) || 'null');
-  if (kept && now.getTime() - Date.parse(kept.tried || kept.at) < (kept.tried ? RETRY : HOUR)) return kept;
+  const out = await notUsers(env).catch(() => null);
+  if (!out) return {...(kept || {rows: null, at: null}), problem: 'The list of computers that are not counted could not be read'};
+  const same = (kept?.out || []).join() === out.join();   // a computer marked or unmarked since: the kept numbers are the wrong people, so ask again now
+  if (kept && (same || kept.tried) && now.getTime() - Date.parse(kept.tried || kept.at) < (kept.tried ? RETRY : HOUR)) return kept;
   if (!env.POSTHOG_READ_KEY) return {...(kept || {rows: null, at: null}), noKey: true};
   try {
-    const fresh = {rows: await ask(env, fetcher), at: now.toISOString()};
+    const fresh = {rows: await ask(env, out, fetcher), at: now.toISOString(), out};
     await env.WAITLIST?.put(KEPT, JSON.stringify(fresh));
     return fresh;
   } catch (error) {

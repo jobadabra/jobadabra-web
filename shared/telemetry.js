@@ -59,7 +59,7 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   const unique = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry WHERE day >= ?').bind(from).first())?.n || 0;
   const everSeen = (await db.prepare('SELECT COUNT(DISTINCT install) AS n FROM telemetry').first())?.n || 0;
   // Each machine once: the version it last reported (what is installed now), when it first and last reported, and every version it has run.
-  const machineSql = columns => `SELECT install, platform, version AS current, MAX(at) AS last${columns} FROM telemetry GROUP BY install ORDER BY last DESC LIMIT 50`;
+  const machineSql = columns => `SELECT install, platform, version AS current, MAX(at) AS last${columns} FROM telemetry GROUP BY install ORDER BY last DESC LIMIT 500`;   // all of them: at 50, 36 one-off starts (3 Dec 2026) hid half of the computers in use
   const machines = (await db.prepare(machineSql(', (SELECT t.country FROM telemetry t WHERE t.install = telemetry.install AND t.country IS NOT NULL ORDER BY t.at DESC LIMIT 1) AS country')).all()
     .catch(() => db.prepare(machineSql('')).all())).results || [];   // before migration 0062: no country
   const history = (await db.prepare('SELECT install, version, MIN(at) AS at FROM telemetry GROUP BY install, version ORDER BY at').all()).results || [];
