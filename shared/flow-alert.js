@@ -29,7 +29,11 @@ function stops(list) {
 }
 
 /** The installs of a list of bad attempts, the newest attempt of each, newest first. */
-const whoOf = list => [...new Map(list.map(({install, version, platform, os, mailTold}) => [install, {install, version, platform, os, mailTold}])).values()].reverse();
+function whoOf(list) {
+  const byInstall = new Map();
+  for (const {install, version, platform, os, mailTold} of list) { byInstall.delete(install); byInstall.set(install, {install, version, platform, os, mailTold}); }   // a Map keeps a key's first place: an install that failed again moves to the end
+  return [...byInstall.values()].reverse();
+}
 
 /** Why one flow in one version is broken now, or null. `list` = its attempts in time order, `since` = when its last card closed. */
 function broken(list, now, since) {

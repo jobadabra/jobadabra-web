@@ -65,6 +65,13 @@ test('an app whose words told the person: the address is in the message, never i
   assert.doesNotMatch(await w.env.WAITLIST.get('flow:alerts'), /@example/);
 });
 
+test('the two installs shown are those that failed last, also when one of them failed first too', async t => {
+  const w = await world(t);
+  for (const [install, minutes] of [['aaaa1111-install', 9], ['bbbb2222-install', 8], ['cccc3333-install', 7], ['aaaa1111-install', 6]]) await w.failed(install, minutes);
+  await w.flow();
+  assert.deepEqual([...w.sends[0].matchAll(/👤 install (\w+)/g)].map(found => found[1]), ['aaaa1111', 'cccc3333']);
+});
+
 test('a system or version that is not a plain word is left out: anybody can post a report', async t => {
   const w = await world(t);
   await w.failed('3f9a21bc-install', 5, {platform: 'constructor', os: '<b>x</b> y'});
