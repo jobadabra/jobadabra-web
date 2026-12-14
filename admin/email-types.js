@@ -11,7 +11,7 @@ export function mailTypesCard(dayMax, n) {
     'Each mail\'s stop link stops that type only. A bounce or a complaint stops all four.',
     'The boxes in the app and on the e-mail settings page show what the site holds. No stored answer means the default applies.',
     'An unconfirmed address gets no What\'s new, no News and tips and no Job digest.',
-    'What\'s new and News and tips are off until the person says yes. A website waitlist signup counts as a yes to What\'s new.',
+    'What\'s new is on until the person stops it. News and tips is off until the person says yes.',
     'What\'s new goes out at every stable release. At most one News and tips mail per person per week.',
     'People who joined the waitlist from the app get only the Pro launch mail until the app\'s dialog names release mails.',
     `Per address: ${DAILY_MAX} mails a day, all types together. Test mails sit outside this limit.`,
