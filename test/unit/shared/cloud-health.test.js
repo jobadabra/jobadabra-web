@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {SIZE_FROM_CODE, cloudHealth, label} from '../../../shared/cloud-health.js';
-import {INSTANCE} from '../../../workers/ai-broker/lib/do-container.mjs';
+import {MEMORY_WARN, SIZE_FROM_CODE, cloudHealth, label} from '../../../shared/cloud-health.js';
+import {HEADROOM_MIB, INSTANCE, MEASURED_PEAK_MIB} from '../../../workers/ai-broker/lib/do-container.mjs';
+import {CODEX_PARALLEL, PARALLEL} from '../workers/ai-broker/harness.mjs';
 
 const GIB = 2 ** 30, DAY = new Date('2026-11-13T19:00:00Z'), NEXT_DAY = new Date('2026-11-14T19:00:00Z');
 const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); }}; };
@@ -112,14 +113,28 @@ test('the AI broker\'s size in the check is the size its code starts it with', (
 
 const BROKER = INSTANCE.memoryMib / 1024 * GIB;   // the broker's memory in bytes, as its code starts it (4 GiB since 11 Dec 2026)
 
-test('memory, CPU, disk: nothing under 80%, 🟠 past it, 🔴 at the critical line, once a day each', async () => {
+// Owner, 14 Dec 2026: "Warn at 88%, keep the guard", after a normal burst of 8 Codex calls (3,349 of 4,096 MiB, 81.8%) sent a warning.
+test('the broker\'s memory: a planned burst says nothing, 🟠 from 88% when the 0.5 GiB reserve is being used, 🔴 at 95%; every other container still warns at 80%', async () => {
+  const told = async (id, share) => { const c = cloud({containers: [box(id, share * 4 * GIB)]}); await cloudHealth(env(), {now: DAY, fetcher: c.fetcher}); return c.sent.map(text => text.slice(0, 2)); };
+  const broker = APPS[1].id, runner = APPS[0].id, MIB = 1 / INSTANCE.memoryMib;
+  assert.deepEqual(await told(broker, 3349 * MIB), [], 'the alert of 14 Dec 2026, 01:29Z');
+  for (const calls of [CODEX_PARALLEL, PARALLEL]) assert.deepEqual(await told(broker, MEASURED_PEAK_MIB[calls] * MIB), [], `${calls} calls at once, the most it runs`);
+  assert.deepEqual(await told(broker, 0.885), ['🟠']);
+  assert.deepEqual(await told(broker, 0.955), ['🔴']);
+  assert.deepEqual(await told(runner, 0.818), ['🟠'], 'a runner has no measured peak: its line stays 80%');
+  const line = MEMORY_WARN['ai-broker-next'] * INSTANCE.memoryMib / 100;
+  assert.ok(line > INSTANCE.memoryMib - HEADROOM_MIB, 'a warning means the reserve is in use, not a planned peak');
+  assert.ok(line < 0.95 * INSTANCE.memoryMib, 'it comes before the critical line');
+});
+
+test('memory, CPU, disk: nothing under the warning line (80%; the broker\'s memory 88%), 🟠 past it, 🔴 at the critical line, once a day each', async () => {
   const e = env();
   let c = cloud({containers: [box('aaaa-1', 3 * GIB), box('5375b146-b9b3-4714-b745-514835ad10fc', 0.69 * BROKER)]});   // 75%, and the broker at 69% of the size its code starts it with
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, []);
   assert.equal(c.sent.length, 0);
-  c = cloud({containers: [box(APPS[1].id, 0.85 * BROKER, 0.85, 0.5)]});
+  c = cloud({containers: [box(APPS[1].id, 0.89 * BROKER, 0.85, 0.5)]});
   assert.deepEqual((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told, ['health-memory:ai-broker-next', 'health-cpu:ai-broker-next']);
-  assert.match(c.sent[0], /^🟠[^]*AI broker \(ai-broker-next\): memory passed its warning line: 85% of 95%/);
+  assert.match(c.sent[0], /^🟠[^]*AI broker \(ai-broker-next\): memory passed its warning line: 89% of 95%/);
   assert.match(c.sent[0], /Open Cloudflare Observability/); assert.doesNotMatch(c.sent[0], /AI costs|reopen/);
   c = cloud({containers: [box(APPS[1].id, 0.975 * BROKER, 1.0, 0.96)]});
   await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
@@ -144,7 +159,7 @@ test('every health cap says its consequence once at both levels, including the r
   ];
   for (const reached of [false, true]) {
     if (reached) e.STATS = stats({n: 4, bad: 2}, {n: 4, bad: 4});
-    const c = cloud({containers: [box(APPS[1].id, (reached ? 0.975 : 0.85) * BROKER, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
+    const c = cloud({containers: [box(APPS[1].id, (reached ? 0.975 : 0.89) * BROKER, reached ? 1.031 : 0.979, reached ? 0.96 : 0.85)],
       hour: calls('www', reached ? 850 : 980, reached ? 150 : 20), week: calls('www', 64000, 26)});
     const result = await cloudHealth(e, {now: DAY, fetcher: c.fetcher});
     assert.deepEqual(result.skipped, []);

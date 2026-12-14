@@ -2,7 +2,7 @@
 // as 🟠 warning and 🔴 critical cards through the cap alert (shared/cap-check.js, once a day per thing and level, flags in KV).
 // Why (13 Nov 2026, owner: "if some runners/containers are getting low on memory or CPU, can I get alerted?" · "memory/cpu/disk alert" · "HTTP Error rate or container error rate or log
 // error rate"; asked via AskUserQuestion: "Add it as PR 2/6 (Recommended)", "All ours (Recommended)"): Cloudflare's own Monitors cannot read container metrics or our D1, and they would sit
-// outside the switchboard. Lines: resources 80% / 95% of the app's size (100% is never seen, the container is killed first), CPU 80% / 100% (Find jobs and Apply also need a hurt run in that hour); error and failure lines start from a normal
+// outside the switchboard. Lines: resources 80% / 95% of the app's size (the broker's memory 88% / 95%, MEMORY_WARN; 100% is never seen, the container is killed first), CPU 80% / 100% (Find jobs and Apply also need a hurt run in that hour); error and failure lines start from a normal
 // week (13 Nov 2026, 7 days: www 0.04% 5xx, AI broker 1.3%, Always on 1 of 11 runs failed, Apply 3 of 15 fills failed).
 // Needs CF_ACCOUNT_ID (wrangler var) and the Worker secret CF_HEALTH_TOKEN (Workers Containers: Read + Account Analytics: Read); without it the Cloudflare half is skipped, the D1 half runs.
 // Invariants: never rejects, so the tick cannot fail on it; a card holds app/Worker names, run IDs and counts only, never a person.
@@ -20,6 +20,11 @@ const FAILED = new Set(['scriptThrewException', 'exceededResources', 'exceededCp
 
 // An app on the durable_object policy sets its own size when it starts, so Cloudflare's app list has none: its memory in MiB, held equal to the code by test/unit/shared/cloud-health.test.js.
 export const SIZE_FROM_CODE = {'ai-broker-next': 4096, 'ai-broker-claude': 4096};   // workers/ai-broker/lib/do-container.mjs INSTANCE.memoryMib (both: ClaudeHelper starts the same size)
+
+// Where a container's memory warning starts, in % of its size; any other app warns at 80.
+// Why (14 Dec 2026, owner: "Warn at 88%, keep the guard"): since the cut to 4 GiB a normal burst of 8 Codex calls read 81.8%, and the planned peak of 12 calls is 87% (do-container.mjs
+// MEASURED_PEAK_MIB), so the 80% line told of plain busy days. Past 88% the 0.5 GiB reserve (HEADROOM_MIB) is in use. The caps that keep it there: worker.js PARALLEL and CODEX_PARALLEL.
+export const MEMORY_WARN = {'ai-broker-next': 88};
 
 // A health card's words: a warning and a critical line, not a spend stop; its link is the Cloudflare dashboard's observability, where the cause is.
 const WORDS = {reached: 'is at its critical line', approaching: 'passed its warning line', reopen: 'To fix it', move: 'Before it gets there'};
@@ -102,7 +107,7 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
     await half('containers', async () => {
       for (const {app, memory, cpu, disk} of await containerLoad(env, {now, fetcher})) {
         const who = `${label(app)} (${app})`;
-        if (memory != null) await check(cap(`health-memory:${app}`, `${who}: memory`, 'cloud-resources', 80, 95, 'past 100% the container is killed and its run or night is lost', 'a bigger instance_type in its wrangler.jsonc, or find what holds the memory'), memory, memory >= 95);
+        if (memory != null) await check(cap(`health-memory:${app}`, `${who}: memory`, 'cloud-resources', MEMORY_WARN[app] ?? 80, 95, 'past 100% the container is killed and its run or night is lost', 'a bigger instance_type in its wrangler.jsonc, or find what holds the memory'), memory, memory >= 95);
         if (cpu >= 80) await half(`CPU ${app}`, async () => {
           const kind = label(app), runner = kind === 'Find jobs runner' || kind === 'Apply runner';
           const hurt = runner ? await hurtRuns(env, kind, now) : [];
