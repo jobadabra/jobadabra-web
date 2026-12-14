@@ -111,8 +111,19 @@ export const scoreOf = fit => (fit == null || fit === '' || !Number.isFinite(Num
 export const reasonOf = said => scrub(String(said ?? '').replace(/HR1\.[\w.-]+/g, '<secret>')).replace(/https?:\/\/\S+/g, '<address>')
   .replace(/"[^"]*"|'[^']*'|“[^”]*”/g, '<text>').replace(/\s+/g, ' ').trim().slice(0, 200) || null;
 
+// PUT /api/hosted/result (Bearer run token) {error}: the runner Worker's word when the container could not give its own (api/hosted-consume.js tell). It is kept on the open run and ends nothing.
+async function ended(request, env, now) {
+  const run = await runOf(env, request.headers.get('authorization'), now);
+  if (!run) return deny();
+  const body = await request.json().catch(() => ({}));
+  await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ? AND finished_at IS NULL').bind(reasonOf(body?.error), run.id).run()
+    .catch(error => console.error(`hosted run ${run.id}: its reason was not kept: ${error.message}`));
+  return Response.json({ok: true});
+}
+
 export async function result(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
+  if (request.method === 'PUT') return ended(request, env, now);
   if (request.method !== 'POST') return Response.json({ok: false, error: 'Use POST'}, {status: 405});
   const run = await runOf(env, request.headers.get('authorization'), now);
   if (!run) return deny();
@@ -125,7 +136,8 @@ export async function result(request, env, now = new Date()) {
     .bind(now.toISOString(), failed ? 'failed' : 'ok', matches.length, run.id).run();
   if ((closed.meta?.changes ?? closed.changes) === 0) return deny();
   // Its own write: a site whose migration did not run yet loses the reason, never the run's end.
-  if (failed) await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ?').bind(reasonOf(body.error), run.id).run()
+  // A run that ended well drops the note a lost connection left on it.
+  if (failed || run.error) await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ?').bind(failed ? reasonOf(body.error) || run.error || 'The search ended as failed without saying why' : null, run.id).run()
     .catch(error => console.error(`hosted run ${run.id}: its reason was not kept: ${error.message}`));
   for (const m of matches) {
     const payload = JSON.stringify({title: String(m.title).slice(0, 200), company: String(m.company || '').slice(0, 120), url: String(m.url || '').slice(0, 500), fit: scoreOf(m.fit), line: String(m.line || '').slice(0, 300), ...posting(m)});
