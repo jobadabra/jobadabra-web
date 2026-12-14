@@ -102,6 +102,12 @@ test('a note needs the run token, masks what it says, and a site without the rea
   assert.equal(row(bare).status, 'failed');
 });
 
+test('a message with no body is still acknowledged, and nothing is told for it', async () => {
+  const acked = [], told = [];
+  const done = await consume({messages: [{ack: () => acked.push(1)}]}, () => engine(lost), {log() {}, error() {}}, {stopWaitMs: 0, fetcher: async () => { told.push(1); return new Response('{}'); }});
+  assert.deepEqual([done, acked, told], [{ok: 0, failed: 1}, [1], []]);
+});
+
 test('the runner Worker keeps its container\'s last stop and hands the consumer a way to reach the site', () => {
   const worker = readFileSync(new URL('../../../../workers/hosted-runner/worker.js', import.meta.url), 'utf8');
   assert.match(worker, /onStop\(params\)[\s\S]*storage\.put\('lastStop'/); assert.match(worker, /lastStop\(\)/); assert.match(worker, /fetcher:/);

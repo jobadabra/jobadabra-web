@@ -58,7 +58,7 @@ async function stopOf(container, since, waitMs) {
 }
 
 /** Tells the site why a run did not end well. It ends nothing (a search still running may yet post its result); once the container posted its own result the site refuses it. Never throws. */
-async function tell({run, token, site}, why, log, fetcher) {
+async function tell({run, token, site} = {}, why, log, fetcher) {
   if (!fetcher || !site) return;
   try {
     const reply = await fetcher(`${site}/api/hosted/result`, {method: 'PUT', headers: {authorization: `Bearer ${token}`, 'content-type': 'application/json'}, body: JSON.stringify({error: why}), signal: AbortSignal.timeout(10000)});
