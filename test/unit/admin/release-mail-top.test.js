@@ -2,11 +2,11 @@
 // owner, 12 Nov 2026, on the 0.9.23 mail ("hard to read", "not welcoming", "Faster job searches" twice). Fake D1/KV and sender; no real address.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {releaseData, draft} from '../../../admin/release-mail.js';
+import {releaseData, releaseRoute, draft} from '../../../admin/release-mail.js';
 import {releaseView} from '../../../admin/release-mail-page.js';
-import {compose} from '../../../shared/mail.js';
+import {addrOf, compose} from '../../../shared/mail.js';
 import {highlightsOf} from '../../../shared/mail-release.js';
-import {now, setup} from './release-mail-fixture.js';
+import {now, setup, WEB} from './release-mail-fixture.js';
 
 test('a change a beta and the stable both name shows once, with the newest text (owner, 12 Nov 2026: "Faster job searches" twice in the 0.9.23 mail)', async () => {
   const {e} = setup();
@@ -56,4 +56,23 @@ test('the owner ticks up to three top changes on the review page; the mail and i
   const stranger = await releaseView(new Request('https://www.jobadabra.top/admin/growth/email?release=0.8.42', {method: 'POST', headers: {Origin: 'https://www.jobadabra.top'}, body: new URLSearchParams({action: 'highlights', top: 'A fix'})}), e);
   assert.equal(stranger.status, 404);
   assert.equal(JSON.parse(e.STATS.db.prepare("SELECT data FROM release_mail WHERE version='0.8.42'").get().data).highlights.length, 0);
+});
+
+test('people the old weekly limit held back can get the sent release once: never a person who has it, who stopped it, or who joined later (owner, 14 Dec 2026: "resend the email to all those people")', async () => {
+  const {e, sent} = setup({STATS_API_KEY: 'owner-key', STATS_KEY: 'stats-key'});
+  await draft(e, '0.8.42', now, {send: false});
+  e.STATS.db.exec("UPDATE release_mail SET status = 'sent', sent_count = 1");
+  const log = async (email, status) => e.STATS.db.prepare("INSERT INTO mail_log (at, addr, list, template, status) VALUES (?, ?, 'releases', 'release', ?)").run(now.toISOString(), await addrOf(email), status);
+  for (const name of ['has', 'held', 'stopped', 'later']) await e.WAITLIST.put(`signup:${name}@example.com`, WEB);
+  await log('has@example.com', 'sent'); await log('held@example.com', 'week_cap'); await log('stopped@example.com', 'week_cap');
+  e.STATS.db.prepare("INSERT INTO mail_off (addr, list, reason, at) VALUES (?, 'releases', 'unsubscribe', 'x')").run(await addrOf('stopped@example.com'));
+  const call = async query => (await releaseRoute(new Request(`https://www.jobadabra.top/admin/mail/release?version=0.8.42${query}`, {method: 'POST', headers: {Authorization: 'Bearer owner-key'}}), e)).json();
+  assert.equal((await call('')).held, 1, 'the count to check first');
+  assert.equal(sent.length, 0, 'and looking sends nothing');
+  assert.deepEqual(await Promise.all([call('&resend=1'), call('&resend=1')]).then(all => all.reduce((n, one) => n + one.sent, 0)), 1, 'two presses at once: one mail');
+  assert.deepEqual(sent.map(mail => mail.to), ['held@example.com']);
+  assert.equal((await call('&resend=1')).sent, 0);
+  assert.equal((await call('')).sent, 2, 'the release now counts both people');
+  e.MARKETING_MAIL = 'off';
+  assert.deepEqual(await call('&resend=1'), {off: true});
 });

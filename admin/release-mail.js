@@ -145,11 +145,38 @@ export async function resumeSending(env, now = new Date()) {
   return out;
 }
 
-// POST /admin/mail/release?version=X[&headline=...][&send=1] (Bearer, owner). Needs MARKETING_MAIL = "on" to send; without send=1 it shows the draft and the audience size.
+// The people a sent release never reached because of the weekly limit that ended on 14 Dec 2026: refused as 'week_cap', no mail of this release since, and What's new still on.
+async function heldBack(env, row) {
+  const logged = (await env.STATS.prepare("SELECT addr, MIN(status = 'week_cap') AS held FROM mail_log WHERE template = 'release' AND at >= ? GROUP BY addr").bind(row.created_at).all()).results;
+  const held = new Set(logged.filter(one => one.held).map(one => one.addr)), out = [];
+  for (const email of await audience(env)) if (held.has(await addrOf(email))) out.push(email);
+  return out;
+}
+
+/**
+ * Mails a sent release to the people the old weekly limit held back, once each, with the snapshot that was sent. -> {sent, skipped} | {refused}.
+ * Why (owner, 14 Dec 2026: "remove the weekly limit and let's resend the email to all those people"): 0.9.55 reached 0 of 4. Each person is claimed by changing their refusal's status, so two presses at once mail nobody twice.
+ */
+export async function resendHeld(env, version, {now = new Date()} = {}) {
+  const row = await env.STATS.prepare('SELECT data, status, created_at FROM release_mail WHERE version = ?').bind(version).first();
+  if (row?.status !== 'sent') return {refused: 'not sent yet'};
+  if (await ruleRefusal(env, 'release')) return {refused: 'stopped in Admin → E-mail → Mails, or the rules could not be read'};
+  let sent = 0, skipped = 0;
+  for (const email of await heldBack(env, row)) {
+    const claim = await env.STATS.prepare("UPDATE mail_log SET status = 'week_cap_resent' WHERE template = 'release' AND status = 'week_cap' AND addr = ? AND at >= ?").bind(await addrOf(email), row.created_at).run();
+    if (!claim.meta?.changes) continue;
+    const result = await send(env, 'release', email, {...JSON.parse(row.data), name: ''}, {now});
+    if (result.ok) sent++; else skipped++;
+  }
+  if (sent) await env.STATS.prepare('UPDATE release_mail SET sent_count = sent_count + ? WHERE version = ?').bind(sent, version).run();
+  return {sent, skipped};
+}
+
+// POST /admin/mail/release?version=X[&headline=...][&send=1 | &resend=1] (Bearer, owner). Needs MARKETING_MAIL = "on" to send; without them it shows the draft, the audience size and how many the old weekly limit held back.
 export async function releaseRoute(request, env) {
   if (request.method !== 'POST' || !(await isOwner(request, env)) || !(request.headers.get('Authorization') || '').startsWith('Bearer ')) return notFound();
   const url = new URL(request.url), version = url.searchParams.get('version') || '';
-  const row = await env.STATS.prepare('SELECT status, data, sent_count FROM release_mail WHERE version = ?').bind(version).first();
+  const row = await env.STATS.prepare('SELECT status, data, sent_count, created_at FROM release_mail WHERE version = ?').bind(version).first();
   if (!row) return json({error: 'no draft for this version'}, 404);
   const data = await releaseData(env, {...JSON.parse(row.data), version}, {status: row.status}), headline = url.searchParams.get('headline');
   if (!data) return json({refused: 'not stable'}, 409);
@@ -158,5 +185,6 @@ export async function releaseRoute(request, env) {
     await env.STATS.prepare('UPDATE release_mail SET data = ? WHERE version = ?').bind(JSON.stringify(data), version).run();
   }
   if (url.searchParams.get('send') === '1') return env.MARKETING_MAIL === 'on' ? json(await sendAll(env, version)) : json({off: true}, 409);
-  return json({status: row.status, sent: row.sent_count, headline: data.headline, sections: data.sections.map(section => section.title), audience: (await audience(env)).length});
+  if (url.searchParams.get('resend') === '1') return env.MARKETING_MAIL === 'on' ? json(await resendHeld(env, version)) : json({off: true}, 409);
+  return json({status: row.status, sent: row.sent_count, held: (await heldBack(env, row)).length, headline: data.headline, sections: data.sections.map(section => section.title), audience: (await audience(env)).length});
 }
