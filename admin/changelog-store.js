@@ -3,6 +3,7 @@
 // so CI drafts a version once. GET /changelog.json (public, cached 5 minutes) is what the page reads; with no row yet it falls back to public/changelog-seed.json. No commit, no PR. Guard: test/unit/admin/changelog/changelog-store.test.js.
 import {equal} from '../shared/guard.js';
 import {CHANNELS, newestFirst, problems} from './changelog.js';
+import {shown, stored} from './changelog-page.js';
 import {draft} from './release-mail.js';
 
 const authorized = (request, env) => Boolean(env.SELFHEAL_PUBLISH_KEY && equal((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), env.SELFHEAL_PUBLISH_KEY));
@@ -44,11 +45,21 @@ export async function ingest(request, env) {
   return json({ok: true, stored: entries.length, hidden: hidden.length});
 }
 
-// GET /changelog.json: the shown versions, newest first (the page's one read).
+// GET /changelog.json: the shown versions, newest first (the page's one read). `top` and `counts` are the version page's own: for a stable, every change since the stable before it.
+// Why (owner, 14 Dec 2026, "on the website it's very minimal/basic"): 0.9.55 showed its own 2 notes while its mail, with the betas before it, told 22. `groups` stays the version's own notes.
 export async function list(request, env) {
-  let rows = [];
-  try { ({results: rows = []} = await env.STATS.prepare('SELECT version, date, channel, body FROM changelog_entries WHERE hidden = 0').all()); } catch { rows = []; }
-  if (!rows.length) return env.ASSETS.fetch(new Request(new URL('/changelog-seed.json', request.url), request));   // not public/changelog.json: a static file with the route's name would be served before this code runs
-  const entries = rows.map(row => ({version: row.version, date: row.date, channel: row.channel, groups: JSON.parse(row.body)}));
+  let entries = [];
+  try {
+    const all = await stored(env);
+    entries = all.rows.flatMap(row => {
+      const entry = shown(all, row.version);
+      if (!entry) return [];
+      const counts = {};
+      for (const section of entry.sections) counts[section.kind] = (counts[section.kind] || 0) + 1;
+      return [{version: row.version, date: row.date, channel: row.channel, groups: JSON.parse(row.body), counts,
+        top: entry.top.map(section => ({kind: section.kind, emoji: section.emoji, lead: section.title, text: section.text.replace(/\*([^*]+)\*/g, '$1')}))}];
+    });
+  } catch (error) { console.error(`changelog list: ${error.message}`); }
+  if (!entries.length) return env.ASSETS.fetch(new Request(new URL('/changelog-seed.json', request.url), request));   // not public/changelog.json: a static file with the route's name would be served before this code runs
   return json(newestFirst(entries), 200, {'Cache-Control': 'public, max-age=300', 'X-Robots-Tag': 'noindex'});   // Why (12 Nov 2026, Search Console): a data file Google crawled and judged "Crawled - currently not indexed"; the header says that on purpose. The seed fallback gets it from public/_headers
 }

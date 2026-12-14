@@ -1,48 +1,51 @@
-// The What's new page: the versions from changelog.json (CI drafts them, the site stores them; src/changelog-store.js), newest first.
-// The newest is a full card, the next shows three highlights, older ones are compact rows that open on a click; long releases fold the rest
-// under "View all N changes". Text goes in as text, never as HTML. Guarded by test/unit/website/changelog-page.test.js.
+// The What's new page: the versions from changelog.json (CI drafts them, the site stores them; admin/changelog-store.js), newest first. Each shows its three top changes, the What's new mail's own pick,
+// and a link to its page with every change (/changelog/<version>, admin/changelog-page.js). The two newest are open cards, older ones compact rows that open on a click.
+// Text goes in as text, never as HTML. Guarded by test/unit/website/changelog-page.test.js.
 const KINDS = [['features', 'New'], ['improvements', 'Improved'], ['fixes', 'Fixed']];
 const CHANNELS = {stable: 'Stable', beta: 'Beta', start: 'Project start'};
-const HIGHLIGHTS = 3, FIRST_ROWS = 6, MORE_ROWS = 8;
+const TOP = 3, CARDS = 2, FIRST_ROWS = 6, MORE_ROWS = 8;
 
 const make = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
-const changes = entry => KINDS.flatMap(([kind, label]) => ((entry.groups || []).find(g => g.kind === kind)?.items || []).map(item => ({...item, label, kind})));
+const own = entry => KINDS.flatMap(([kind]) => ((entry.groups || []).find(g => g.kind === kind)?.items || []).map(item => ({...item, kind})));   // the starting file (changelog-seed.json) has no `top`
+const countOf = (entry, kind) => (entry.counts ? entry.counts[kind] || 0 : own(entry).filter(item => item.kind === kind).length);
 
-function list(items) {
-  const ul = make('ul', 'changes');
-  for (const item of items) {
-    const li = make('li'), tag = make('span', `tag ${item.kind}`, item.label), body = make('span');
-    body.append(make('b', '', `${item.lead}. `), item.text);
-    li.append(tag, body); ul.append(li);
+// The top changes as the mail shows them: the icon in a soft square, a bold title, its text.
+function topChanges(entry) {
+  const ul = make('ul', 'rel-top');
+  for (const item of entry.top || own(entry).slice(0, TOP)) {
+    const li = make('li'), body = make('div');
+    if (item.emoji) { const tile = make('span', 'rel-tile', item.emoji); tile.setAttribute('aria-hidden', 'true'); li.append(tile); }
+    body.append(make('h3', '', item.lead), make('p', '', item.text)); li.append(body); ul.append(li);
   }
   return ul;
 }
+function seeAll(entry) {
+  const n = KINDS.reduce((sum, [kind]) => sum + countOf(entry, kind), 0);
+  const link = make('a', 'see-all', n > TOP ? `See all ${n} changes →` : 'Open this version →');
+  link.href = `/changelog/${entry.version}`;
+  return link;
+}
 const chip = entry => make('span', `channel ${entry.channel}`, CHANNELS[entry.channel] || entry.channel);
 const heading = (entry, tag) => { const h = make(tag, 'rel-head'), time = make('time', '', entry.date); h.append(make('b', 'ver', `Version ${entry.version}`), chip(entry), time); return h; };
-const counts = entry => KINDS.map(([kind, label]) => [label, changes(entry).filter(c => c.kind === kind).length]).filter(([, n]) => n).map(([label, n]) => `${n} ${label.toLowerCase()}`).join(' · ');
+const counts = entry => KINDS.map(([kind, label]) => [label, countOf(entry, kind)]).filter(([, n]) => n).map(([label, n]) => `${n} ${label.toLowerCase()}`).join(' · ');
 
-// A card: the first `show` changes, the rest under "View all N changes".
-function card(entry, show) {
-  const box = make('article', 'release card'), all = changes(entry);
-  box.id = `v${entry.version}`; box.append(heading(entry, 'h2'), list(all.slice(0, show)));
-  if (all.length > show) {
-    const more = make('details', 'more'), summary = make('summary', '', `View all ${all.length} changes`);
-    more.append(summary, list(all.slice(show))); box.append(more);
-  }
+function card(entry) {
+  const box = make('article', 'release card');
+  box.id = `v${entry.version}`; box.append(heading(entry, 'h2'), make('p', 'counts', counts(entry)), topChanges(entry), seeAll(entry));
   return box;
 }
 function row(entry) {
   const box = make('details', 'release row'), summary = make('summary');
   box.id = `v${entry.version}`;
   summary.append(heading(entry, 'span'), make('span', 'counts', counts(entry)));
-  box.append(summary, list(changes(entry)));
+  box.append(summary, topChanges(entry), seeAll(entry));
   return box;
 }
 
 function render(root, entries) {
   root.replaceChildren();
-  entries.forEach((entry, i) => { if (i < 2) root.append(card(entry, i ? HIGHLIGHTS : 6)); });
-  const older = entries.slice(2), rows = make('div', 'rows');
+  entries.slice(0, CARDS).forEach(entry => root.append(card(entry)));
+  const older = entries.slice(CARDS), rows = make('div', 'rows');
   if (!older.length) return;
   root.append(make('h2', 'older-title', 'Earlier releases'), rows);
   let shown = 0;

@@ -92,6 +92,7 @@ export const messages = {
   "releaseFixed": "Corregido",
   "releaseUpdate": "Abre Jobadabra y elige {update} para obtener esta versión.",
   "releaseThanks": "Gracias por usar Jobadabra, ¡y mucha suerte con tus candidaturas esta semana!",
+  "releaseOnSite": "Ver esta versión en la web",
   "openJobadabra": "Abrir la aplicación Jobadabra",
   "update": "Actualizar",
   "updateJobadabra": "Actualizar Jobadabra",

@@ -84,6 +84,7 @@ export const messages = {
   "releaseFixed": "Behoben",
   "releaseUpdate": "Öffne Jobadabra und wähle {update}, um diese Version zu erhalten.",
   "releaseThanks": "Danke, dass du Jobadabra nutzt, und viel Erfolg mit deinen Bewerbungen diese Woche!",
+  "releaseOnSite": "Diese Version auf der Website ansehen",
   "openJobadabra": "Jobadabra-App öffnen",
   "update": "Aktualisieren",
   "updateJobadabra": "Jobadabra aktualisieren",

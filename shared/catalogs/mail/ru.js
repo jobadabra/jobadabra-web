@@ -105,6 +105,7 @@ export const messages = {
   "releaseFixed": "Исправлено",
   "releaseUpdate": "Откройте Jobadabra и выберите {update}, чтобы получить эту версию.",
   "releaseThanks": "Спасибо, что пользуетесь Jobadabra, и удачи с откликами на этой неделе!",
+  "releaseOnSite": "Посмотреть эту версию на сайте",
   "openJobadabra": "Открыть приложение Jobadabra",
   "update": "Обновить",
   "updateJobadabra": "Обновить Jobadabra",

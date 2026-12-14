@@ -92,6 +92,7 @@ export const messages = {
   "releaseFixed": "Remediat",
   "releaseUpdate": "Deschide Jobadabra și alege {update} ca să obții această versiune.",
   "releaseThanks": "Mulțumim că folosești Jobadabra și mult succes cu aplicările din această săptămână!",
+  "releaseOnSite": "Vezi această versiune pe site",
   "openJobadabra": "Deschide aplicația Jobadabra",
   "update": "Actualizează",
   "updateJobadabra": "Actualizează Jobadabra",

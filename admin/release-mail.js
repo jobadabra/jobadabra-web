@@ -38,6 +38,11 @@ export async function latestStableVersion(env) {
 /** Builds a stable-to-stable window; hidden stable releases still bound the interval. */
 async function stableWindow(env, version) {
   const {results = []} = await env.STATS.prepare('SELECT version, date, channel, hidden, body FROM changelog_entries').all();
+  return windowOf(results, version);
+}
+
+/** The same window from rows already read: the website's version pages share it (admin/changelog-page.js). Null for a version that is not a stored stable. */
+export function windowOf(results, version) {
   const ordered = newestFirst(results.filter(row => VERSION.test(row.version) && ['stable', 'beta'].includes(row.channel)));
   const at = ordered.findIndex(row => row.version === version);
   if (at < 0 || ordered[at].channel !== 'stable') return null;
@@ -62,6 +67,11 @@ export async function releaseData(env, data, {status = 'draft'} = {}) {
   const window = await stableWindow(env, data.version);
   if (!window) return null;
   if (status === 'sending' || status === 'sent') return data;
+  return mailData(window, data);
+}
+
+/** What the mail says for a window: its changes as they are stored now, with what the saved mail added (picks, introduction, pictures). */
+export function mailData(window, data) {
   const fresh = dataFrom(window);
   return {...data, ...fresh, version: window.version, month: fresh?.month || monthOf(window.date), previousStable: window.previousStable,
     sections: (fresh?.sections || []).map(section => ({...data.sections?.find(saved => saved.title === section.title && saved.text === section.text), ...section}))};
