@@ -15,7 +15,7 @@ export const FIELDS = {
   trigger: v => ['first', 'you', 'schedule', 'telegram', 'other'].includes(v),
   result: v => ['done', 'failed', 'stopped'].includes(v),   // a search that did not finish sends only this, its engine and its trigger
   time_up: v => v === 0 || v === 1,   // the search was stopped at its time limit
-  run_scored: count,   // every job the search and its scoring queue scored, the ones found earlier included (`scored` counts only the new ones)
+  run_scored: count,   // every job the search scored until it ended, the ones found earlier included (`scored` counts only the jobs new in this search)
   ai_version: v => typeof v === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(v),   // the person's own AI tool, its number only
   ...READ_FIELDS,   // read_<method>_<measure>: how its sources were read (shared/readmethods.js; /admin/job-search/scouting)
 };
