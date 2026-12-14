@@ -42,6 +42,8 @@ const SAMPLES = {
   'flow broken': cards.flowBrokenCard({label: 'Connect Gmail', version: '0.9.50', rule: 'people', installs: 2, n: 3, stops: [['consent: no-answer', 2], ['link: site', 1]]}),
   'flow less often': cards.flowBrokenCard({label: 'CV import', version: '0.9.50', rule: 'rate', installs: 3, n: 4, stops: [['read: failed', 4]], before: 1, after: 2 / 3}),
   'flow back': cards.flowBackCard({label: 'Connect Gmail', version: '0.9.50'}),
+  'always on failed': cards.alwaysOnFailedCard({id: 'run_e7866acb9e72078f', error: 'ValueError: <text> & more'}),
+  'always on back': cards.alwaysOnBackCard(),
   'source down': cards.sourceDownCard({label: 'TechTree', why: 'it now leads to other-company.example', days: 2}),
   'source back': cards.sourceBackCard({label: 'TechTree', why: '', days: 0}),
   'usage week': cards.usageWeekCard({people: 3, before: 2, started: 3, finished: 2, searched: 3, kits: 2, applied: 2, minutes: 75, minutesBefore: 17, loss: {lost: 10, of: 20, after: 'starting setup', before: 'finishing setup'}}),

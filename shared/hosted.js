@@ -7,6 +7,7 @@ import {accountOf, createAccount, link} from './pro.js';
 import {chargeCompute} from './hosted-budget.js';
 import {digest} from './hosted-notify.js';
 import {recordNews} from './mail-lists.js';
+import {scrub} from './telemetry.js';
 
 export const hostedOn = env => env.HOSTED_ALWAYS_ON === 'on';
 export const INACTIVE_DAYS = PAUSE_AFTER_DAYS;   // one number with the desktop app's words ("Open Jobadabra at least every 3 days"), kept in the public repo
@@ -88,7 +89,7 @@ export async function schedule(request, env, now = new Date()) {
   return Response.json({ok: true, state: 'on', freqHours: freq, nextRunAt: freq ? next : null});
 }
 
-// POST /api/hosted/result (Bearer run token) {status, matches: [{job, title, company, url, fit, line}], computeSeconds?}: the container's one post. The token stops working with it.
+// POST /api/hosted/result (Bearer run token) {status, error?, matches: [{job, title, company, url, fit, line}], computeSeconds?}: the container's one post. The token stops working with it.
 // Why (14 Nov 2026, owner, asked via AskUserQuestion: "Yes, both PRs (Recommended)"): a cloud-found job reached the app with title, company and fit only, so its
 // drawer said "no saved description" and every fact "Not stated"; the posting the run read now travels with it. Named fields only, each capped; the
 // description cap is the engine's own (src/sources/ats.py DESCRIPTION_LIMIT).
@@ -105,6 +106,11 @@ function posting(m) {
 // Why (#4375, the owner's screenshot): `Number(m.fit) || 0` kept every unscored match as fit 0, and the Mac's merge showed it as a score of 0.
 export const scoreOf = fit => (fit == null || fit === '' || !Number.isFinite(Number(fit)) ? null : Number(fit));
 
+/** Why a failed run failed, as its container said it: one line with run tokens, keys, e-mails, home folders, web addresses and quoted text masked (a job's words can be quoted in an error); null when it said nothing.
+ * Why (14 Dec 2026, run_e7866acb): a person's search died on "database is locked" and the row held only "failed". */
+export const reasonOf = said => scrub(String(said ?? '').replace(/HR1\.[\w.-]+/g, '<secret>')).replace(/https?:\/\/\S+/g, '<address>')
+  .replace(/"[^"]*"|'[^']*'|“[^”]*”/g, '<text>').replace(/\s+/g, ' ').trim().slice(0, 200) || null;
+
 export async function result(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   if (request.method !== 'POST') return Response.json({ok: false, error: 'Use POST'}, {status: 405});
@@ -118,6 +124,9 @@ export async function result(request, env, now = new Date()) {
   const closed = await env.STATS.prepare("UPDATE hosted_runs SET finished_at = ?, status = ?, new_count = ? WHERE id = ? AND finished_at IS NULL")
     .bind(now.toISOString(), failed ? 'failed' : 'ok', matches.length, run.id).run();
   if ((closed.meta?.changes ?? closed.changes) === 0) return deny();
+  // Its own write: a site whose migration did not run yet loses the reason, never the run's end.
+  if (failed) await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ?').bind(reasonOf(body.error), run.id).run()
+    .catch(error => console.error(`hosted run ${run.id}: its reason was not kept: ${error.message}`));
   for (const m of matches) {
     const payload = JSON.stringify({title: String(m.title).slice(0, 200), company: String(m.company || '').slice(0, 120), url: String(m.url || '').slice(0, 500), fit: scoreOf(m.fit), line: String(m.line || '').slice(0, 300), ...posting(m)});
     await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();

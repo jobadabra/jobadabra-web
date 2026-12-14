@@ -187,6 +187,12 @@ export const flowBrokenCard = facts => card({level: 'red', headline: facts.rule 
   verdict: {ok: false, text: 'One message until it works again.'}, link: flowLink});
 export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`, verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : 'People get through.'}, link: flowLink});
 
+// One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error}; `error` is masked already (shared/hosted.js reasonOf). Never who it was.
+const cloudLogLink = {text: 'Open Cloudflare Observability', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability'};
+export const alwaysOnFailedCard = run => card({level: 'red', headline: 'An Always on search failed', why: [{icon: '📍', text: run.error || 'It gave no reason: its container stopped, or could not say'}], whyTitle: '',
+  facts: [`👤 1 person got no new jobs from it · ${run.id}`], verdict: {ok: false, text: 'At most one message a day for each person.'}, link: cloudLogLink});
+export const alwaysOnBackCard = () => card({level: 'green', headline: 'Always on works again', verdict: {ok: true, text: 'The next search of a person whose search had failed ended well.'}, link: cloudLogLink});
+
 // A fixed job source that stopped working (shared/source-alert.js): {label, why, days}. Public site names and counts only.
 const sourceLink = {text: 'Open Scouting', url: site('/admin/job-search/scouting')};
 export const sourceDownCard = facts => card({level: 'red', headline: `${facts.label} stopped working`, why: [{icon: '📍', text: facts.why}], whyTitle: '',

@@ -70,10 +70,11 @@ export async function workerErrors(env, {now = new Date(), fetcher = fetch} = {}
 /** The last day's ended Always on runs and Apply fills, and how many failed (a run past its token without a result counts as failed: the container died). */
 export async function runFailures(env, {now = new Date()} = {}) {
   const since = new Date(now - DAY).toISOString(), at = now.toISOString();
-  const [runs, fills] = await Promise.all([
+  const [runs, fills, newest] = await Promise.all([
     env.STATS.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN status = 'failed' OR (status = 'running' AND expires_at < ?) THEN 1 ELSE 0 END) AS bad FROM hosted_runs WHERE started_at > ? AND (finished_at IS NOT NULL OR expires_at < ?)").bind(at, since, at).first(),
-    env.STATS.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END) AS bad FROM ready_jobs WHERE at > ? AND state != 'queued'").bind(since).first()]);
-  return {runs: {n: Number(runs?.n) || 0, bad: Number(runs?.bad) || 0}, fills: {n: Number(fills?.n) || 0, bad: Number(fills?.bad) || 0}};
+    env.STATS.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END) AS bad FROM ready_jobs WHERE at > ? AND state != 'queued'").bind(since).first(),
+    env.STATS.prepare("SELECT * FROM hosted_runs WHERE status = 'failed' AND started_at > ? ORDER BY finished_at DESC LIMIT 1").bind(since).first()]);
+  return {runs: {n: Number(runs?.n) || 0, bad: Number(runs?.bad) || 0, why: newest?.error || ''}, fills: {n: Number(fills?.n) || 0, bad: Number(fills?.bad) || 0}};
 }
 
 // Why (8 Dec 2026, owner: "Fix the alert, not infra"): one search can fill its vCPU without hurting a run. Correlate harm by finish/expiry time, not start time.
@@ -81,7 +82,7 @@ async function hurtRuns(env, kind, now) {
   const since = new Date(now - HOUR).toISOString(), at = now.toISOString();
   const recent = time => time >= since && time <= at;
   const query = kind === 'Find jobs runner'
-    ? `SELECT id, status, expires_at, finished_at FROM hosted_runs
+    ? `SELECT * FROM hosted_runs
        WHERE (finished_at >= ? AND finished_at <= ?) OR (status = 'running' AND expires_at >= ? AND expires_at < ?)`
     : `SELECT id, state AS status, expires_at, finished_at FROM ready_batches
        WHERE (finished_at >= ? AND finished_at <= ?) OR (state = 'running' AND expires_at >= ? AND expires_at < ?)`;
@@ -91,7 +92,7 @@ async function hurtRuns(env, kind, now) {
     const reason = row.status === 'failed' && recent(row.finished_at) ? 'failed'
       : row.status === 'running' && !row.finished_at && recent(row.expires_at) && row.expires_at < at ? 'died'
       : row.expires_at && recent(row.finished_at) && new Date(row.finished_at) - new Date(row.expires_at) >= -60000 ? 'time limit' : null;
-    return reason ? [`${row.id} (${reason})`] : [];
+    return reason ? [`${row.id} (${reason}${row.error ? `: ${row.error}` : ''})`] : [];
   });
 }
 
@@ -130,7 +131,7 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
   await half('runs', async () => {
     const {runs, fills} = await runFailures(env, {now});
     const share = one => 100 * one.bad / one.n;
-    if (runs.n >= 3 && runs.bad) await check(cap('health-runs:always-on', `Always on: failed runs in the last day (${runs.bad} of ${runs.n})`, 'cloud-runs', 25, 50, 'those people got no new jobs from that run', 'the run\'s log in Workers → Observability (find-jobs-runner)'), share(runs), share(runs) >= 50);
+    if (runs.n >= 3 && runs.bad) await check(cap('health-runs:always-on', `Always on: failed runs in the last day (${runs.bad} of ${runs.n})`, 'cloud-runs', 25, 50, `those people got no new jobs from that run${runs.why ? ` (the newest: ${runs.why})` : ''}`, 'the run\'s log in Workers → Observability (find-jobs-runner)'), share(runs), share(runs) >= 50);
     if (fills.n >= 4 && fills.bad) await check(cap('health-runs:apply', `Apply: failed fills in the last day (${fills.bad} of ${fills.n})`, 'cloud-runs', 50, 100, 'those jobs were not prepared for the person', 'the night\'s log (apply-runner)'), share(fills), share(fills) >= 100);
   });
   return {told, skipped};

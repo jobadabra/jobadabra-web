@@ -35,8 +35,8 @@ const env = extra => ({WAITLIST: kv(), BRAIN_BOT_TOKEN: 't', BRAIN_CHAT_ID: 'c',
 function runStats(t, runs = [], batches = [], jobs = []) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const file of ['0083_hosted.sql', '0089_ready.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
-  for (const [id, status, started, expires, finished] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished);
+  for (const file of ['0083_hosted.sql', '0089_ready.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const [id, status, started, expires, finished, error = null] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished, error);
   for (const [id, state, expires, finished] of batches) db.prepare('INSERT INTO ready_batches (id, install, night, created_at, state, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'install', id, '2026-11-13T15:00:00.000Z', state, expires, finished);
   for (const [batch, job, state, at] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at) VALUES (?, ?, ?, ?)').run(batch, job, state, at);
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), first: async () => db.prepare(sql).get(...args), all: async () => ({results: db.prepare(sql).all(...args)})});
@@ -71,6 +71,21 @@ test('high CPU names the run that hit its limit, died or failed, including a run
     for (const word of ['120%', hurt[0], reason]) assert.ok(c.sent[0].includes(word), c.sent[0]);
     assert.doesNotMatch(c.sent[0], /still-running|healthy/);
   }
+});
+
+test('the CPU card says why a failed run failed, safe to show as HTML', async t => {
+  const STATS = runStats(t, [['failed', 'failed', start, expiry, '2026-11-13T18:12:00.000Z', 'sqlite3.OperationalError: <text> & locked']]);
+  const c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  await cloudHealth(env({STATS}), {now: DAY, fetcher: c.fetcher});
+  assert.ok(c.sent[0].includes('failed (failed: sqlite3.OperationalError: &lt;text&gt; &amp; locked)'), c.sent[0]);
+});
+
+test('the failed-runs card gives the newest reason', async t => {
+  const STATS = runStats(t, [['a', 'failed', start, expiry, '2026-11-13T18:12:00.000Z', 'OldError: one'], ['b', 'failed', start, expiry, '2026-11-13T18:20:00.000Z', 'NewError: two'], ['c', 'ok', start, expiry, '2026-11-13T18:30:00.000Z']]);
+  const c = cloud();
+  await cloudHealth(env({STATS}), {now: DAY, fetcher: c.fetcher});
+  assert.match(c.sent[0] || '', /2 of 3[^]*NewError: two/);
+  assert.doesNotMatch(c.sent[0], /OldError/);
 });
 
 test('runner CPU requires both a high metric and harm within the measured hour', async t => {

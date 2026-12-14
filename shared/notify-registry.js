@@ -95,7 +95,8 @@ export const ALERTS = [
   a('feedback-not-told', '📣 Feedback reporters not told after a release', 'users', 'problems', 'users', {wired: true, jobs: ['feedback-released.yml']}),
   a('index-copy-failed', '🗂 Employer list: the day\'s copy could not be saved', 'site', 'daily', 'engineering', {wired: true}),   // Why (5 Nov 2026, review): a failed copy must not stay unseen until the day a list is lost; the scout reads only the publish's status. `daily` = at most one message a UTC day, by the switchboard
   a('feedback-impact-down', '📉 Feedback impact job is down', 'users', 'problems', 'users', {wired: true}),
-  a('always-on-failed', '☁️ Always on: a user\'s run failed', 'users', 'every', 'engineering', {status: 'new', parked: 'no sender exists in any repo yet (12 Nov 2026): nothing posts it to an old bot; built when the owner wants the alert'}),
+  // Why (14 Dec 2026, owner: "Alert on each, once a day"): shared/always-on-alert.js keeps the once a day per person, so the mode is `every`: two people on one day are two cards.
+  a('always-on-failed', '☁️ A person\'s Always on search failed (once a day per person) · 🟢 works again', 'users', 'every', 'engineering', {wired: true}),
   a('sentry-issue', '🐞 Sentry: new / regressed / spike', 'site', 'every', 'engineering', {wired: true, maxPerHour: 30}),
   a('site-probe', '🌐 Site probe down · back up', 'site', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('runner-capacity', '🖥 Cloud runners: Find jobs or Apply near (🟠) or at (🔴) its container ceiling', 'site', 'every', 'engineering', {wired: true}),   // shared/cap-alerts.js runnerCheck, the 5-minute tick
