@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {releaseData, draft} from '../../../admin/release-mail.js';
 import {releaseView} from '../../../admin/release-mail-page.js';
 import {compose} from '../../../shared/mail.js';
+import {highlightsOf} from '../../../shared/mail-release.js';
 import {now, setup} from './release-mail-fixture.js';
 
 test('a change a beta and the stable both name shows once, with the newest text (owner, 12 Nov 2026: "Faster job searches" twice in the 0.9.23 mail)', async () => {
@@ -21,6 +22,20 @@ test('a change a beta and the stable both name shows once, with the newest text 
   const {html, text} = compose('release', data);
   assert.equal(html.match(/aster job searches/g).length, 1);
   assert.equal(text.match(/aster job searches/g).length, 1);
+});
+
+test('the top changes lead with the newest version, also when an older one had no new feature (14 Dec 2026: the 0.9.55 preview began with 0.9.53)', async () => {
+  const {e} = setup();
+  e.STATS.db.exec('DELETE FROM changelog_entries');
+  const add = (version, channel, body) => e.STATS.db.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,0,?,?)').run(version, '2026-12-14', channel, JSON.stringify(body), 'x');
+  const group = (kind, ...leads) => ({kind, items: leads.map(lead => ({emoji: '✨', lead, text: `${lead}.`}))});
+  add('0.9.8', 'stable', [group('features', 'Older stable')]);
+  add('0.9.9', 'beta', [group('improvements', 'Applying overview', 'Extension updates')]);
+  add('0.9.10', 'stable', [group('features', 'More AI choices', 'Apply on a schedule'), group('improvements', 'Faster searches')]);
+  const {sections} = await releaseData(e, {version: '0.9.10'});
+  assert.deepEqual(highlightsOf(sections).map(section => section.title), ['More AI choices', 'Applying overview', 'Apply on a schedule']);
+  const {text} = compose('release', {version: '0.9.10', sections});
+  assert.ok(text.indexOf('Faster searches') < text.indexOf('Extension updates'), 'the rest too: newest version first');
 });
 
 test('the owner ticks up to three top changes on the review page; the mail and its test show them first; none ticked is the automatic pick', async () => {

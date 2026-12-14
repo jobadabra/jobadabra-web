@@ -29,7 +29,7 @@ export const keyOf = section => `${kindOf(section)}|${section.title}`;
  * The changes a mail shows first, at most three. `chosen`: the keys (keyOf; a bare title from a draft saved before 12 Nov 2026 still matches) the owner ticked on the review page (admin/release-mail-page.js); when none of them is still in the
  * mail, the default: each version's first change, newest version first, New before Improved, never a fix.
  * Why (owner, 12 Nov 2026, design A: "Automatic, you can change them"): a changelog leads each version with its biggest change, so the first of each version is the best guess without AI.
- * `sections` arrive oldest version first (admin/release-mail.js stableWindow); a section without a version (an old saved mail) counts as one version.
+ * `sections` arrive grouped by kind (admin/release-mail.js dataFrom), so the versions are ordered by their numbers; a section without a version (an old saved mail) counts as one version.
  */
 export function highlightsOf(sections = [], chosen = []) {
   const picked = sections.filter(section => chosen.includes(keyOf(section)) || chosen.includes(section.title));
@@ -43,7 +43,7 @@ export function highlightsOf(sections = [], chosen = []) {
 }
 
 // The rest under its group's label: newest version first, each version in its changelog order.
-const newestFirst = sections => { const versions = [...new Set(sections.map(section => section.version ?? ''))].reverse(); return versions.flatMap(version => sections.filter(section => (section.version ?? '') === version)); };
+const newestFirst = sections => { const versions = [...new Set(sections.map(section => section.version ?? ''))].sort((a, b) => b.localeCompare(a, 'en', {numeric: true})); return versions.flatMap(version => sections.filter(section => (section.version ?? '') === version)); };
 const restOf = (sections, top) => GROUPS.map(([kind, key]) => [key, newestFirst(sections.filter(section => !top.includes(section) && kindOf(section) === kind))]).filter(([, list]) => list.length);
 
 /** Keeps the version visible in inboxes regardless of the length of any release description. */
