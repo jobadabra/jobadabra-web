@@ -78,14 +78,14 @@ export const ALERTS = [
   a('free-ai-failing', '🔴 Free AI fails people\'s calls · 🟢 answers again', 'ai', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   // Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"): the app reports how
   // each attempt at a key flow ended; one card per flow and version when it breaks, one when it works again (shared/flow-alert.js).
-  a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
+  a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes'], namesAddress: true}),
   // one read a day of each fixed job source, with the failed reads of people's apps; one card when a source is bad two days in a row, one when it is back (shared/source-alert.js).
   a('source-down', '🔌 A job source stopped working (jobs.ch, Wikidata…) · 🟢 works again', 'site', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('free-ai-spend', '💸 Free AI near (🟠) or at (🔴) its day, month, allowance or web-search stop', 'ai', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
   a('broker-fallback', '↩️ Broker fell back to Free AI', 'ai', 'daily', 'users', {modes: ['every', 'daily'], parked: 'a once-a-day note from the broker Worker; it moves with the old bots (4/4)'}),   // Why (5 Nov 2026, coordinator): parked, not built: the note still arrives once a day at most and a new production secret on the broker is not worth it now; trigger: when the old bots retire (4/4). Listed so the page does not count it as waiting
   // Why (12 Dec 2026, owner: "some daily or weekly telegram notitifcations about this data ?"): how people used the app in the last 7 days, from PostHog (shared/app-usage-weekly.js).
   a('app-usage-weekly', '📱 How people used the app in the last 7 days (Mondays 9:00)', 'users', 'every', 'users', {wired: true}),
-  a('feedback-received', '💬 Feedback received', 'users', 'every', 'users', {wired: true, namesAddress: true}),   // the one alert that may name an address (owner, 14 Dec 2026)
+  a('feedback-received', '💬 Feedback received', 'users', 'every', 'users', {wired: true, namesAddress: true}),   // may name an address (owner, 14 Dec 2026), as flow-broken and always-on-failed (owner, 15 Dec 2026: "Email on both")
   a('form-reported', '📝 A form was reported', 'users', 'every', 'users', {wired: true}),
   a('form-reports-full', '📝 Form reports near (🟠) or at (🔴) today\'s total for all installs', 'users', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
   a('install-caps', '🧍 Installs near (🟠) or at (🔴) a per-install line, one card per level every 6 hours (Free AI trial, day, month, minute; Pro credit; cloud checks; a night\'s cost; the ~500 ceilings; web search)', 'users', 'every', 'users', {wired: true}),
@@ -96,7 +96,7 @@ export const ALERTS = [
   a('index-copy-failed', '🗂 Employer list: the day\'s copy could not be saved', 'site', 'daily', 'engineering', {wired: true}),   // Why (5 Nov 2026, review): a failed copy must not stay unseen until the day a list is lost; the scout reads only the publish's status. `daily` = at most one message a UTC day, by the switchboard
   a('feedback-impact-down', '📉 Feedback impact job is down', 'users', 'problems', 'users', {wired: true}),
   // Why (14 Dec 2026, owner: "Alert on each, once a day"): shared/always-on-alert.js keeps the once a day per person, so the mode is `every`: two people on one day are two cards.
-  a('always-on-failed', '☁️ A person\'s Always on search failed (once a day per person) · 🟢 works again', 'users', 'every', 'engineering', {wired: true}),
+  a('always-on-failed', '☁️ A person\'s Always on search failed (once a day per person) · 🟢 works again', 'users', 'every', 'engineering', {wired: true, namesAddress: true}),
   a('sentry-issue', '🐞 Sentry: new / regressed / spike', 'site', 'every', 'engineering', {wired: true, maxPerHour: 30}),
   a('site-probe', '🌐 Site probe down · back up', 'site', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('runner-capacity', '🖥 Cloud runners: Find jobs or Apply near (🟠) or at (🔴) its container ceiling', 'site', 'every', 'engineering', {wired: true}),   // shared/cap-alerts.js runnerCheck, the 5-minute tick

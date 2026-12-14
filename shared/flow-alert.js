@@ -6,13 +6,15 @@
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline).
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // Never counted: handed over, offline, a cancel. A cancel after a minute is what a stuck person does: it counts for `people` and `row`, not for `never`.
-// Invariants: one card per opening; a closed card opens again only on failures after its close; a card nobody could deliver is tried again at the next tick; no install id in a message.
+// Invariants: one card per opening; a closed card opens again only on failures after its close; a card nobody could deliver is tried again at the next tick; a broken flow's card names its installs (shared/install-who.js; owner, 14 Dec 2026), an address only
+//   where the report says the person was told; a falling rate names nobody: it is about a share, not a person.
 // Guard: test/unit/shared/flow-alert.test.js.
 import {FLOWS, attempts} from './flow-report.js';
 import {alertOwner} from './notify-send.js';
+import {whoReported} from './install-who.js';
 import {flowBackCard, flowBrokenCard} from './owner-cards.js';
 
-const DAY = 86400_000, STATE = 'flow:alerts', STUCK_CANCEL_S = 60, IN_A_ROW = 3, DROP = 0.2, MIN_ATTEMPTS = 10, MIN_INSTALLS = 3;
+const DAY = 86400_000, STATE = 'flow:alerts', STUCK_CANCEL_S = 60, IN_A_ROW = 3, DROP = 0.2, MIN_ATTEMPTS = 10, MIN_INSTALLS = 3, SHOWN = 2;
 const time = item => Date.parse(item.at);
 const broke = item => item.outcome === 'abandoned' || (item.outcome === 'failed' && item.reason !== 'offline');
 const gaveUp = item => item.outcome === 'cancelled' && item.seconds > STUCK_CANCEL_S;
@@ -25,6 +27,9 @@ function stops(list) {
   for (const item of list) n.set(stopOf(item), (n.get(stopOf(item)) || 0) + 1);
   return [...n].sort((a, b) => b[1] - a[1]).slice(0, 3);
 }
+
+/** The installs of a list of bad attempts, the newest attempt of each, newest first. */
+const whoOf = list => [...new Map(list.map(({install, version, platform, os, mailTold}) => [install, {install, version, platform, os, mailTold}])).values()].reverse();
 
 /** Why one flow in one version is broken now, or null. `list` = its attempts in time order, `since` = when its last card closed. */
 function broken(list, now, since) {
@@ -52,13 +57,13 @@ function weeks(list, now) {
 
 /**
  * What to tell now. `list` = attempts() of two weeks, `state` = {key: {open, at, installs, usual}} from the last tick, key = "flow version" (or "flow rate").
- * -> {events: [{kind: 'down'|'up', key, flow, version, rule, installs, n, stops, before, after}], state} with the state after every event is told.
+ * -> {events: [{kind: 'down'|'up', key, flow, version, rule, installs, n, stops, who, before, after}], state} with the state after every event is told.
  */
 export function judge(list, now, state) {
   const next = Object.fromEntries(Object.entries(state).filter(([, entry]) => entry.open || entry.at > now - 14 * DAY)), events = [], groups = new Map(), flows = new Map();
   const push = (map, key, item) => map.set(key, [...(map.get(key) || []), item]);
   for (const item of [...list].filter(item => item.outcome && time(item) <= now + DAY).sort((a, b) => time(a) - time(b))) { if (!FLOWS[item.flow].rateOnly) push(groups, `${item.flow} ${item.version}`, item); push(flows, item.flow, item); }
-  const open = (key, facts, bad) => { events.push({kind: 'down', key, ...facts, installs: installsOf(bad).size, n: bad.length, stops: stops(bad)}); next[key] = {open: true, at: now, installs: [...installsOf(bad)]}; };
+  const open = (key, facts, bad) => { events.push({kind: 'down', key, ...facts, installs: installsOf(bad).size, n: bad.length, stops: stops(bad), who: facts.rule === 'rate' ? [] : whoOf(bad)}); next[key] = {open: true, at: now, installs: [...installsOf(bad)]}; };
   const close = (key, facts) => { events.push({kind: 'up', key, ...facts}); next[key] = {open: false, at: now}; };
   for (const [key, items] of groups) {
     const was = next[key], {flow, version} = items[0];
@@ -86,8 +91,9 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
   const list = await attempts(env.STATS, new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10), now.getTime());
   const {events, state} = judge(list, now.getTime(), before), told = [];
   for (const event of events) {
-    const facts = {...event, label: FLOWS[event.flow].label}, down = event.kind === 'down';
-    const sent = await alertOwner(env, 'flow-broken', {text: (down ? flowBrokenCard : flowBackCard)(facts).text, html: true, level: down ? 'problem' : 'ok', state: `${event.key} ${event.kind}`, fetcher, now}).catch(() => null);
+    const who = await Promise.all((event.who || []).slice(0, SHOWN).map(item => whoReported(env, item)));
+    const facts = {...event, who, label: FLOWS[event.flow].label}, down = event.kind === 'down';
+    const sent = await alertOwner(env, 'flow-broken', {text: (down ? flowBrokenCard : flowBackCard)(facts).text, html: true, address: who.map(item => item.address).filter(Boolean), level: down ? 'problem' : 'ok', state: `${event.key} ${event.kind}`, fetcher, now}).catch(() => null);
     if (sent && (sent.sent || sent.via === 'switchboard')) told.push(event);
     else if (before[event.key]) state[event.key] = before[event.key];
     else delete state[event.key];
