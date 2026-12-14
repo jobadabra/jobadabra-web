@@ -25,6 +25,8 @@ const STYLE = `<style>
 
 // Only in a mail that has press buttons (api/mail-press.js), so every other mail keeps its bytes.
 const PRESS_STYLE = `<style>@media (prefers-color-scheme: dark) { .jp-press { color:${DARK.ink} !important; border-color:${DARK.muted} !important; } }</style>`;
+/** One small button inside a mail's body (Done, See it). jp-press: its dark colours above; the card's own hairline is too faint around a button. */
+export const pressLink = (url, label) => `<a href="${esc(url)}" class="jp-press" style="display:inline-block;margin:8px 8px 0 0;padding:6px 11px;border:1px solid ${C.line};border-radius:8px;color:${C.ink};font-size:13px;font-weight:600;text-decoration:none">${esc(label)}</a>`;
 export const button = ({label, url}) => `<p style="margin:18px 0 0"><a href="${esc(url)}" style="display:inline-block;background:${C.fill};color:${C.onFill};text-decoration:none;font-weight:600;border-radius:8px;padding:11px 18px">${esc(label)}</a></p>`;
 
 // The job rows of a digest: title, "company · place · mode" and a fit chip. rows: [{title, company, place, mode, fit, url}].
