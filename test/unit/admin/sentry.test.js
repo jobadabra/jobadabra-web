@@ -4,9 +4,9 @@ import {test} from 'node:test';
 import {page, status, view} from '../../../admin/sentry.js';
 
 const ISSUES = [
-  {shortId: 'JOBADABRA-APP-3', title: 'run_failed · src.focus remind: --send requires TELEGRAM_CHAT_ID', level: 'error', count: '145', userCount: 4, lastSeen: '2026-10-09T12:00:00Z', permalink: 'https://job-pilotto.sentry.io/issues/3/', culprit: ''},
-  {shortId: 'JOBADABRA-APP-1V', title: "ImportError: cannot import name 'JOBLIST'", level: 'fatal', count: '1', userCount: 1, lastSeen: '2026-10-09T11:25:00Z', permalink: 'https://job-pilotto.sentry.io/issues/1v/', culprit: 'src/sources/visits.py in <module>'},
-  {shortId: 'JOBADABRA-APP-P', title: 'Error: recall planted rejection', level: 'fatal', count: '134', userCount: 1, lastSeen: '2026-10-09T12:20:00Z', permalink: 'https://job-pilotto.sentry.io/issues/p/', culprit: ''},
+  {shortId: 'JOBADABRA-APP-3', title: 'run_failed · src.focus remind: --send requires TELEGRAM_CHAT_ID', level: 'error', count: '145', userCount: 4, lastSeen: '2026-10-09T12:00:00Z', permalink: 'https://jobadabra.sentry.io/issues/3/', culprit: ''},
+  {shortId: 'JOBADABRA-APP-1V', title: "ImportError: cannot import name 'JOBLIST'", level: 'fatal', count: '1', userCount: 1, lastSeen: '2026-10-09T11:25:00Z', permalink: 'https://jobadabra.sentry.io/issues/1v/', culprit: 'src/sources/visits.py in <module>'},
+  {shortId: 'JOBADABRA-APP-P', title: 'Error: recall planted rejection', level: 'fatal', count: '134', userCount: 1, lastSeen: '2026-10-09T12:20:00Z', permalink: 'https://jobadabra.sentry.io/issues/p/', culprit: ''},
 ];
 const FIX = {
   pulls: [{head: {ref: 'sentry-fix/jobadabra-app-3'}, state: 'open', merged_at: null, html_url: 'https://github.com/x/pull/9'}, {head: {ref: 'other'}, state: 'open'}],

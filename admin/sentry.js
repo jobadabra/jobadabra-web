@@ -1,4 +1,4 @@
-// The owner's page /admin/testing/sentry: the app's unresolved Sentry issues (org job-pilotto, project job-pilotto-app, EU region), read live,
+// The owner's page /admin/testing/sentry: the app's unresolved Sentry issues (org jobadabra, project jobadabra-app, EU region), read live,
 // and what the Sentry fixer (.github/workflows/sentry-fix.yml) did with each: a pull request, or a verdict that it needs no change.
 // Needs SENTRY_AUTH_TOKEN (a read-only token, the fixer's: Keychain jobadabra.sentry.auth_token); GITHUB_TOKEN/GITHUB_REPO as for the e2e report (admin/e2e-report.js).
 // Sentry answers are cached 5 minutes (the page is opened often; Sentry rate-limits). Guarded by test/unit/admin/sentry.test.js.
@@ -6,7 +6,7 @@ import {esc} from '../shared/html.js';
 import {viewer} from '../shared/auth.js';
 import {filterLinks} from './admin.js';
 
-const SENTRY = 'https://de.sentry.io/api/0', ORG = 'job-pilotto', PROJECT = 'job-pilotto-app';
+const SENTRY = 'https://de.sentry.io/api/0', ORG = 'jobadabra', PROJECT = 'jobadabra-app';
 const CACHE_SECONDS = 300;
 // Who reported it: the installs (production) or everything, the end-to-end runs too.
 export const SCOPES = [['users', 'users', '?scope=users'], ['all', 'all, with e2e runs', '?scope=all']];
@@ -75,7 +75,7 @@ ${error ? `<section class="card"><b>Sentry can't be read: ${esc(error)}.</b> <sp
 <div class="tiles">${tiles.map(([label, value, note]) => `<div class="card tile"><span class="muted">${label}</span><b>${value}</b>${note ? `<small class="muted">${note}</small>` : ''}</div>`).join('')}</div>
 <section class="card"><h2>Issues, most users first</h2><table><tr><th>Level</th><th>Issue</th><th>Users</th><th>Events</th><th>Last</th><th>Fixer</th></tr>
 ${rows || `<tr><td colspan="6" class="muted">${error ? 'Nothing to show.' : 'No unresolved issues. 🎉'}</td></tr>`}</table>
-<small class="muted" style="display:block;margin-top:8px">Fixer: the daily Sentry fixer's pull request for the issue, or its verdict when it judged no change is needed (left out for 14 days). <a href="https://job-pilotto.sentry.io/issues/">Open Sentry</a></small></section>
+<small class="muted" style="display:block;margin-top:8px">Fixer: the daily Sentry fixer's pull request for the issue, or its verdict when it judged no change is needed (left out for 14 days). <a href="https://jobadabra.sentry.io/issues/">Open Sentry</a></small></section>
 </main></body></html>`;
 }
 

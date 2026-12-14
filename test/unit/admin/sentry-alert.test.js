@@ -7,7 +7,7 @@ import {check, kindOf, spiking, message} from '../../../admin/sentry-alert.js';
 
 const NOW = Date.parse('2026-10-16T12:00:00Z'), old = '2026-10-01T00:00:00Z';
 const issue = (id, extra = {}) => ({id: String(id), shortId: `JOBADABRA-APP-${id}`, title: `Error ${id}`, level: 'error', count: '5', userCount: 2, culprit: 'src/x.py in run',
-  firstSeen: old, lastSeen: '2026-10-16T11:59:00Z', permalink: `https://job-pilotto.sentry.io/issues/${id}/`, substatus: 'ongoing', metadata: {type: 'Error'}, ...extra});
+  firstSeen: old, lastSeen: '2026-10-16T11:59:00Z', permalink: `https://jobadabra.sentry.io/issues/${id}/`, substatus: 'ongoing', metadata: {type: 'Error'}, ...extra});
 const flat = n => ({'24h': Array.from({length: 24}, (_, i) => [i, n])});
 
 function world(issues) {

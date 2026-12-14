@@ -7,7 +7,7 @@ import {fixer, status} from './sentry.js';
 import {alertOwner} from '../shared/notify-send.js';
 import {sentryCard, sentryMoreCard} from '../shared/owner-cards.js';
 
-const SENTRY = 'https://de.sentry.io/api/0', ORG = 'job-pilotto', PROJECT = 'job-pilotto-app';
+const SENTRY = 'https://de.sentry.io/api/0', ORG = 'jobadabra', PROJECT = 'jobadabra-app';
 const HOUR = 3600000;
 export const MAX_PER_HOUR = 20;
 export const SPIKE_FACTOR = 10, SPIKE_MIN = 20;       // this hour's events: at least 10x the other hours' average, and at least 20
