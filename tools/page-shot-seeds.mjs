@@ -14,10 +14,10 @@ import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; 
 const form = fields => ({method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(fields)});
 
 export const seeds = {...notifySeeds, ...publishSeeds,
-  // The public What's new list and version pages, from a saved copy of https://www.jobadabra.top/changelog.json (public text): CHANGELOG_JSON=<file>.
+  // The public What's new list and version pages, from CHANGELOG_JSON=<a saved copy of https://www.jobadabra.top/changelog.json, public text>, else the site's starting file.
   changelog: async ({env}) => {
-    for (const row of JSON.parse(await (await import('node:fs/promises')).readFile(process.env.CHANGELOG_JSON, 'utf8'))) {
-      await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').bind(row.version, row.date, row.channel, 0, JSON.stringify(row.groups), 'x').run();
+    for (const row of JSON.parse(await (await import('node:fs/promises')).readFile(process.env.CHANGELOG_JSON || new URL('../web/public/changelog-seed.json', import.meta.url), 'utf8'))) {
+      await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?) ON CONFLICT(version) DO NOTHING').bind(row.version, row.date, row.channel, 0, JSON.stringify(row.groups), 'x').run();
     }
   },
   'release-mail': async ({env}) => {

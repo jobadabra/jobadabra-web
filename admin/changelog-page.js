@@ -15,14 +15,19 @@ const emphasis = text => esc(text).replace(/\*([^*]+)\*/g, '<strong>$1</strong>'
 const steps = section => (section.steps?.length ? `<ol>${section.steps.map(step => `<li>${emphasis(step)}</li>`).join('')}</ol>` : '');
 const picture = image => (image?.url ? `<img class="rel-shot" src="${esc(image.url)}" alt="${esc(image.alt || '')}" loading="lazy">` : '');
 
-/** The stored versions and what their mails saved (the owner's picks and introduction). Throws when the versions cannot be read. */
+const parsed = (text, what) => { try { return JSON.parse(text); } catch (error) { console.error(`changelog: ${what} is left out: ${error.message}`); return null; } };
+
+/** The stored versions and what their mails saved (the owner's picks and introduction). A row that cannot be read is left out, so it never takes the others with it. Throws when the table cannot be read. */
 export async function stored(env) {
   const {results: rows = []} = await env.STATS.prepare('SELECT version, date, channel, hidden, body FROM changelog_entries').all();
   const mails = await env.STATS.prepare('SELECT version, data FROM release_mail').all().catch(() => ({results: []}));
-  return {rows, saved: new Map((mails.results || []).map(row => [row.version, JSON.parse(row.data)]))};
+  return {rows: rows.filter(row => Array.isArray(parsed(row.body, row.version))), saved: new Map((mails.results || []).map(row => [row.version, parsed(row.data, `the mail of ${row.version}`) || {}]))};
 }
 
-/** One version as it is shown: a stable one holds every change since the stable before it, like its mail; a beta its own. Null when there is nothing to show. */
+/**
+ * One version as it is shown: a stable one holds every change since the stable before it, like its mail; a beta its own. Null when there is nothing to show.
+ * A stable hidden for having no notes of its own is shown when its betas have some: its mail goes out with them (owner, 5 Nov 2026) and links here.
+ */
 export function shown({rows, saved}, version) {
   const own = rows.find(row => row.version === version);
   if (!own) return null;

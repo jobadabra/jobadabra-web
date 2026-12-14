@@ -81,6 +81,22 @@ test('the list gives a stable its mail\'s top three and full counts, not its own
   for (const one of list) assert.equal((await get(e, `/changelog/${one.version}`)).status, 200, one.version);
 });
 
+test('a stable hidden for having no notes of its own still has its page and place in the list: its mail goes out with the betas\' changes and links there', async () => {
+  const e = env();
+  e.STATS.db.prepare("UPDATE changelog_entries SET hidden = 1, body = '[]' WHERE version = '0.9.55'").run();
+  assert.equal((await get(e, '/changelog/0.9.55')).status, 200);
+  assert.deepEqual((await (await get(e, '/changelog.json')).json()).find(one => one.version === '0.9.55').counts, {features: 3, improvements: 4, fixes: 2});
+});
+
+test('one row that cannot be read never takes the others with it', async () => {
+  const e = env();
+  e.STATS.db.prepare("UPDATE changelog_entries SET body = '{broken' WHERE version = '0.9.53'").run();
+  e.STATS.db.prepare("INSERT INTO release_mail (version, data, status, created_at) VALUES ('0.9.55', '{broken', 'sent', 'x')").run();
+  const list = await (await get(e, '/changelog.json')).json();
+  assert.deepEqual(list.map(one => one.version), ['0.9.55', '0.9.54', '0.9.52']);
+  assert.equal((await get(e, '/changelog/0.9.55')).status, 200);
+});
+
 test('the mail links to its version\'s page, in HTML and in plain text', async () => {
   const data = await releaseData(env(), {version: '0.9.55'});
   assert.match(releaseHtml(data), /href="https:\/\/www\.jobadabra\.top\/changelog\/0\.9\.55"[^>]*>See this release on the website</);
