@@ -57,7 +57,7 @@ test('a flow that never worked in this version: one card at its first failure, n
   await w.judge(5 * MIN);
   assert.equal(w.sends.length, 1);
   assert.match(w.sends[0], /🔴/); assert.match(w.sends[0], /Connect Gmail/); assert.match(w.sends[0], /0\.9\.50/); assert.match(w.sends[0], /consent: no-answer/);
-  assert.ok(!/install-/.test(w.sends[0]), 'no install id in the message');
+  assert.match(w.sends[0], /👤 install install- · v0\.9\.50 · macOS/);
   await w.end('bbbb', 6 * MIN, 'failed', {step: 'link', reason: 'site'});
   await w.judge(10 * MIN); await w.judge(15 * MIN);
   assert.equal(w.sends.length, 1);

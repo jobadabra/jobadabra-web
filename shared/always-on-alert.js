@@ -2,9 +2,11 @@
 // (hosted_runs.error, shared/hosted.js reasonOf), and one when their next search ends well. Read by the site's five-minute tick from the run rows.
 // Why: the other cards need a busy CPU or 3 runs in a day (shared/cloud-health.js), so one failed search on a quiet day was silent (13 Dec 2026, run_e7866acb).
 // Invariants: a failure on a day that had its card is never told later; "works again" comes only after a told failure; a card nobody could deliver is tried at the next
-// tick; the person's own Test press (slot test-…) shows its result in the app and is no alert; no person, install or account in a card.
+// tick; the person's own Test press (slot test-…) shows its result in the app and is no alert; the failed card says
+// whose search it was: e-mail, install, app version, system (shared/install-who.js; owner, 14 Dec 2026), never the account id.
 // Guard: test/unit/shared/always-on-alert.test.js.
 import {alertOwner} from './notify-send.js';
+import {whoseSearch} from './install-who.js';
 import {alwaysOnBackCard, alwaysOnFailedCard} from './owner-cards.js';
 
 const STATE = 'hosted:alerts', DAY = 86400_000, READ = 2 * DAY, KEEP = 30 * DAY;
@@ -25,7 +27,8 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
     if (run.finished_at <= was.seen) continue;
     const failed = run.status === 'failed', tell = failed ? was.day !== today : was.open;
     if (tell) {
-      const sent = await alertOwner(env, 'always-on-failed', {text: (failed ? alwaysOnFailedCard(run) : alwaysOnBackCard()).text, html: true, level: failed ? 'problem' : 'ok',
+      const who = failed ? await whoseSearch(env, person, now) : {};
+      const sent = await alertOwner(env, 'always-on-failed', {text: (failed ? alwaysOnFailedCard({...run, who}) : alwaysOnBackCard()).text, html: true, address: who.address || '', level: failed ? 'problem' : 'ok',
         state: `${run.id} ${failed ? 'down' : 'up'}`, fetcher, now}).catch(() => null);
       if (!sent || !(sent.sent || sent.via === 'switchboard')) continue;
       told.push({kind: failed ? 'down' : 'up', run: run.id});

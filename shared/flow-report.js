@@ -27,6 +27,7 @@ const ID = /^[a-z][a-z0-9_-]{0,39}$/;   // a reason is the app's own code (its f
 const FIELDS = {
   flow: v => Object.hasOwn(FLOWS, v), act: v => ['start', 'end'].includes(v), attempt: v => /^[a-z0-9]{8}$/.test(v), route: v => ID.test(v),
   outcome: v => OUTCOMES.includes(v), reason: v => ID.test(v), seconds: v => Number.isInteger(v) && v >= 0 && v < 1e6,
+  mailTold: v => v === true,   // this app's words say that we can see the e-mail address beside a report (shared/install-who.js)
   score: v => ['changed', 'same', 'not-rescored'].includes(v),   // Tailor CV only: what the fit score did
 };
 const ENVELOPE = ['kind', 'at', 'install', 'version', 'platform', 'os', 'source'];
@@ -70,17 +71,18 @@ async function setupAttempts(db, from, now) {
 }
 
 /**
- * Every attempt since `from` (a day), one entry each: {install, attempt, flow, version, at, outcome, step, reason, seconds}. `outcome` is null while no end arrived. A flow that
+ * Every attempt since `from` (a day), one entry each: {install, attempt, flow, version, at, outcome, step, reason, seconds, platform, os, mailTold}. `outcome` is null while no end arrived. A flow that
  * finished after it was called abandoned sent two ends: the last one counts.
  */
 export async function attempts(db, from, now = Date.now()) {
   const rows = (await db.prepare(`SELECT install, version, at, json_extract(data, '$.flow') AS flow, json_extract(data, '$.act') AS act, json_extract(data, '$.attempt') AS attempt,
-      json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds
+      json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds,
+      platform, json_extract(data, '$.os') AS os, json_extract(data, '$.mailTold') AS mailTold
     FROM telemetry WHERE kind = 'flow' AND day >= ? ORDER BY at, rowid`).bind(from).all()).results || [];
   const byAttempt = new Map();
-  for (const {act, outcome, step, reason, seconds, at, version, ...row} of rows) {
-    const key = `${row.install}|${row.attempt}`, entry = byAttempt.get(key) || {...row, version, at, outcome: null, step: null, reason: null, seconds: null};
-    if (act === 'end') Object.assign(entry, {version, at, outcome, step, reason, seconds});   // the end's version: an attempt cut off by a quit is told by the next start
+  for (const {act, outcome, step, reason, seconds, at, version, platform, os, mailTold, ...row} of rows) {
+    const key = `${row.install}|${row.attempt}`, entry = byAttempt.get(key) || {...row, version, at, outcome: null, step: null, reason: null, seconds: null, platform, os, mailTold: false};
+    if (act === 'end') Object.assign(entry, {version, at, outcome, step, reason, seconds, platform, os, mailTold: !!mailTold});   // the end's version: an attempt cut off by a quit is told by the next start
     byAttempt.set(key, entry);
   }
   return [...[...byAttempt.values()].filter(entry => Object.hasOwn(FLOWS, entry.flow) && entry.flow !== 'setup'), ...await setupAttempts(db, from, now)];

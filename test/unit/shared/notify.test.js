@@ -170,7 +170,7 @@ test('the text never carries an e-mail address, is cut to Telegram\'s size, and 
   assert.equal(words('hi', 'javascript:alert(1)'), 'hi');
 });
 
-test('only the feedback alert may name one address, in the message only: the stored copy keeps it replaced', async () => {
+test('only an alert marked for it may name an address, in the message only: the stored copy keeps it replaced', async () => {
   const e = env(), tg = await withBot(e, 'users');
   for (const event of ['feedback-received', 'email-added']) await notify(e, {event, text: 'install abc · ada@example.com · eve@example.org', address: 'ada@example.com'}, {fetcher: tg.fetcher, now: NOW});
   const said = tg.calls.map(call => call.body?.text).filter(text => /^install abc/.test(text || ''));

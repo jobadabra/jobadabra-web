@@ -1,5 +1,5 @@
 // Every owner Telegram message the Workers send, as one pure card builder each (shared/tg-card.js, the shape of the Central scout alert; owner, 10 Nov 2026: "how I should like to see all the others,
-// in terms of readability"). A sender passes raw facts (never escaped, never a name or an e-mail address; the one exception is feedbackCard's address) and hands the payload's `text` to alertOwner with html: true.
+// in terms of readability"). A sender passes raw facts (never escaped, never a name or an e-mail address; the exceptions are the address of feedbackCard and of the two cards that use whoLine) and hands the payload's `text` to alertOwner with html: true.
 // Why (10 Nov 2026): ~14 Worker files each built their own string (plain, HTML, emoji by taste); one file means a new alert cannot be a wall of text, and one test loops every builder
 // through checkCard (test/unit/shared/owner-cards.test.js). The link is inside the card, so senders pass no `link` to alertOwner.
 // Job: report health
@@ -176,21 +176,29 @@ export const jobStartsAgainCard = facts => card({level: 'green', headline: `${fa
 export const jobNotStartedCard = facts => card({level: 'orange', headline: `Could not start ${facts.name}`, facts: jobFacts(facts), why: [{icon: '🚫', text: facts.why}], whyTitle: '',
   verdict: {ok: false, text: 'The Worker\'s start was refused; this job did not run on time. Once a day per job.'}, link: {text: 'Open Scheduled', url: site('/admin/operations/scheduled')}});
 
-// A key flow of the app that is broken for people (shared/flow-alert.js): {label, version, rule, installs, n, stops: [[where, n]], before, after}. Counts and fixed codes only, never an install id.
+// Who a card is about. Version and system come from outside, so only their plain shape is shown.
+const SYSTEMS = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'};
+const plain = value => (/^[\w.+-]{1,30}$/.test(String(value ?? '')) ? String(value) : '');
+/** {install, version, platform, os, address} -> "install 3f9a21bc · v0.9.55 · Windows 10.0.26100 · ana@example.com"; a part that is not known is left out. */
+const whoLine = ({install, version, platform, os, address} = {}) => [install && `install ${String(install).slice(0, 8)}`, plain(version) && `v${plain(version)}`,
+  Object.hasOwn(SYSTEMS, platform || '') && `${SYSTEMS[platform]} ${plain(os)}`.trim(), address].filter(Boolean).join(' · ');
+
+// A key flow of the app that is broken for people (shared/flow-alert.js): {label, version, rule, installs, n, stops: [[where, n]], who: up to 2 for whoLine, before, after}.
 const percent = share => `${Math.round(100 * share)}%`;
 const flowLink = {text: 'Open Flow health', url: site('/admin/growth/app#flow-health')};
 const people = n => plural(n, 'person', 'people');
 export const flowBrokenCard = facts => card({level: 'red', headline: facts.rule === 'rate' ? `${facts.label} works less often: ${percent(facts.after)}, was ${percent(facts.before)}` : `${facts.label} is broken in ${facts.version}`,
   facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}`
-    : `👥 ${{never: `${people(facts.installs)} tried, it never worked in this version`, people: `It failed for ${people(facts.installs)} in 24 h`, row: `It failed for 1 person, ${facts.n} times in a row`}[facts.rule]}`],
+    : `👥 ${{never: `${people(facts.installs)} tried, it never worked in this version`, people: `It failed for ${people(facts.installs)} in 24 h`, row: `It failed for 1 person, ${facts.n} times in a row`}[facts.rule]}`,
+    ...(facts.who || []).map((who, i, all) => `👤 ${whoLine(who)}${i === all.length - 1 && facts.installs > all.length ? ` · +${facts.installs - all.length} more` : ''}`)],
   why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${where} ×${n}`})), whyTitle: 'Where it stopped',
   verdict: {ok: false, text: 'One message until it works again.'}, link: flowLink});
 export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`, verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : 'People get through.'}, link: flowLink});
 
-// One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error}; `error` is masked already (shared/hosted.js reasonOf). Never who it was.
+// One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error} and `who` it was for whoLine; `error` is masked already (shared/hosted.js reasonOf).
 const cloudLogLink = {text: 'Open Cloudflare Observability', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability'};
 export const alwaysOnFailedCard = run => card({level: 'red', headline: 'An Always on search failed', why: [{icon: '📍', text: run.error || 'It gave no reason: its container stopped, or could not say'}], whyTitle: '',
-  facts: [`👤 1 person got no new jobs from it · ${run.id}`], verdict: {ok: false, text: 'At most one message a day for each person.'}, link: cloudLogLink});
+  facts: [...(whoLine(run.who) ? [`👤 ${whoLine(run.who)}`] : []), `🔎 1 person got no new jobs from it · ${run.id}`], verdict: {ok: false, text: 'At most one message a day for each person.'}, link: cloudLogLink});
 export const alwaysOnBackCard = () => card({level: 'green', headline: 'Always on works again', verdict: {ok: true, text: 'The next search of a person whose search had failed ended well.'}, link: cloudLogLink});
 
 // A fixed job source that stopped working (shared/source-alert.js): {label, why, days}. Public site names and counts only.
