@@ -9,6 +9,8 @@ const away = () => { handedOver = true; };
 window.addEventListener('blur', away);
 window.addEventListener('pagehide', away);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') away(); });
-link.href = `jobadabra://${view}`;
+// One job or e-mail of a mail's list, by the app's own opaque id; anything else opens the page alone. It only opens: nothing is saved or sent.
+const item = new URLSearchParams(location.search).get('item') || '';
+link.href = `jobadabra://${view}${view === 'jobs' && /^[0-9a-f]{16}(?:[0-9a-f]{16})?$/.test(item) ? `/${item}` : ''}`;
 location.href = link.href;
 setTimeout(() => { if (!handedOver) fallback.hidden = false; }, 2000);

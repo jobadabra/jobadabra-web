@@ -229,3 +229,29 @@ test('the lines our servers write exist in every language', () => {
     if (key !== 'readyShort' && locale !== 'en') assert.notEqual(words, mailText('en', key, {count}));
   }
 });
+
+// Owner, 14 Dec 2026: "the mail now is very disorganized" · "Beside Done and Dismiss there should be 'See it'" · "New matches should list a few matches".
+const OPEN = 'https://www.jobadabra.top/open?view=jobs', ID = 'c'.repeat(32);
+const ITEMS = [
+  {id: 'mail', n: 1, short: '1 question', title: 'Which job is this for?', lines: [{text: 'Studio Partner', chip: 'Tue 15 Dec 15:00', sub: 'Calendar invitation: audit', see: {text: 'Answer', url: `${OPEN}&item=${ID}`}, press: {page: ID, who: 'Studio Partner', kinds: ['not', 'hide']}}], keys: ['w1']},
+  {id: 'matches', row: 'app-matches', n: 141, short: '141 new matches', title: 'New matches', lines: [{text: 'Platform Engineer', sub: 'Birch Bank', fit: 77, url: `${OPEN}&item=${'d'.repeat(16)}`}], more: {text: 'See all 141', url: OPEN}, keys: ['m1']},
+];
+test('an item has its status, its reason, a link to itself and its own buttons; a match its fit and link', async () => {
+  const {e, sent, give} = await person();
+  await give(ITEMS);
+  await tick(e, ten(MON));
+  const [{html, text}] = sent;
+  for (const words of ['Studio Partner', 'Tue 15 Dec 15:00', 'Calendar invitation: audit', 'Answer', 'Not a job', 'Dismiss', 'Birch Bank', 'See all 141']) assert.ok(html.includes(words) && text.includes(words), words);
+  assert.ok(html.includes(`/open?view=jobs&amp;item=${ID}`) && text.includes(`/open?view=jobs&item=${ID}`));
+  assert.match(html, /<a href="[^"]*item=d{16}"[^>]*>Platform Engineer<\/a>[\s\S]*>77</);
+  assert.match(html, /\/act\/[0-9a-f]{40}\/not[\s\S]*\/act\/[0-9a-f]{40}\/hide/);
+  assert.ok(html.indexOf('>Answer<') < html.indexOf('>Not a job<'), 'the link to the item comes first');
+});
+
+test('a link of an item goes to our own /open page only, and a fit is a number from 0 to 100', () => {
+  const line = given => cleanPart({id: 'matches', title: 'x', lines: [{text: 'a', ...given}]}).lines[0];
+  for (const url of ['https://evil.example/open?view=jobs', 'javascript:alert(1)', 'https://www.jobadabra.top/act/x/done', 'https://www.jobadabra.top.evil.example/open']) assert.deepEqual(line({url, see: {text: 'See it', url}}), {text: 'a'}, url);
+  assert.deepEqual(line({fit: 200}), {text: 'a'});
+  assert.deepEqual(line({fit: '77'}), {text: 'a'});
+  assert.equal(line({fit: 0}).fit, 0);
+});

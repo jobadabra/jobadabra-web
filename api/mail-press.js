@@ -7,13 +7,14 @@ import {parseKey} from '../shared/free-ai.js';
 import {authorize} from '../shared/guard.js';
 import {mailText} from '../shared/mail-copy.js';
 import {LIGHT as C} from '../shared/mail-palette.js';
-import {SITE, esc} from '../shared/mail-frame.js';
+import {SITE, esc, pressLink} from '../shared/mail-frame.js';
 
 const KEEP_DAYS = 14;   // a weekly digest may be read a week late
 const MAX_ITEMS = 12;
 // The button pairs src/focus_cards.py PRESSES writes (public repo); anything else in a mail is dropped.
-const PAIRS = ['done,drop', 'done,ask', 'req,skip', 'rev'];
-const LABEL = {done: 'pressDone', req: 'pressDone', rev: 'pressDone', drop: 'pressDismiss', ask: 'pressDismiss', skip: 'pressDismiss'};
+// `not` (Not a job) and `hide` (Dismiss an e-mail or calendar item) come from desktop/lib/daily-parts.js: the app takes away what it made from that e-mail, or only stops showing it.
+const PAIRS = ['done,drop', 'done,ask', 'req,skip', 'rev', 'done,not,drop', 'done,not,ask', 'not,hide'];
+const LABEL = {done: 'pressDone', req: 'pressDone', rev: 'pressDone', drop: 'pressDismiss', ask: 'pressDismiss', skip: 'pressDismiss', not: 'pressNot', hide: 'pressDismiss'};
 const MARK = /\[\[press:(\d{1,2})\]\]/g;
 const json = (status, body) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
 const later = now => new Date(now.getTime() + KEEP_DAYS * 86400000).toISOString();
@@ -36,9 +37,6 @@ async function tokenOf(env, install, {page, who, kinds}, locale, now) {
   return token;
 }
 
-// jp-press: the frame's dark colours for it (shared/mail-frame.js); the card's own hairline is too faint around a button.
-const chip = (url, label) => `<a href="${esc(url)}" class="jp-press" style="display:inline-block;margin:8px 8px 0 0;padding:6px 14px;border:1px solid ${C.line};border-radius:8px;color:${C.ink};font-size:13px;font-weight:600;text-decoration:none">${esc(label)}</a>`;
-
 /** The mail with its buttons: each `[[press:n]]` becomes the links of item n; a mark without a valid item disappears. A failed write costs the buttons, never the mail. */
 export async function withPresses(env, install, {html, text}, given, locale, now = new Date()) {
   const items = pressItems(given), drawn = [];
@@ -48,7 +46,7 @@ export async function withPresses(env, install, {html, text}, given, locale, now
     drawn.push(token ? item.kinds.split(',').map(kind => ({url: `${SITE}/act/${token}/${kind}`, label: mailText(locale, LABEL[kind])})) : []);
   }
   const put = (body, draw) => body.replace(MARK, (_, n) => draw(drawn[Number(n)] || []));
-  return {html: put(html, links => links.map(link => chip(link.url, link.label)).join('')),
+  return {html: put(html, links => links.map(link => pressLink(link.url, link.label)).join('')),
     text: put(text, links => links.map(link => `${link.label}: ${link.url}`).join('\n'))};
 }
 
@@ -67,7 +65,7 @@ export async function act(request, env, now = new Date()) {
     const changes = saved?.meta?.changes ?? saved?.changes;
     return changes ? card(say('pressSavedTitle'), say('pressSavedBody'), {tone: 'ok'}) : card(say('pressUsedTitle'), say('pressUsedBody'));
   }
-  const dismiss = LABEL[what] === 'pressDismiss', title = {ask: 'pressOfferTitle'}[what] || (dismiss ? 'pressDismissTitle' : 'pressDoneTitle');
+  const dismiss = LABEL[what] === 'pressDismiss', title = {ask: 'pressOfferTitle', not: 'pressNotTitle'}[what] || (dismiss ? 'pressDismissTitle' : 'pressDoneTitle');
   return card(say(title, {who: row.who}), say(`press_${what}`), {button: say(what === 'ask' ? 'pressOfferButton' : LABEL[what])});
 }
 

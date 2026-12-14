@@ -21,6 +21,8 @@ Owner, 13 Dec 2026: "Messages that bring people back: One a day, joined". Pictur
 ## Contract
 `PUT /api/notify/daily {tz, cameAt, parts}` with the app's own key -> `{ok, sentAt}`. Each call replaces the install's list. `DELETE` takes it back.
 A part: `{id, row, n, short, title, lines: [text | {text, press: {page, who, kinds}}], button: {text, url}, keys, quiet, once}`, in the order shown. The app writes the words. `keys`: one opaque mark per thing, so the site can tell what is new.
+A line may also carry (14 Dec 2026, owner: "the mail now is very disorganized"): `chip` (its status), `sub` (the reason), `fit` (0-100), `url` (the name links there), `see: {text, url}` (the button "See it" or "Answer"), `press`. A part may carry `more: {text, url}` ("See all 141"). All links go to `/open`, with `&item=<16 or 32 hex>` for one job or e-mail: it only opens the app there.
+Press kinds for an e-mail: `not` (Not a job: the app takes away what it made from that e-mail and learns from it) and `hide` (Dismiss: only stops showing it).
 `short` makes the subject (first three). The first part with a button gives the one main button. `once`: not said again after it was sent.
 
 ## Decisions

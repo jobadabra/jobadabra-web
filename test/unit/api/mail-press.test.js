@@ -21,8 +21,8 @@ function setup() {
 }
 const NOW = new Date('2026-12-13T10:00:00Z'), days = n => new Date(NOW.getTime() + n * 86400000);
 const PAGE = 'a'.repeat(32), OTHER = 'b'.repeat(32);
-const ITEMS = [{page: PAGE, who: 'Birch Bank', kinds: ['done', 'drop']}, {page: OTHER, who: 'Maple & Co', kinds: ['done', 'ask']}, {page: OTHER, who: 'Maple & Co', kinds: ['req', 'skip']}, {page: PAGE, who: 'Birch Bank', kinds: ['rev']}];
-const BODY = {html: 'x[[press:0]]y[[press:1]][[press:2]][[press:3]]', text: 'x\n[[press:0]]\n[[press:1]]\n[[press:2]]\n[[press:3]]'};
+const ITEMS = [{page: PAGE, who: 'Birch Bank', kinds: ['done', 'drop']}, {page: OTHER, who: 'Maple & Co', kinds: ['done', 'ask']}, {page: OTHER, who: 'Maple & Co', kinds: ['req', 'skip']}, {page: PAGE, who: 'Birch Bank', kinds: ['rev']}, {page: PAGE, who: 'Birch Bank', kinds: ['not', 'hide']}, {page: OTHER, who: 'Maple & Co', kinds: ['done', 'not', 'ask']}];
+const BODY = {html: 'x[[press:0]]y[[press:1]][[press:2]][[press:3]][[press:4]][[press:5]]', text: 'x\n[[press:0]]\n[[press:1]]\n[[press:2]]\n[[press:3]]\n[[press:4]]\n[[press:5]]'};
 const linksOf = text => text.match(/https:\/\/\S+\/act\/\S+/g) || [];
 const open = (env, url, method = 'GET', now = NOW) => act(new Request(url, {method}), env, now);
 const api = async (env, install, path = '', body) => presses(new Request(`https://x/api/mail/presses${path}`, {method: body ? 'POST' : 'GET', headers: {'x-api-key': `JPF1.${install}.${await tokenFor(install, env, 'ai')}`}, ...(body && {body: JSON.stringify(body)})}), env, NOW);
@@ -59,7 +59,7 @@ test('every button the engine can write has its link, its question in seven lang
       assert.doesNotMatch(page, /\{who\}|Maple & Co/);
       seen.push(kind);
     }
-    assert.deepEqual(seen, ['done', 'drop', 'done', 'ask', 'req', 'skip', 'rev']);
+    assert.deepEqual(seen, ['done', 'drop', 'done', 'ask', 'req', 'skip', 'rev', 'not', 'hide', 'done', 'not', 'ask']);
   }
   const {env} = setup(), all = linksOf((await withPresses(env, 'install-one', BODY, ITEMS, 'en', NOW)).text);
   for (const n of [0, 3, 5, 6]) await open(env, all[n], 'POST');
