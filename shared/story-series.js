@@ -3,7 +3,7 @@
 // "Next" = the first episode never posted, so a skipped or unpressed one is offered again the next day and the order holds. When all are posted the owner is told once.
 // Invariants: only the owner's press on a day's Post starts a publish; one offer a day (the day is the row's key) and no offer on a day a story already went out; an episode that is posted, or being posted, is never claimed again, from any day's message;
 // Instagram's container id is stored before publishing (shared/story-post.js), so a cut-off or repeated step can never post a second story. Guard: test/unit/shared/story-series.test.js.
-import {account} from './instagram.js';
+import {account, prepareStory} from './instagram.js';
 import {SITE} from './mail-frame.js';
 import {alertOf, effective} from './notify-registry.js';
 import {notify, readSettings, tapBot} from './notify.js';
@@ -18,6 +18,7 @@ const LEASE = 4 * 60000, TRIES = 3, EVENT = 'story-of-the-day';
 const buttons = (day, again = false) => [[{text: again ? '🔁 Try again' : '📸 Post to Instagram', callback_data: `ss:p:${day}`}, {text: '⏭ Skip', callback_data: `ss:s:${day}`}]];
 const before = (now, ms) => new Date(now.getTime() - ms).toISOString();
 const changed = async statement => Boolean((await statement.run()).meta?.changes);
+const fileOf = episode => ({[episode.video ? 'video' : 'image']: `${SITE}${mediaPath(episode)}`});   // what Instagram fetches
 const rowOf = (env, day) => env.STATS.prepare('SELECT * FROM story_series WHERE day = ?').bind(day).first();
 export const episodeOf = (slug, series = SERIES) => series.find(episode => episode.slug === slug);
 /** Every day's offer, oldest first. */
@@ -60,6 +61,11 @@ async function offer(env, now, {fetcher, series}) {
     const file = await env.ASSETS.fetch(new Request(`${SITE}${mediaPath(episode)}`));
     if (!file.ok) throw new Error(`${mediaPath(episode)} is not on the site (${file.status})`);
     const bytes = new Uint8Array(await file.arrayBuffer()), who = await account(fetcher, env.INSTAGRAM_TOKEN);
+    // Why (15 Dec 2026, measured through the API): Instagram needs about 30 s to prepare a video, longer than a press may wait. Handed over now, it is ready when the owner presses; nobody sees it before that, and a refusal here is simply tried again at the press.
+    if (who.ok && !row.container) {
+      const made = await prepareStory(fetcher, env.INSTAGRAM_TOKEN, who.id, fileOf(episode));
+      if (made.ok) await env.STATS.prepare('UPDATE story_series SET container = ? WHERE day = ?').bind(made.container, today).run();
+    }
     const facts = who.ok ? {account: who.name} : {state: 'failed', why: who.why};
     const {status, body} = await notify(env, {event: EVENT, text: cardOf(row, series, facts).text, html: true, ...(episode.video ? {video: {bytes, width: 1080, height: 1920}} : {photo: {bytes}}), buttons: buttons(today, !who.ok)}, {now, fetcher});
     if (status !== 200) throw new Error(`Telegram did not take it (${body.why})`);
@@ -83,8 +89,8 @@ async function retire(env, rows, today, {fetcher, series}) {
 
 /** One publishing step of a day claimed as 'posting' (shared/story-post.js). Leaves it 'posting' when Instagram is still busy or silent: the next tick goes on from the stored container. */
 async function publish(env, day, {fetcher, pause, now, series}) {
-  const row = await rowOf(env, day), episode = episodeOf(row.slug, series), url = `${SITE}${mediaPath(episode)}`;
-  const out = await postStory({fetcher, token: env.INSTAGRAM_TOKEN, file: episode.video ? {video: url} : {image: url}, container: row.container, pause,
+  const row = await rowOf(env, day), episode = episodeOf(row.slug, series);
+  const out = await postStory({fetcher, token: env.INSTAGRAM_TOKEN, file: fileOf(episode), container: row.container, pause,
     keep: container => env.STATS.prepare('UPDATE story_series SET container = ? WHERE day = ?').bind(container, day).run()});
   if (out.waiting) {   // a video can take Instagram minutes: the lease is given back, so the very next tick looks again
     await env.STATS.prepare("UPDATE story_series SET at = '', reason = ? WHERE day = ? AND status = 'posting'").bind(out.waiting, day).run();

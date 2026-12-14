@@ -15,7 +15,7 @@ function world({states = ['FINISHED'], publish = () => Response.json({id: 'media
   const STATS = d1();
   for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0178_story_series.sql']) STATS.db.exec(sql(file));
   const telegram = [], instagram = [], assets = [];
-  let message = 0, box = 0, telegramDown = false;
+  let message = 0, box = 0, refused = 0, telegramDown = false;
   const env = {STATS, INSTAGRAM_TOKEN: 'IGtest', NOTIFY_SECRET: 'vault', BRAIN_BOT_TOKEN: 'bot', BRAIN_WEBHOOK_SECRET: 's', BRAIN_CHAT_ID: '42', ASSETS: {fetch: async request => { assets.push(new URL(request.url).pathname); return new Response('file'); }}, ...on};
   const fetcher = async (url, init = {}) => {
     url = String(url);
@@ -27,7 +27,7 @@ function world({states = ['FINISHED'], publish = () => Response.json({id: 'media
     const path = new URL(url).pathname.replace('/v27.0', '');
     instagram.push({path, body: init.body ? JSON.parse(init.body) : null});
     if (path === '/me/assigned_instagram_accounts') return me();
-    if (path === '/77/media') return Response.json({id: `box-${++box}`});
+    if (path === '/77/media') return refused-- > 0 ? Response.json({error: {message: 'busy'}}, {status: 400}) : Response.json({id: `box-${++box}`});
     if (path === '/77/media_publish') return publish(states);
     if (path === '/media-1') return Response.json({permalink: 'https://www.instagram.com/stories/example.account/123/'});
     if (/^\/box-\d+$/.test(path)) return Response.json({status_code: states.length > 1 ? states.shift() : states[0], status: detail});
@@ -43,7 +43,7 @@ function world({states = ['FINISHED'], publish = () => Response.json({id: 'media
   };
   return {env, telegram, instagram, assets, press, run: (at = NOW, series = SERIES) => tick(env, at, {fetcher, pause: async () => {}, series}),
     rows: () => STATS.db.prepare('SELECT * FROM story_series ORDER BY day').all().map(row => ({...row})), put: (day, slug, status, at = `${day}T10:00:00.000Z`, extra = {}) => STATS.db.prepare('INSERT INTO story_series (day, slug, status, at, message, container) VALUES (?, ?, ?, ?, ?, ?)').run(day, slug, status, at, extra.message ?? 50, extra.container ?? ''),
-    down: value => { telegramDown = value; }, published: () => instagram.filter(call => call.path === '/77/media_publish').length, last: () => telegram.filter(call => call.method === 'editMessageCaption').at(-1).body};
+    down: value => { telegramDown = value; }, refuseMedia: times => { refused = times; }, published: () => instagram.filter(call => call.path === '/77/media_publish').length, last: () => telegram.filter(call => call.method === 'editMessageCaption').at(-1).body};
 }
 // The press uses the real clock for `at`; a test that goes on to the next day puts the row on its own day.
 const settleOn = (w, day) => w.env.STATS.db.prepare('UPDATE story_series SET at = ? WHERE day = ?').run(`${day}T10:05:00.000Z`, day);
@@ -57,7 +57,7 @@ test('from 10:00 in Zurich the first story is sent once, as a video with Post an
   assert.deepEqual([w.telegram.length, sent.method, sent.body.chat_id, sent.body.video.type, sent.body.width], [1, 'sendVideo', '42', 'video/mp4', '1080']);
   assert.match(sent.body.caption, /Instagram story 1 of 7: What it is[\s\S]*Hand it over\.[\s\S]*@example\.account/);
   assert.deepEqual(JSON.parse(sent.body.reply_markup).inline_keyboard[0].map(button => button.callback_data), ['ss:p:2026-12-16', 'ss:s:2026-12-16']);
-  assert.ok(w.instagram.every(call => call.path === '/me/assigned_instagram_accounts'), 'only the account\'s name was asked');
+  assert.deepEqual([w.instagram.filter(call => call.path === '/77/media').length, w.published()], [1, 0], 'Instagram prepares the file; nobody sees it');
 });
 
 test('the owner\'s press posts the video once, however often it is pressed, and the message says Posted with the link', async () => {
@@ -118,8 +118,20 @@ test('a press that is not the owner\'s, or for a day never offered, reaches Inst
   await w.run();
   assert.equal(await w.press('p', '2026-12-16', {secret: 'wrong'}), 404);
   await w.press('p', '2026-12-16', {chat: 99}); await w.press('p', '2026-01-01');
-  assert.ok(w.instagram.every(call => call.path === '/me/assigned_instagram_accounts'));
-  assert.equal(w.rows()[0].status, 'offered');
+  assert.deepEqual([w.published(), w.rows()[0].status], [0, 'offered']);
+});
+
+test('a file Instagram dropped before the press is handed over anew and posted by the same press', async () => {
+  const w = world({states: ['EXPIRED', 'FINISHED']});
+  await w.run(); await w.press('p', '2026-12-16');
+  assert.deepEqual([w.rows()[0].status, w.rows()[0].container, w.published()], ['posted', 'box-2', 1]);
+});
+
+test('a preparation Instagram refuses at the offer is done at the press', async () => {
+  const w = world(); w.refuseMedia(1);
+  assert.deepEqual(await w.run(), {day: '2026-12-16', offered: FIRST});
+  await w.press('p', '2026-12-16');
+  assert.deepEqual([w.rows()[0].status, w.published()], ['posted', 1]);
 });
 
 test('Instagram\'s exact refusal is in the message with Try again, which goes on with the same container', async () => {

@@ -51,3 +51,10 @@ test('a refused token is told to the owner with the reason; an Instagram outage 
     assert.ok(out.seen.every(call => !call.url.includes('telegram')));
   }
 });
+
+test('the proof tool can prepare a story but has no way to publish one', async () => {
+  const {readFileSync} = await import('node:fs');
+  const code = readFileSync(new URL('../../../tools/story-proof.mjs', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  assert.match(code, /prepareStory/, 'positive control');
+  assert.doesNotMatch(code, /publish(Story|\w*\()|media_publish|import \*/);
+});

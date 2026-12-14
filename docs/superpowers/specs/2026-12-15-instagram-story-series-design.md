@@ -15,7 +15,7 @@
 ## How it works
 1. `shared/story-episodes.js` is the list, in order; a weekly batch is added at the end. The files people see are in `website/public/stories/`, made by `tools/stories.mjs` (Chrome draws the words, ffmpeg lays a cut of the site's own real-app clips into the window) and committed as approved.
 2. `shared/story-series.js` tick (every 5 minutes): from 10:00, the first episode never posted goes to the owner. One offer a day: the day is the key of `story_series`. Skipped or unpressed = the same episode again the next day. Nothing is offered on a day a story already went out.
-3. Post claims the day, hands Instagram the file's public address (`video_url` or `image_url`), waits until it is ready and publishes (`shared/story-post.js`, shared with the release story). The container's id is stored first and Instagram publishes a container once, so no story goes out twice. A video Instagram is still preparing is finished by the next tick.
+3. With the offer, Instagram is handed the file's public address (`video_url` or `image_url`) so it is ready in time: a video took 31 s on 15 Dec 2026 (`tools/story-proof.mjs`, from staging, not published). Nobody sees it until Post claims the day and publishes (`shared/story-post.js`, shared with the release story). The container's id is stored first and Instagram publishes a container once, so no story goes out twice. A video Instagram is still preparing is finished by the next tick.
 4. The message then says "Posted ✓" with the link, or Instagram's own reason with Try again.
 5. When every episode is posted the owner is told once: "No stories left for tomorrow".
 6. A second release on one day waits for 9:00 the next morning (`shared/release-story.js`).

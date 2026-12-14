@@ -9,7 +9,7 @@ const passing = why => /^(no answer|429|5\d\d)\b/.test(why);   // Instagram is d
  * `file` = {image} or {video}: its public address. `container` = the one an earlier try stored, or ''. `keep(container)` stores a new one.
  * -> {status: 'posted', name, media, link, container} | {status: 'failed', name, why, container} | {waiting: why} (Instagram is still busy or silent: call again with the stored container)
  */
-export async function postStory({fetcher, token, file, container = '', keep, pause = wait}) {
+export async function postStory({fetcher, token, file, container = '', keep, pause = wait, again = false}) {
   const failed = (why, name) => ({status: 'failed', name, why, container});
   if (!token) return failed('Instagram is not connected');
   const who = await account(fetcher, token);
@@ -26,6 +26,7 @@ export async function postStory({fetcher, token, file, container = '', keep, pau
     const seen = await storyStatus(fetcher, token, container);
     if (!seen.ok && !passing(seen.why)) return failed(seen.why, name);
     if (seen.status === 'PUBLISHED') return posted('');
+    if (seen.status === 'EXPIRED' && !again) return postStory({fetcher, token, file, keep, pause, again: true});   // Instagram drops an unpublished container after a day: nothing went out, so a fresh one is safe
     if (seen.status === 'ERROR' || seen.status === 'EXPIRED') {
       container = '';
       return failed(seen.status === 'ERROR' ? `Instagram could not use the ${file.video ? 'video' : 'picture'}${seen.detail ? ` (${seen.detail})` : ''}` : 'Instagram dropped the story before it was published', name);
