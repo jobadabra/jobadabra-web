@@ -37,7 +37,7 @@ export function pageRedirect(request) {
   if (url.hostname !== MAIN_HOST && !OLD_HOSTS.includes(url.hostname)) return null;
   const path = url.pathname.replace(/\.html$/, '').replace(/^\/index$/, '/');
   if (MOVED_PAGES[path]) { const to = new URL(MOVED_PAGES[path], `https://${MAIN_HOST}`); to.search = url.search; return Response.redirect(to.toString(), 301); }
-  if (!PAGE_PATHS.includes(path)) return null;
+  if (!PAGE_PATHS.includes(path) && !/^\/changelog\/\d+\.\d+\.\d+$/.test(path)) return null;   // one page per version (admin/changelog-page.js)
   if (url.hostname === MAIN_HOST && url.protocol === 'https:' && path === url.pathname) return null;   // already its one address
   url.protocol = 'https:';
   url.hostname = MAIN_HOST;

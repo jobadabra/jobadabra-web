@@ -14,6 +14,12 @@ import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; 
 const form = fields => ({method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(fields)});
 
 export const seeds = {...notifySeeds, ...publishSeeds,
+  // The public What's new list and version pages, from a saved copy of https://www.jobadabra.top/changelog.json (public text): CHANGELOG_JSON=<file>.
+  changelog: async ({env}) => {
+    for (const row of JSON.parse(await (await import('node:fs/promises')).readFile(process.env.CHANGELOG_JSON, 'utf8'))) {
+      await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').bind(row.version, row.date, row.channel, 0, JSON.stringify(row.groups), 'x').run();
+    }
+  },
   'release-mail': async ({env}) => {
     env.MAIL = 'on'; env.MARKETING_MAIL = 'on';
     const data = {version: '0.9.9', month: 'November 2026', headline: 'Locations update as soon as you choose them',

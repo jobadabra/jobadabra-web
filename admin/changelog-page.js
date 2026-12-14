@@ -1,0 +1,75 @@
+// One page per version, /changelog/<version>: the What's new mail's words, order and top three in the site's look, drawn from the stored changelog, so a new version has its page with no step of its own.
+// Why (owner, 14 Dec 2026: "Each version to have a separate page/url where it's the extended version"): the list showed only a version's own notes, the mail every change since the stable before.
+// The content comes from the mail's own builders (admin/release-mail.js mailData, shared/mail-release.js), never a second copy. Guard: test/unit/admin/changelog/changelog-page.test.js.
+import {greeting, groupsOf, highlightsOf, releaseTitle, sentence} from '../shared/mail-release.js';
+import {mailText} from '../shared/mail-copy.js';
+import {esc, SITE} from '../shared/mail-frame.js';
+import {newestFirst} from './changelog.js';
+import {mailData, windowOf} from './release-mail.js';
+
+/** /changelog/0.9.55 -> '0.9.55'; any other path -> null. */
+export const versionIn = pathname => /^\/changelog\/(\d+\.\d+\.\d+)\/?$/.exec(pathname)?.[1] || null;
+
+const LABELS = {stable: 'Stable', beta: 'Beta', start: 'Project start'};
+const emphasis = text => esc(text).replace(/\*([^*]+)\*/g, '<strong>$1</strong>');
+const steps = section => (section.steps?.length ? `<ol>${section.steps.map(step => `<li>${emphasis(step)}</li>`).join('')}</ol>` : '');
+const picture = image => (image?.url ? `<img class="rel-shot" src="${esc(image.url)}" alt="${esc(image.alt || '')}" loading="lazy">` : '');
+
+/** The stored versions and what their mails saved (the owner's picks and introduction). Throws when the versions cannot be read. */
+export async function stored(env) {
+  const {results: rows = []} = await env.STATS.prepare('SELECT version, date, channel, hidden, body FROM changelog_entries').all();
+  const mails = await env.STATS.prepare('SELECT version, data FROM release_mail').all().catch(() => ({results: []}));
+  return {rows, saved: new Map((mails.results || []).map(row => [row.version, JSON.parse(row.data)]))};
+}
+
+/** One version as it is shown: a stable one holds every change since the stable before it, like its mail; a beta its own. Null when there is nothing to show. */
+export function shown({rows, saved}, version) {
+  const own = rows.find(row => row.version === version);
+  if (!own) return null;
+  const window = own.channel === 'stable' ? windowOf(rows, version) : own.hidden ? null : {...own, groups: JSON.parse(own.body)};
+  const data = window && mailData(window, {...saved.get(version), version});
+  if (!data?.sections.length) return null;
+  return {...data, date: own.date, channel: own.channel, top: highlightsOf(data.sections, data.highlights)};
+}
+
+const tile = section => `<li>${section.emoji ? `<span class="rel-tile" aria-hidden="true">${esc(section.emoji)}</span>` : ''}<div><h2>${esc(section.title)}</h2><p>${emphasis(section.text)}</p>${steps(section)}${picture(section.image)}</div></li>`;
+const line = section => `<li><span class="rel-icon" aria-hidden="true">${esc(section.emoji || '•')}</span><div><b>${esc(sentence(section.title))}</b> <span>${emphasis(section.text)}</span>${steps(section)}${picture(section.image)}</div></li>`;
+
+function body(entry, newest) {
+  const update = `<strong>${esc(mailText('en', 'update'))}</strong>`;
+  return `<article class="rel-page">
+    <a class="rel-back" href="/changelog">← All versions</a>
+    <header><p class="rel-head"><span class="channel ${esc(entry.channel)}">${esc(LABELS[entry.channel] || entry.channel)}</span><time datetime="${esc(entry.date)}">${esc(entry.date)}</time></p>
+      <h1>${esc(releaseTitle(entry))}</h1></header>
+    <p class="rel-hello">${esc(greeting(entry))}</p>${entry.intro ? `<p class="rel-hello">${esc(entry.intro)}</p>` : ''}${picture(entry.hero)}
+    <ul class="rel-top">${entry.top.map(tile).join('')}</ul>
+    <div class="rel-get"><a class="btn btn-primary" href="/open?view=jobs">${esc(mailText('en', 'openJobadabra'))}</a>
+      <p>${newest ? mailText('en', 'releaseUpdate', {update}) : `Open Jobadabra and choose ${update} to get the newest version.`}</p></div>
+    ${groupsOf(entry.sections, entry.top).map(([key, list]) => `<section class="rel-group"><h2>${esc(mailText('en', key))}</h2><ul>${list.map(line).join('')}</ul></section>`).join('')}
+    <p class="rel-thanks">${esc(mailText('en', 'releaseThanks'))}</p>
+  </article>`;
+}
+
+const missing = version => `<article class="rel-page"><a class="rel-back" href="/changelog">← All versions</a>
+    <h1>No page for version ${esc(version)}</h1><p class="rel-hello">We have no release notes for this version. See every version on the What's new page.</p></article>`;
+
+// The list page is the shell: its menu, footer and styles, with its middle part replaced. <base> keeps its relative file names working one folder down.
+function within(shell, {title, description, version, html, index}) {
+  const url = `${SITE}/changelog/${version}`;
+  return shell.replace('<meta charset="utf-8">', () => `<meta charset="utf-8">\n<base href="/">${index ? '' : '\n<meta name="robots" content="noindex">'}`)
+    .replace(/<title>[^<]*<\/title>/, () => `<title>${esc(title)}</title>`)
+    .replace(/(<meta name="description" content=")[^"]*/, (_, start) => start + esc(description))
+    .replace(/(<link rel="canonical" href=")[^"]*/, (_, start) => start + url)
+    .replace(/<!-- page:start -->[\s\S]*<!-- page:end -->/, () => html)
+    .replace(/<script src="changelog\.js" defer><\/script>\n?/, '');
+}
+
+/** GET /changelog/<version>: the version's page, or a 404 page for one that has nothing to show. */
+export async function versionPage(request, env, version) {
+  const shell = await (await env.ASSETS.fetch(new Request(new URL('/changelog', request.url)))).text();
+  const all = await stored(env), entry = shown(all, version);
+  const answer = (html, status, age) => new Response(request.method === 'HEAD' ? null : html, {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': `public, max-age=${age}`}});
+  if (!entry) return answer(within(shell, {title: `No page for version ${version}`, description: 'This version has no release notes.', version, html: missing(version)}), 404, 60);
+  const newest = newestFirst(all.rows.filter(row => row.channel === 'stable'))[0]?.version === version;
+  return answer(within(shell, {title: releaseTitle(entry), description: `${entry.top.map(section => section.title).join(', ')} and more: every change in Jobadabra ${version}.`, version, html: body(entry, newest), index: true}), 200, 300);
+}

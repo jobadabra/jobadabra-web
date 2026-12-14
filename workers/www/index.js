@@ -52,6 +52,7 @@ import {route as opsNotify} from '../../api/ops-notify.js';
 import {alertOwner} from '../../shared/notify-send.js';
 import {view as syntheticMonitoringView} from '../../admin/synthetic-monitoring.js';
 import {ingest as e2eIntelIngest} from '../../admin/e2e-intel.js';
+import {versionIn, versionPage} from '../../admin/changelog-page.js';
 import {ingest as changelogIngest, list as changelogList} from '../../admin/changelog-store.js';
 import {view as e2eIntelView} from '../../admin/e2e-page.js';
 import {ingest as integrationIngest} from '../../admin/integration-intel.js';
@@ -297,6 +298,7 @@ async function route(request, env, ctx) {
   if (pathname === '/integration/data' && (request.method === 'PUT' || request.method === 'GET')) return integrationIngest(request, env);   // CI publishes the integration tests' snapshot (Bearer SELFHEAL_PUBLISH_KEY, admin/integration-intel.js)
   if (pathname === '/changelog/data' && (request.method === 'PUT' || request.method === 'GET')) return changelogIngest(request, env);   // CI publishes each new version's What's new entry (Bearer SELFHEAL_PUBLISH_KEY, admin/changelog-store.js)
   if (pathname === '/changelog.json' && request.method === 'GET') return changelogList(request, env);   // the What's new page's versions (falls back to public/changelog.json)
+  if (versionIn(pathname) && (request.method === 'GET' || request.method === 'HEAD')) return versionPage(request, env, versionIn(pathname));   // /changelog/0.9.55: one version in full (admin/changelog-page.js)
   if (pathname === '/ops/notify') return opsNotify(request, env);   // the notification switchboard: every owner alert asks here first (api/ops-notify.js, Bearer SELFHEAL_PUBLISH_KEY); public lists it with the senders' PR
   if (pathname === '/ops/data' && request.method === 'PUT' && new URL(request.url).searchParams.get('kind') === 'schedules') return schedulesIngest(request, env);   // CI publishes the scheduled jobs (admin/schedules.js; the same listed route, so no public list change)
   if (pathname === '/ops/data' && (request.method === 'PUT' || request.method === 'GET')) return opsIngest(request, env);   // CI publishes merged PRs (Bearer SELFHEAL_PUBLISH_KEY, admin/ops-overview.js)
