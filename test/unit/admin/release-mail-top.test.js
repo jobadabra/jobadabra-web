@@ -2,7 +2,7 @@
 // owner, 12 Nov 2026, on the 0.9.23 mail ("hard to read", "not welcoming", "Faster job searches" twice). Fake D1/KV and sender; no real address.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {releaseData, releaseRoute, draft} from '../../../admin/release-mail.js';
+import {releaseData, releaseRoute, resendHeld, draft} from '../../../admin/release-mail.js';
 import {releaseView} from '../../../admin/release-mail-page.js';
 import {addrOf, compose} from '../../../shared/mail.js';
 import {highlightsOf} from '../../../shared/mail-release.js';
@@ -75,4 +75,18 @@ test('people the old weekly limit held back can get the sent release once: never
   assert.equal((await call('')).sent, 2, 'the release now counts both people');
   e.MARKETING_MAIL = 'off';
   assert.deepEqual(await call('&resend=1'), {off: true});
+});
+
+test('a resend the provider fails keeps the person held, and the next one delivers once (Claude review on #742)', async () => {
+  const {e, sent} = setup(), deliver = e.EMAIL.send;
+  await draft(e, '0.8.42', now, {send: false});
+  e.STATS.db.exec("UPDATE release_mail SET status = 'sent'");
+  await e.WAITLIST.put('signup:held@example.com', WEB);
+  e.STATS.db.prepare("INSERT INTO mail_log (at, addr, list, template, status) VALUES (?, ?, 'releases', 'release', 'week_cap')").run(now.toISOString(), await addrOf('held@example.com'));
+  e.EMAIL.send = async () => { throw new Error('provider down'); };
+  assert.deepEqual(await resendHeld(e, '0.8.42', {now}), {sent: 0, skipped: 1});
+  e.EMAIL.send = deliver;
+  assert.deepEqual(await resendHeld(e, '0.8.42', {now}), {sent: 1, skipped: 0});
+  assert.deepEqual(await resendHeld(e, '0.8.42', {now}), {sent: 0, skipped: 0}, 'and never again');
+  assert.equal(sent.length, 1);
 });

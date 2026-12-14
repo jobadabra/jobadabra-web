@@ -145,9 +145,9 @@ export async function resumeSending(env, now = new Date()) {
   return out;
 }
 
-// The people a sent release never reached because of the weekly limit that ended on 14 Dec 2026: refused as 'week_cap', no mail of this release since, and What's new still on.
+// The people a sent release never reached because of the weekly limit that ended on 14 Dec 2026: refused as 'week_cap', no mail of this release sent or on its way since (a failed try leaves them held), and What's new still on.
 async function heldBack(env, row) {
-  const logged = (await env.STATS.prepare("SELECT addr, MIN(status = 'week_cap') AS held FROM mail_log WHERE template = 'release' AND at >= ? GROUP BY addr").bind(row.created_at).all()).results;
+  const logged = (await env.STATS.prepare("SELECT addr, MAX(status = 'week_cap') AND NOT MAX(status IN ('sent', 'claimed', 'week_cap_resent')) AS held FROM mail_log WHERE template = 'release' AND at >= ? GROUP BY addr").bind(row.created_at).all()).results;
   const held = new Set(logged.filter(one => one.held).map(one => one.addr)), out = [];
   for (const email of await audience(env)) if (held.has(await addrOf(email))) out.push(email);
   return out;
@@ -155,7 +155,7 @@ async function heldBack(env, row) {
 
 /**
  * Mails a sent release to the people the old weekly limit held back, once each, with the snapshot that was sent. -> {sent, skipped} | {refused}.
- * Why (owner, 14 Dec 2026: "remove the weekly limit and let's resend the email to all those people"): 0.9.55 reached 0 of 4. Each person is claimed by changing their refusal's status, so two presses at once mail nobody twice.
+ * Why (owner, 14 Dec 2026: "remove the weekly limit and let's resend the email to all those people"): 0.9.55 reached 0 of 4. Each person is claimed by changing their refusal's status, so two presses at once mail nobody twice; a try that did not go out gives the claim back, so the next press tries again.
  */
 export async function resendHeld(env, version, {now = new Date()} = {}) {
   const row = await env.STATS.prepare('SELECT data, status, created_at FROM release_mail WHERE version = ?').bind(version).first();
@@ -163,10 +163,13 @@ export async function resendHeld(env, version, {now = new Date()} = {}) {
   if (await ruleRefusal(env, 'release')) return {refused: 'stopped in Admin → E-mail → Mails, or the rules could not be read'};
   let sent = 0, skipped = 0;
   for (const email of await heldBack(env, row)) {
-    const claim = await env.STATS.prepare("UPDATE mail_log SET status = 'week_cap_resent' WHERE template = 'release' AND status = 'week_cap' AND addr = ? AND at >= ?").bind(await addrOf(email), row.created_at).run();
-    if (!claim.meta?.changes) continue;
+    const addr = await addrOf(email);
+    const turn = (from, to) => env.STATS.prepare("UPDATE mail_log SET status = ? WHERE template = 'release' AND status = ? AND addr = ? AND at >= ?").bind(to, from, addr, row.created_at).run();
+    if (!(await turn('week_cap', 'week_cap_resent')).meta?.changes) continue;
     const result = await send(env, 'release', email, {...JSON.parse(row.data), name: ''}, {now});
-    if (result.ok) sent++; else skipped++;
+    if (result.ok) { sent++; continue; }
+    skipped++;
+    await turn('week_cap_resent', 'week_cap');   // send() answers ok whenever the mail left, so this person has none
   }
   if (sent) await env.STATS.prepare('UPDATE release_mail SET sent_count = sent_count + ? WHERE version = ?').bind(sent, version).run();
   return {sent, skipped};
