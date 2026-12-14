@@ -12,7 +12,7 @@ const data = JSON.stringify({version: '0.9.60', sections: [{kind: 'features', ti
 // A world with Instagram's container states (`states`, the last one repeats) and what every call saw. `publish` answers media_publish.
 function world({states = ['FINISHED'], publish = () => Response.json({id: 'media-1'}), me = () => Response.json({data: [{id: '77', username: 'example.account'}]}), shot = () => new Response(JPEG), on = {}} = {}) {
   const STATS = d1();
-  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0178_story_series.sql']) STATS.db.exec(sql(file));
+  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0179_story_series.sql']) STATS.db.exec(sql(file));
   STATS.db.prepare("INSERT INTO release_mail (version, status, data, created_at) VALUES ('0.9.60', 'sent', ?, ?)").run(data, NOW.toISOString());
   const env = {STATS, INSTAGRAM_TOKEN: 'IGtest', NOTIFY_SECRET: 'vault', BRAIN_BOT_TOKEN: 'bot', BRAIN_WEBHOOK_SECRET: 's', BRAIN_CHAT_ID: '42', BROWSER: {quickAction: async (kind, options) => { shots.push({kind, options}); return shot(); }}, ...on};
   const shots = [], telegram = [], instagram = [];

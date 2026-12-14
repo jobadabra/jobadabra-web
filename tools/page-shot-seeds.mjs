@@ -10,7 +10,7 @@ import {flowHealth} from './page-shot-seed-flow-health.mjs';
 import {appUsage} from './page-shot-seed-app-usage.mjs'; import {machines} from './page-shot-seed-machines.mjs';
 import {healFull, testingFull} from './page-shot-seed-testing.mjs';
 import {searchFinish, searchFinishRead, searchFinishWeek} from './page-shot-seed-finish.mjs'; import {searchScoreboard} from './page-shot-seed-scoreboard.mjs'; import {qualityBoard} from './page-shot-seed-quality.mjs'; import {searchNight, searchNight18, searchNightEuresOff, searchNightNotRun, searchNightYield, searchTrend, searchTrendPrs} from './page-shot-seed-night.mjs'; import {finderSilence} from './page-shot-seed-finders.mjs'; import {methodsCost} from './page-shot-seed-methods-cost.mjs';
-import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs'; import {storySeeds} from './page-shot-seed-stories.mjs';
+import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {addedBoards} from './page-shot-seed-added-boards.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs'; import {storySeeds} from './page-shot-seed-stories.mjs';
 const form = fields => ({method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(fields)});
 
 export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
@@ -329,6 +329,7 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
     for (const [install, roles, country] of [['i1', 'healthcare', 'ro'], ['i2', 'healthcare', 'ro'], ['i3', 'healthcare', 'ro'], ['i4', 'healthcare', 'ro'], ['i5', 'trades', 'pt'], ['i6', 'trades', 'pt'], ['i7', 'trades', 'pt']])
       await env.STATS.prepare('INSERT INTO contributions (install, day, ats, slug, company, matched, own, roles, regions, countries) VALUES (?, ?, ?, ?, ?, 0, 0, ?, ?, ?)').bind(install, day, 'greenhouse', `demo-search-${install}`, 'Demo', roles, '', country).run();
   },
+  'added-boards': addedBoards,   // boards people asked for or added, on the Scouting page
   coverage: async ({env}) => {   // made-up daily snapshots for /coverage's kind × country table (27 Oct 2026): big markets and IT strong, small ones thin, many not sorted yet; a week apart
     const {EUROPE} = await import('../shared/pool-tags.js'), {KINDS} = await import('../shared/pool-labels.js');
     const size = {de: 9, gb: 10, fr: 7, es: 6, nl: 6, ch: 5, it: 4, pl: 5, se: 4, ie: 3, at: 2, be: 2, pt: 3, dk: 2, no: 1, fi: 1, cz: 1, ro: 2, hu: 1, gr: 1, bg: 1};

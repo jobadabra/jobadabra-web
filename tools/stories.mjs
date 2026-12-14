@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {SERIES} from '../shared/story-episodes.js';
-import {frameHtml, HEIGHT, hole, WIDTH} from '../ops/stories/frame.mjs';
+import {frameHtml, HEIGHT, hole, WIDTH} from './story-frame.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..'), MEDIA = join(ROOT, 'website/public/media');
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

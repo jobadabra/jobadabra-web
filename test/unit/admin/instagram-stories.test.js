@@ -8,7 +8,7 @@ import {d1, sql} from './release-mail-fixture.js';
 const NOW = new Date('2026-12-18T11:00:00Z');   // a Friday
 function setup() {
   const STATS = d1();
-  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0178_story_series.sql']) STATS.db.exec(sql(file));
+  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0179_story_series.sql']) STATS.db.exec(sql(file));
   const put = STATS.db.prepare('INSERT INTO story_series (day, slug, status, link, message, at, reason) VALUES (?, ?, ?, ?, ?, ?, ?)');
   put.run('2026-12-15', SERIES[0].slug, 'posted', 'https://www.instagram.com/stories/example.account/1/', 1, '2026-12-15T09:05:00.000Z', '');
   put.run('2026-12-16', SERIES[1].slug, 'skipped', '', 2, '2026-12-16T09:05:00.000Z', '');

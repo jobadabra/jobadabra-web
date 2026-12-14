@@ -13,7 +13,7 @@ const FIRST = SERIES[0].slug, SECOND = SERIES[1].slug;
 // `states` = the container's states in turn (the last repeats); `publish` answers media_publish.
 function world({states = ['FINISHED'], publish = () => Response.json({id: 'media-1'}), me = () => Response.json({data: [{id: '77', username: 'example.account'}]}), detail = '', on = {}} = {}) {
   const STATS = d1();
-  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0178_story_series.sql']) STATS.db.exec(sql(file));
+  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0179_story_series.sql']) STATS.db.exec(sql(file));
   const telegram = [], instagram = [], assets = [];
   let message = 0, box = 0, refused = 0, telegramDown = false;
   const env = {STATS, INSTAGRAM_TOKEN: 'IGtest', NOTIFY_SECRET: 'vault', BRAIN_BOT_TOKEN: 'bot', BRAIN_WEBHOOK_SECRET: 's', BRAIN_CHAT_ID: '42', ASSETS: {fetch: async request => { assets.push(new URL(request.url).pathname); return new Response('file'); }}, ...on};

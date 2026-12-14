@@ -60,6 +60,8 @@ import {view as integrationView} from '../../admin/integration-page.js';
 import {view as gtmReadinessView} from '../../admin/gtm-readiness.js';
 import {ingest as gtmIngest} from '../../admin/gtm-intel.js';
 import {ingest as buildLogIngest, view as buildLogView} from '../../admin/build-log.js';
+import {boardsAct} from '../../admin/added-boards.js';
+import {boardAsks} from '../../api/board-asks.js';
 import {released as feedbackReleased} from '../../admin/feedback-release.js';
 import {brief as feedbackBrief, status as feedbackAiStatus} from '../../admin/feedback-ai.js';
 import {ingest as prChecksIngest, view as prChecksView} from '../../admin/pr-checks.js';
@@ -339,6 +341,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/feedback/replies' || pathname === '/api/feedback/replies/seen') return feedbackReplies(request, env);   // the app reads the owner's answer to its own feedback (api/feedback-replies.js)
   if (pathname === '/api/feedback/brief') return feedbackBrief(request, env);   // the Send to AI run reads what it may about one feedback (GitHub run token, admin/feedback-ai.js)
   if (pathname === '/api/feedback/ai-status') return feedbackAiStatus(request, env);   // ...and reports its steps
+  if (pathname === '/admin/job-search/scouting/boards') return boardsAct(request, env);   // the owner's press on a board people asked for or added (admin/added-boards.js)
   if (pathname === '/admin/growth/feedback/act') return feedbackAct(request, env, new Date(), {dispatch});   // one action on one feedback, the owner only (shared/feedback-actions.js)
   if (pathname === '/admin/growth/feedback/file') return feedbackFile(request, env);   // a feedback's screenshot or logs, the owner only (admin/feedback.js)
   if (pathname === '/api/report-form' || pathname.startsWith('/api/report-form/')) return reportForm(request, env, pathname);   // "Report this form": an encrypted recording from an install (shared/report-form.js)
@@ -368,6 +371,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/export' || pathname === '/api/hosted/data') return hostedState.own(request, env);   // download and delete my hosted data
   if (pathname.startsWith('/api/ready/')) return ready(request, env);   // Ready to send, phase 1: the owner's night batch and morning rows (api/ready.js; 404 while READY_TO_SEND is off)
   if (pathname === '/api/hosted/test') return hostedTest(request, env);   // the Test button on our servers' card: one real run now, steps in words (api/hosted-test.js)
+  if (pathname === '/api/board-asks') return boardAsks(request, env);   // "Ask Jobadabra to support this board": the site's name only (api/board-asks.js)
   if (pathname === '/api/hosted/inbox') return hosted.inbox(request, env);   // the matches that arrived while the app was closed
   if (pathname === '/api/pro/checkout') return proCheckout(request, env);   // a one-time payment for Pro or a top-up (api/pro-pay.js)
   if (pathname === '/api/pro/webhook') return proWebhook(request, env);   // the payment provider's signed events
@@ -392,7 +396,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/linkedin-import/start') return linkedinImport.start(request, env);   // import your own profile (api/linkedin-import.js)
   if (pathname === linkedinImport.CALLBACK) return linkedinImport.callback(request, env);
   if (pathname === '/api/linkedin-import/revoke') return linkedinImport.revoke(request, env);
-  if (/^\/(old\/)?(media|images\/app)\//.test(pathname)) return mediaRange(request, env);   // videos need 206 for Safari (worker/range.js)
+  if (/^\/(old\/)?(media|images\/app|stories)\//.test(pathname)) return mediaRange(request, env);   // videos need 206 for Safari (worker/range.js)
   if (env.READY_CLOUD === 'on' && ['/privacy', '/faq'].includes(pathname)) return cloudPage(request, env, await env.ASSETS.fetch(new Request(request.url, {method: request.method})));   // their words about the CV follow the switch (shared/cloud-words.js); no If-None-Match passed on, so a cached old page is never confirmed
   return env.ASSETS.fetch(request);
 }

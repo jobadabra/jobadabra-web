@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readdirSync, readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {frameHtml, HEIGHT, hole, SAFE_BOTTOM, SAFE_TOP, WIDTH} from '../../../ops/stories/frame.mjs';
+import {frameHtml, HEIGHT, hole, SAFE_BOTTOM, SAFE_TOP, WIDTH} from '../../../tools/story-frame.mjs';
 import {headline, mediaPath, posterPath, SERIES} from '../../../shared/story-episodes.js';
 
 const folder = new URL('../../../web/public/stories/', import.meta.url);
