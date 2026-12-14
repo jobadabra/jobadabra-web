@@ -1,6 +1,7 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person). Guard: test/unit/api/hosted-state.test.js.
+import {hostOf} from '../shared/added-boards.js';
 import {keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
@@ -28,7 +29,22 @@ export async function state(request, env, now = new Date()) {
   return Response.json({ok: true});
 }
 
-// PUT (install key): the app pushes {search, profile} when hosted goes on and whenever they change. GET (run token): the container reads them as JSON.
+// The job boards the person added, with the address they pasted, so the search on our servers reads them too.
+// Why (15 Dec 2026, owner via the coordinator, "Yes, while on"): kept only inside config.json, so it is encrypted with the rest and wipe() deletes it when Always on goes off.
+const MAX_BOARDS = 10;
+export function boardsOf(list) {
+  const out = new Map();
+  for (const item of Array.isArray(list) ? list : []) {
+    let url;
+    try { url = new URL(String(item?.url)); } catch { continue; }
+    const host = hostOf(url.hostname);
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || !host || url.href.length > 1000 || out.size >= MAX_BOARDS) continue;
+    out.set(url.href, {url: url.href, name: String(item.name || host).slice(0, 80)});
+  }
+  return [...out.values()];
+}
+
+// PUT (install key): the app pushes {search, profile, boards?} when hosted goes on and whenever they change. GET (run token): the container reads them as JSON.
 // Why (5 Nov 2026, Gitar on #407): no CV is kept. The app has sent cv '' since 16 Oct, and the privacy page says the CV is not sent; a cv field is dropped, not stored.
 export async function config(request, env, now = new Date()) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
@@ -49,7 +65,8 @@ export async function config(request, env, now = new Date()) {
   let given;
   try { given = JSON.parse(text); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }
   if (text.length > CONFIG_MAX || typeof given.search !== 'object' || !given.search) return Response.json({ok: false, error: 'bad config'}, {status: 413});
-  const kept = JSON.stringify({search: given.search, profile: String(given.profile || '')});
+  const boards = boardsOf(given.boards);
+  const kept = JSON.stringify({search: given.search, profile: String(given.profile || ''), ...(boards.length ? {boards} : {})});
   await write(env, account.id, 'config.json', new TextEncoder().encode(kept));
   return Response.json({ok: true});
 }

@@ -1,5 +1,6 @@
 // The scouting numbers behind /admin/job-search/scouting: the day's snapshot of the employer list (counts only, with each kind), its storage and the gathering of what the page shows.
 // Published by api/employers.js, drawn by admin/scoutingadmin.js. Guarded by test/unit/shared/scoutingadmin.test.js.
+import {gatherAdded} from './added-boards.js';
 import {LATEST_FAMILY} from './engines.js';
 import {load as loadScouting} from './scouting.js';
 import {gather as gatherClosed} from './closed-sites.js';
@@ -59,5 +60,6 @@ export async function gather(db, now = new Date(), family = '') {
   const served = await all(db, 'SELECT day, kind, n FROM pool_served_day WHERE day >= ? ORDER BY day DESC, kind', day(now, 30)).catch(() => []);   // before 0100: none
   const central = await loadScouting(db);
   const boardCounts = await gatherBoards(db, daily).catch(() => null);   // the published boards per family × country and their trend (shared/board-counts.js)
-  return {family, served, boardCounts, families: await byFamily(db, now).catch(() => null), feeds, daily, demand, boards, advice, sharing7: await sharing(7), sharing30: await sharing(30), shared, routes, useful, dead, deadTotal, central, closed: await gatherClosed(db, family).catch(() => []), botChecks: await gatherBotChecks(db).catch(() => null), reads: await gatherReads(db, central?.runs || []).catch(() => null)};
+  const addedBoards = await gatherAdded(db).catch(() => null);   // boards people asked for or added; before migration 0178: no section
+  return {family, served, boardCounts, addedBoards, families: await byFamily(db, now).catch(() => null), feeds, daily, demand, boards, advice, sharing7: await sharing(7), sharing30: await sharing(30), shared, routes, useful, dead, deadTotal, central, closed: await gatherClosed(db, family).catch(() => []), botChecks: await gatherBotChecks(db).catch(() => null), reads: await gatherReads(db, central?.runs || []).catch(() => null)};
 }
