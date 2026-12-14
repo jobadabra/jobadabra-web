@@ -124,6 +124,32 @@ test('a finished run debits the compute once from the trial budget and the globa
   assert.equal(f.WAITLIST.m.get(`freeai:life:${who}`), undefined);
 });
 
+test('a failed run keeps why it failed, with private words masked; a run that says nothing or ended well keeps none', async () => {
+  const run = async body => {
+    const e = env();
+    e.STATS.db.exec(sql('0177_hosted_run_error.sql'));
+    await on(e, 'install-aaaa1', 'a@example.com');
+    await tick(e, later(1.5));
+    await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${e.HOSTED_QUEUE.sent[0].token}`}, body: JSON.stringify(body)}), e, later(1.6));
+    return rows(e, 'SELECT status, error FROM hosted_runs')[0];
+  };
+  assert.deepEqual(await run({status: 'failed', error: 'sqlite3.OperationalError: database is locked'}), {status: 'failed', error: 'sqlite3.OperationalError: database is locked'});
+  const masked = (await run({status: 'failed', error: 'ValueError: "Night Nurse at Acme" a@example.com https://jobs.example/1?k=2 HR1.run_1.abc sk-ant-x1'})).error;
+  assert.match(masked, /^ValueError: /);
+  assert.doesNotMatch(masked, /Nurse|Acme|example|HR1|sk-ant/);
+  assert.deepEqual(await run({status: 'failed'}), {status: 'failed', error: null});
+  assert.deepEqual(await run({status: 'ok', matches: [], error: 'ignored'}), {status: 'ok', error: null});
+});
+
+test('a site without the reason column still ends the failed run', async () => {
+  const e = env();
+  await on(e, 'install-aaaa1', 'a@example.com');
+  await tick(e, later(1.5));
+  const reply = await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${e.HOSTED_QUEUE.sent[0].token}`}, body: '{"status": "failed", "error": "X: y"}'}), e, later(1.6));
+  assert.equal(reply.status, 200);
+  assert.equal(rows(e, 'SELECT status FROM hosted_runs')[0].status, 'failed');
+});
+
 test('the run token is an AI key charged as its install (trial budget), and only while the run is open', async () => {
   const calls = [];
   const e = env({AI: {run: async (_m, input) => { calls.push(input); return {choices: [{message: {content: 'hi'}, finish_reason: 'stop'}], usage: {prompt_tokens: 10, completion_tokens: 5}}; }}, FREE_AI_NEURONS: 'off'});
