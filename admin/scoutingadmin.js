@@ -14,6 +14,7 @@ import {CHIP_STYLE, chip} from './chip.js';
 import {employerKindChart, familyChart, freshnessChart, usefulChart} from './jobsearch-charts.js';
 import {figure, VIZ_STYLE} from './viz.js';
 import {boardsSection} from './scouting-boards.js';
+import {addedSection} from './added-boards.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
 export const n = value => Number(value || 0).toLocaleString('en-US');
@@ -79,6 +80,7 @@ ${familyLinks(url, data.family || '')}
 ${tiles(data, cells, past)}
 ${heatmap(cells, past, data.demand || {}, data.central?.ideas_cell || '')}
 ${data.boardCounts ? boardsSection(data.boardCounts, today) : ''}
+${data.addedBoards ? addedSection(data.addedBoards) : ''}
 ${gaps(cells, data.demand || {})}
 ${trends(cells, past)}
 ${sources(data.central)}

@@ -2,6 +2,7 @@
 // {install, purpose: 'index'}) and at most INDEX_PER_INSTALL_PER_DAY times a day; GET /api/index?summary=1 is public and holds only the counts;
 // PUT /api/index (Bearer INDEX_PUBLISH_KEY) is the private central scout (repo jobadabra/jobadabra-lab) publishing it.
 // Product data only: feeds, quality, last verified. Nothing about any user. Stored as one KV value (binding WAITLIST).
+import {sharedBoards} from '../shared/added-boards.js';
 import {employerCard} from '../shared/owner-cards.js';
 import {REGIONS, ROLES} from '../shared/pool-labels.js';
 import {sourceRanking} from './source-ranking.js';
@@ -195,7 +196,7 @@ const fact = (row, relevant) => ({host: row.host, kind: row.kind, ...(row.url ? 
 export async function agreedSites(env, k = SITES_K) {
   if (!env.STATS) return [];
   try {
-    const rows = (await env.STATS.prepare(`SELECT host, kind, url, body, COUNT(DISTINCT install) AS installs FROM sitefacts WHERE kind NOT IN ('browser_read', 'route')
+    const rows = (await env.STATS.prepare(`SELECT host, kind, url, body, COUNT(DISTINCT install) AS installs FROM sitefacts WHERE kind NOT IN ('browser_read', 'route', 'board_host')
       GROUP BY host, kind, url, body HAVING installs >= CASE WHEN kind = 'board' THEN ? ELSE ? END ORDER BY installs DESC LIMIT 3000`).bind(Math.min(k, BOARDS_K), k).all()).results || [];
     // A browser outcome is served after one install (owner, 20 Oct 2026: a fact the next install's own read checks): the newest per host.
     rows.push(...((await env.STATS.prepare(`SELECT host, kind, NULL AS url, body, 1 AS installs FROM sitefacts f WHERE kind = 'browser_read'
@@ -213,6 +214,7 @@ export async function agreedSites(env, k = SITES_K) {
     }
     const cells = rows.some(row => row.kind === 'board') ? await boardCells(env, Math.min(k, BOARDS_K)) : {};
     const facts = rows.map(row => fact(row, row.kind === 'board' ? cells[row.host] : null));
+    facts.push(...await sharedBoards(env.STATS, k));   // boards people added: k installs or the owner's approval, never one (shared/added-boards.js)
     if (env.POOL_LAYOUTS === 'off') return facts.filter(item => item.kind !== 'layout');   // the kill switch for shared layouts
     return facts;
   } catch { return []; }   // the table before its migration: nothing to serve yet

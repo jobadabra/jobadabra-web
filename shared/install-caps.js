@@ -34,6 +34,7 @@ export const INSTALL_CAPS = {
   'reports-install-day': {title: 'Form reports per install today', sees: 'the Report button is refused until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in shared/report-form.js'},
   'feedback-day': {title: 'Feedback per install today', sees: 'Send feedback is refused until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/feedback.js'},
   'telemetry-day': {title: 'Telemetry per install today', sees: 'the app\'s health reports are dropped until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/telemetry.js'},
+  'board-asks-day': {title: 'Job boards asked for per install today', sees: 'Ask for a board is refused until 00:00 UTC', fix: 'raise PER_DAY in api/board-asks.js'},
   'pool-minute': {title: 'Pool contributions a minute', sees: 'the app\'s shared finds wait a minute', fix: 'raise PER_MINUTE in api/pool.js'},
   'pay-attempts-hour': {title: 'Checkout attempts per install an hour', sees: 'Buy is refused for the hour', fix: 'raise the 20 in api/pro-pay.js'},
   'signin-tries': {title: 'Wrong Pro sign-in codes', sees: 'codes for that address are locked for a day', fix: 'raise MAX_TRIES in api/pro-signin.js'},

@@ -2,6 +2,7 @@
 // employer career pages an app uses, tagged with coarse fixed-list roles and regions; GET /api/contributions (Bearer
 // INDEX_PUBLISH_KEY, the central scout only) gives the aggregate. Nothing here can identify a person: the install id is
 // hashed, and a feed's tags are only ever published from many installs (the scout's threshold).
+import {pruneAsks} from '../shared/added-boards.js';
 import {MAX_CANDIDATES, candidateStatements, cleanCandidates, pruneCandidates} from '../shared/discovery-candidates.js';
 import {familyOfInstall} from '../shared/engines.js';
 import {COUNTRIES, METROS, FAMILIES} from '../shared/pool-tags.js';
@@ -23,12 +24,15 @@ export function layoutOf(recipe) {
   if (typeof next !== 'string' || next.length > 200 || /[<>{}`]|javascript:/i.test(next)) return null;
   return JSON.stringify({selector: selector.trim(), title, company, place, link, next});
 }
-export const SITE_KINDS = ['jobpage', 'browser', 'dead', 'layout', 'board', 'browser_read', 'route'];   // board: a job board's search template (docs/superpowers/specs/2026-10-08-job-board-discovery.md)   // facts installs share about sites (migrations/0037_pool_sitefacts.sql)
+export const SITE_KINDS = ['jobpage', 'browser', 'dead', 'layout', 'board', 'browser_read', 'route', 'board_host'];   // board_host: a board a person added, its name and countries only, never its address (shared/added-boards.js); board: a job board's search template (docs/superpowers/specs/2026-10-08-job-board-discovery.md)   // facts installs share about sites (migrations/0037_pool_sitefacts.sql)
 // A job board's fact: its search template (on its own host, {role} in it, nothing else in braces) and the countries it serves, as the
 // pool's fixed country ids, sorted, so installs that found the same board send the same fact and agree (k installs, employers.js SITES_K).
 export const boardOf = (board, url, host) => {
   if (!url || !url.includes('{role}') || /\{(?!role\}|place\})/.test(url)) return null;
   try { if (new URL(url.replace(/\{(role|place)\}/g, 'x')).hostname.replace(/^www\./, '') !== host) return null; } catch { return null; }
+  return countriesOf(board);
+};
+const countriesOf = board => {
   const countries = [...new Set((Array.isArray(board?.countries) ? board.countries : []).filter(c => COUNTRIES.includes(c)))].sort();
   return countries.length ? JSON.stringify({countries}) : null;
 };
@@ -148,11 +152,11 @@ export async function contribute(request, env, now = new Date()) {
     const host = typeof item?.host === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(item.host) && item.host.length <= 100 ? item.host : null;
     const kind = SITE_KINDS.includes(item?.kind) ? item.kind : null;
     const url = typeof item?.url === 'string' && /^https:\/\/[^\s#]{4,200}$/.test(item.url) ? item.url : null;
-    const body = kind === 'layout' ? layoutOf(item.recipe) : kind === 'board' ? boardOf(item.board, url, host) : kind === 'browser_read' ? readOf(item.read) : kind === 'route' ? routeOf(item.route) : null;
-    if (!host || !kind || (kind === 'jobpage' && !url) || (['layout', 'board', 'browser_read', 'route'].includes(kind) && !body) || facts.has(`${host}|${kind}`) || /^e2e/.test(host)) { drop('sites'); continue; }
+    const body = kind === 'layout' ? layoutOf(item.recipe) : kind === 'board' ? boardOf(item.board, url, host) : kind === 'board_host' ? countriesOf(item.board) : kind === 'browser_read' ? readOf(item.read) : kind === 'route' ? routeOf(item.route) : null;
+    if (!host || !kind || (kind === 'jobpage' && !url) || (['layout', 'board', 'board_host', 'browser_read', 'route'].includes(kind) && !body) || facts.has(`${host}|${kind}`) || /^e2e/.test(host)) { drop('sites'); continue; }
     facts.add(`${host}|${kind}`);
     const given = kind === 'board' && item.yield && typeof item.yield === 'object' ? item.yield : null;   // what the board gave this install (PR 6, 18 Oct 2026)
-    sites.push({host, kind, url: ['browser', 'layout', 'browser_read', 'route'].includes(kind) ? null : url, body, yield: given && {in_places: count(given.in_places) ?? 0, fit70: count(given.fit70) ?? 0, seconds: seconds(given.seconds)}});
+    sites.push({host, kind, url: ['browser', 'layout', 'browser_read', 'route', 'board_host'].includes(kind) ? null : url, body, yield: given && {in_places: count(given.in_places) ?? 0, fit70: count(given.fit70) ?? 0, seconds: seconds(given.seconds)}});
   }
   const candidates = cleanCandidates(body.candidates);   // the daily discovery batch's input (shared/discovery-candidates.js)
   drop('candidates', (Array.isArray(body.candidates) ? Math.min(body.candidates.length, MAX_CANDIDATES) : 0) - candidates.length);
@@ -379,6 +383,7 @@ export async function purge(env, now = new Date()) {
   await env.STATS.prepare('DELETE FROM sitefacts WHERE day < ?').bind(oldest).run();
   await env.STATS.prepare('DELETE FROM board_reads WHERE day < ?').bind(oldest).run();
   await env.STATS.prepare('DELETE FROM finder_reads WHERE day < ?').bind(oldest).run();
+  await pruneAsks(env.STATS, now).catch(error => console.error(`board_asks not pruned: ${error.message}`));   // shared/added-boards.js
   await pruneCandidates(env.STATS, now);   // shared/discovery-candidates.js
   await env.STATS.prepare('DELETE FROM host_uses WHERE day < ?').bind(oldest).run();   // shared/hostuse.js
 }
