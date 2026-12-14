@@ -266,6 +266,16 @@ test('a machine is "in use" after 2+ days or anything past setup/health; one set
   assert.match(html, /in use/);
 });
 
+// Why (15 Dec 2026): a Windows person's searches all ended at the app's time limit and read "done, 0 scored"; nothing said they were cut, or with which AI tool version.
+test('a search report keeps that it stopped at its time limit, the run\'s scored jobs and the AI tool\'s version number, and nothing else in their place', async () => {
+  const {clean} = await import('../../../shared/search-report.js');
+  const base = {kind: 'search', install: 'install-aaaa'};
+  const good = {time_up: 1, run_scored: 14, ai_version: '1.2.1'};
+  assert.deepEqual(clean({...base, ...good}), {...base, ...good});
+  for (const ai_version of ['1.2', 'v1.2.1', '1.2.1 (Ann)', '1.2.1-beta', '12345.1.1', 121]) assert.deepEqual(clean({...base, ai_version}), base);
+  assert.deepEqual(clean({...base, time_up: 2, run_scored: -1}), base);
+});
+
 test('a search report keeps only its listed fields, is never a problem, and its family list equals the app\'s', async () => {
   const e = env();
   const base = {kind: 'search', install: 'install-aaaa', version: '0.5.0', platform: 'darwin', at: '2026-10-18T10:00:00Z'};
