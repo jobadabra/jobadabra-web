@@ -1,5 +1,5 @@
 // The "News from Jobadabra" card (spec docs/superpowers/specs/2026-11-05-service-mail-rules-design.md): two switches on /api/mail/choices, both off until a yes,
-// at most one of these mails per person per week, and migration 0140 keeping the yes of people who already answered. Fake D1 and sender.
+// What's new at every stable release, at most one News and tips mail per person per week, and migration 0140 keeping the yes of people who already answered. Fake D1 and sender.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -68,10 +68,19 @@ test('an unknown news row is refused', async () => {
   assert.equal((await call(choices, e, 'POST', {mail: 'comeback', on: true})).reason, 'bad_request');
 });
 
-test('at most one news mail a week: the second waits out the week, own mails and tests do not count', async () => {
+test("What's new goes out at every stable release, however close (owner, 14 Dec 2026; the 0.9.55 mail reached 0 of 4 people)", async () => {
   const {e, sent} = await setup();
   for (const mail of ['releases', 'tips']) await call(choices, e, 'POST', {mail, on: true});
-  assert.equal((await send(e, 'release', TO, release, {now})).ok, true);
+  for (const day of [0, 2, 4]) assert.equal((await send(e, 'release', TO, release, {now: later(day)})).ok, true, `the release of day ${day}`);
+  assert.equal((await send(e, 'pro-launch', TO, pro, {now: later(5)})).ok, true, 'release mails do not use up the week of News and tips');
+  assert.equal((await send(e, 'release', TO, release, {now: later(6)})).ok, true, 'nor does a tips mail hold a release');
+  assert.equal(sent.length, 5);
+});
+
+test('at most one News and tips mail a week: the second waits out the week, own mails and tests do not count', async () => {
+  const {e, sent} = await setup();
+  for (const mail of ['releases', 'tips']) await call(choices, e, 'POST', {mail, on: true});
+  assert.equal((await send(e, 'pro-launch', TO, pro, {now})).ok, true);
   assert.equal((await send(e, 'pro-launch', TO, pro, {now: later(6)})).reason, 'week_cap');
   assert.equal(e.STATS.db.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE status = 'week_cap'").get().n, 1, 'it counts under "Why mail was not sent"');
   assert.equal((await send(e, 'pro-launch', TO, pro, {now: later(6), test: true})).ok, true, 'a test send is outside the cap');

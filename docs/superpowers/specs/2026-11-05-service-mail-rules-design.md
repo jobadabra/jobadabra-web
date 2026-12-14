@@ -75,7 +75,7 @@ Owner, 6 Nov 2026: "We should think/define a number of approximate 5 promotional
 | Come back | quiet for 3 months | News and tips | row 7 |
 | Trial reminder | the trial nears its end, or ended. Facts about their own trial | none: goes without a tick, stops from the mail | built, off until the owner turns it on |
 
-In the app: a "News from Jobadabra" card under Notifications with the two switches, replacing today's single tick. Both off until the person says yes (owner, 6 Nov 2026: replaces 5 Nov's "on by default"), asked once after the first sent application. At most one What's new or News and tips mail per person per week.
+In the app: a "News from Jobadabra" card under Notifications with the two switches, replacing today's single tick. Both off until the person says yes (owner, 6 Nov 2026: replaces 5 Nov's "on by default"), asked once after the first sent application. What's new goes out at every stable release (owner, 14 Dec 2026: "Remove the weekly limit", replaces 6 Nov's one mail a week for both); at most one News and tips mail per person per week.
 
 A switch is for a choice a person would make, so the site keeps its two lists (`releases`, `tips`). Come back therefore reaches only people who said yes; reaching everyone would need the legal read and breaks "news needs its own tick". Not built.
 
@@ -247,6 +247,6 @@ Owner: "We're missing the email notifications switch for each automation" · "Le
 | 5 | ✅ merged | web#460 footers in two short lines (owner: "Loks like essays/novels", "Redo it"); Mac-only defaults: only New matches (digest) and Weekly summary on |
 | 5b | ✅ merged, migration 0139 applied | web#463 |
 | 8a | ✅ merged | web#459 the data promise as three levels with chips; `privacy.html` and `terms.html` stay for row 8 |
-| 7a | ▶️ site first, then the app card | two switches on `/api/mail/choices`, What's new off until a yes, the weekly cap |
+| 7a | ▶️ site first, then the app card | two switches on `/api/mail/choices`, What's new off until a yes, the weekly cap (News and tips only since 14 Dec 2026) |
 | 6, 7, 8 | ⏳ | new mails; Tips and Come back (+ news consent after the first sent application, Backlog); privacy page and terms with a legal read |
 

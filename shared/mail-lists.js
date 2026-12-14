@@ -17,7 +17,7 @@ export const NEWS_SWITCHES = [
 export const MAIL_TYPES = [
   {id: 'service', name: 'Service', carries: 'Matches, digest, sign-in codes, trial and account notices', starts: 'On', who: 'Everyone with an address'},
   {id: 'jobdigest', name: 'Job digest', carries: 'The best new matches from the last search, for people without Always on (the mail comes later)', starts: 'Off', who: 'Only a real tick, on a confirmed address'},
-  {id: 'releases', name: "What's new", carries: 'A release, nothing else', starts: 'Off', who: 'Only a real yes, on a confirmed address; website waitlist signups from the start. Until they stop it'},
+  {id: 'releases', name: "What's new", carries: 'A release, nothing else', starts: 'On', who: 'Every confirmed address and website waitlist signup, until they stop it'},
   {id: 'tips', name: 'News and tips', carries: 'Offers like the Pro launch, tips, and the come-back reminder', starts: 'Off', who: 'Only a real tick. The Pro launch mail also goes to every waitlist signup'},
 ];
 

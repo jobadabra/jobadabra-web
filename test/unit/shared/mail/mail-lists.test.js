@@ -10,7 +10,7 @@ const facts = ({stops = [], yes = [], confirmed = false, signup = '', answered =
 
 test('the types are service, job digest, releases, tips, in the owner\'s order, and Admin prints the same table', () => {
   assert.deepEqual(MAIL_TYPES.map(type => type.id), ['service', 'jobdigest', ...NEWS]);
-  assert.deepEqual(MAIL_TYPES.map(type => type.starts), ['On', 'Off', 'Off', 'Off']);
+  assert.deepEqual(MAIL_TYPES.map(type => type.starts), ['On', 'Off', 'On', 'Off'], "What's new is on until stopped (owner, 12 Nov 2026), as newsRefusal does");
 });
 
 test('who each type reaches: every case of the agreed rules in one table', () => {
