@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {day, body, success, harness} from './harness.mjs';
+import {day, body, success, harness, CODEX_PARALLEL as CAP} from './harness.mjs';
+import {HEADROOM_MIB, INSTANCE, MEASURED_PEAK_MIB} from '../../../../workers/ai-broker/lib/do-container.mjs';
 import {recordPerf, demotedNow, STALL_GROUP_MS} from '../../../../workers/ai-broker/lib/adapt.mjs';
 
 const config = JSON.parse(readFileSync(new URL('../../../../workers/ai-broker/wrangler.jsonc', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
@@ -121,4 +122,25 @@ test('Codex at its cap and no other engine answering: the walk\'s last turn wait
   const reply = await (await extra).json();
   assert.equal(reply.engine, 'codex', `the call waited for Codex instead of ending: ${JSON.stringify(reply).slice(0, 200)}`);
   assert.ok(codexNow <= cap);
+});
+
+// Why (14 Dec 2026, owner: "Warn at 88%, keep the guard"): the warning line sits just above the planned peak, so this cap is what keeps the container inside its memory.
+test('Codex alone: the 9th call waits outside the container until one of the 8 ends, and the measured peak of 8 leaves the 0.5 GiB reserve free', async t => {
+  t.mock.method(Date, 'now', () => day);
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ok: true}));
+  const made = harness(undefined, {...config.vars, ENGINE: 'codex', FALLBACK_FREE_AI_DAY_USD: '0'});   // no Claude token, no Free AI: nothing else can take the call
+  const held = [];
+  let sent = 0, inside = 0, most = 0;
+  made.broker.containerFetch = async () => { sent++; inside++; most = Math.max(most, inside); await new Promise(resolve => held.push(resolve)); inside--; return success(); };
+  const calls = Array.from({length: CAP + 1}, () => made.broker.call('scheduled', {...body}));
+  await until(() => sent === CAP && made.broker.codexGate.stats().waiting.scheduled === 1);
+  for (let i = 0; i < 50; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(sent, 8, 'the 9th has not reached the container');
+  held.shift()();
+  await until(() => sent === CAP + 1);
+  while (held.length) held.shift()();
+  for (const response of await Promise.all(calls)) assert.equal((await response.json()).engine, 'codex', 'every call is answered, the 9th too');
+  assert.equal(most, 8);
+  assert.equal(HEADROOM_MIB, 512);
+  assert.ok(MEASURED_PEAK_MIB[CAP] + HEADROOM_MIB <= INSTANCE.memoryMib, `${CAP} Codex calls peaked at ${MEASURED_PEAK_MIB[CAP]} MiB of ${INSTANCE.memoryMib}`);
 });
