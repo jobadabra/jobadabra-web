@@ -74,6 +74,7 @@ import {rulePress} from '../../admin/email-rules.js';
 import {withSwitches} from '../../shared/mail-switches.js';
 import * as mailLifecycle from '../../admin/mail-lifecycle.js';
 import * as releaseStory from '../../shared/release-story.js';   // the Instagram story of a stable release: drawn, offered in Telegram, posted on the owner's press
+import * as storySeries from '../../shared/story-series.js';   // the Instagram story of the day: offered in Telegram, posted on the owner's press
 import {checkInstagram} from '../../shared/instagram-token.js';
 import * as releaseMail from '../../admin/release-mail.js';   // the What's new mail at a stable release (made and sent at the promotion; the 5-minute tick finishes a large audience)
 import {ingest as benchmarkIngest, view as benchmarkView} from '../../admin/benchmark.js';
@@ -418,6 +419,7 @@ export default {
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));
       ctx.waitUntil(releaseMail.resumeSending(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.length) console.log(`release mail: ${JSON.stringify(done)}`); }).catch(error => console.error(`release mail: ${error.message}`)));   // a What's new mail still 'sending': its next batch (admin/release-mail.js)
       ctx.waitUntil(releaseStory.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.version) console.log(`release story: ${JSON.stringify(done)}`); }).catch(error => console.error(`release story: ${error.message}`)));   // a new release's Instagram story: offered to the owner; a cut-off post finished
+      ctx.waitUntil(storySeries.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (Object.keys(done).length) console.log(`story of the day: ${JSON.stringify(done)}`); }).catch(error => console.error(`story of the day: ${error.message}`)));   // once a day from 10:00 in Zurich; a cut-off post finished
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)
       ctx.waitUntil(alwaysOnAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`always on alert: ${error.message}`)));   // a person's Always on search that failed: told once a day, and once when it works again
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again

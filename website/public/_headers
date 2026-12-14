@@ -2,3 +2,6 @@
 # Static assets answer before the Worker, so the header is set here for every .json in this folder; the Worker's own JSON route (admin/changelog-store.js) sets the same header itself. Guard: test/unit/website/seo.test.js.
 /*.json
   X-Robots-Tag: noindex
+# The Instagram stories (shared/story-episodes.js) are public so Telegram and Instagram can fetch them; Google has no use for them.
+/stories/*
+  X-Robots-Tag: noindex

@@ -12,7 +12,7 @@ const data = JSON.stringify({version: '0.9.60', sections: [{kind: 'features', ti
 // A world with Instagram's container states (`states`, the last one repeats) and what every call saw. `publish` answers media_publish.
 function world({states = ['FINISHED'], publish = () => Response.json({id: 'media-1'}), me = () => Response.json({data: [{id: '77', username: 'example.account'}]}), shot = () => new Response(JPEG), on = {}} = {}) {
   const STATS = d1();
-  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql']) STATS.db.exec(sql(file));
+  for (const file of ['0133_notify.sql', '0162_notify_text.sql', '0175_release_story.sql', '0178_story_series.sql']) STATS.db.exec(sql(file));
   STATS.db.prepare("INSERT INTO release_mail (version, status, data, created_at) VALUES ('0.9.60', 'sent', ?, ?)").run(data, NOW.toISOString());
   const env = {STATS, INSTAGRAM_TOKEN: 'IGtest', NOTIFY_SECRET: 'vault', BRAIN_BOT_TOKEN: 'bot', BRAIN_WEBHOOK_SECRET: 's', BRAIN_CHAT_ID: '42', BROWSER: {quickAction: async (kind, options) => { shots.push({kind, options}); return shot(); }}, ...on};
   const shots = [], telegram = [], instagram = [];
@@ -126,7 +126,7 @@ test('an older story stays pressable until the new one is with the owner, then i
   await w.run();
   assert.deepEqual(old(), {status: 'offered', gone: 0}, 'the new story was drawn but Telegram did not take it');
   w.env.BRAIN_BOT_TOKEN = telegram; await w.run(later(5));
-  assert.deepEqual(old(), {status: 'skipped', gone: 1});
+  assert.deepEqual(old(), {status: 'skipped', gone: 0}, 'its picture stays for the history in Admin');
 });
 
 test('switched off in Admin, a new release leaves the older story pressable', async () => {
@@ -137,11 +137,22 @@ test('switched off in Admin, a new release leaves the older story pressable', as
   assert.deepEqual({...w.env.STATS.db.prepare("SELECT status, picture IS NULL AS gone FROM release_story WHERE version = '0.9.59'").get()}, {status: 'offered', gone: 0});
 });
 
+test('a second release on a day that already has a release story waits for the next morning', async () => {
+  const w = world(), posted = at => w.env.STATS.db.prepare("INSERT INTO release_story (version, status, at) VALUES ('0.9.59', 'posted', ?) ON CONFLICT(version) DO UPDATE SET at = excluded.at").run(at);
+  posted('2026-12-14T07:00:00.000Z');
+  assert.deepEqual([await w.run(), await w.run(new Date('2026-12-14T22:00:00Z')), await w.run(new Date('2026-12-15T07:30:00Z'))], [{}, {}, {}], 'not that day, not in the night');
+  assert.equal(w.telegram.length, 0);
+  assert.deepEqual(await w.run(new Date('2026-12-15T08:00:00Z')), {version: '0.9.60', offered: true}, '9:00 in Zurich');
+  const free = world();
+  free.env.STATS.db.prepare("INSERT INTO release_story (version, status, at) VALUES ('0.9.59', 'posted', '2026-12-13T10:00:00.000Z')").run();
+  assert.deepEqual(await free.run(), {version: '0.9.60', offered: true}, 'yesterday\'s story holds nothing back');
+});
+
 test('nothing happens without the Instagram token, or for a release older than a day', async () => {
   const off = world({on: {INSTAGRAM_TOKEN: ''}});
   assert.deepEqual(await off.run(), {});
   const old = world();
-  assert.deepEqual(await old.run(later(25 * 60)), {});
+  assert.deepEqual(await old.run(later(35 * 60)), {});
   assert.deepEqual([off.telegram.length, old.telegram.length, old.shots.length], [0, 0, 0]);
 });
 

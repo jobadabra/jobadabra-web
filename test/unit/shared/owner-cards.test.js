@@ -56,6 +56,8 @@ const SAMPLES = {
   'job green': cards.jobGreenCard({name: 'Lab · Board discovery', repo: 'jobadabra-lab', url: 'https://github.com/jobadabra/jobadabra-lab/actions/runs/2'}),
   'job not started': cards.jobNotStartedCard({name: 'Lab · Board discovery', repo: 'jobadabra-lab', why: 'GitHub answered 422'}),
   ...Object.fromEntries(['offered', 'posting', 'posted', 'skipped', 'failed'].map(state => [`story ${state}`, cards.storyCard({version: '0.9.17', account: 'example.account', state, why: '400 The picture could not be read'})])),
+  ...Object.fromEntries(['offered', 'posting', 'posted', 'skipped', 'missed', 'failed'].map(state => [`series ${state}`, cards.seriesCard({tag: 'What it is', words: 'Job hunting is a second job. Hand it over.', number: 1, of: 7, account: 'example.account', state, why: '400 The video could not be read', url: 'https://www.instagram.com/stories/example.account/1/'})])),
+  'stories ran out': cards.storiesRunOutCard({posted: 7}),
   'instagram token refused': cards.instagramTokenCard({why: '400 The session has been invalidated'}),
   'admin test': cards.testCard('Engineering'),
 };
