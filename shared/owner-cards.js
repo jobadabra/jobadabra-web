@@ -161,7 +161,7 @@ export function seriesCard({tag, words, number, of, account = '', state = 'offer
   return card({level: 'green', headline: `Instagram ${name}`, body: words, verdict: {text: `Post puts it on ${to} for 24 hours. Skip offers it again tomorrow.`}, link});
 }
 /** The list of daily stories ran out: {posted} = how many went out. */
-export const storiesRunOutCard = ({posted}) => card({level: 'orange', headline: 'No stories left for tomorrow', facts: [`📸 All ${posted} stories are posted`], verdict: {ok: false, text: 'Run the weekly batch: /instagram-stories weekly'}, link: {text: 'Open Instagram stories in Admin', url: site('/admin/growth/instagram-stories')}});
+export const storiesRunOutCard = ({posted}) => card({level: 'orange', headline: 'No stories left for tomorrow', facts: [`📸 All ${posted} stories are posted`], verdict: {ok: false, text: 'Ask Claude Code on your Mac for next week\'s stories (the weekly batch): type /instagram-stories weekly'}, link: {text: 'Open Instagram stories in Admin', url: site('/admin/growth/instagram-stories')}});
 
 /** Instagram no longer accepts the token the stories are posted with: {why}. */
 export const instagramTokenCard = ({why}) => card({level: 'orange', headline: 'Instagram access stopped working', why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '',
