@@ -60,6 +60,6 @@ export async function gather(db, now = new Date(), family = '') {
   const served = await all(db, 'SELECT day, kind, n FROM pool_served_day WHERE day >= ? ORDER BY day DESC, kind', day(now, 30)).catch(() => []);   // before 0100: none
   const central = await loadScouting(db);
   const boardCounts = await gatherBoards(db, daily).catch(() => null);   // the published boards per family × country and their trend (shared/board-counts.js)
-  const addedBoards = await gatherAdded(db, 3).catch(() => null);   // boards people asked for or added; 3 = api/employers.js SITES_K; before migration 0178: no section
+  const addedBoards = await gatherAdded(db).catch(() => null);   // boards people asked for or added; before migration 0178: no section
   return {family, served, boardCounts, addedBoards, families: await byFamily(db, now).catch(() => null), feeds, daily, demand, boards, advice, sharing7: await sharing(7), sharing30: await sharing(30), shared, routes, useful, dead, deadTotal, central, closed: await gatherClosed(db, family).catch(() => []), botChecks: await gatherBotChecks(db).catch(() => null), reads: await gatherReads(db, central?.runs || []).catch(() => null)};
 }

@@ -6,6 +6,8 @@ import {COUNTRIES} from './pool-tags.js';
 /** Why a board could not be added, as the app says it. 'refuses' is the site's no (401/403, a check): only a public feed or the site agreeing changes it. The others are our reader's. */
 export const WHYS = {refuses: 'refuses us', unreadable: 'our reader failed', no_jobs: 'our reader found no jobs', search_lost: 'our reader lost the search'};
 export const RULINGS = ['supported', 'declined', 'shared'];
+/** Installs that must have added a board before everyone gets it (the pool's k, api/employers.js SITES_K): the one number for the list and the sharing. */
+export const SHARED_AT = 3;
 export const KEEP_DAYS = 365;   // an ask waits this long for support, then it is deleted
 
 const day = date => date.toISOString().slice(0, 10);
@@ -18,7 +20,7 @@ const list = text => { try { return JSON.parse(text)?.countries || []; } catch {
 
 /** The added boards every install gets: k installs added it, or the owner shared it. A country goes out only when k installs gave it (all of them once shared).
  *  -> [{host, kind: 'board_host', recipe: {countries}, installs}] */
-export async function sharedBoards(db, k) {
+export async function sharedBoards(db, k = SHARED_AT) {
   const rows = (await db.prepare(`SELECT install, host, body FROM sitefacts WHERE kind = 'board_host'`).all().catch(() => ({results: []}))).results || [];
   if (!rows.length) return [];
   const approved = new Set(((await db.prepare(`SELECT host FROM board_rulings WHERE ruling = 'shared'`).all().catch(() => ({results: []}))).results || []).map(row => row.host));
@@ -35,16 +37,15 @@ export async function sharedBoards(db, k) {
   });
 }
 
-/** What the owner's list shows: {asks: [{host, asked, whys, countries, last, supported}], added: [{host, installs, countries, shared}]}, most wanted first. */
-export async function gatherAdded(db, k) {
+/** What the owner's list shows: {asks: [{host, asked, whys, countries, last, supported, declined}], added: [{host, installs, countries, shared}]}, most wanted first. */
+export async function gatherAdded(db, k = SHARED_AT) {
   const all = async sql => (await db.prepare(sql).all()).results || [];
   const rulings = await all('SELECT host, ruling FROM board_rulings');
   const ruled = word => new Set(rulings.filter(row => row.ruling === word).map(row => row.host));
   const supported = ruled('supported'), declined = ruled('declined'), shared = ruled('shared');
   const asks = new Map(), added = new Map();
   for (const row of await all('SELECT host, why, country, day, told FROM board_asks')) {
-    if (declined.has(row.host)) continue;
-    const ask = asks.get(row.host) || {host: row.host, asked: 0, told: 0, whys: {}, countries: new Set(), last: '', supported: supported.has(row.host)};
+    const ask = asks.get(row.host) || {host: row.host, asked: 0, told: 0, whys: {}, countries: new Set(), last: '', supported: supported.has(row.host), declined: declined.has(row.host)};
     ask.asked++; ask.told += row.told ? 1 : 0; ask.whys[row.why] = (ask.whys[row.why] || 0) + 1;
     if (row.country) ask.countries.add(row.country);
     if (row.day > ask.last) ask.last = row.day;
@@ -56,7 +57,7 @@ export async function gatherAdded(db, k) {
     added.set(row.host, board);
   }
   const plain = item => ({...item, countries: [...item.countries].sort()});
-  return {asks: [...asks.values()].map(plain).sort((a, b) => Number(a.supported) - Number(b.supported) || b.asked - a.asked || a.host.localeCompare(b.host)),
+  return {asks: [...asks.values()].map(plain).sort((a, b) => Number(a.supported || a.declined) - Number(b.supported || b.declined) || b.asked - a.asked || a.host.localeCompare(b.host)),
     added: [...added.values()].map(board => ({...plain(board), shared: shared.has(board.host) ? 'owner' : board.installs >= k ? 'installs' : ''})).sort((a, b) => b.installs - a.installs || a.host.localeCompare(b.host))};
 }
 
@@ -64,6 +65,8 @@ export async function gatherAdded(db, k) {
 export async function rule(db, input, now = new Date()) {
   const host = hostOf(input?.host), ruling = RULINGS.includes(input?.ruling) ? input.ruling : null;
   if (!host || !ruling) return {ok: false, error: 'Send a site and a ruling.'};
+  // A new answer is told again: someone told "can't be done" hears when it works.
+  if (ruling !== 'shared' && input.on !== false) await db.prepare('UPDATE board_asks SET told = 0 WHERE host = ? AND NOT EXISTS (SELECT 1 FROM board_rulings WHERE host = ? AND ruling = ?)').bind(host, host, ruling).run();
   const other = {supported: 'declined', declined: 'supported'}[ruling];
   if (input.on === false) await db.prepare('DELETE FROM board_rulings WHERE host = ? AND ruling = ?').bind(host, ruling).run();
   else {

@@ -2,7 +2,7 @@
 // {install, purpose: 'index'}) and at most INDEX_PER_INSTALL_PER_DAY times a day; GET /api/index?summary=1 is public and holds only the counts;
 // PUT /api/index (Bearer INDEX_PUBLISH_KEY) is the private central scout (repo jobadabra/jobadabra-lab) publishing it.
 // Product data only: feeds, quality, last verified. Nothing about any user. Stored as one KV value (binding WAITLIST).
-import {sharedBoards} from '../shared/added-boards.js';
+import {SHARED_AT, sharedBoards} from '../shared/added-boards.js';
 import {employerCard} from '../shared/owner-cards.js';
 import {REGIONS, ROLES} from '../shared/pool-labels.js';
 import {sourceRanking} from './source-ranking.js';
@@ -186,7 +186,7 @@ async function slice(env, regions) {
 
 // Facts about sites that at least SITES_K installs shared in the last 90 days (api/pool.js sitefacts): a company's job page, a site only a
 // browser reads, a dead page. Counted, never who: only facts several installs agree on go out (the learned layer's k >= 3 rule).
-export const SITES_K = 3;
+export const SITES_K = SHARED_AT;
 // A job board and what it gave are served after ONE install (owner, 20 Oct 2026: "Yes, 1 install"): the next install's own read checks it;
 // at 3 a board that gave a Berlin music search 28 of its 62 jobs was left to each install's AI draw.
 export const BOARDS_K = 1;
@@ -214,7 +214,7 @@ export async function agreedSites(env, k = SITES_K) {
     }
     const cells = rows.some(row => row.kind === 'board') ? await boardCells(env, Math.min(k, BOARDS_K)) : {};
     const facts = rows.map(row => fact(row, row.kind === 'board' ? cells[row.host] : null));
-    facts.push(...await sharedBoards(env.STATS, k));   // boards people added: k installs or the owner's approval, never one (shared/added-boards.js)
+    facts.push(...await sharedBoards(env.STATS));   // boards people added: k installs or the owner's approval, never one (shared/added-boards.js)
     if (env.POOL_LAYOUTS === 'off') return facts.filter(item => item.kind !== 'layout');   // the kill switch for shared layouts
     return facts;
   } catch { return []; }   // the table before its migration: nothing to serve yet

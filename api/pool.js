@@ -2,7 +2,7 @@
 // employer career pages an app uses, tagged with coarse fixed-list roles and regions; GET /api/contributions (Bearer
 // INDEX_PUBLISH_KEY, the central scout only) gives the aggregate. Nothing here can identify a person: the install id is
 // hashed, and a feed's tags are only ever published from many installs (the scout's threshold).
-import {pruneAsks} from '../shared/added-boards.js';
+import {hostOf, pruneAsks} from '../shared/added-boards.js';
 import {MAX_CANDIDATES, candidateStatements, cleanCandidates, pruneCandidates} from '../shared/discovery-candidates.js';
 import {familyOfInstall} from '../shared/engines.js';
 import {COUNTRIES, METROS, FAMILIES} from '../shared/pool-tags.js';
@@ -152,7 +152,7 @@ export async function contribute(request, env, now = new Date()) {
     const host = typeof item?.host === 'string' && /^[a-z0-9.-]+\.[a-z]{2,}$/.test(item.host) && item.host.length <= 100 ? item.host : null;
     const kind = SITE_KINDS.includes(item?.kind) ? item.kind : null;
     const url = typeof item?.url === 'string' && /^https:\/\/[^\s#]{4,200}$/.test(item.url) ? item.url : null;
-    const body = kind === 'layout' ? layoutOf(item.recipe) : kind === 'board' ? boardOf(item.board, url, host) : kind === 'board_host' ? countriesOf(item.board) : kind === 'browser_read' ? readOf(item.read) : kind === 'route' ? routeOf(item.route) : null;
+    const body = kind === 'layout' ? layoutOf(item.recipe) : kind === 'board' ? boardOf(item.board, url, host) : kind === 'board_host' ? hostOf(host) && countriesOf(item.board) : kind === 'browser_read' ? readOf(item.read) : kind === 'route' ? routeOf(item.route) : null;
     if (!host || !kind || (kind === 'jobpage' && !url) || (['layout', 'board', 'board_host', 'browser_read', 'route'].includes(kind) && !body) || facts.has(`${host}|${kind}`) || /^e2e/.test(host)) { drop('sites'); continue; }
     facts.add(`${host}|${kind}`);
     const given = kind === 'board' && item.yield && typeof item.yield === 'object' ? item.yield : null;   // what the board gave this install (PR 6, 18 Oct 2026)

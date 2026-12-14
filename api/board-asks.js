@@ -1,7 +1,7 @@
 // "Ask Jobadabra to support this board" in the app (Bearer <install token, purpose 'index'> + X-Install-Id), kept as the site's name and a fixed word, never the pasted address.
 //   POST /api/board-asks {host, why, country?}   one ask per install and site, at most PER_DAY sites a day
-//   POST /api/board-asks {told: [host]}          the app has shown "Now supported" for these: never again
-//   GET  /api/board-asks                         {supported: [host]}: the sites this install asked for that work now and were not shown yet
+//   POST /api/board-asks {told: [host]}          the app has shown the answer for these: never again
+//   GET  /api/board-asks                         {supported: [host], declined: [host]}: the owner's answers to this install's asks, not shown yet
 // Guard: test/unit/api/board-asks.test.js.
 import {authorize} from '../shared/guard.js';
 import {installHit} from '../shared/install-caps.js';
@@ -19,8 +19,9 @@ export async function boardAsks(request, env, now = new Date()) {
   if (!access.ok) return reply({ok: false, error: access.error}, 401);
   const install = await hashed(env, id), db = env.STATS;
   if (request.method === 'GET') {
-    const rows = (await db.prepare(`SELECT a.host FROM board_asks a JOIN board_rulings r ON r.host = a.host AND r.ruling = 'supported' WHERE a.install = ? AND a.told = 0 ORDER BY a.host`).bind(install).all()).results || [];
-    return reply({ok: true, supported: rows.map(row => row.host)});
+    const rows = (await db.prepare(`SELECT a.host, r.ruling FROM board_asks a JOIN board_rulings r ON r.host = a.host AND r.ruling IN ('supported', 'declined') WHERE a.install = ? AND a.told = 0 ORDER BY a.host`).bind(install).all()).results || [];
+    const said = ruling => rows.filter(row => row.ruling === ruling).map(row => row.host);
+    return reply({ok: true, supported: said('supported'), declined: said('declined')});
   }
   const body = await request.json().catch(() => null);
   if (Array.isArray(body?.told)) {

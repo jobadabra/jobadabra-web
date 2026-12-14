@@ -56,6 +56,18 @@ test('"Now supported" reaches only who asked, and once', async () => {
   assert.deepEqual(await news('install-aaaa'), []);
 });
 
+test('"Can\'t be done" is told once too, and the person still hears when it works later', async () => {
+  const env = setup(), news = async () => { const {supported, declined} = await (await call(env, 'install-aaaa')).json(); return {supported, declined}; };
+  await call(env, 'install-aaaa', {host: 'wall.example.com', why: 'refuses'});
+  await rule(env.STATS, {host: 'wall.example.com', ruling: 'declined'}, now);
+  assert.deepEqual(await news(), {supported: [], declined: ['wall.example.com']});
+  await call(env, 'install-aaaa', {told: ['wall.example.com']});
+  await rule(env.STATS, {host: 'wall.example.com', ruling: 'declined'}, now);
+  assert.deepEqual(await news(), {supported: [], declined: []}, 'the same answer pressed twice is not told twice');
+  await rule(env.STATS, {host: 'wall.example.com', ruling: 'supported'}, now);
+  assert.deepEqual(await news(), {supported: ['wall.example.com'], declined: []});
+});
+
 test('an added board: its address is never kept, and it reaches everyone at 3 installs or the owner\'s approval', async () => {
   const env = setup();
   await add(env, 'install-aaaa', ['gb', 'ie'], {url: 'https://harbourjobs.example/search?q=nurse'});
@@ -69,13 +81,20 @@ test('an added board: its address is never kept, and it reaches everyone at 3 in
   assert.deepEqual(await shared(env), [{host: 'harbourjobs.example', kind: 'board_host', recipe: {countries: ['gb']}, installs: 3}], 'a country only one install gave stays here');
 });
 
-test('the owner\'s list: most wanted first, a declined board leaves it, an old ask is deleted', async () => {
+test('an added board on a home network is never kept, so it can reach no one', async () => {
+  const env = setup();
+  for (const host of ['nas.home.lan', 'printer.local', 'wiki.corp.internal']) await contribute(new Request('https://x/api/contribute', {method: 'POST',
+    body: JSON.stringify({v: 2, install: 'install-aaaa', feeds: [], sites: [{host, kind: 'board_host', board: {countries: ['gb']}}]})}), env, now);
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM sitefacts').get().n, 0);
+});
+
+test('the owner\'s list: most wanted first, an answered board last, an old ask is deleted', async () => {
   const env = setup();
   await call(env, 'install-aaaa', {host: 'one.example.com', why: 'refuses', country: 'de'});
   for (const install of ['install-aaaa', 'install-bbbb']) await call(env, install, {host: 'two.example.com', why: 'unreadable'});
-  assert.deepEqual((await gatherAdded(env.STATS, 3)).asks.map(ask => [ask.host, ask.asked, ask.whys]), [['two.example.com', 2, {unreadable: 2}], ['one.example.com', 1, {refuses: 1}]]);
+  assert.deepEqual((await gatherAdded(env.STATS)).asks.map(ask => [ask.host, ask.asked, ask.whys]), [['two.example.com', 2, {unreadable: 2}], ['one.example.com', 1, {refuses: 1}]]);
   await rule(env.STATS, {host: 'two.example.com', ruling: 'declined'}, now);
-  assert.deepEqual((await gatherAdded(env.STATS, 3)).asks.map(ask => ask.host), ['one.example.com']);
+  assert.deepEqual((await gatherAdded(env.STATS)).asks.map(ask => [ask.host, ask.declined]), [['one.example.com', false], ['two.example.com', true]]);
   await pruneAsks(env.STATS, new Date('2027-12-20T10:00:00Z'));
   assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM board_asks').get().n, 0);
 });

@@ -9,6 +9,7 @@ export async function addedBoards({env}) {
   for (const [i, [host, why, countries]] of ASKS.entries()) for (const [n, country] of countries.entries())
     await run('INSERT INTO board_asks (install, host, why, country, day, told) VALUES (?, ?, ?, ?, ?, ?)', `demo-ask-${n}`, host, why, country, ago(i + n), host === 'empleo-costa.example' && n === 0 ? 1 : 0);
   await run("INSERT INTO board_rulings (host, ruling, at) VALUES ('empleo-costa.example', 'supported', ?)", new Date().toISOString());
+  await run("INSERT INTO board_rulings (host, ruling, at) VALUES ('carecareers.example', 'declined', ?)", new Date().toISOString());
   for (const [host, countries] of ADDED) for (const [n, country] of countries.entries())
     await run("INSERT INTO sitefacts (install, day, host, kind, body) VALUES (?, ?, ?, 'board_host', ?)", `demo-add-${n}`, ago(n), host, JSON.stringify({countries: [country]}));
 }

@@ -2,7 +2,7 @@
 // Names of sites and counts only (shared/added-boards.js): no pasted address, no install. A site that refuses us is shown apart from one our reader failed on:
 // the first needs a public feed or the site's yes, the second is ours to build. Guard: test/unit/admin/added-boards.test.js.
 import {isOwner} from '../shared/auth.js';
-import {WHYS, rule} from '../shared/added-boards.js';
+import {SHARED_AT, WHYS, rule} from '../shared/added-boards.js';
 import {countryName} from '../shared/scoutingvisual.js';
 import {chip} from './chip.js';
 
@@ -30,7 +30,8 @@ function askRow(ask) {
   const refused = refusesUs(ask), whys = Object.entries(ask.whys).sort((a, b) => b[1] - a[1]).map(([why, n]) => `${chip(esc(WHYS[why] || why), why === 'refuses' ? 'bad' : 'warn')}${Object.keys(ask.whys).length > 1 ? ` ${n}` : ''}`).join(' ');
   const needs = refused ? 'A public feed, or their yes' : 'A fix in our reader';
   const state = ask.supported ? `${chip('supported', 'good')} <small class="muted">${ask.told} of ${ask.asked} told</small><br>${press(ask.host, 'supported', 'Undo', false)}`
-    : press(ask.host, 'supported', 'It works now') + press(ask.host, 'declined', 'Leave out');
+    : ask.declined ? `${chip('can\'t be done', 'off')} <small class="muted">${ask.told} of ${ask.asked} told</small><br>${press(ask.host, 'declined', 'Undo', false)}`
+    : press(ask.host, 'supported', 'It works now') + press(ask.host, 'declined', 'Can\'t be done');
   return `<tr><td><b>${esc(ask.host)}</b></td><td data-l="Asked by">${people(ask.asked)}</td><td data-l="Where they search">${places(ask.countries)}</td><td data-l="Why it failed">${whys}</td><td data-l="What it needs">${needs}</td><td data-l="Last asked">${esc(ask.last)}</td><td>${state}</td></tr>`;
 }
 function addedRow(board) {
@@ -40,15 +41,15 @@ function addedRow(board) {
 
 /** The section's HTML; data = shared/added-boards.js gatherAdded. */
 export function addedSection({asks = [], added = []} = {}) {
-  const open = asks.filter(ask => !ask.supported), refusing = open.filter(refusesUs).length;
+  const open = asks.filter(ask => !ask.supported && !ask.declined), refusing = open.filter(refusesUs).length;
   const lead = open.length ? `${open.length} board${open.length === 1 ? '' : 's'} asked for: ${open.length - refusing} our reader failed on, ${refusing} refuse${refusing === 1 ? 's' : ''} us.` : 'Nobody is waiting for a board.';
   return `<style>${STYLE}</style><section class="card" id="added-boards"><h2>🙋 Boards people asked for or added</h2><small class="muted">Site names only: the address a person pasted never comes to this list.</small>
 <p>${lead}</p><h3>Asked for</h3><div class="ab-scroll"><table><tr><th>Board</th><th>Asked by</th><th>Where they search</th><th>Why it failed</th><th>What it needs</th><th>Last asked</th><th></th></tr>
 ${asks.map(askRow).join('') || '<tr><td colspan="7" class="muted">No board asked for yet.</td></tr>'}</table></div>
-<small class="muted">"It works now" tells everyone who asked, once, in the app, and their app starts reading the board.</small>
+<small class="muted">Both buttons tell everyone who asked, once, in the app. After "It works now" their app starts reading the board.</small>
 <h3>Added by people</h3><div class="ab-scroll"><table><tr><th>Board</th><th>Added by</th><th>Where they search</th><th>Who gets it</th></tr>
 ${added.map(addedRow).join('') || '<tr><td colspan="4" class="muted">No board added yet.</td></tr>'}</table></div>
-<small class="muted">A board reaches everyone once 3 people added it, or when you share it.</small><p class="ab-said" role="status"></p></section><script>${SCRIPT}</script>`;
+<small class="muted">A board reaches everyone once ${SHARED_AT} people added it, or when you share it.</small><p class="ab-said" role="status"></p></section><script>${SCRIPT}</script>`;
 }
 
 /** POST /admin/job-search/scouting/boards {host, ruling, on}: the owner only (everyone else gets a 404). JSON only, so a form on another site cannot send it. */
