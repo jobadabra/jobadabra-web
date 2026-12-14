@@ -124,7 +124,7 @@ test('a finished run debits the compute once from the trial budget and the globa
   assert.equal(f.WAITLIST.m.get(`freeai:life:${who}`), undefined);
 });
 
-test('a failed run keeps why it failed, with private words masked; a run that says nothing or ended well keeps none', async () => {
+test('a failed run keeps why it failed, with private words masked; one that ended well keeps none', async () => {
   const run = async body => {
     const e = env();
     e.STATS.db.exec(sql('0177_hosted_run_error.sql'));
@@ -137,7 +137,8 @@ test('a failed run keeps why it failed, with private words masked; a run that sa
   const masked = (await run({status: 'failed', error: 'ValueError: "Night Nurse at Acme" a@example.com https://jobs.example/1?k=2 HR1.run_1.abc sk-ant-x1'})).error;
   assert.match(masked, /^ValueError: /);
   assert.doesNotMatch(masked, /Nurse|Acme|example|HR1|sk-ant/);
-  assert.deepEqual(await run({status: 'failed'}), {status: 'failed', error: null});
+  // Why (14 Dec 2026): a failed run always carries a reason (hosted-ended.test.js); null here told the owner nothing.
+  assert.deepEqual(await run({status: 'failed'}), {status: 'failed', error: 'The search ended as failed without saying why'});
   assert.deepEqual(await run({status: 'ok', matches: [], error: 'ignored'}), {status: 'ok', error: null});
 });
 
@@ -282,7 +283,7 @@ test('two messages for one account in a batch restart its stale container once, 
 
 test('the runner Worker hands the deployed stamp to consume(), and the deploy computes it from the tree and passes it as HOSTED_BUILD', () => {
   const worker = readFileSync(new URL('../../../../workers/hosted-runner/worker.js', import.meta.url), 'utf8');
-  assert.match(worker, /consume\(batch, [^\n]*\{build: env\.HOSTED_BUILD\}/);
+  assert.match(worker, /consume\(batch, [^\n]*\{build: env\.HOSTED_BUILD, /);
   const flow = readFileSync(new URL('../../../../.github/workflows/release-hosted-runner.yml', import.meta.url), 'utf8');
   assert.match(flow, /python3 -P \.\.\/\.\.\/src\/build_stamp\.py \.\.\/\.\.\/src/);
   assert.match(flow, /wrangler@4 deploy --config "\$CONFIG" --var "HOSTED_BUILD:\$HOSTED_BUILD"/);
