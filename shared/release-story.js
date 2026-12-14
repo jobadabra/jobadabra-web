@@ -2,15 +2,17 @@
 // [Post to Instagram] [Skip]; the press (api/brain.js) publishes it. Nothing happens until the Worker secret INSTAGRAM_TOKEN is set. Spec docs/superpowers/specs/2026-12-14-instagram-story-design.md.
 // Invariants: only the owner's press on this version's Post starts a publish; a version is claimed for posting by one step at a time (a crash right after sending can show the owner the same offer twice; only one press counts); Instagram's container id is stored before publishing and a container
 // is published at most once by Instagram, and Try again goes on with the same container, so a cut-off or repeated step can never post a second story. Guard: test/unit/shared/release-story.test.js.
-import {account, prepareStory, publishStory, storyStatus} from './instagram.js';
+import {account} from './instagram.js';
 import {SITE} from './mail-frame.js';
 import {notify, tapBot} from './notify.js';
 import {answerTap, editCaption} from './notify-telegram.js';
 import {storyCard} from './owner-cards.js';
 import {HEIGHT, storyHtml, WIDTH} from './story-image.js';
+import {postStory} from './story-post.js';
+import {dayPlus, zurichDay, zurichHour} from './zurich.js';
 
 export const PATH = '/release-story/';
-const FRESH = 86400000, LEASE = 4 * 60000, TRIES = 3, MAX_BYTES = 8 * 1024 * 1024;   // FRESH: a story is news for a day, so turning this on never offers an old release; 8 MB is Instagram's limit
+const FRESH = 34 * 3600000, MORNING = 9, LEASE = 4 * 60000, TRIES = 3, MAX_BYTES = 8 * 1024 * 1024;   // FRESH: a story is news for a day, so turning this on never offers an old release; 34 h, so a release kept for the next MORNING is still found then; 8 MB is Instagram's limit
 const buttons = (version, again = false) => [[{text: again ? '🔁 Try again' : '📸 Post to Instagram', callback_data: `rs:p:${version}`}, {text: '⏭ Skip', callback_data: `rs:s:${version}`}]];
 const before = (now, ms) => new Date(now.getTime() - ms).toISOString();
 const rowOf = (env, version) => env.STATS.prepare('SELECT version, status, image, container, message, at FROM release_story WHERE version = ?').bind(version).first();
@@ -41,6 +43,10 @@ async function offer(env, now, fetcher) {
   const mail = await env.STATS.prepare('SELECT version, data FROM release_mail WHERE created_at >= ? ORDER BY created_at DESC LIMIT 1').bind(before(now, FRESH)).first();
   if (!mail) return {};
   const {version} = mail;
+  // Why (owner, 15 Dec 2026: at most one release story a day beside the story of the day): two releases' stories landed within 9 hours. A second one waits for the next morning; by then a newer release may have taken its place.
+  const out = await env.STATS.prepare("SELECT MAX(at) AS at FROM release_story WHERE status IN ('posting', 'posted') AND version <> ?").bind(version).first();
+  const today = zurichDay(now), posted = out?.at ? zurichDay(new Date(out.at)) : '';
+  if (posted && (posted === today || (posted === dayPlus(today, -1) && zurichHour(now) < MORNING))) return {};
   await env.STATS.prepare('INSERT INTO release_story (version) VALUES (?) ON CONFLICT(version) DO NOTHING').bind(version).run();
   if (!await changed(env.STATS.prepare("UPDATE release_story SET tries = tries + 1, at = ? WHERE version = ? AND status = 'waiting' AND tries < ? AND at < ?").bind(now.toISOString(), version, TRIES, before(now, LEASE)))) return {};
   try {
@@ -53,7 +59,7 @@ async function offer(env, now, fetcher) {
     if (status !== 200) throw new Error(`Telegram did not take it (${body.why})`);
     // Switched off in Admin: the version is settled, nobody is asked later.
     await env.STATS.prepare("UPDATE release_story SET status = ?, message = ?, reason = '' WHERE version = ? AND status = 'waiting'").bind(body.sent ? 'offered' : 'skipped', body.id ?? null, version).run();
-    if (body.sent) await env.STATS.prepare("UPDATE release_story SET picture = NULL, status = CASE WHEN status = 'posted' THEN status ELSE 'skipped' END WHERE version <> ? AND status <> 'posting'").bind(version).run();   // an older story nobody pressed is replaced, but only once this one is with the owner (Gitar on web #730)
+    if (body.sent) await env.STATS.prepare("UPDATE release_story SET status = 'skipped' WHERE version <> ? AND status NOT IN ('posting', 'posted')").bind(version).run();   // an older story nobody pressed is replaced, but only once this one is with the owner (Gitar on web #730). Its picture stays (about 200 KB): Admin → Instagram stories shows it
     return {version, offered: body.sent};
   } catch (error) {
     await env.STATS.prepare('UPDATE release_story SET reason = ? WHERE version = ?').bind(String(error.message).slice(0, 200), version).run();
@@ -69,40 +75,16 @@ async function show(env, row, state, fetcher, {account: name, why} = {}) {
   if (!edited.ok) console.error(`release story ${row.version}: the message was not updated (${edited.why})`);
 }
 
-const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
-/** One publishing step of a version claimed as 'posting': prepare, wait until Instagram has the picture, publish. Leaves it 'posting' when Instagram is still busy or silent: the next tick goes on from the stored container. */
-async function publish(env, version, {fetcher, pause = wait, now}) {
-  const row = await rowOf(env, version), token = env.INSTAGRAM_TOKEN;
-  const end = async (status, {name, why = '', media = ''} = {}) => {
-    await env.STATS.prepare('UPDATE release_story SET status = ?, reason = ?, media = ?, container = ?, at = ? WHERE version = ?').bind(status, why, media, row.container, now.toISOString(), version).run();
-    await show(env, row, status, fetcher, {account: name, why});
-    return {version, [status]: why || true};
-  };
-  if (!token) return end('failed', {why: 'Instagram is not connected'});
-  const who = await account(fetcher, token);
-  if (!who.ok) return end('failed', {why: who.why});
-  const name = who.name;
-  if (!row.container) {
-    const made = await prepareStory(fetcher, token, who.id, `${SITE}${PATH}${row.image}`);
-    if (!made.ok) return end('failed', {name, why: made.why});
-    row.container = made.container;
-    await env.STATS.prepare('UPDATE release_story SET container = ? WHERE version = ?').bind(made.container, version).run();
-  }
-  for (let look = 0; look < 6; look++) {
-    const seen = await storyStatus(fetcher, token, row.container);
-    if (seen.status === 'PUBLISHED') return end('posted', {name});
-    if (seen.status === 'ERROR' || seen.status === 'EXPIRED') { row.container = ''; return end('failed', {name, why: seen.status === 'ERROR' ? 'Instagram could not use the picture' : 'Instagram dropped the story before it was published'}); }
-    if (seen.status === 'FINISHED') {
-      const out = await publishStory(fetcher, token, who.id, row.container);
-      if (out.ok) return end('posted', {name, media: out.media});
-      // Refused or no answer: Instagram itself says whether it went out. With no answer at all the next tick asks again.
-      const after = await storyStatus(fetcher, token, row.container);
-      if (after.status === 'PUBLISHED') return end('posted', {name});
-      return after.status === 'FINISHED' && !/^no answer/.test(out.why) ? end('failed', {name, why: out.why}) : {version, waiting: out.why};
-    }
-    if (look < 5) await pause(2000);
-  }
-  return {version, waiting: 'Instagram is still preparing it'};
+/** One publishing step of a version claimed as 'posting' (shared/story-post.js). Leaves it 'posting' when Instagram is still busy or silent: the next tick goes on from the stored container. */
+async function publish(env, version, {fetcher, pause, now}) {
+  const row = await rowOf(env, version);
+  const out = await postStory({fetcher, token: env.INSTAGRAM_TOKEN, file: {image: `${SITE}${PATH}${row.image}`}, container: row.container, pause,
+    keep: container => env.STATS.prepare('UPDATE release_story SET container = ? WHERE version = ?').bind(container, version).run()});
+  if (out.waiting) return {version, ...out};
+  const {status, name, why = '', media = '', link = '', container} = out;
+  await env.STATS.prepare('UPDATE release_story SET status = ?, reason = ?, media = ?, link = ?, container = ?, at = ? WHERE version = ?').bind(status, why, media, link, container, now.toISOString(), version).run();
+  await show(env, row, status, fetcher, {account: name, why});
+  return {version, [status]: why || true};
 }
 
 /** A press on the message's button, already proven to be the owner's by api/brain.js. A second press, or one on a settled version, posts nothing. */

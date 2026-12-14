@@ -10,7 +10,7 @@
 //   A Worker caller (the site's own senders, PR 2) calls notify(env, ...) in process.
 // Invariants: the text is stored as Telegram got it, after an e-mail address in it is replaced, and deleted after 30 days (owner, 8 Dec 2026); a token never leaves this file's helpers (shared/notify-telegram.js hides it from errors).
 import {open, seal} from './notify-vault.js';
-import {botName, chatTitle, lastChat, photoForm, sendMessage, sendPhoto} from './notify-telegram.js';
+import {botName, chatTitle, lastChat, photoForm, sendMessage, sendPhoto, sendVideo, videoForm} from './notify-telegram.js';
 import {alertOf, channelOf, effective} from './notify-registry.js';
 import {testCard} from './owner-cards.js';
 import {untoldSearchText} from './notify-search.js';
@@ -156,8 +156,8 @@ export async function notify(env, payload, {now = new Date(), fetcher = fetch} =
     }
     const bot = alert.taps ? tapBot(env) : await botOf(env, mine.channel);
     if (!bot) { await log(env, {...row, sent: 0, reason: 'channel-not-connected'}); return answer(503, {ok: false, why: 'channel-not-connected'}); }
-    // `photo` ({bytes}) and `buttons` (Telegram's inline_keyboard) come from in-process senders only: the text is then the picture's caption (shared/release-story.js).
-    const sent = payload.photo ? await sendPhoto(fetcher, bot.token, photoForm(bot.chat, payload.photo.bytes, text, payload.buttons)) : await sendMessage(fetcher, bot.token, bot.chat, said, payload.html ? {parse_mode: 'HTML'} : {});
+    // `photo` ({bytes}), `video` ({bytes, width, height}) and `buttons` (Telegram's inline_keyboard) come from in-process senders only: the text is then the caption (shared/release-story.js, shared/story-series.js).
+    const sent = payload.video ? await sendVideo(fetcher, bot.token, videoForm(bot.chat, payload.video, text, payload.buttons)) : payload.photo ? await sendPhoto(fetcher, bot.token, photoForm(bot.chat, payload.photo.bytes, text, payload.buttons)) : await sendMessage(fetcher, bot.token, bot.chat, said, payload.html ? {parse_mode: 'HTML'} : {});
     // Why (8 Dec 2026, nd; notify_log 410/411): Telegram delivered before its reply timed out; 503 made the caller post again. Unknown delivery is final, accepting a possible missed alert over a duplicate.
     await log(env, {...row, sent: sent.ok || sent.unknown ? 1 : 0, reason: sent.unknown ? `telegram-outcome-unknown: ${sent.why}` : sent.ok ? '' : sent.why});
     if (sent.unknown) return {...answer(200, {ok: true, sent: true, outcome: 'unknown', why: 'telegram-outcome-unknown'}), bot};

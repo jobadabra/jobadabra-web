@@ -5,6 +5,7 @@
 // BRAIN_GITHUB_TOKEN + var BRAIN_REPO: the private repo the brain's workflow lives in (else GITHUB_TOKEN/GITHUB_REPO).
 // Each tap is logged in D1 brain_messages (shared/brainlog.js) for /admin/growth/brain.
 import {tap as storyTap} from '../shared/release-story.js';
+import {tap as seriesTap} from '../shared/story-series.js';
 import {record} from '../shared/brainlog.js';
 
 // code -> [workflow step, the button's label after the tap, the answer, the decision's status it leads to]
@@ -35,6 +36,8 @@ export async function brain(request, env, dispatch, fetcher = fetch, ctx = null)
     {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const story = /^rs:(p|s):(\d+\.\d+\.\d+)$/.exec(query.data || '');   // the release's Instagram story: Post or Skip (shared/release-story.js)
   if (story) { await storyTap(env, {post: story[1] === 'p', version: story[2], query: query.id, message: query.message.message_id}, {fetcher, ctx}); return new Response('ok'); }
+  const daily = /^ss:(p|s):(\d{4}-\d\d-\d\d)$/.exec(query.data || '');   // the Instagram story of the day (shared/story-series.js)
+  if (daily) { await seriesTap(env, {post: daily[1] === 'p', day: daily[2], query: query.id, message: query.message.message_id}, {fetcher, ctx}); return new Response('ok'); }
   const tap = /^pb:(x|n|a|ok):([0-9a-f]{32})$/.exec(query.data || '');
   if (!tap) {
     await call('answerCallbackQuery', {callback_query_id: query.id, text: 'Already recorded.'});

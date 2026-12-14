@@ -24,6 +24,9 @@ export const ALERTS = [
   a('chrome-store-failed', '🧩 Chrome Web Store publish failed', 'releases', 'problems', 'engineering', {wired: true, jobs: ['extension-store-publish.yml']}),
   // Why (14 Dec 2026, owner: "One press to post"): `taps` = its buttons only work from the bot whose taps reach this site (api/brain.js), so it is sent by that bot whatever channel is picked.
   a('release-story', '📸 Instagram story of a release, with Post and Skip', 'releases', 'every', 'users', {wired: true, taps: true}),
+  // Why (15 Dec 2026, owner: "let's start presenting the app, story by story, day by day"; "I should receive a telegram notification for review/approval and just post it clicking a telegram button"): shared/story-series.js. The second one is told once when the list runs out, so the series never goes quiet unseen.
+  a('story-of-the-day', '📸 Instagram story of the day, with Post and Skip', 'marketing', 'every', 'users', {wired: true, taps: true}),
+  a('stories-run-out', '📭 No Instagram story left for tomorrow', 'marketing', 'changes', 'users', {wired: true}),
   a('instagram-token', '🔑 Instagram access stopped working', 'marketing', 'daily', 'marketing', {wired: true}),
   a('release-guard', '🛡 Release guard stopped a release', 'releases', 'every', 'engineering', {wired: true, jobs: ['release-guard.yml']}),
   a('release-mail-draft', '📰 "What\'s new" mail draft ready', 'releases', 'every', 'marketing', {jobs: ['jobadabra-web/changelog-publish.yml'], wired: true}),

@@ -150,9 +150,22 @@ export function storyCard({version, account = '', state = 'offered', why = ''}) 
   return card({level: 'green', headline: `Instagram story for ${version} is ready`, verdict: {text: `Post puts it on ${to} for 24 hours.`}, link});
 }
 
+/** The story of the day, the caption under its video or picture: {tag, words, number, of, account, state: 'offered' | 'posting' | 'posted' | 'skipped' | 'missed' | 'failed', why, url (the post)}. Pressing Post is the only way it goes out. */
+export function seriesCard({tag, words, number, of, account = '', state = 'offered', why = '', url = ''}) {
+  const to = account ? `@${account}` : 'Instagram', name = `story ${number} of ${of}: ${tag}`, link = {text: 'Open Instagram stories in Admin', url: site('/admin/growth/instagram-stories')};
+  if (state === 'posting') return card({level: 'grey', headline: `Posting ${name}…`, verdict: {text: 'This message says when it is out, or why not.'}, link});
+  if (state === 'posted') return card({level: 'green', headline: `Posted ✓ ${name}`, verdict: {ok: true, text: `It is on ${to} for 24 hours.`}, link: url ? {text: 'See it on Instagram', url} : link});
+  if (state === 'skipped') return card({level: 'grey', headline: `Skipped today: ${name}`, verdict: {text: 'Nothing was posted. It is offered again tomorrow.'}, link});
+  if (state === 'missed') return card({level: 'grey', headline: `Not posted: ${name}`, verdict: {text: 'It is offered again in a newer message.'}, link});
+  if (state === 'failed') return card({level: 'orange', headline: `Not posted yet: ${name}`, verdict: {ok: false, text: `Why: ${String(why || 'no reason given').slice(0, 200)}`}, link});
+  return card({level: 'green', headline: `Instagram ${name}`, body: words, verdict: {text: `Post puts it on ${to} for 24 hours. Skip offers it again tomorrow.`}, link});
+}
+/** The list of daily stories ran out: {posted} = how many went out. */
+export const storiesRunOutCard = ({posted}) => card({level: 'orange', headline: 'No stories left for tomorrow', facts: [`📸 All ${posted} stories are posted`], verdict: {ok: false, text: 'Ask Claude Code on your Mac for next week\'s stories (the weekly batch): type /instagram-stories weekly'}, link: {text: 'Open Instagram stories in Admin', url: site('/admin/growth/instagram-stories')}});
+
 /** Instagram no longer accepts the token the stories are posted with: {why}. */
 export const instagramTokenCard = ({why}) => card({level: 'orange', headline: 'Instagram access stopped working', why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '',
-  verdict: {ok: false, text: 'Release stories cannot be posted. It is checked every day; if this keeps coming, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
+  verdict: {ok: false, text: 'Stories cannot be posted. It is checked every day; if this keeps coming, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
 
 /** The daily Build Log: {day, count, groups: [{emoji, title, lead, more}], open}. One message, top 3 goals + N more. */
 export const digestCard = facts => card({level: facts.count ? 'green' : 'grey', headline: facts.count ? `Build log ${facts.day}: about ${plural(facts.count, 'PR')} merged` : `Build log ${facts.day}: nothing merged`,

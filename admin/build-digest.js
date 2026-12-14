@@ -2,13 +2,13 @@
 // Haiku-tier (on the Codex broker) groups them by goal and answers a FIXED JSON shape, and this file validates that answer and writes the markdown (the intro and the PR numbers are code's, never the AI's).
 // Used by jobs/daily-digest.mjs (CI) and the admin page. Guard: test/unit/admin/build/build-digest.test.js (a fixture of the 16 Oct 2026 PRs, no live AI).
 import {AiRefused} from './ai-refusal.js';
+import {zurichDay, zurichHour} from '../shared/zurich.js';
+export {zurichDay, zurichHour};   // the day of the digest is Zurich's, whatever the server clock says
 export const MODEL = 'claude-haiku-5-5';
 // The answer's room: 9 groups x 5 bullets x ~100 tokens is ~4,500 for a busy day (16 Oct 2026: ~50 PRs, 3,000 cut the JSON off: "not JSON" twice). A cut-off answer is retried once with MORE_TOKENS.
 export const MAX_TOKENS = 8000, MORE_TOKENS = 16000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-// The calendar day in Zurich (YYYY-MM-DD): the day of the digest, whatever the server clock says.
-export const zurichDay = date => new Intl.DateTimeFormat('en-CA', {timeZone: 'Europe/Zurich', year: 'numeric', month: '2-digit', day: '2-digit'}).format(date);
 export const dayWords = day => { const [, month, dd] = day.split('-'); return `${Number(dd)} ${MONTHS[Number(month) - 1]}`; };
 
 const plain = text => String(text || '').replace(/^[#>*\s-]+/, '').replace(/[`*_]/g, '').replace(/\s+/g, ' ').trim();
@@ -148,4 +148,3 @@ export const daysToRun = (now, only = '') => {
   const today = zurichDay(now), before = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000).toISOString().slice(0, 10);
   return [{day: before, late: true}, {day: today}];
 };
-export const zurichHour = date => Number(new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Zurich', hour: '2-digit', hour12: false}).format(date)) % 24;

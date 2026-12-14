@@ -9,7 +9,7 @@ import {setJobMuted} from '../shared/job-alert.js';
 import {whenWords} from '../shared/schedules-model.js';
 import {NOTIFY_PATH, NOTIFY_STYLE, toggle, when, where} from './notify-cells.js';
 
-const BACKS = /^\/admin\/operations\/(notifications|scheduled)(\?[\w=&%.-]{0,120})?$/;
+const BACKS = /^\/admin\/(?:operations\/(?:notifications|scheduled)|growth\/instagram-stories)(\?[\w=&%.-]{0,120})?$/;
 const SAID = {saved: 'Saved.', tested: 'Test sent: look in the channel\'s chat.', connected: 'Bot connected. Press Send test to check it.'};
 const CSS = `.nt-top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}.nt-top .big{font-size:18px;font-weight:700}
 .nt-chip.ok{background:#12301f;color:#5fd08f}.nt-chip.warn{background:#33270f;color:#f0b45a}.nt-chip.bad{background:#3a1717;color:#f07a7a}.nt-chip.off{background:#1b2027;color:#8d949c}.nt-chip{margin-left:0}

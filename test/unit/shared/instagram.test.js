@@ -20,7 +20,7 @@ test('a refusal says Instagram\'s reason and never the token; the token travels 
   assert.deepEqual(await account(refused, TOKEN), {ok: false, why: '400 The session of <token> has been invalidated'});
   assert.ok(refused.seen[0].url.startsWith('https://graph.facebook.com/') && !refused.seen[0].url.includes(TOKEN), refused.seen[0].url);
   const down = async () => { throw new Error(`failed with ${TOKEN}`); };
-  for (const asked of [await account(down, TOKEN), await prepareStory(down, TOKEN, '1', 'https://x.example/a.jpg')]) { assert.equal(asked.ok, false); assert.ok(!asked.why.includes(TOKEN), asked.why); }
+  for (const asked of [await account(down, TOKEN), await prepareStory(down, TOKEN, '1', {image: 'https://x.example/a.jpg'})]) { assert.equal(asked.ok, false); assert.ok(!asked.why.includes(TOKEN), asked.why); }
 });
 
 test('the account is the only one the token covers: none, or two to choose from, is a refusal', async () => {
@@ -50,4 +50,11 @@ test('a refused token is told to the owner with the reason; an Instagram outage 
     assert.ok((await checkInstagram(env(), NOW, out)).unknown);
     assert.ok(out.seen.every(call => !call.url.includes('telegram')));
   }
+});
+
+test('the proof tool can prepare a story but has no way to publish one', async () => {
+  const {readFileSync} = await import('node:fs');
+  const code = readFileSync(new URL('../../../tools/story-proof.mjs', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, '');
+  assert.match(code, /prepareStory/, 'positive control');
+  assert.doesNotMatch(code, /publish(Story|\w*\()|media_publish|import \*/);
 });
