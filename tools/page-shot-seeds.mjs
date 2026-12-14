@@ -10,10 +10,10 @@ import {flowHealth} from './page-shot-seed-flow-health.mjs';
 import {appUsage} from './page-shot-seed-app-usage.mjs'; import {machines} from './page-shot-seed-machines.mjs';
 import {healFull, testingFull} from './page-shot-seed-testing.mjs';
 import {searchFinish, searchFinishRead, searchFinishWeek} from './page-shot-seed-finish.mjs'; import {searchScoreboard} from './page-shot-seed-scoreboard.mjs'; import {qualityBoard} from './page-shot-seed-quality.mjs'; import {searchNight, searchNight18, searchNightEuresOff, searchNightNotRun, searchNightYield, searchTrend, searchTrendPrs} from './page-shot-seed-night.mjs'; import {finderSilence} from './page-shot-seed-finders.mjs'; import {methodsCost} from './page-shot-seed-methods-cost.mjs';
-import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs';
+import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs'; import {storySeeds} from './page-shot-seed-stories.mjs';
 const form = fields => ({method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(fields)});
 
-export const seeds = {...notifySeeds, ...publishSeeds,
+export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
   // The public What's new list and version pages, from CHANGELOG_JSON=<a saved copy of https://www.jobadabra.top/changelog.json, public text>, else the site's starting file.
   changelog: async ({env}) => {
     for (const row of JSON.parse(await (await import('node:fs/promises')).readFile(process.env.CHANGELOG_JSON || new URL('../web/public/changelog-seed.json', import.meta.url), 'utf8'))) {

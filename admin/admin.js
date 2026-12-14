@@ -21,6 +21,7 @@ export const PAGES = [
   {path: '/admin/growth/app', group: 'Growth', question: 'Do the installed apps run well, and where do they fail?', old: ['/admin/app', '/telemetry'], name: 'App', icon: '🖥️'},
   {path: '/admin/growth/app-usage', group: 'Growth', question: 'How do people use the app, and where do they stop?', name: 'App usage', icon: '📱'},
   {path: '/admin/growth/email', group: 'Growth', question: 'Who signed up with an e-mail, who can still get our mail, what did it do, and what is waiting to go out?', old: ['/admin/email', '/admin/signups'], slug: 'email', name: 'E-mail', icon: '✉️'},
+  {path: '/admin/growth/instagram-stories', group: 'Growth', question: 'Which Instagram stories come next, and what happened to the earlier ones?', name: 'Instagram stories', icon: '📸'},
   {path: '/admin/growth/promo-codes', group: 'Growth', question: 'Which promo codes exist, who used them, and when do they end?', old: ['/admin/promo-codes'], name: 'Promo codes', icon: '🎟️'},
   {path: '/admin/growth/monetization', group: 'Growth', question: 'Do free users turn into Pro buyers, and does the money cover the AI?', old: ['/admin/monetization'], name: 'Monetization', icon: '💰'},
   {path: '/admin/growth/insights', group: 'Growth', question: 'Does the app make good decisions for users?', old: ['/admin/intelligence/insights', '/admin/insights', '/intel'], name: 'Insights', icon: '🧠'},

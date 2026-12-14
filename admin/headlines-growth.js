@@ -6,6 +6,7 @@ import {collect as signups} from './signups.js';
 import {usage, usageNow} from '../shared/app-usage.js';
 import {collect as money} from './monetization-data.js';
 import {collect as promo, stateOf} from './promo-codes.js';
+import {storyTiles} from './instagram-stories.js';
 
 const num = value => (Number(value) || 0).toLocaleString('en-US', {maximumFractionDigits: 0});
 const memo = new WeakMap();
@@ -57,4 +58,4 @@ async function monetizationTiles(env, now) {
       : {label: 'Profit, 30 days', value: 'No data', sub: 'no sale yet', status: 'none'}];
 }
 
-export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/app-usage': usageTiles, '/admin/growth/email': signupsTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
+export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/app-usage': usageTiles, '/admin/growth/email': signupsTiles, '/admin/growth/instagram-stories': storyTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
