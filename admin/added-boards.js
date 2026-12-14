@@ -4,7 +4,7 @@
 import {isOwner} from '../shared/auth.js';
 import {SHARED_AT, WHYS, rule} from '../shared/added-boards.js';
 import {countryName} from '../shared/scoutingvisual.js';
-import {chip} from './chip.js';
+import {CHIP_STYLE, chip} from './chip.js';
 
 const esc = value => String(value ?? '').replace(/[&<>"]/g, ch => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[ch]));
 const people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
@@ -43,7 +43,7 @@ function addedRow(board) {
 export function addedSection({asks = [], added = []} = {}) {
   const open = asks.filter(ask => !ask.supported && !ask.declined), refusing = open.filter(refusesUs).length;
   const lead = open.length ? `${open.length} board${open.length === 1 ? '' : 's'} asked for: ${open.length - refusing} our reader failed on, ${refusing} refuse${refusing === 1 ? 's' : ''} us.` : 'Nobody is waiting for a board.';
-  return `<style>${STYLE}</style><section class="card" id="added-boards"><h2>🙋 Boards people asked for or added</h2><small class="muted">Site names only: the address a person pasted never comes to this list.</small>
+  return `<style>${CHIP_STYLE}${STYLE}</style><section class="card" id="added-boards"><h2>🙋 Boards people asked for or added</h2><small class="muted">Site names only: the address a person pasted never comes to this list.</small>
 <p>${lead}</p><h3>Asked for</h3><div class="ab-scroll"><table><tr><th>Board</th><th>Asked by</th><th>Where they search</th><th>Why it failed</th><th>What it needs</th><th>Last asked</th><th></th></tr>
 ${asks.map(askRow).join('') || '<tr><td colspan="7" class="muted">No board asked for yet.</td></tr>'}</table></div>
 <small class="muted">Both buttons tell everyone who asked, once, in the app. After "It works now" their app starts reading the board.</small>

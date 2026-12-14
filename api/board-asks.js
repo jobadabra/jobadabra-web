@@ -34,8 +34,9 @@ export async function boardAsks(request, env, now = new Date()) {
   const before = await db.prepare('SELECT 1 AS x FROM board_asks WHERE install = ? AND host = ?').bind(install, host).first();
   if (!before) {
     const used = (await db.prepare('SELECT COUNT(*) AS n FROM board_asks WHERE install = ? AND day = ?').bind(install, today).first())?.n || 0;
-    await installHit(env, 'board-asks-day', install, used + 1, PER_DAY, {now, reached: used >= PER_DAY});
-    if (used >= PER_DAY) return reply({ok: false, error: `at most ${PER_DAY} boards a day`}, 429);
+    const full = used >= PER_DAY;
+    await installHit(env, 'board-asks-day', install, used + 1, PER_DAY, {now, reached: full});
+    if (full) return reply({ok: false, error: `at most ${PER_DAY} boards a day`}, 429);
   }
   // Asked again: the newest reason counts, the first day stays (it is the day's limit and the row's age).
   await db.prepare(`INSERT INTO board_asks (install, host, why, country, day) VALUES (?, ?, ?, ?, ?)
