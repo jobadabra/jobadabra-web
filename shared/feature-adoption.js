@@ -12,6 +12,7 @@ export const AREAS = {search: '🔎 Search', apply: '📨 Applying', inbox: '�
 // kind: flag (true/false) · word (a fixed word; `on` = the words that count as switched on, `names` = how they read) · count (a whole number; on = more than 0)
 export const FIELDS = {
   always_on: {area: 'always', label: 'Always on', kind: 'word', on: ['servers', 'github'], names: {servers: 'on our servers', github: 'on their own GitHub', off: 'off'}},
+  always_on_gmail: {area: 'always', label: 'Gmail check in Always on', kind: 'flag'},
   cloud_consent: {area: 'always', label: 'Said yes to sending applications from our servers', kind: 'flag'},
   search_every_h: {area: 'search', label: 'Scheduled searches', kind: 'count', unit: 'h between searches'},
   auto_search: {area: 'search', label: 'Automatic search on', kind: 'flag'},
