@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
 import {own} from '../../../api/hosted-state.js';
-import {cloudRead, connection} from '../../../api/hosted-gmail.js';
+import {cloudRead, connection, decisions, forRun} from '../../../api/hosted-gmail.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
@@ -89,4 +89,38 @@ test('a connection that is not one is refused; a stranger\'s key is refused', as
   assert.equal((await connection(req('PUT', JSON.stringify({tenant: 'short', account: ACCOUNT_ID}), app), e)).status, 400);
   assert.equal((await connection(req('PUT', JSON.stringify({tenant: TENANT, account: 'x'}), app), e)).status, 400);
   assert.equal((await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), {'x-api-key': 'JPF1.nobody1.bad'}), e)).status, 401);
+});
+
+test('the cloud run reads the handled ids (never the tenant), posts decisions only (no mail text kept), and the Mac takes them; the switch off drops them', async () => {
+  const {e, headers, app} = await setup();
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID, seen: ['18c0ffee0000abcd', 'not-an-id', 'aaaabbbbccccdddd']}), app), e);
+  const got = await (await forRun(req('GET', undefined, headers), e, now)).json();
+  assert.deepEqual(got, {ok: true, on: true, seen: ['18c0ffee0000abcd', 'aaaabbbbccccdddd']});
+  const posted = {decisions: [{id: '1111222233334444', kind: 'Recruiter outreach', company: 'Zeta', summary: 'x'.repeat(500), body: 'MAIL-TEXT-SECRET', text: 'MAIL-TEXT-SECRET',
+    lead: {title: 'Platform Engineer', is_opportunity: true, message: 'MAIL-TEXT-SECRET'}}, {id: 'nope'}]};
+  assert.equal((await forRun(req('POST', JSON.stringify(posted), headers), e, now)).status, 200);
+  const stored = new TextDecoder().decode([...e.HOSTED_STATE.m.entries()].find(([k]) => k.endsWith('/gmail-decisions.json'))[1]);
+  assert.ok(!stored.includes('Zeta'), 'sealed at rest');
+  const taken = (await (await decisions(req('GET', undefined, app), e)).json()).decisions;
+  assert.equal(taken.length, 1);
+  assert.equal(taken[0].summary.length, 120);
+  assert.ok(!JSON.stringify(taken).includes('MAIL-TEXT-SECRET'), 'no mail text is kept');
+  assert.equal((await forRun(req('GET', undefined, app), e, now)).status, 401, 'the install key is not a run token');
+  assert.equal((await decisions(req('GET', undefined, headers), e)).status, 401, 'a run token cannot take the decisions');
+  await decisions(req('DELETE', JSON.stringify({ids: ['1111222233334444']}), app), e);
+  assert.deepEqual((await (await decisions(req('GET', undefined, app), e)).json()).decisions, []);
+  await forRun(req('POST', JSON.stringify(posted), headers), e, now);
+  await connection(req('DELETE', undefined, app), e);
+  assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), 'the switch off drops the connection and every decision');
+  assert.equal((await forRun(req('GET', undefined, headers), e, now)).status, 404);
+});
+
+test('a sealed connection that does not open as JSON reads as off, never a 500', async () => {
+  const {e, headers, app} = await setup();
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  const {write} = await import('../../../shared/hosted-storage.js');
+  const [key] = [...e.HOSTED_STATE.m.keys()].filter(k => k.endsWith('/gmail.json'));
+  await write(e, key.split('/')[1], 'gmail.json', new TextEncoder().encode('not json'));
+  const answer = await cloudRead(read(headers, {path: 'messages', params: {}}), {...e, TRUTO_API_TOKEN: 'k'}, truto([]), now);
+  assert.equal(answer.status, 404);
 });

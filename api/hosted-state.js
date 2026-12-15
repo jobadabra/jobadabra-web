@@ -74,7 +74,7 @@ export async function config(request, env, now = new Date()) {
 // Everything we hold for an account, gone: R2 objects, schedule, runs, inbox. -> a receipt of what was removed. (The account stays: "Delete my account" is separate.)
 export async function wipe(env, account) {
   let objects = 0;
-  for (const name of ['state.tgz', 'config.json', 'gmail.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
+  for (const name of ['state.tgz', 'config.json', 'gmail.json', 'gmail-decisions.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
   return {objects, inbox, runs, schedules};

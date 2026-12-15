@@ -369,6 +369,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
+  if (pathname === '/api/hosted/gmail/run') return hostedGmail.forRun(request, env);   // the cloud run: the switch and the handled ids; its decisions in (run token)
+  if (pathname === '/api/hosted/gmail/decisions') return hostedGmail.decisions(request, env);   // the Mac takes the cloud's decisions (install key)
   if (pathname === '/api/linkedin/turn') return linkedinTurn.turn(request, env);   // the Always on LinkedIn trial: a turn before each public-search GET (api/linkedin-turn.js; 404 while LINKEDIN_CLOUD_TRIAL is off)
   if (pathname === '/api/linkedin/answer') return linkedinTurn.answer(request, env);   // what LinkedIn answered to that GET (a stop answer stops the cloud for 24 h)
   if (pathname === '/api/hosted/export' || pathname === '/api/hosted/data') return hostedState.own(request, env);   // download and delete my hosted data
