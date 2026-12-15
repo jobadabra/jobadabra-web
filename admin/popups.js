@@ -85,10 +85,13 @@ ${card(`Feature discovery · version ${config.version}`, `At most ${config.daily
 </main>${VIZ_TOOLTIP}</body></html>`;
 }
 
-// A saved form: the positions given (ties keep the old order), the boxes ticked, the numbers.
+// A saved form: each feature whose position was changed goes exactly where it was put (the others keep their order around it), the boxes ticked, the numbers.
+// Why (review of #754): sorting by the posted numbers let an unchanged neighbour win the tie, so "LinkedIn to 3" landed it at 2.
 export function changeOf(form, config) {
-  const at = feature => Number(form.get(`at_${feature}`)) || config.order.indexOf(feature) + 1;
-  const order = [...config.order].sort((a, b) => at(a) - at(b) || config.order.indexOf(a) - config.order.indexOf(b));
+  const was = feature => config.order.indexOf(feature) + 1, at = feature => Number(form.get(`at_${feature}`)) || was(feature);
+  const moved = config.order.filter(feature => at(feature) !== was(feature)).sort((a, b) => at(a) - at(b));
+  const order = config.order.filter(feature => !moved.includes(feature));
+  for (const feature of moved) order.splice(Math.min(at(feature) - 1, order.length), 0, feature);
   return {order, off: config.order.filter(feature => !form.has(`on_${feature}`)), ...Object.fromEntries(Object.keys(NUMBERS).map(name => [name, Number(form.get(name))]))};
 }
 

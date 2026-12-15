@@ -29,6 +29,11 @@ test('the super admin saves the order, the switches and the numbers as the next 
   const change = changeOf(form, DEFAULTS);
   assert.deepEqual(change.order.slice(0, 2), ['gmail', 'linkedin']);
   assert.ok(change.off.includes('always_on') && !change.off.includes('gmail'));
+  // One select changed, the others left as drawn (review of #754): the moved feature goes exactly there.
+  const one = changes => changeOf(new URLSearchParams({...Object.fromEntries(DEFAULTS.order.map((f, i) => [`at_${f}`, String(i + 1)])), ...changes}), DEFAULTS).order;
+  assert.deepEqual(one({at_linkedin: '3'}).slice(0, 3), ['gmail', 'notifications', 'linkedin']);
+  assert.deepEqual(one({at_gmail: '1'}).slice(0, 2), ['gmail', 'linkedin']);
+  assert.deepEqual(one({at_built_in_ai: '1'})[0], 'built_in_ai');
   const env = {WAITLIST: kv(), STATS_KEY: 'k'.repeat(40), STATS_API_KEY: 'owner-key'};
   const post = new Request('https://x.example/admin/growth/popups', {method: 'POST', headers: {Authorization: 'Bearer owner-key'}, body: form});
   const done = await view(post, env);
