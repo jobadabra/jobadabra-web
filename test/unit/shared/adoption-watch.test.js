@@ -121,3 +121,12 @@ test('the Worker ticks it with the other owner messages', () => {
   assert.match(worker, /import \{tick as adoptionWatch\} from '..\/..\/shared\/adoption-watch.js'/);
   assert.match(worker, /adoptionWatch\(env, new Date\(event\.scheduledTime/);
 });
+
+test('PostHog down on a later Monday: the numbers kept from last week are not sent as this week\'s', async () => {
+  const w = await world(); w.net.shares = [];
+  assert.equal((await w.at('2026-12-14T08:05:00Z')).digest, 'sent');
+  w.net.posthog = 500;
+  assert.equal((await w.at('2026-12-21T08:05:00Z')).digest, 'retry');
+  assert.equal((await w.at('2026-12-21T11:00:00Z')).digest, 'unread');
+  assert.equal(w.sends.length, 2); assert.match(w.sends[1], /could not be read/);
+});

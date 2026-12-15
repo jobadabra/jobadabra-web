@@ -71,8 +71,8 @@ export async function digest(env, now = new Date(), fetcher = fetch) {
   if (weekday !== 'Mon' || at < FROM || at > UNTIL || await env.WAITLIST.get(STATE.weekly) === day) return '';
   const done = async (card, state) => await send(env, 'adoption-weekly', card, state, fetcher, now) && (await env.WAITLIST.put(STATE.weekly, day), true);
   if (at === UNTIL) return await done(adoptionUnreadCard(), `${day} unread`) ? 'unread' : 'retry';
-  const {rows} = await adoptionAnswers(env, now, fetcher).catch(() => ({rows: null}));
-  if (!rows) return 'retry';
+  const {rows, problem} = await adoptionAnswers(env, now, fetcher).catch(() => ({rows: null}));
+  if (!rows || problem) return 'retry';   // answers() keeps its last rows when PostHog fails: old numbers are never sent as this week's
   return await done(adoptionWeekCard(weekOf(adoption(rows), now), WATCH), day) ? 'sent' : 'retry';
 }
 
