@@ -4,6 +4,7 @@
 import {report} from './overview.js';
 import {collect as signups} from './signups.js';
 import {answers, usage, usageNow} from '../shared/app-usage.js';
+import {adoption, adoptionAnswers} from '../shared/feature-adoption.js';
 import {POPUPS_KEPT, POPUP_QUERIES, popupTable} from '../shared/popups.js';
 import {collect as money} from './monetization-data.js';
 import {collect as promo, stateOf} from './promo-codes.js';
@@ -52,6 +53,15 @@ async function popupTiles(env, now) {
     {label: 'A button pressed', value: shown ? `${Math.round(100 * pressed / shown)}%` : 'No data', sub: `${num(pressed)} of ${num(shown)}`, status: 'none'}];
 }
 
+// Feature adoption (admin/feature-adoption.js): installs that reported their settings, and the share with Always on, 30 days, from the same hourly PostHog answer as the page.
+async function adoptionTiles(env, now) {
+  const {rows} = await adoptionAnswers(env, now);
+  if (!rows) return [{label: 'Installs reporting settings', value: '–', sub: 'PostHog not read yet', status: 'none'}];
+  const data = adoption(rows), always = data.fields.always_on.month;
+  return [{label: 'Installs reporting settings', value: num(data.installs.month), sub: `30 days · ${num(data.installs.week)} in 7`, status: 'none'},
+    {label: 'Always on', value: always.all ? `${Math.round(100 * always.on / always.all)}%` : 'No data', sub: `${num(always.on)} of ${num(always.all)}`, status: 'none'}];
+}
+
 async function promoTiles(env, now) {
   if (!env.STATS) return [{label: 'Promo uses', value: '–', sub: 'no database', status: 'none'}];
   const data = await promo(env, now), used = data.codes.reduce((sum, code) => sum + code.used, 0);
@@ -68,4 +78,4 @@ async function monetizationTiles(env, now) {
       : {label: 'Profit, 30 days', value: 'No data', sub: 'no sale yet', status: 'none'}];
 }
 
-export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/app-usage': usageTiles, '/admin/growth/pop-ups': popupTiles, '/admin/growth/email': signupsTiles, '/admin/growth/instagram-stories': storyTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
+export const GROWTH = {'/admin/growth/website': fromCards('/admin/growth/website'), '/admin/growth/app': fromCards('/admin/growth/app'), '/admin/growth/app-usage': usageTiles, '/admin/growth/pop-ups': popupTiles, '/admin/growth/feature-adoption': adoptionTiles, '/admin/growth/email': signupsTiles, '/admin/growth/instagram-stories': storyTiles, '/admin/growth/promo-codes': promoTiles, '/admin/growth/monetization': monetizationTiles, '/admin/growth/insights': fromCards('/admin/growth/insights'), '/admin/growth/brain': fromCards('/admin/growth/brain')};
