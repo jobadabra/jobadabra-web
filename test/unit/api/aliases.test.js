@@ -45,6 +45,7 @@ test('installs with a token get only running aliases at their own canary share; 
   assert.deepEqual((await (await serve(e, install)).json()).aliases.map(a => a.phrase).sort(), ['courriel', 'profil github', 'site personnel'].filter(p => p !== 'profil github' || bucketOf(install) < bucketOf(other)).sort());
   const forOther = (await (await serve(e, other)).json()).aliases.map(a => a.phrase);
   assert.ok(forOther.includes('courriel') && !forOther.includes('profil github') && !forOther.includes('ville de résidence'));
+  assert.equal((await (await serve(e, other)).json()).discovery.version, 1, 'the discovery settings ride in the pack (shared/discovery-config.js)');
   assert.equal((await pack(new Request('https://x/api/packs/aliases'), e, now)).status, 401);
   assert.equal((await pack(new Request('https://x/api/packs/aliases', {headers: {'X-Install-Id': install, Authorization: 'Bearer nope'}}), e, now)).status, 401);
 });

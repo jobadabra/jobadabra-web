@@ -15,6 +15,7 @@ import {isOwner} from '../shared/auth.js';
 import {packMeanings, vote as voteMeanings} from './meanings.js';
 import {shares as factShares} from '../shared/fact-asks.js';
 import {installHit} from '../shared/install-caps.js';
+import {discoveryConfig} from '../shared/discovery-config.js';
 
 const STATUSES = ['candidate', 'canary', 'verified', 'disabled'];
 const STEPS = [5, 25, 100];
@@ -91,7 +92,8 @@ export async function pack(request, env, now = new Date()) {
   }
   return json({ok: true, aliases: out, hints: await hints(env.STATS, now).catch(() => []), benchmarks: await benchmarks(env.STATS, now).catch(() => []),
     facts: await factShares(env.STATS, now).catch(() => []),
-    meanings: await packMeanings(env.STATS, install, {beta: betaOf(request), stage: staged(env)}).catch(() => ({rows: [], off: []}))});
+    meanings: await packMeanings(env.STATS, install, {beta: betaOf(request), stage: staged(env)}).catch(() => ({rows: [], off: []})),
+    discovery: await discoveryConfig(env)});   // the feature-discovery pop-ups' settings (shared/discovery-config.js; /admin/growth/pop-ups)
 }
 
 // Daily: a verified alias keeps being judged over the last week; if it starts failing it is switched off like a canary would be.
