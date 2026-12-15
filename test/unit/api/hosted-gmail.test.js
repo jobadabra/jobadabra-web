@@ -147,3 +147,25 @@ test('two cloud runs writing at once and the Mac taking decisions meanwhile lose
   await own(req('DELETE', undefined, app), e);
   assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), '"Delete everything" takes the decisions too');
 });
+
+test('the stored decisions never grow past the cap (the oldest go), and the first version\'s one-list object is removed by the switch off and "Delete everything"', async () => {
+  const {e, headers, app} = await setup();
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  const {DECISIONS_MAX} = await import('../../../api/hosted-gmail.js');
+  const id = n => n.toString(16).padStart(16, '0');
+  for (const [later, from, count] of [[0, 1, DECISIONS_MAX], [60000, DECISIONS_MAX + 1, 3]]) {
+    const body = JSON.stringify({decisions: Array.from({length: count}, (_, k) => ({id: id(from + k), kind: 'Other', summary: 's'}))});
+    assert.equal((await forRun(req('POST', body, headers), e, new Date(now.getTime() + later))).status, 200);
+  }
+  const kept = [...e.HOSTED_STATE.m.keys()].filter(k => k.includes('/gmail-decisions/'));
+  assert.equal(kept.length, DECISIONS_MAX);
+  assert.ok(!kept.some(k => k.endsWith(`-${id(1)}`)), 'the oldest went');
+  assert.ok(kept.some(k => k.endsWith(`-${id(DECISIONS_MAX + 3)}`)), 'the newest stayed');
+  const {write} = await import('../../../shared/hosted-storage.js');
+  const account = kept[0].split('/')[1];
+  for (const wipeIt of [() => connection(req('DELETE', undefined, app), e), () => own(req('DELETE', undefined, app), e)]) {
+    await write(e, account, 'gmail-decisions.json', new TextEncoder().encode('[{"id":"1111222233334444","company":"Zeta"}]'));
+    await wipeIt();
+    assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), 'nothing of Gmail is left, the old one-list object included');
+  }
+});

@@ -6,8 +6,9 @@
 // (api/gmail-truto.js read: the same allow-list of reads, the same tenant check, Truto's key never leaves the Worker). Nothing is kept: no mail, no log of mail, no cache.
 // So that nothing is read twice, the Mac also hands over the Gmail ids it already handled (ids only, `seen`), which the cloud run may read back (GET, run token: never
 // the tenant). What the cloud run decided about each new mail comes back as decisions only (kind, company, role, a ≤120-character summary, an interview time, a lead's
-// fields: never a mail's text), each kept sealed as its own object `gmail-decisions/<gmail id>` until the Mac takes them (GET, then DELETE of the ids it applied): one
-// object per decision, so two writers (two cloud runs, a run and the Mac's DELETE) never overwrite each other's list (review on #753).
+// fields: never a mail's text), each kept sealed as its own object `gmail-decisions/<when>-<gmail id>` until the Mac takes them (GET, then DELETE of the ids it applied):
+// one object per decision, so two writers (two cloud runs, a run and the Mac's DELETE) never overwrite each other's list (review on #753). The keys sort by age: past
+// DECISIONS_MAX the oldest go, so a Mac that stays off long never lets them grow without end.
 // The tenant is the credential: never in a log, an error or an answer. Guard: test/unit/api/hosted-gmail.test.js.
 import {read as readSealed, write, keyOf} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
@@ -15,7 +16,7 @@ import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {STATE} from '../shared/oauth-handoff.js';
 import {read as relay} from './gmail-truto.js';
 
-export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions/';
+export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions/', LEGACY = 'gmail-decisions.json';   // LEGACY: the one-list shape of this PR's first version; removed wherever it is
 export const SEEN_MAX = 3000, DECISIONS_MAX = 500;
 const GMAIL_ID = /^[0-9a-f]{8,32}$/i;   // Gmail's own message ids (16 hex)
 const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;   // api/gmail-truto.js's own shape of a Truto account id
@@ -47,7 +48,8 @@ async function sealedJson(env, account, name) {
   if (!bytes) return null;
   try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return DAMAGED; }
 }
-/** Every key under the account's decisions, page by page (R2 lists at most 1000 at a time). */
+const idOfKey = key => key.slice(key.lastIndexOf('-') + 1);
+/** Every key under the account's decisions, oldest first, page by page (R2 lists at most 1000 at a time, in key order). */
 async function decisionKeys(env, account) {
   const keys = [];
   let cursor;
@@ -60,7 +62,9 @@ async function decisionKeys(env, account) {
 }
 /** The connection and every decision not yet taken, gone. Also "Delete everything" (api/hosted-state.js wipe). -> objects removed. */
 export async function forget(env, account) {
-  const keys = [...(await env.HOSTED_STATE.head(keyOf(account, NAME)) ? [keyOf(account, NAME)] : []), ...await decisionKeys(env, account)];
+  const single = [];
+  for (const name of [NAME, LEGACY]) if (await env.HOSTED_STATE.head(keyOf(account, name))) single.push(keyOf(account, name));
+  const keys = [...single, ...await decisionKeys(env, account)];
   for (const key of keys) await env.HOSTED_STATE.delete(key);
   return keys.length;
 }
@@ -79,8 +83,8 @@ export function decisionOf(given) {
 }
 
 /**
- * GET /api/hosted/gmail/run (run token): {on: true, seen} while the switch is on, else 404 {off: true}. POST (run token) {decisions: [...]}: kept sealed for the Mac (at most
- * DECISIONS_MAX, newest kept). Only while the run is open.
+ * GET /api/hosted/gmail/run (run token): {on: true, seen} while the switch is on, else 404 {off: true}. POST (run token) {decisions: [...]}: each kept sealed for the Mac
+ * as its own object; then, past DECISIONS_MAX objects, the oldest are removed (the total never grows past it). Only while the run is open.
  */
 export async function forRun(request, env, now = new Date()) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
@@ -93,8 +97,12 @@ export async function forRun(request, env, now = new Date()) {
   if (request.method !== 'POST') return Response.json({ok: false, error: 'Use GET or POST'}, {status: 405});
   const given = await request.json().catch(() => null);
   const fresh = (Array.isArray(given?.decisions) ? given.decisions : []).map(decisionOf).filter(Boolean).slice(0, DECISIONS_MAX);
-  for (const decision of fresh) await write(env, run.account, `${DECISIONS}${decision.id}`, new TextEncoder().encode(JSON.stringify(decision)));   // its own object: no list is rewritten
-  return Response.json({ok: true, kept: fresh.length});
+  const stamp = now.toISOString().replace(/[^0-9]/g, '');   // sorts by age
+  const have = new Set((await decisionKeys(env, run.account)).map(idOfKey));
+  for (const decision of fresh.filter(d => !have.has(d.id))) await write(env, run.account, `${DECISIONS}${stamp}-${decision.id}`, new TextEncoder().encode(JSON.stringify(decision)));   // its own object: no list is rewritten
+  const all = await decisionKeys(env, run.account);
+  for (const key of all.slice(0, Math.max(0, all.length - DECISIONS_MAX))) await env.HOSTED_STATE.delete(key);   // the oldest past the cap
+  return Response.json({ok: true, kept: Math.min(all.length, DECISIONS_MAX)});
 }
 
 /** GET /api/hosted/gmail/decisions (install key): the decisions not yet taken. DELETE {ids}: the ones the Mac applied are gone. */
@@ -103,9 +111,10 @@ export async function decisions(request, env) {
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
   if (request.method === 'DELETE') {   // only the ids named: a decision a cloud run wrote meanwhile stays
-    const ids = ((await request.json().catch(() => null))?.ids || []).map(String).filter(id => GMAIL_ID.test(id));
-    for (const id of ids) await env.HOSTED_STATE.delete(keyOf(account.id, `${DECISIONS}${id}`));
-    return Response.json({ok: true, removed: ids.length});
+    const ids = new Set(((await request.json().catch(() => null))?.ids || []).map(String).filter(id => GMAIL_ID.test(id)));
+    const gone = (await decisionKeys(env, account.id)).filter(key => ids.has(idOfKey(key)));
+    for (const key of gone) await env.HOSTED_STATE.delete(key);
+    return Response.json({ok: true, removed: gone.length});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   const all = [];
