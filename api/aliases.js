@@ -93,7 +93,7 @@ export async function pack(request, env, now = new Date()) {
   return json({ok: true, aliases: out, hints: await hints(env.STATS, now).catch(() => []), benchmarks: await benchmarks(env.STATS, now).catch(() => []),
     facts: await factShares(env.STATS, now).catch(() => []),
     meanings: await packMeanings(env.STATS, install, {beta: betaOf(request), stage: staged(env)}).catch(() => ({rows: [], off: []})),
-    discovery: await discoveryConfig(env)});   // the feature-discovery pop-ups' settings (shared/discovery-config.js; /admin/growth/popups)
+    discovery: await discoveryConfig(env)});   // the feature-discovery pop-ups' settings (shared/discovery-config.js; /admin/growth/pop-ups)
 }
 
 // Daily: a verified alias keeps being judged over the last week; if it starts failing it is switched off like a canary would be.

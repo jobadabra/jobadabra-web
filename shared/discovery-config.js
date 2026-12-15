@@ -1,4 +1,4 @@
-// The feature-discovery pop-ups' settings, which the owner tunes on /admin/growth/popups without an app release (owner, 15 Dec 2026: "so that we can fine tune our
+// The feature-discovery pop-ups' settings, which the owner tunes on /admin/growth/pop-ups without an app release (owner, 15 Dec 2026: "so that we can fine tune our
 // strategy in the future, based on these analytics/data"). Served to the app in the aliases pack (api/aliases.js, `discovery`); the app keeps its own built-in copy
 // as the fallback and checks what it gets against the same rules (jobadabra desktop/lib/discovery-config.js). Plan: docs/superpowers/plans/2026-12-15-popups-discovery.md.
 // Invariants: only the fixed FEATURES names; every number within its LIMITS; `version` only grows (each change is a new version, and every event carries it).

@@ -20,7 +20,7 @@ export const PAGES = [
   {path: '/admin/growth/website', group: 'Growth', question: 'Who visits the website, and do they sign up and download?', old: ['/admin/website', '/stats'], name: 'Website', icon: '🌐'},
   {path: '/admin/growth/app', group: 'Growth', question: 'Do the installed apps run well, and where do they fail?', old: ['/admin/app', '/telemetry'], name: 'App', icon: '🖥️'},
   {path: '/admin/growth/app-usage', group: 'Growth', question: 'How do people use the app, and where do they stop?', name: 'App usage', icon: '📱'},
-  {path: '/admin/growth/popups', group: 'Growth', question: 'Which pop-ups do people see, what do they press, and which features do they turn on?', name: 'Pop-ups', icon: '💬'},
+  {path: '/admin/growth/pop-ups', group: 'Growth', question: 'Which pop-ups do people see, what do they press, and which features do they turn on?', name: 'Pop-ups', icon: '💬'},
   {path: '/admin/growth/email', group: 'Growth', question: 'Who signed up with an e-mail, who can still get our mail, what did it do, and what is waiting to go out?', old: ['/admin/email', '/admin/signups'], slug: 'email', name: 'E-mail', icon: '✉️'},
   {path: '/admin/growth/instagram-stories', group: 'Growth', question: 'Which Instagram stories come next, and what happened to the earlier ones?', name: 'Instagram stories', icon: '📸'},
   {path: '/admin/growth/promo-codes', group: 'Growth', question: 'Which promo codes exist, who used them, and when do they end?', old: ['/admin/promo-codes'], name: 'Promo codes', icon: '🎟️'},

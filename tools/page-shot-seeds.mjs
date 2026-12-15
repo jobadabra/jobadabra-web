@@ -39,7 +39,7 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
   feedback: feedbackSeed,
   'flow-health': flowHealth,
   'app-usage': appUsage,
-  popups,   // pop-ups and the discovery settings, on /admin/growth/popups
+  popups,   // pop-ups and the discovery settings, on /admin/growth/pop-ups
   machines,
   'feedback-stuck': context => feedbackRunSeed(context),
   'feedback-recovered': context => feedbackRunSeed(context, true),

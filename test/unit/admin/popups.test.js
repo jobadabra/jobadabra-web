@@ -1,4 +1,4 @@
-// /admin/growth/popups: every app pop-up's counts from PostHog and the discovery settings the super admin changes. A fake PostHog; counts and ids only.
+// /admin/growth/pop-ups: every app pop-up's counts from PostHog and the discovery settings the super admin changes. A fake PostHog; counts and ids only.
 // Run: tools/site-run.sh node --test test/unit/admin/popups.test.js
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -35,9 +35,9 @@ test('the super admin saves the order, the switches and the numbers as the next 
   assert.deepEqual(one({at_gmail: '1'}).slice(0, 2), ['gmail', 'linkedin']);
   assert.deepEqual(one({at_built_in_ai: '1'})[0], 'built_in_ai');
   const env = {WAITLIST: kv(), STATS_KEY: 'k'.repeat(40), STATS_API_KEY: 'owner-key'};
-  const post = new Request('https://x.example/admin/growth/popups', {method: 'POST', headers: {Authorization: 'Bearer owner-key'}, body: form});
+  const post = new Request('https://x.example/admin/growth/pop-ups', {method: 'POST', headers: {Authorization: 'Bearer owner-key'}, body: form});
   const done = await view(post, env);
   assert.equal(done.status, 303);
   assert.deepEqual([(await discoveryConfig(env)).version, (await discoveryConfig(env)).useMinutes], [2, 45]);
-  assert.equal((await view(new Request('https://x.example/admin/growth/popups', {method: 'POST', body: form}), env)).status, 404, 'no one else');
+  assert.equal((await view(new Request('https://x.example/admin/growth/pop-ups', {method: 'POST', body: form}), env)).status, 404, 'no one else');
 });

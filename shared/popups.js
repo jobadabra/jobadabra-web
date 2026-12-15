@@ -1,4 +1,4 @@
-// What the app's pop-ups do, read from PostHog for /admin/growth/popups (owner, 15 Dec 2026: "let's track all the clicks in any popups... let's see how often/many popups we show,
+// What the app's pop-ups do, read from PostHog for /admin/growth/pop-ups (owner, 15 Dec 2026: "let's track all the clicks in any popups... let's see how often/many popups we show,
 // what our users click"). The app sends `popup` {popup, how: shown | button | dismiss, action, secs} from its one dialog hook (jobadabra desktop/renderer/popup-events.js) and
 // `discovery` {feature, answer: shown | accepted | not_now, cfg} from the discovery pop-ups. Ids and counts only. Asked at most once an hour (shared/app-usage.js answers).
 // Only names in the app's own shape are read: anyone can send an event with the public key. Guard: test/unit/admin/popups.test.js.

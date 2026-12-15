@@ -9,8 +9,8 @@ Asked in session sc (AskUserQuestion), the same day:
 
 ## The parts
 - **Events** (PostHog, counts and ids only, the Technical reports switch): `popup` {popup, how: shown | button | dismiss, action, secs} from one hook on every app dialog; `discovery` {feature, answer: shown | accepted | not_now, cfg}.
-- **Settings** (shared/discovery-config.js): order, on/off per feature, pop-ups a day, minutes of use, days after "Not now", times asked; versioned; edited on /admin/growth/popups; served in the aliases pack (the one delivery path), checked at both ends; the app keeps the built-in values as its fallback.
-- **Admin** /admin/growth/popups: every pop-up's shown, each button's share, closed share, time open, per day for 14 days; discovery rates per feature and settings version.
+- **Settings** (shared/discovery-config.js): order, on/off per feature, pop-ups a day, minutes of use, days after "Not now", times asked; versioned; edited on /admin/growth/pop-ups; served in the aliases pack (the one delivery path), checked at both ends; the app keeps the built-in values as its fallback.
+- **Admin** /admin/growth/pop-ups: every pop-up's shown, each button's share, closed share, time open, per day for 14 days; discovery rates per feature and settings version.
 
 ## PRs
 1. [pd] 1/4 site: the settings, the pack field, the Admin page (this repo).

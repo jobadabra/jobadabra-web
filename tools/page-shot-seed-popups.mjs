@@ -1,4 +1,4 @@
-// The page-shot seed "popups": invented PostHog answers for /admin/growth/popups, as kept in KV, so a picture never asks PostHog and never shows real numbers.
+// The page-shot seed "popups": invented PostHog answers for /admin/growth/pop-ups, as kept in KV, so a picture never asks PostHog and never shows real numbers.
 const DAY = 86400_000;
 
 /** A small invented app: a dozen pop-ups over two weeks, and two versions of the discovery settings. */

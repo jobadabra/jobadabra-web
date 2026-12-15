@@ -1,4 +1,4 @@
-// shared/discovery-config.js: the feature-discovery settings the owner tunes on /admin/growth/popups, served in the aliases pack.
+// shared/discovery-config.js: the feature-discovery settings the owner tunes on /admin/growth/pop-ups, served in the aliases pack.
 // Run: tools/site-run.sh node --test test/unit/shared/discovery-config.test.js
 import assert from 'node:assert/strict';
 import {test} from 'node:test';

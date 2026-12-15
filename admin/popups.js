@@ -1,4 +1,4 @@
-// /admin/growth/popups (owner, 15 Dec 2026: "let's see how often/many popups we show, what our users click"; "so that we can fine tune our strategy in the future"):
+// /admin/growth/pop-ups (owner, 15 Dec 2026: "let's see how often/many popups we show, what our users click"; "so that we can fine tune our strategy in the future"):
 // every app pop-up's shown, button and dismissed counts (shared/popups.js), and the feature-discovery pop-ups with their settings, which the super admin changes here
 // (shared/discovery-config.js; the app gets them in the aliases pack). Counts and ids only. Guard: test/unit/admin/popups.test.js.
 import {viewer, remember} from '../shared/auth.js';
@@ -8,7 +8,7 @@ import {POPUPS_KEPT, POPUP_QUERIES, discoveryTable, popupTable} from '../shared/
 import {DEFAULTS, LIMITS, discoveryConfig, saveConfig} from '../shared/discovery-config.js';
 import {VIZ_STYLE, VIZ_TOOLTIP, columns} from './viz.js';
 
-export const POPUPS_PATH = '/admin/growth/popups';
+export const POPUPS_PATH = '/admin/growth/pop-ups';
 const DAY = 86400_000, dayOf = ms => new Date(ms).toISOString().slice(0, 10);
 /** What each feature is called on the page (the app's own words for its switch). */
 export const FEATURE_NAMES = {linkedin: 'LinkedIn jobs', gmail: 'Gmail check', notifications: 'Notifications (e-mail or Telegram)', always_on: 'Always on',
