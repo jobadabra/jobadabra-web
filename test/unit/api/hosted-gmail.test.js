@@ -1,0 +1,92 @@
+// Gmail on Always on (api/hosted-gmail.js): the Truto connection is kept sealed only while the switch is on, a DELETE or "Delete everything" removes it at once, the cloud run
+// reads only through the app's relay with its run token, and neither the tenant nor any mail is kept, logged or answered back.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {tokenFor} from '../../../shared/guard.js';
+import {schedule, startRun} from '../../../shared/hosted.js';
+import {own} from '../../../api/hosted-state.js';
+import {cloudRead, connection} from '../../../api/hosted-gmail.js';
+
+const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  for (const file of ['0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0130_hosted_test_checks.sql']) db.exec(sql(file));
+  db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
+  db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
+    all: async () => ({results: db.prepare(text).all(...args).map(r => ({...r}))}), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
+  return {db, prepare: text => statement(text)};
+}
+const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).buffer.slice(m.get(k).byteOffset, m.get(k).byteOffset + m.get(k).byteLength)} : null),
+  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); }}; };
+const env = () => ({STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on'});
+const keyOf = async install => `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`;
+const now = new Date('2026-10-16T10:00:00Z');
+const req = (method, body, headers) => new Request('https://x/api/hosted/x', {method, headers, body});
+async function setup() {
+  const e = env();
+  await schedule(new Request('https://x/s', {method: 'PUT', headers: {'x-api-key': await keyOf('install-aaaa1')}, body: JSON.stringify({on: true, email: 'a@example.com'})}), e, now);
+  const run = await startRun(e, e.STATS.db.prepare('SELECT * FROM hosted_schedules').get(), now);
+  return {e, run, headers: {authorization: `Bearer ${run.token}`}, app: {'x-api-key': await keyOf('install-aaaa1')}};
+}
+
+
+const TENANT = 'T'.repeat(40) + '-tenant-secret', ACCOUNT_ID = 'acct-1234-abcd';
+const truto = calls => async (url, init) => {
+  calls.push({url: String(url), method: init?.method || 'GET'});
+  if (String(url).includes('/integrated-account/')) return Response.json({tenant_id: TENANT, context: {email: 'a@example.com'}});
+  return Response.json({messages: [{id: '18c0ffee0000abcd'}], next_cursor: null});
+};
+const read = (headers, payload) => new Request('https://x/api/hosted/gmail/read', {method: 'POST', headers, body: JSON.stringify(payload)});
+
+test('the switch on keeps the connection sealed; the cloud run reads its own Gmail through the relay; the tenant is never stored or answered in the clear', async () => {
+  const {e, headers, app} = await setup();
+  const logged = [], keep = console.log, keepError = console.error;
+  console.log = (...line) => logged.push(line.join(' ')); console.error = (...line) => logged.push(line.join(' '));
+  try {
+    assert.equal((await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e)).status, 200);
+    const stored = new TextDecoder().decode([...e.HOSTED_STATE.m.entries()].find(([k]) => k.endsWith('/gmail.json'))[1]);
+    assert.ok(!stored.includes(TENANT) && !stored.includes(ACCOUNT_ID), 'sealed at rest');
+    const calls = [];
+    const answer = await cloudRead(read(headers, {path: 'messages', params: {q: 'newer_than:2d from:greenhouse.io'}}), {...e, TRUTO_API_TOKEN: 'truto-key'}, truto(calls), now);
+    assert.equal(answer.status, 200);
+    const text = await answer.text();
+    assert.match(text, /18c0ffee0000abcd/);
+    assert.ok(!text.includes(TENANT));
+    assert.ok(calls.some(c => c.url.includes(`/proxy/messages?integrated_account_id=${ACCOUNT_ID}`)));
+    assert.ok(!logged.join('\n').includes(TENANT), 'no log carries the tenant');
+  } finally { console.log = keep; console.error = keepError; }
+});
+
+test('only reads the relay allows (never a write), only with an open run token, and the install key cannot read', async () => {
+  const {e, headers, app} = await setup();
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  const env2 = {...e, TRUTO_API_TOKEN: 'truto-key'}, calls = [];
+  assert.equal((await cloudRead(read(headers, {path: 'messages/abc/modify', params: {}}), env2, truto(calls), now)).status, 400);
+  assert.equal((await cloudRead(read(headers, {path: 'messages', params: {q: 'x', labelIds: 'INBOX'}}), env2, truto(calls), now)).status, 400);
+  assert.equal((await cloudRead(read(app, {path: 'messages', params: {}}), env2, truto(calls), now)).status, 401);
+  assert.equal(calls.length, 0, 'nothing reached Truto');
+});
+
+test('switch off (DELETE) or "Delete everything": the connection is gone at once and the cloud run reads nothing', async () => {
+  const {e, headers, app} = await setup();
+  const env2 = {...e, TRUTO_API_TOKEN: 'truto-key'}, calls = [];
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  assert.equal((await connection(req('DELETE', undefined, app), e)).status, 200);
+  const off = await cloudRead(read(headers, {path: 'messages', params: {}}), env2, truto(calls), now);
+  assert.equal(off.status, 404);
+  assert.equal((await off.json()).off, true);
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  await own(req('DELETE', undefined, app), e);
+  assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.endsWith('/gmail.json')));
+  assert.equal(calls.length, 0);
+});
+
+test('a connection that is not one is refused; a stranger\'s key is refused', async () => {
+  const {e, app} = await setup();
+  assert.equal((await connection(req('PUT', JSON.stringify({tenant: 'short', account: ACCOUNT_ID}), app), e)).status, 400);
+  assert.equal((await connection(req('PUT', JSON.stringify({tenant: TENANT, account: 'x'}), app), e)).status, 400);
+  assert.equal((await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), {'x-api-key': 'JPF1.nobody1.bad'}), e)).status, 401);
+});

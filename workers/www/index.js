@@ -140,6 +140,7 @@ import {view as promoCodesView} from '../../admin/promo-codes.js';
 import {status as trialStatus} from '../../shared/trial.js';
 import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
+import * as hostedGmail from '../../api/hosted-gmail.js';
 import * as linkedinTurn from '../../api/linkedin-turn.js';
 import {tick as hostedTick} from '../../api/hosted-tick.js';
 import {runnerCheck} from '../../shared/cap-alerts.js';
@@ -366,6 +367,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/result') return hosted.result(request, env);   // a container's one result post (run token)
   if (pathname === '/api/hosted/state') return hostedState.state(request, env);   // the container's state, encrypted in R2 (api/hosted-state.js)
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
+  if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
+  if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
   if (pathname === '/api/linkedin/turn') return linkedinTurn.turn(request, env);   // the Always on LinkedIn trial: a turn before each public-search GET (api/linkedin-turn.js; 404 while LINKEDIN_CLOUD_TRIAL is off)
   if (pathname === '/api/linkedin/answer') return linkedinTurn.answer(request, env);   // what LinkedIn answered to that GET (a stop answer stops the cloud for 24 h)
   if (pathname === '/api/hosted/export' || pathname === '/api/hosted/data') return hostedState.own(request, env);   // download and delete my hosted data
