@@ -24,7 +24,7 @@ function spark(trend) {
 }
 
 // One setting's row: name (with the split of its values for a word), 7 days, 30 days, trend, turned on then off.
-function row(name, field, data) {
+function row(name, field) {
   const words = FIELDS[name].kind === 'word' ? Object.entries(field.values).sort((a, b) => b[1] - a[1]) : [];
   const values = words.length > 1 ? `<small>${words.map(([value, n]) => `${esc(FIELDS[name].names?.[value] || value)} ${pct(n, field.month.all)}%`).join(' · ')}</small>` : '';
   const flips = field.flips.turned_on || field.flips.turned_off ? `${field.flips.then_off} of ${field.flips.turned_on}` : '<span class="muted">–</span>';
@@ -36,7 +36,7 @@ function row(name, field, data) {
 
 function areaCard(area, data) {
   const names = Object.keys(FIELDS).filter(name => FIELDS[name].area === area && data.fields[name].month.all);
-  const body = names.length ? `<div class="scroll"><table class="adopt"><tr><th>Setting</th><th>7 days</th><th>30 days</th><th>12 weeks</th><th title="installs that turned it on, and of those how many turned it off again (90 days)">On, then off</th></tr>${names.map(name => row(name, data.fields[name], data)).join('')}</table></div>` : '';
+  const body = names.length ? `<div class="scroll"><table class="adopt"><tr><th>Setting</th><th>7 days</th><th>30 days</th><th>12 weeks</th><th title="installs that turned it on, and of those how many turned it off again (90 days)">On, then off</th></tr>${names.map(name => row(name, data.fields[name])).join('')}</table></div>` : '';
   return `<section class="card wide"><h2>${AREAS[area]}</h2><small class="muted">% of installs with it on, among those that reported it</small>${body ? `<div class="vz">${body}</div>` : '<p class="muted">Nothing yet.</p>'}</section>`;
 }
 
@@ -60,7 +60,8 @@ function graphs(rows) {
   const modes = Object.entries(fields.apply_mode.values).map(([value, n]) => ({label: FIELDS.apply_mode.names[value] || value, value: n, text: `${n}`}));
   const ais = Object.entries(fields.ai.values).sort((a, b) => b[1] - a[1]).map(([value, n]) => ({label: FIELDS.ai.names[value] || value, value: n, text: `${n}`}));
   const people = n => `${n} ${n === 1 ? 'install' : 'installs'}`;
-  return `<div class="tiles">${tile('🖥 Installs reporting', installs.month, `${installs.week} in the last 7 days`)}${tile('☁️ Always on', share('always_on'), of('always_on'))}
+  const cut = data.cut.length ? `<section class="card note">⚠️ PostHog's answer reached ${data.cut.length > 1 ? 'its' : 'the'} row limit (${esc(data.cut.join(', '))}): some numbers below are partial.</section>` : '';
+  return `${cut}<div class="tiles">${tile('🖥 Installs reporting', installs.month, `${installs.week} in the last 7 days`)}${tile('☁️ Always on', share('always_on'), of('always_on'))}
 ${tile('⚡ Full automation', share('apply_mode'), of('apply_mode'))}${tile('💼 LinkedIn Easy Apply', share('easy_apply'), of('easy_apply'))}</div>
 <div class="grid">${card('Apply mode', 'the last setting of each install, 30 days', modes.length ? split(modes) : '')}
 ${card('AI', 'Built-in AI or the person\'s own engine, 30 days', ais.length ? split(ais.slice(0, 6)) : '')}

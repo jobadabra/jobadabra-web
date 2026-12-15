@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {page, view} from '../../../admin/feature-adoption.js';
-import {ADOPTION_QUERIES, FIELDS, adoption, adoptionAnswers, isOn} from '../../../shared/feature-adoption.js';
+import {ADOPTION_QUERIES, FIELDS, ROWS_MAX, adoption, adoptionAnswers, isOn} from '../../../shared/feature-adoption.js';
 
 const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }}; };
 // 10 installs in 30 days (6 in 7): Always on on our servers for 3, own GitHub for 1; Full automation for 2.
@@ -55,4 +55,14 @@ test('asked once an hour through the shared cache; an admin only', async () => {
   assert.ok(first.rows, JSON.stringify(first));
   assert.equal(asked, Object.keys(ADOPTION_QUERIES).length);
   assert.equal((await view(new Request('https://x.example/admin/growth/feature-adoption'), {WAITLIST: kv()})).status, 404);
+});
+
+test('every grouped question sets its own LIMIT (PostHog cuts one without at ~100 rows), and an answer that reaches it is shown as partial', () => {
+  for (const [name, query] of Object.entries(ADOPTION_QUERIES)) assert.match(query, /LIMIT \d+$/, `${name} has no LIMIT`);
+  for (const name of ['now', 'weeks', 'flips']) assert.ok(ADOPTION_QUERIES[name].endsWith(`LIMIT ${ROWS_MAX}`), name);
+  const full = {...ROWS, now: Array.from({length: ROWS_MAX}, () => ROWS.now[0])};
+  assert.deepEqual(adoption(full).cut, ['now']);
+  assert.deepEqual(adoption(ROWS).cut, []);
+  assert.ok(page({rows: full, at: 'x'}).includes('row limit (now)'));
+  assert.ok(!page({rows: ROWS, at: 'x'}).includes('row limit'));
 });
