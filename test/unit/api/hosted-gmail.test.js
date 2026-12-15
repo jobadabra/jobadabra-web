@@ -20,7 +20,8 @@ function d1() {
   return {db, prepare: text => statement(text)};
 }
 const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).buffer.slice(m.get(k).byteOffset, m.get(k).byteOffset + m.get(k).byteLength)} : null),
-  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); }}; };
+  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); },
+  list: async ({prefix = ''} = {}) => ({objects: [...m.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key})), truncated: false})}; };   // R2's list, one page
 const env = () => ({STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on'});
 const keyOf = async install => `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`;
 const now = new Date('2026-10-16T10:00:00Z');
@@ -99,7 +100,7 @@ test('the cloud run reads the handled ids (never the tenant), posts decisions on
   const posted = {decisions: [{id: '1111222233334444', kind: 'Recruiter outreach', company: 'Zeta', summary: 'x'.repeat(500), body: 'MAIL-TEXT-SECRET', text: 'MAIL-TEXT-SECRET',
     lead: {title: 'Platform Engineer', is_opportunity: true, message: 'MAIL-TEXT-SECRET'}}, {id: 'nope'}]};
   assert.equal((await forRun(req('POST', JSON.stringify(posted), headers), e, now)).status, 200);
-  const stored = new TextDecoder().decode([...e.HOSTED_STATE.m.entries()].find(([k]) => k.endsWith('/gmail-decisions.json'))[1]);
+  const stored = new TextDecoder().decode([...e.HOSTED_STATE.m.entries()].find(([k]) => k.includes('/gmail-decisions/'))[1]);
   assert.ok(!stored.includes('Zeta'), 'sealed at rest');
   const taken = (await (await decisions(req('GET', undefined, app), e)).json()).decisions;
   assert.equal(taken.length, 1);
@@ -115,12 +116,34 @@ test('the cloud run reads the handled ids (never the tenant), posts decisions on
   assert.equal((await forRun(req('GET', undefined, headers), e, now)).status, 404);
 });
 
-test('a sealed connection that does not open as JSON reads as off, never a 500', async () => {
+test('a damaged or old-format connection gives a clear "reconnect Gmail" answer and is deleted, never a 500', async () => {
+  const {e, headers, app} = await setup();
+  const {write} = await import('../../../shared/hosted-storage.js');
+  let key;
+  for (const bad of ['not json', JSON.stringify({old: 'format'})]) {
+    await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+    [key] = [...e.HOSTED_STATE.m.keys()].filter(k => k.endsWith('/gmail.json'));
+    await write(e, key.split('/')[1], 'gmail.json', new TextEncoder().encode(bad));
+    const answer = await cloudRead(read(headers, {path: 'messages', params: {}}), {...e, TRUTO_API_TOKEN: 'k'}, truto([]), now);
+    assert.equal(answer.status, 409);
+    const said = await answer.json();
+    assert.equal(said.reconnect, true);
+    assert.match(said.error, /Read your Gmail/);
+    assert.ok(!e.HOSTED_STATE.m.has(key), 'the bad value is gone');
+  }
+  e.HOSTED_STATE.m.set(key, new Uint8Array(40));   // cannot even be opened (wrong key or bytes)
+  assert.equal((await forRun(req('GET', undefined, headers), e, now)).status, 409);
+});
+
+test('two cloud runs writing at once and the Mac taking decisions meanwhile lose none: one object per decision', async () => {
   const {e, headers, app} = await setup();
   await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
-  const {write} = await import('../../../shared/hosted-storage.js');
-  const [key] = [...e.HOSTED_STATE.m.keys()].filter(k => k.endsWith('/gmail.json'));
-  await write(e, key.split('/')[1], 'gmail.json', new TextEncoder().encode('not json'));
-  const answer = await cloudRead(read(headers, {path: 'messages', params: {}}), {...e, TRUTO_API_TOKEN: 'k'}, truto([]), now);
-  assert.equal(answer.status, 404);
+  const post = ids => forRun(req('POST', JSON.stringify({decisions: ids.map(id => ({id, kind: 'Reply received', summary: 's'}))}), headers), e, now);
+  await post(['1111111111111111']);
+  // Run A and run B post together while the Mac DELETEs the one it applied.
+  await Promise.all([post(['2222222222222222', '3333333333333333']), post(['4444444444444444']), decisions(req('DELETE', JSON.stringify({ids: ['1111111111111111']}), app), e)]);
+  const left = (await (await decisions(req('GET', undefined, app), e)).json()).decisions.map(d => d.id).sort();
+  assert.deepEqual(left, ['2222222222222222', '3333333333333333', '4444444444444444']);
+  await own(req('DELETE', undefined, app), e);
+  assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), '"Delete everything" takes the decisions too');
 });

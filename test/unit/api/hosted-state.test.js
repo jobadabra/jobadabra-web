@@ -18,7 +18,8 @@ function d1() {
   return {db, prepare: text => statement(text)};
 }
 const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).buffer.slice(m.get(k).byteOffset, m.get(k).byteOffset + m.get(k).byteLength)} : null),
-  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); }}; };
+  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); },
+  list: async ({prefix = ''} = {}) => ({objects: [...m.keys()].filter(k => k.startsWith(prefix)).sort().map(key => ({key})), truncated: false})}; };   // R2's list, one page
 const env = () => ({STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on'});
 const keyOf = async install => `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`;
 const now = new Date('2026-10-16T10:00:00Z');

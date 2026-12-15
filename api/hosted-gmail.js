@@ -6,7 +6,8 @@
 // (api/gmail-truto.js read: the same allow-list of reads, the same tenant check, Truto's key never leaves the Worker). Nothing is kept: no mail, no log of mail, no cache.
 // So that nothing is read twice, the Mac also hands over the Gmail ids it already handled (ids only, `seen`), which the cloud run may read back (GET, run token: never
 // the tenant). What the cloud run decided about each new mail comes back as decisions only (kind, company, role, a ≤120-character summary, an interview time, a lead's
-// fields: never a mail's text), kept sealed in `gmail-decisions.json` until the Mac takes them (GET, then DELETE of the ids it applied).
+// fields: never a mail's text), each kept sealed as its own object `gmail-decisions/<gmail id>` until the Mac takes them (GET, then DELETE of the ids it applied): one
+// object per decision, so two writers (two cloud runs, a run and the Mac's DELETE) never overwrite each other's list (review on #753).
 // The tenant is the credential: never in a log, an error or an answer. Guard: test/unit/api/hosted-gmail.test.js.
 import {read as readSealed, write, keyOf} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
@@ -14,7 +15,7 @@ import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {STATE} from '../shared/oauth-handoff.js';
 import {read as relay} from './gmail-truto.js';
 
-export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions.json';
+export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions/';
 export const SEEN_MAX = 3000, DECISIONS_MAX = 500;
 const GMAIL_ID = /^[0-9a-f]{8,32}$/i;   // Gmail's own message ids (16 hex)
 const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;   // api/gmail-truto.js's own shape of a Truto account id
@@ -27,7 +28,7 @@ export async function connection(request, env) {
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
   if (request.method === 'DELETE') {   // the switch off: the connection and every decision not yet taken go at once
-    for (const name of [NAME, DECISIONS]) await env.HOSTED_STATE.delete(keyOf(account.id, name));
+    await forget(env, account.id);
     return Response.json({ok: true});
   }
   if (request.method !== 'PUT') return Response.json({ok: false, error: 'Use PUT or DELETE'}, {status: 405});
@@ -38,11 +39,34 @@ export async function connection(request, env) {
   return Response.json({ok: true});
 }
 
-/** A sealed JSON object of the account, or null when it is missing, cannot be opened or is not JSON (each read as "not there", never a 500). */
-const sealedJson = async (env, account, name) => {
-  const bytes = await readSealed(env, account, name).catch(() => null);
-  try { return bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null; } catch { return null; }
-};
+const DAMAGED = Symbol('damaged');
+/** A sealed JSON object of the account: null when it is not there, DAMAGED when it is there but cannot be opened or is not JSON (a key change, an old format). */
+async function sealedJson(env, account, name) {
+  let bytes;
+  try { bytes = await readSealed(env, account, name); } catch { return DAMAGED; }
+  if (!bytes) return null;
+  try { return JSON.parse(new TextDecoder().decode(bytes)); } catch { return DAMAGED; }
+}
+/** Every key under the account's decisions, page by page (R2 lists at most 1000 at a time). */
+async function decisionKeys(env, account) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.HOSTED_STATE.list({prefix: keyOf(account, DECISIONS), ...(cursor ? {cursor} : {})});
+    keys.push(...page.objects.map(object => object.key));
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return keys;
+}
+/** The connection and every decision not yet taken, gone. Also "Delete everything" (api/hosted-state.js wipe). -> objects removed. */
+export async function forget(env, account) {
+  const keys = [...(await env.HOSTED_STATE.head(keyOf(account, NAME)) ? [keyOf(account, NAME)] : []), ...await decisionKeys(env, account)];
+  for (const key of keys) await env.HOSTED_STATE.delete(key);
+  return keys.length;
+}
+const RECONNECT = 'The Gmail connection kept for Always on could not be read. Turn "Read your Gmail" off and on in Settings → Always on, or connect Gmail again.';
+/** A damaged connection: removed at once, and the answer says how to bring it back (never a 500). */
+const damaged = async (env, account) => { await env.HOSTED_STATE.delete(keyOf(account, NAME)); return Response.json({ok: false, reconnect: true, error: RECONNECT}, {status: 409}); };
 const text = (value, max) => String(value ?? '').slice(0, max);
 /** One decision as kept: only these fields, each cut to its size; null when it names no Gmail id. Never a mail's text. */
 export function decisionOf(given) {
@@ -63,15 +87,14 @@ export async function forRun(request, env, now = new Date()) {
   const run = await runOf(env, request.headers.get('authorization'), now);
   if (!run) return deny();
   const kept = await sealedJson(env, run.account, NAME);
+  if (kept === DAMAGED) return damaged(env, run.account);
   if (!kept) return Response.json({ok: false, off: true}, {status: 404});
   if (request.method === 'GET') return Response.json({ok: true, on: true, seen: kept.seen || []});
   if (request.method !== 'POST') return Response.json({ok: false, error: 'Use GET or POST'}, {status: 405});
   const given = await request.json().catch(() => null);
-  const fresh = (Array.isArray(given?.decisions) ? given.decisions : []).map(decisionOf).filter(Boolean);
-  const before = (await sealedJson(env, run.account, DECISIONS)) || [], have = new Set(before.map(d => d.id));
-  const all = [...before, ...fresh.filter(d => !have.has(d.id))].slice(-DECISIONS_MAX);
-  await write(env, run.account, DECISIONS, new TextEncoder().encode(JSON.stringify(all)));
-  return Response.json({ok: true, kept: all.length});
+  const fresh = (Array.isArray(given?.decisions) ? given.decisions : []).map(decisionOf).filter(Boolean).slice(0, DECISIONS_MAX);
+  for (const decision of fresh) await write(env, run.account, `${DECISIONS}${decision.id}`, new TextEncoder().encode(JSON.stringify(decision)));   // its own object: no list is rewritten
+  return Response.json({ok: true, kept: fresh.length});
 }
 
 /** GET /api/hosted/gmail/decisions (install key): the decisions not yet taken. DELETE {ids}: the ones the Mac applied are gone. */
@@ -79,14 +102,19 @@ export async function decisions(request, env) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
-  const all = (await sealedJson(env, account.id, DECISIONS)) || [];
-  if (request.method === 'GET') return Response.json({ok: true, decisions: all});
-  if (request.method !== 'DELETE') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
-  const ids = new Set(((await request.json().catch(() => null))?.ids || []).map(String));
-  const left = all.filter(d => !ids.has(d.id));
-  if (left.length) await write(env, account.id, DECISIONS, new TextEncoder().encode(JSON.stringify(left)));
-  else await env.HOSTED_STATE.delete(keyOf(account.id, DECISIONS));
-  return Response.json({ok: true, left: left.length});
+  if (request.method === 'DELETE') {   // only the ids named: a decision a cloud run wrote meanwhile stays
+    const ids = ((await request.json().catch(() => null))?.ids || []).map(String).filter(id => GMAIL_ID.test(id));
+    for (const id of ids) await env.HOSTED_STATE.delete(keyOf(account.id, `${DECISIONS}${id}`));
+    return Response.json({ok: true, removed: ids.length});
+  }
+  if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
+  const all = [];
+  for (const key of (await decisionKeys(env, account.id)).slice(0, DECISIONS_MAX)) {
+    const one = await sealedJson(env, account.id, key.slice(keyOf(account.id, '').length));
+    if (one === DAMAGED) await env.HOSTED_STATE.delete(key);   // one that cannot be read is dropped, never handed over half
+    else if (one) all.push(one);
+  }
+  return Response.json({ok: true, decisions: all});
 }
 
 /**
@@ -99,7 +127,8 @@ export async function cloudRead(request, env, fetcher = fetch, now = new Date())
   const run = await runOf(env, request.headers.get('authorization'), now);
   if (!run) return deny();
   const kept = await sealedJson(env, run.account, NAME);
-  if (!kept?.tenant || !kept.account) return Response.json({ok: false, off: true, error: 'Gmail is not read on our servers for this account.'}, {status: 404});
+  if (kept === DAMAGED || (kept && (!kept.tenant || !kept.account))) return damaged(env, run.account);
+  if (!kept) return Response.json({ok: false, off: true, error: 'Gmail is not read on our servers for this account.'}, {status: 404});
   const {tenant, account} = kept;
   const asked = await request.json().catch(() => ({}));
   const body = JSON.stringify({tenant, account, path: asked?.path, params: asked?.params || {}});
