@@ -88,6 +88,9 @@ export const ALERTS = [
   a('broker-fallback', '↩️ Broker fell back to Free AI', 'ai', 'daily', 'users', {modes: ['every', 'daily'], parked: 'a once-a-day note from the broker Worker; it moves with the old bots (4/4)'}),   // Why (5 Nov 2026, coordinator): parked, not built: the note still arrives once a day at most and a new production secret on the broker is not worth it now; trigger: when the old bots retire (4/4). Listed so the page does not count it as waiting
   // Why (12 Dec 2026, owner: "some daily or weekly telegram notitifcations about this data ?"): how people used the app in the last 7 days, from PostHog (shared/app-usage-weekly.js).
   a('app-usage-weekly', '📱 How people used the app in the last 7 days (Mondays 9:00)', 'users', 'every', 'users', {wired: true}),
+  // Why (15 Dec 2026, owner: "send me telegram notification about this signals. About feature adoptions. If it's progressing, if it's going bad"): shared/adoption-watch.js.
+  a('adoption-weekly', '🧩 Feature adoption: the key switches this week against last (Mondays 9:00)', 'users', 'every', 'users', {wired: true}),
+  a('adoption-drop', '📉 Feature adoption: a key switch dropped 10+ points, or a setting is being switched off (at most once a day)', 'users', 'every', 'users', {wired: true}),
   a('feedback-received', '💬 Feedback received', 'users', 'every', 'users', {wired: true, namesAddress: true}),   // may name an address (owner, 14 Dec 2026), as flow-broken and always-on-failed (owner, 15 Dec 2026: "Email on both")
   a('form-reported', '📝 A form was reported', 'users', 'every', 'users', {wired: true}),
   a('form-reports-full', '📝 Form reports near (🟠) or at (🔴) today\'s total for all installs', 'users', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
