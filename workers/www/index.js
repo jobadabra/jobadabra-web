@@ -127,6 +127,7 @@ import {tick as flowAlert} from '../../shared/flow-alert.js';
 import {tick as alwaysOnAlert} from '../../shared/always-on-alert.js';
 import {tick as sourceAlert} from '../../shared/source-alert.js';
 import {tick as usageWeekly} from '../../shared/app-usage-weekly.js';
+import {tick as adoptionWatch} from '../../shared/adoption-watch.js';
 import * as mail from '../../shared/mail.js';
 import * as mailPress from '../../api/mail-press.js';
 import * as mailUnsub from '../../api/mail-unsub.js';
@@ -437,6 +438,7 @@ export default {
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again
       ctx.waitUntil(sourceAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`source alert: ${error.message}`)));   // a fixed job source that stopped working: read once a day, told once, and once when it is back
       ctx.waitUntil(usageWeekly(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`usage weekly: ${error.message}`)));   // Mondays from 9:00 in Zurich: how people used the app, once
+      ctx.waitUntil(adoptionWatch(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.digest === 'sent' || done.watch === 'sent') console.log(`feature adoption: ${JSON.stringify(done)}`); }).catch(error => console.error(`feature adoption: ${error.message}`)));   // Mondays from 9:00 in Zurich: the key switches; every day from 9:00: one look for a drop
       ctx.waitUntil(runTimers(event, env, {dispatch}).catch(error => console.error(`timers: ${error.message}`)));   // the bot Worker's starts that fall on this tick (shared/timers.js; nothing while TIMERS is off)
       ctx.waitUntil(synthetic.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.ran) console.log(`synthetic round: ${JSON.stringify(done)}`); }).catch(error => console.error(`synthetic round: ${error.message}`)));   // every 15 min (shared/synthetic.js; report only)
       // Why (31 Oct 2026, owner "Start it from the Worker"; the integrations collector joined 1 Nov 2026): GitHub's hourly schedules ran every ~4.5 h or not at all; this trigger fires on time, one tick an hour per collector (INTEL_COLLECTORS, shared/intel-start.js). All 5 account cron triggers are used.

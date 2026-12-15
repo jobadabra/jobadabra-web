@@ -89,7 +89,8 @@ export function isOn(name, value) {
 const latest = (days, extra = '') => `SELECT distinct_id, max(timestamp) AS seen, argMax(toString(properties.app_version), timestamp) AS version, argMax(toString(properties.platform), timestamp) AS os${extra}, `
   + `${Object.keys(FIELDS).filter(name => NAME.test(name)).map(name => `argMax(toString(properties.${name}), timestamp) AS ${name}`).join(', ')} FROM events WHERE event = 'settings_snapshot' AND timestamp > now() - INTERVAL ${days} DAY`;
 const fieldsJoin = `ARRAY JOIN [${Object.keys(FIELDS).filter(name => NAME.test(name)).map(name => `('${name}', ${name})`).join(', ')}] AS f`;
-const OFF = "('false', 'off', '0', 'standard', 'none', 'default', '')";
+/** The values that mean off, as a HogQL list (the flips here, and the switch-offs of shared/adoption-watch.js). */
+export const OFF = "('false', 'off', '0', 'standard', 'none', 'default', '')";
 /** The most rows a question may return: PostHog adds a cap of about 100 to a question without LIMIT and cuts the answer silently; 50000 is its largest. An answer that reaches it is told as cut (adoption().cut). */
 export const ROWS_MAX = 50000;
 

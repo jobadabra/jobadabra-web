@@ -237,3 +237,26 @@ export const usageWeekCard = facts => card({level: 'green', headline: `${people(
   ...(facts.stuck ? {verdict: {ok: false, text: `${stuckLine(facts.stuck)}.`}} : {}),   // not a fact line: the card keeps three of those and drops the rest
   ...usageWhy(facts), link: usageLink});
 export const usageWeekUnreadCard = () => card({level: 'orange', headline: 'The app usage of the last 7 days could not be read', verdict: {ok: false, text: 'PostHog did not answer between 9:00 and 12:00.'}, link: usageLink});
+
+// Feature adoption (shared/adoption-watch.js): numbers only, never an install. `watch` is its WATCH (the thresholds), so the words say the same numbers the code judges by.
+const adoptionLink = {text: 'Open Feature adoption', url: site('/admin/growth/feature-adoption')};
+const moved = points => points > 0 ? `▲${points}` : points < 0 ? `▼${-points}` : '±0';
+/** The Monday digest: installs reporting, the key switches with this week's share and its move in points, the best and worst mover. `week` is weekOf()'s answer. */
+export function adoptionWeekCard(week, watch) {
+  const shown = week.rows.map(row => `${row.label} ${row.share}%${week.judged && row.points !== null ? ` ${moved(row.points)}` : ''}`);
+  const rises = week.rises.map(row => `${row.label} ${moved(row.points)} pts`).join(', ');
+  const headline = `Feature adoption: ${plural(week.installs, 'install')} reported this week${week.judged ? `, ${week.before} the week before` : ''}${rises ? ` · ${rises}` : ''}`;
+  const verdict = !week.judged ? {ok: null, text: `Too few installs to judge (${watch.minInstalls} needed in each week): no trend this week.`}
+    : week.best || week.worst ? {ok: !week.worst || week.worst.points > -watch.dropPoints, text: [week.best && `Best: ${week.best.label} ${moved(week.best.points)} pts`, week.worst && `Worst: ${week.worst.label} ${moved(week.worst.points)} pts`].filter(Boolean).join(' · ')}
+      : {ok: true, text: 'No key switch moved this week.'};
+  return card({level: week.judged && week.rises.length ? 'green' : 'grey', headline, facts: [0, 3, 5].map((from, i) => shown.slice(from, [3, 5, 7][i]).join(' · ')).filter(Boolean), verdict, link: adoptionLink});
+}
+/** PostHog did not answer between 9:00 and 12:00 on Monday. */
+export const adoptionUnreadCard = () => card({level: 'orange', headline: 'Feature adoption of the last week could not be read', verdict: {ok: false, text: 'PostHog did not answer between 9:00 and 12:00.'}, link: adoptionLink});
+/** What went bad today: problemsOf()'s rows (a key switch down, or a setting being switched off). */
+export function adoptionDropCard(problems, watch) {
+  const first = problems[0], headline = first.kind === 'drop' ? `Feature adoption: ${first.label} dropped ${-first.points} points this week` : `Feature adoption: ${first.label} switched off by ${plural(first.recent, 'install')} this week`;
+  const why = problems.map(row => row.kind === 'drop' ? {icon: '📉', text: `${row.label}: ${row.was}% → ${row.now}% of ${plural(row.installs, 'install')} (${moved(row.points)} pts)`}
+    : {icon: '🔁', text: `${row.label}: switched off by ${row.recent}, ${row.was} the week before`});
+  return card({level: 'orange', headline, why, whyTitle: `Last 7 days against the 7 before (alert at ▼${watch.dropPoints} pts, or ${watch.offTimes}× the switch-offs)`, verdict: {ok: false, text: 'The page splits it by version and system: a release or one system points to a bug.'}, link: adoptionLink});
+}

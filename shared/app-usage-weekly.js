@@ -31,7 +31,8 @@ export function biggestLoss(path = []) {
   return worst?.lost > 0 ? worst : null;
 }
 
-const zurich = now => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Zurich', weekday: 'short', hour: '2-digit', hourCycle: 'h23'}).formatToParts(now).map(part => [part.type, part.value]));
+/** The weekday and hour in Zurich, the owner's time zone: {weekday: 'Mon', hour: '09'}. */
+export const zurich = now => Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: 'Europe/Zurich', weekday: 'short', hour: '2-digit', hourCycle: 'h23'}).formatToParts(now).map(part => [part.type, part.value]));
 
 /** The five-minute tick. Gives 'sent', 'unread' (told that it could not be read), 'retry', or '' (nothing to do). */
 export async function tick(env, now = new Date(), fetcher = fetch) {
