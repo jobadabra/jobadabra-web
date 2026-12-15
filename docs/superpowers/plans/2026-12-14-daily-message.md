@@ -29,3 +29,10 @@ Press kinds for an e-mail: `not` (Not a job: the app takes away what it made fro
 - An account without a list (an older app) keeps the 05:30 UTC digest and its own mails. So the two PRs can ship days apart.
 - What our servers found before the app's newest list is the app's to say: it read it when it opened.
 - Telegram goes from the app, only while it is open: the site holds no bot token, and the list of a person who uses only Telegram never reaches us.
+
+## A shorter mail (owner, 15 Dec 2026)
+
+"change the email title to be more suggestive to have a prefix" · "Right now it's too much text. It's like a novel." Picture approved, subject "Jobadabra · …" chosen.
+
+1. **1/2 jobadabra-web:** the subject starts "Jobadabra · "; "To do today" rows, each with its own buttons; a `week` part (up to 4 figures, bullets, "Full report") that the engine may send with its held weekly mail, drawn instead of the long report (which stays for the old digest).
+2. **2/2 jobadabra:** the engine sends the week part with its weekly report (figures from its own numbers, bullets = the action part of the AI's "change" items, no new AI call); the app's short words ("1 reply waiting").
