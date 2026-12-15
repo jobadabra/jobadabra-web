@@ -6,7 +6,7 @@
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
 import {choiceRefusal} from '../shared/mail-choices.js';
-import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, localOf, mergeParts, subjectOf, zoneOf} from '../shared/daily-mail.js';
+import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, localOf, mergeParts, subjectLine, subjectOf, zoneOf} from '../shared/daily-mail.js';
 import {sourceLine} from '../shared/install-names.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {readAccount} from '../shared/pro.js';
@@ -15,7 +15,7 @@ import {deliver, digestOf, dropRefused, muteLine, REFUSED} from './mail-held.js'
 import {withPresses} from './mail-press.js';
 
 const KEEP_DAYS = 30, RETRY_MS = 30 * 60 * 1000, MAX_BYTES = 32 * 1024, MAX_PRESSES = 12;
-const SHORT = {ready: 'readyShort', matches: 'digestTitle'};   // our own parts' words in the subject, counted after several runs are added up
+const SHORT = {ready: 'readyShort', matches: 'digestTitle'}, WEEK = 'week';   // our own parts' words in the subject, counted after several runs are added up
 const json = (status, body) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
 
 /** PUT and DELETE /api/notify/daily. -> {ok, sentAt} (`sentAt`: the last daily mail, '' = none) or {ok: false, reason}. */
@@ -88,7 +88,8 @@ async function gather(env, account, lists, said, now) {
   const rows = await dropRefused(env, account, await all(env, 'SELECT * FROM mail_held WHERE account = ? ORDER BY id LIMIT 30', account.id), now);
   if (!rows) return null;
   const known = row => lists.some(each => row.at < each.at && (!row.install || each.install === row.install));
-  const ours = mergeParts(rows.filter(row => row.part && !known(row)).map(row => cleanPart(JSON.parse(row.part))).filter(Boolean)).map(part => ({...part, short: mailText(locale, SHORT[part.id], {count: part.n})})), waiting = rows.filter(row => !row.part);
+  // The week (WEEK) is the engine's alone, never in an app's list, so it is not the app's to say even when the list is newer.
+  const ours = mergeParts(rows.filter(row => row.part).map(row => [row, cleanPart(JSON.parse(row.part))]).filter(([row, part]) => part && (part.id === WEEK || !known(row))).map(([, part]) => part)).map(part => (SHORT[part.id] ? {...part, short: mailText(locale, SHORT[part.id], {count: part.n})} : part)), waiting = rows.filter(row => !row.part);
   // Why (Gitar on #729): every key the lists hold is kept as said, also of a part this mail leaves out, or an application sent once would be told again two mails later. Of a part the person switched off only the keys already told are kept: what came meanwhile was never said.
   const blocks = [], listed = [];
   for (const each of lists) {
@@ -104,7 +105,7 @@ async function gather(env, account, lists, said, now) {
   const parts = blocks.flatMap(block => block.parts), html = [], text = [];
   let room = MAX_PRESSES;
   for (const block of blocks) {
-    const body = drawParts(block.parts), whose = blocks.length > 1 ? await sourceLine(env, block.install, locale) : '';
+    const body = drawParts(block.parts, locale), whose = blocks.length > 1 ? await sourceLine(env, block.install, locale) : '';
     const done = await withPresses(env, block.install, body, body.presses.slice(0, room), locale, now);   // per install: a press is numbered within its own list, and belongs to that install's app
     room = Math.max(0, room - body.presses.length);
     html.push(`${muteLine(whose)}${done.html}`);
@@ -112,7 +113,8 @@ async function gather(env, account, lists, said, now) {
   }
   const digest = waiting.length ? digestOf(waiting, locale) : null;
   if (digest) { html.push(digest.html); text.push(digest.text); }
-  const main = parts.find(part => part.button)?.button;
+  // Why (owner, 15 Dec 2026, "too much text"): every row has its own button now, so no main button repeats one of them; a held mail keeps its own.
+  const what = subjectOf(parts) || digest?.subject || parts[0]?.title || '';
   return {news: !!waiting.length || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
-    mail: {subject: subjectOf(parts) || digest?.subject || parts[0]?.title || '', html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: [...(main ? [main] : []), ...(digest?.buttons || [])].slice(0, 6)}};
+    mail: {subject: subjectLine(what, locale), title: what, html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: (digest?.buttons || []).slice(0, 6)}};
 }

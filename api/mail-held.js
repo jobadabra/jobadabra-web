@@ -22,7 +22,7 @@ export const CADENCES = ['daily', 'weekly'];
 export const REFUSED = ['unsubscribed', 'suppressed', 'unconfirmed_stopped'];
 
 // One mail to the account's address, with the confirm link while the address is unconfirmed. `row`: which app mail it is (shared/mail-registry.js APP_ROWS); `install`: whose mail (shared/install-names.js). -> {ok} or {ok: false, reason}.
-export async function deliver(env, account, {subject, html, text, buttons = []}, now = new Date(), {row = '', install = '', locale} = {}) {
+export async function deliver(env, account, {subject, title, html, text, buttons = []}, now = new Date(), {row = '', install = '', locale} = {}) {
   let confirmUrl = null;
   if (!account.email_confirmed_at) {
     const addr = await addrOf(account.email);
@@ -36,7 +36,7 @@ export async function deliver(env, account, {subject, html, text, buttons = []},
     if (n >= UNCONFIRMED_PER_DAY) return {ok: false, reason: 'unconfirmed'};
     confirmUrl = await confirmLink(env, account.email);
   }
-  return send(env, 'message', account.email, {subject: String(subject || '').slice(0, 150), html, text, buttons, confirmUrl}, {now, row, install, locale});
+  return send(env, 'message', account.email, {subject: String(subject || '').slice(0, 150), ...(title && {title: String(title).slice(0, 150)}), html, text, buttons, confirmUrl}, {now, row, install, locale});
 }
 
 /**

@@ -15,6 +15,7 @@ export const TOKENS = {
   softInk: ['--signal-ink', '#6b4300', '#ffc95c'],
   good: ['--good', '#1f7a4d', '#5fd39a'],
   goodSoft: ['--good-soft', '#e3f4ea', '#0f2a1d'],
+  bad: ['--bad', '#b3261e', '#f07a70'],                // a figure that is below the usual (the daily mail's week)
 };
 const pick = index => Object.fromEntries(Object.entries(TOKENS).map(([name, token]) => [name, token[index]]));
 export const LIGHT = pick(1);

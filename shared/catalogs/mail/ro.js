@@ -135,6 +135,8 @@ export const messages = {
   },
   "matchesPart": "Potriviri noi",
   "readyPart": "Formulare completate, gata de verificat",
+  "dailyTodo": "De făcut azi",
+  "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} formular de verificat",
     "few": "{count} formulare de verificat",

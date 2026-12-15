@@ -151,6 +151,8 @@ export const messages = {
   },
   "matchesPart": "Новые вакансии",
   "readyPart": "Заполненные формы, можно проверять",
+  "dailyTodo": "Сделать сегодня",
+  "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} форма на проверку",
     "few": "{count} формы на проверку",

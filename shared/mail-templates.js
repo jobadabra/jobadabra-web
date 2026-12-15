@@ -33,7 +33,7 @@ const digestSearch = (search, locale) => {
 export const TEMPLATES = {
   message: {list: 'service',
     subject: ({subject} = {}) => String(subject || 'Jobadabra').slice(0, 150),
-    title: ({subject} = {}) => String(subject || 'Jobadabra').slice(0, 150),
+    title: ({title, subject} = {}) => String(title || subject || 'Jobadabra').slice(0, 150),   // the daily mail's title is its subject without our name
     button: ({buttons, appVersion, locale} = {}) => first(buttons, appVersion, locale),
     text: ({text, buttons, confirmUrl, appVersion, locale} = {}) => [text, moreText(buttons, appVersion, locale)].filter(Boolean).join('\n\n') + confirmText(confirmUrl, locale),
     html: ({html, buttons, confirmUrl, appVersion, locale} = {}) => `${html}${moreHtml(buttons, appVersion, locale)}${confirmHtml(confirmUrl, locale)}`},
