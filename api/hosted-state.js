@@ -6,6 +6,7 @@ import {keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
+import {forget as forgetGmail} from './hosted-gmail.js';
 import {withdrawAccount} from './ready-consent.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
@@ -75,6 +76,7 @@ export async function config(request, env, now = new Date()) {
 export async function wipe(env, account) {
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
+  objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
   return {objects, inbox, runs, schedules};
