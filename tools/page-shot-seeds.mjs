@@ -7,7 +7,7 @@ import {bugBundle} from './page-shot-seed-bug-bundle.mjs';
 import {aiCostFull} from './page-shot-seed-ai-cost.mjs';
 import {dayShare} from './page-shot-seed-day-share.mjs';
 import {flowHealth} from './page-shot-seed-flow-health.mjs';
-import {appUsage} from './page-shot-seed-app-usage.mjs'; import {machines} from './page-shot-seed-machines.mjs';
+import {appUsage} from './page-shot-seed-app-usage.mjs'; import {popups} from './page-shot-seed-popups.mjs'; import {machines} from './page-shot-seed-machines.mjs';
 import {healFull, testingFull} from './page-shot-seed-testing.mjs';
 import {searchFinish, searchFinishRead, searchFinishWeek} from './page-shot-seed-finish.mjs'; import {searchScoreboard} from './page-shot-seed-scoreboard.mjs'; import {qualityBoard} from './page-shot-seed-quality.mjs'; import {searchNight, searchNight18, searchNightEuresOff, searchNightNotRun, searchNightYield, searchTrend, searchTrendPrs} from './page-shot-seed-night.mjs'; import {finderSilence} from './page-shot-seed-finders.mjs'; import {methodsCost} from './page-shot-seed-methods-cost.mjs';
 import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {addedBoards} from './page-shot-seed-added-boards.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs'; import {storySeeds} from './page-shot-seed-stories.mjs';
@@ -39,6 +39,7 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
   feedback: feedbackSeed,
   'flow-health': flowHealth,
   'app-usage': appUsage,
+  popups,   // pop-ups and the discovery settings, on /admin/growth/popups
   machines,
   'feedback-stuck': context => feedbackRunSeed(context),
   'feedback-recovered': context => feedbackRunSeed(context, true),

@@ -39,29 +39,32 @@ export async function askPosthog(env, query, fetcher = fetch) {
   return results;
 }
 
-async function ask(env, out, fetcher) {
+async function ask(env, out, fetcher, queries) {
   const one = async ([name, query]) => [name, await askPosthog(env, without(query, out), fetcher)];
-  const list = Object.entries(QUERIES), answers = [];   // PostHog runs 3 of a project's questions at a time and queues the rest, so more at once only time out
-  for (let i = 0; i < list.length; i += AT_ONCE) answers.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(one)));
-  return Object.fromEntries(answers);
+  const list = Object.entries(queries), got = [];   // PostHog runs 3 of a project's questions at a time and queues the rest, so more at once only time out
+  for (let i = 0; i < list.length; i += AT_ONCE) got.push(...await Promise.all(list.slice(i, i + AT_ONCE).map(one)));
+  return Object.fromEntries(got);
 }
 
 /** The numbers, at most an hour old: {rows: {name: [[…]]} | null, at, problem?, tried?, noKey?}. `rows` is null when nothing was ever read; `problem` says why `at` is old. Never throws. */
-export async function usage(env, now = new Date(), fetcher = fetch) {
-  const kept = JSON.parse(await env.WAITLIST?.get(KEPT) || 'null');
+export const usage = (env, now = new Date(), fetcher = fetch) => answers(env, {queries: QUERIES, key: KEPT}, now, fetcher);
+
+/** The answers to `queries`, kept in KV under `key` and asked again at most once an hour (admin/popups.js shares this). Same answer shape as usage(). Never throws. */
+export async function answers(env, {queries, key}, now = new Date(), fetcher = fetch) {
+  const kept = JSON.parse(await env.WAITLIST?.get(key) || 'null');
   const out = await notUsers(env).catch(() => null);
   if (!out) return {...(kept || {rows: null, at: null}), problem: 'The list of computers that are not counted could not be read'};
   const same = (kept?.out || []).join() === out.join();   // a computer marked or unmarked since: the kept numbers are the wrong people, so ask again now
   if (kept && (same || kept.tried) && now.getTime() - Date.parse(kept.tried || kept.at) < (kept.tried ? RETRY : HOUR)) return kept;
   if (!env.POSTHOG_READ_KEY) return {...(kept || {rows: null, at: null}), noKey: true};
   try {
-    const fresh = {rows: await ask(env, out, fetcher), at: now.toISOString(), out};
-    await env.WAITLIST?.put(KEPT, JSON.stringify(fresh));
+    const fresh = {rows: await ask(env, out, fetcher, queries), at: now.toISOString(), out};
+    await env.WAITLIST?.put(key, JSON.stringify(fresh));
     return fresh;
   } catch (error) {
     // Why the failure is kept too: without it every visit while PostHog is down asked all the questions again and spent the key's hourly limit, so a 429 never ended.
     const failed = {...(kept || {rows: null, at: null}), problem: /^PostHog answered/.test(error.message) ? error.message : 'PostHog did not answer', tried: now.toISOString()};
-    await env.WAITLIST?.put(KEPT, JSON.stringify(failed));
+    await env.WAITLIST?.put(key, JSON.stringify(failed));
     return failed;
   }
 }
