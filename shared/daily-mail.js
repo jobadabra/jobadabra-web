@@ -1,9 +1,10 @@
 // The one daily message, its pure half: what an app may hand over, when a mail is due, and how it looks (owner, 13 Dec 2026: "One a day, joined"; picture approved 14 Dec 2026).
 // The app writes the words in the person's language; this only checks, orders and draws them. Sending: api/daily.js. Guard: test/unit/api/daily.test.js.
 import {LIGHT as C} from './mail-palette.js';
+import {mailText} from './mail-copy.js';
 import {SITE, esc, pressLink} from './mail-frame.js';
 
-const DAY = 86400000, MAX_PARTS = 10, MAX_LINES = 5, MAX_KEYS = 60;
+const DAY = 86400000, MAX_PARTS = 10, MAX_LINES = 5, MAX_KEYS = 60, MAX_FIGURES = 4;
 export const HOUR = 10, UNTIL = 12;   // the person's own time: from 10:00, and not after 12:00 (a mail that could not go waits for the next day)
 
 const line = (value, max) => String(value ?? '').replace(/\[\[press:\d+\]\]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -13,18 +14,27 @@ const linkOf = given => (given && opens(given.url) && line(given.text, 60) ? {te
 
 /** One line of a part, or null: {text, chip (its status), sub (the reason, one line), fit (0-100), url (its own /open link), see: {text, url} (the button that opens it), press (its Done, Not a job, Dismiss)}. An app from before 14 Dec 2026 sends the text, and maybe `press`. */
 export function cleanLine(given) {
-  const text = line(given?.text ?? given, 240), chip = line(given?.chip, 60), sub = line(given?.sub, 160), see = linkOf(given?.see);
-  return text ? {text, ...(chip && {chip}), ...(sub && {sub}), ...(Number.isInteger(given?.fit) && given.fit >= 0 && given.fit <= 100 && {fit: given.fit}), ...(opens(given?.url) && {url: String(given.url).slice(0, 300)}), ...(see && {see}), ...(given?.press && {press: given.press})} : null;
+  // Why (15 Dec 2026): a line given as a string is its words only; read as an object, 'x'.sub is String.prototype.sub and the mail printed "function sub() { [native code] }".
+  const one = given && typeof given === 'object' ? given : {text: given};
+  const text = line(one.text, 240), chip = line(one.chip, 60), sub = line(one.sub, 160), see = linkOf(one.see);
+  return text ? {text, ...(chip && {chip}), ...(sub && {sub}), ...(Number.isInteger(one.fit) && one.fit >= 0 && one.fit <= 100 && {fit: one.fit}), ...(opens(one.url) && {url: String(one.url).slice(0, 300)}), ...(see && {see}), ...(one.press && {press: one.press})} : null;
 }
 
-/** One part as the mail may use it, or null. {id, row, n, short, title, lines: [cleanLine], more: {text, url} | null (under the lines: "See all 141"), button: {text, url} | null, keys, quiet, once}. `quiet`: the muted line at the end ("Done for you"); `once`: left out when the last mail already said all of it. */
+const figuresOf = given => {
+  const figures = (Array.isArray(given) ? given : []).slice(0, MAX_FIGURES).map(each => ({n: line(each?.n, 8), label: line(each?.label, 40), ...(each?.low === true && {low: true})})).filter(each => each.n && each.label);
+  return figures.length ? {figures} : {};
+};
+
+/** One part as the mail may use it, or null. {id, row, n, short, title, lines: [cleanLine], more: {text, url} | null (under the lines: "See all 141"), button: {text, url} | null, keys, quiet, once, figures, listTitle}.
+ * `figures`: up to 4 big numbers [{n: '8%', label, low}] (the week's: owner, 15 Dec 2026); with them the lines are bullets under `listTitle`. `quiet`: the muted line at the end ("Done for you"); `once`: left out when the last mail already said all of it. */
 export function cleanPart(given) {
   const title = line(given?.title, 120), id = line(given?.id, 24);
   if (!title || !/^[a-z-]+$/.test(id)) return null;
   const lines = (Array.isArray(given.lines) ? given.lines : []).slice(0, MAX_LINES).map(cleanLine).filter(Boolean);
   const button = given.button && own(given.button.url) && line(given.button.text, 60) ? {text: line(given.button.text, 60), url: String(given.button.url).slice(0, 300)} : null;
   return {id, row: line(given.row, 24), n: Math.max(0, Math.min(999, Math.floor(Number(given.n)) || 0)), short: line(given.short, 60), title, lines, more: linkOf(given.more), button,
-    keys: (Array.isArray(given.keys) ? given.keys : []).slice(0, MAX_KEYS).map(key => line(key, 40)).filter(Boolean), quiet: given.quiet === true, once: given.once === true};
+    keys: (Array.isArray(given.keys) ? given.keys : []).slice(0, MAX_KEYS).map(key => line(key, 40)).filter(Boolean), quiet: given.quiet === true, once: given.once === true,
+    ...figuresOf(given.figures), ...(line(given.listTitle, 60) && {listTitle: line(given.listTitle, 60)})};
 }
 export const cleanParts = given => (Array.isArray(given) ? given : []).slice(0, MAX_PARTS).map(cleanPart).filter(Boolean);
 
@@ -50,12 +60,12 @@ export function dueNow({now, tz, cameAt, sentAt, cadence}) {
   return !sentAt || Math.round((Date.parse(here.day) - Date.parse(localOf(new Date(sentAt), tz).day)) / DAY) >= gapDays(cameAt, now);
 }
 
-/** Parts of one kind our servers made on several runs, as one: the counts added up, the first lines kept. */
+/** Parts of one kind our servers made on several runs, as one: the counts added up, the first lines kept; of the week (figures) only the newest. */
 export function mergeParts(parts) {
   const found = new Map();
   for (const part of parts) {
     const has = found.get(part.id);
-    found.set(part.id, has ? {...has, n: has.n + part.n, lines: [...has.lines, ...part.lines].slice(0, MAX_LINES), keys: [...has.keys, ...part.keys].slice(0, MAX_KEYS)} : part);
+    found.set(part.id, has && !part.figures ? {...has, n: has.n + part.n, lines: [...has.lines, ...part.lines].slice(0, MAX_LINES), keys: [...has.keys, ...part.keys].slice(0, MAX_KEYS)} : part);
   }
   return [...found.values()];
 }
@@ -65,35 +75,68 @@ export const fresh = (parts, said) => parts.filter(part => !part.once || part.ke
 /** Whether a mail would say anything the last one did not. */
 export const changed = (parts, said) => parts.some(part => part.keys.some(key => !said.includes(key)));
 
+// How the mail looks (owner, 15 Dec 2026: "change the email content/UI to be more readable… It's like a novel"; picture approved the same day): what to do first, one row each with its own
+// buttons on the right, then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". A phone puts the buttons under the words (jp-act, shared/mail-frame.js).
 const pill = n => (n ? ` <span class="jp-pill" style="display:inline-block;font-weight:700;font-size:12px;background:${C.soft};color:${C.softInk};border-radius:8px;padding:1px 7px;margin-left:4px">${n}</span>` : '');
 const chipOf = text => (text ? ` <span class="jp-box jp-ink" style="display:inline-block;background:${C.quiet};color:${C.ink};border-radius:999px;font-size:12px;padding:1px 9px">${esc(text)}</span>` : '');
 const fitOf = fit => (fit === undefined ? '' : `<td align="right" valign="top" style="padding:8px 0 0 10px"><span class="jp-fit" style="font:600 12px ui-monospace,Menlo,monospace;background:${C.goodSoft};color:${C.good};border-radius:999px;padding:3px 9px">${fit}</span></td>`);
 const muted = text => `<span class="jp-muted" style="display:block;color:${C.muted};font-size:13px">${esc(text)}</span>`;
 const plain = each => !['chip', 'sub', 'fit', 'url', 'see'].some(key => key in each);   // an older app's line: its words only
+const heading = text => `<p class="jp-muted" style="margin:22px 0 8px;color:${C.muted};font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(text)}</p>`;
+/** The one yellow button of a row (the thing to do); the others are pressLink's outlined ones. */
+const doLink = (url, label) => `<a href="${esc(url)}" style="display:inline-block;margin:8px 8px 0 0;padding:6px 11px;border:1px solid ${C.fill};border-radius:8px;background:${C.fill};color:${C.onFill};font-size:13px;font-weight:600;text-decoration:none">${esc(label)}</a>`;
+const named = each => (each.url ? `<a href="${esc(each.url)}" style="color:inherit;text-decoration:none">${esc(each.text)}</a>` : esc(each.text));
 
-// One item: its name and status, the reason, then its buttons ("See it" first; `mark` is where api/mail-press.js draws the others).
-function itemHtml(each, mark) {
-  if (plain(each)) return `${muted(each.text)}${mark}`;
-  const name = each.url ? `<a href="${esc(each.url)}" style="color:inherit;text-decoration:none">${esc(each.text)}</a>` : esc(each.text), buttons = `${each.see ? pressLink(each.see.url, each.see.text) : ''}${mark}`;
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" style="padding:7px 0"><b class="jp-ink" style="font-weight:600">${name}</b>${chipOf(each.chip)}${each.sub ? muted(each.sub) : ''}${buttons && `<div>${buttons}</div>`}</td>${fitOf(each.fit)}</tr></table>`;
-}
+// One row: its words on the left, its buttons on the right.
+const row = (words, buttons) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line jp-row" style="border-top:1px solid ${C.line}"><tr><td valign="middle" style="padding:10px 0">${words}</td>`
+  + `${buttons ? `<td class="jp-act" align="right" valign="middle" style="padding:2px 0 10px 12px;white-space:nowrap">${buttons}</td>` : ''}</tr></table>`;
+const bold = html => `<b class="jp-ink" style="font-weight:600;font-size:15px">${html}</b>`;
+
+// A match: its name, where, its fit.
+const matchHtml = (each, mark) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" style="padding:7px 0">${bold(named(each))}${chipOf(each.chip)}${each.sub ? muted(each.sub) : ''}${mark && `<div>${mark}</div>`}</td>${fitOf(each.fit)}</tr></table>`;
 const itemText = (each, mark) => [`  ${[each.text, each.chip].filter(Boolean).join(' · ')}${each.fit === undefined ? '' : ` (${each.fit})`}`, each.sub && `  ${each.sub}`, each.url && !each.see && `  ${each.url}`, each.see && `${each.see.text}: ${each.see.url}`, mark].filter(Boolean).join('\n');
 
+const kindOf = part => (part.quiet ? 'quiet' : part.figures ? 'week' : part.lines.some(each => each.fit !== undefined) ? 'list' : 'todo');
+const ORDER = ['todo', 'list', 'week', 'quiet'];
+
 /** The body of `parts` for one install: {html, text, presses}. `[[press:n]]` marks where api/mail-press.js draws the buttons of presses[n]. */
-export function drawParts(parts) {
+export function drawParts(parts, locale = 'en') {
   const presses = [], mark = each => (each.press ? `[[press:${presses.push(each.press) - 1}]]` : '');
-  const drawn = parts.map(part => {
-    if (part.quiet) return {html: `<p class="jp-muted jp-line" style="margin:0;padding:12px 0;border-top:1px solid ${C.line};color:${C.muted};font-size:13px">${esc(part.title)}</p>`, text: part.title};
-    const lines = part.lines.map(each => [each, mark(each)]), more = part.more;
-    return {html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line" style="border-top:1px solid ${C.line}"><tr><td style="padding:16px 0 12px"><b class="jp-ink" style="font-size:15px">${esc(part.title)}</b>${pill(part.n)}`
-      + `${lines.map(each => itemHtml(...each)).join('')}${more ? pressLink(more.url, more.text) : ''}</td></tr></table>`,
-      text: [`${part.n ? `${part.n} · ` : ''}${part.title}`, ...lines.map(each => itemText(...each)), more && `${more.text}: ${more.url}`].filter(Boolean).join('\n')};
+  const sorted = [...parts].sort((a, b) => ORDER.indexOf(kindOf(a)) - ORDER.indexOf(kindOf(b)));
+  let todo = false;
+  const drawn = sorted.map(part => {
+    const kind = kindOf(part), more = part.more;
+    if (kind === 'quiet') return {html: `<p class="jp-muted jp-line" style="margin:18px 0 0;padding:12px 0;border-top:1px solid ${C.line};color:${C.muted};font-size:13px">${esc(part.title)}</p>`, text: part.title};
+    if (kind === 'week') {
+      const cell = each => `<td class="jp-box" align="center" valign="top" style="width:25%;background:${C.quiet};border-radius:10px;padding:12px 4px"><span class="jp-fig ${each.low ? 'jp-low' : 'jp-ink'}" style="display:block;font-size:26px;font-weight:700;line-height:1.1;color:${each.low ? C.bad : C.ink}">${esc(each.n)}</span>`
+        + `<span class="jp-muted" style="display:block;color:${C.muted};font-size:12px;line-height:1.3;margin-top:4px">${esc(each.label)}</span></td>`;
+      const bullets = part.lines.map(each => `<li style="margin:0 0 6px">${esc(each.text)}</li>`).join('');
+      return {html: `${heading(part.title)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${part.figures.map(cell).join('<td style="width:8px;font-size:0">&nbsp;</td>')}</tr></table>`
+        + `${bullets ? `${part.listTitle ? heading(part.listTitle) : '<div style="height:14px"></div>'}<ul class="jp-ink" style="margin:0;padding-left:20px">${bullets}</ul>` : ''}`
+        + `${more ? `<p style="margin:10px 0 0"><a href="${esc(more.url)}" class="jp-link" style="color:${C.signal};font-weight:600;text-decoration:none">${esc(more.text)} →</a></p>` : ''}`,
+      text: [part.title, part.figures.map(each => `${each.n} ${each.label}`).join(' · '), part.listTitle, ...part.lines.map(each => `• ${each.text}`), more && `${more.text}: ${more.url}`].filter(Boolean).join('\n')};
+    }
+    const lines = part.lines.map(each => [each, mark(each)]), title = `${part.n ? `${part.n} · ` : ''}${part.title}`;
+    const text = [title, ...lines.map(each => itemText(...each)), more && `${more.text}: ${more.url}`].filter(Boolean).join('\n');
+    if (kind === 'list') return {html: `${heading(title)}${lines.map(each => matchHtml(...each)).join('')}${more ? pressLink(more.url, more.text) : ''}`, text};
+    const first = !todo && (todo = true);
+    const items = lines.filter(([each]) => !plain(each));
+    // A part of names only (forms, questions, an older app's lines): one row, its count in words, the names under it, its own button.
+    const html = items.length
+      ? items.map(([each, pressed]) => row(`${bold(named(each))}${chipOf(each.chip)}${muted(each.sub || part.title)}`, `${each.see ? doLink(each.see.url, each.see.text) : ''}${pressed}`)).join('')
+        + lines.filter(([each]) => plain(each)).map(([each, pressed]) => row(muted(each.text), pressed)).join('')
+        + (items.some(([each]) => each.see) || !part.button ? '' : row('', doLink(part.button.url, part.button.text)))
+      : row(`${bold(esc(part.short || part.title))}${pill(part.short ? 0 : part.n)}${muted([part.short && part.title, part.lines.map(each => each.text).join('; ')].filter(Boolean).join(' · '))}`,
+        `${part.button ? doLink(part.button.url, part.button.text) : ''}${lines.map(([, pressed]) => pressed).join('')}`);
+    return {html: `${first ? heading(mailText(locale, 'dailyTodo')) : ''}${html}${more ? `<div style="padding:2px 0 6px">${pressLink(more.url, more.text)}</div>` : ''}`, text: `${first ? `${mailText(locale, 'dailyTodo')}\n\n` : ''}${text}`};
   });
   return {html: drawn.map(each => each.html).join(''), text: drawn.map(each => each.text).join('\n\n'), presses};
 }
 
-/** "3 forms to send, 1 question, 1 reply": the subject and title, from the first three parts that have a short form. */
+/** "3 forms to send, 1 reply": the words of the subject and title, from the first three parts that have a short form. */
 export const subjectOf = parts => parts.filter(part => part.short).slice(0, 3).map(part => part.short).join(', ');
+/** The subject: always starts with our name, so the person knows the mail at a glance (owner, 15 Dec 2026, chose "Jobadabra · 1 reply waiting, 38 ready to send"). */
+export const subjectLine = (what, locale = 'en') => (/jobadabra/i.test(what) ? what : mailText(locale, 'dailySubject', {what})).slice(0, 150);
 
 /** Whether this account's app hands over a daily list: its mails then join the daily message. A missing table (the migration did not run) or a failed read: no, so mail goes as before. */
 export const joinsDaily = async (env, account) => !!(await env.STATS.prepare('SELECT 1 AS y FROM daily_lists l JOIN pro_devices d ON d.install = l.install WHERE d.account = ? LIMIT 1').bind(account).first().catch(() => null));

@@ -64,7 +64,7 @@ test('one mail at 10:00 the person\'s time joins everything, with one main butto
   assert.equal(sent.length, 0, 'nothing before 10:00, not even the old digest');
   assert.equal((await tick(e, ten(MON))).sent, 1);
   const [mail] = sent;
-  assert.equal(mail.subject, '3 forms to send, 1 reply');
+  assert.equal(mail.subject, 'Jobadabra · 3 forms to send, 1 reply');
   for (const words of ['Forms filled, ready to send', 'Dialysis Nurse · Demo Klinik', 'Anna Example', 'Weekly report', '5 new matches', '2 applications sent']) assert.ok(mail.html.includes(words) && mail.text.includes(words), words);
   assert.equal(mail.html.split('Review the 3 forms').length - 1, 1);
   assert.match(mail.html, /\/act\/[0-9a-f]{40}\/done/);
@@ -84,7 +84,7 @@ test('nothing goes out when nothing changed; one new thing is enough, and what w
   await give([{...PARTS[0], n: 4, short: '4 forms to send', keys: ['f1', 'f2', 'f3', 'f4']}, PARTS[2]], '2026-12-16T07:00:00Z');
   await tick(e, ten('2026-12-16'));
   assert.equal(sent.length, 2);
-  assert.equal(sent[1].subject, '4 forms to send');
+  assert.equal(sent[1].subject, 'Jobadabra · 4 forms to send');
   assert.ok(!sent[1].html.includes('applications sent'));
   await give([{...PARTS[0], n: 5, keys: ['f1', 'f5']}, PARTS[2]], '2026-12-17T07:00:00Z');
   await tick(e, ten('2026-12-17'));
@@ -166,7 +166,7 @@ test('what our servers did while the app was closed joins as lines; what the app
   assert.equal((await mailNight(e, {id: 'night', install: 'install-aaaa'}, at(`${MON}T05:00:00Z`))).skipped, 'daily');
   assert.equal(sent.length, 0);
   await tick(e, ten(MON));
-  assert.equal(sent[0].subject, '1 form to check, 1 reply, 3 new matches');
+  assert.equal(sent[0].subject, 'Jobadabra · 1 form to check, 1 reply, 3 new matches');
   assert.ok(sent[0].text.includes('3 · New matches') && sent[0].text.includes('Nurse a · Demo Spital · fit 91'));
   await digest(e, account, [match('d', 80)], at('2026-12-15T02:00:00Z'));
   await give([{...PARTS[0], keys: ['x']}], '2026-12-15T07:00:00Z');
@@ -254,4 +254,29 @@ test('a link of an item goes to our own /open page only, and a fit is a number f
   assert.deepEqual(line({fit: 200}), {text: 'a'});
   assert.deepEqual(line({fit: '77'}), {text: 'a'});
   assert.equal(line({fit: 0}).fit, 0);
+});
+
+test('a line given as words is only its words (not "function sub()", read off a string)', () => {
+  assert.deepEqual(cleanPart({id: 'forms', title: 'x', lines: ['Dialysis Nurse · Demo Klinik']}).lines, [{text: 'Dialysis Nurse · Demo Klinik'}]);
+});
+
+// Owner, 15 Dec 2026: "change the email title to be more suggestive to have a prefix" · "Right now it's too much text. It's like a novel." (picture approved the same day).
+const WEEK = {id: 'week', title: 'Your week', keys: ['week:1'], once: true, listTitle: 'What to change',
+  figures: [{n: '1', label: 'sent'}, {n: '36', label: 'good fits waiting'}, {n: '876', label: 'new jobs'}, {n: '8%', label: 'replied (usual 25%)', low: true}],
+  lines: ['Send the prepared applications', 'Apply within 3 days of posting'], more: {text: 'Full report', url: 'https://www.jobadabra.top/open?view=insights'}};
+test('the week comes as a few figures and short bullets, never the long report; the subject starts with our name, the title does not', async () => {
+  const {e, sent, give, call} = await person();
+  await give([PARTS[1]]);
+  const report = {subject: 'Search analysis', html: '<b>Search analysis</b>\nQuiet week with 1 application sent, while 38 prepared applications wait.', kind: 'activity', mail: 'app-weekly'};
+  await call(notify, 'POST', {...report, part: {...WEEK, figures: [{n: '0', label: 'sent'}], keys: ['week:0']}}, {now: at(`${MON}T06:00:00Z`)});
+  await call(notify, 'POST', {...report, part: WEEK}, {now: at(`${MON}T06:30:00Z`)});
+  await tick(e, ten(MON));
+  const [mail] = sent;
+  assert.equal(mail.subject, 'Jobadabra · 1 reply');
+  assert.match(mail.html, /<h1[^>]*>1 reply<\/h1>/);
+  for (const words of ['To do today', 'Your week', '876', 'good fits waiting', 'What to change', 'Apply within 3 days of posting', '/open?view=insights']) { assert.ok(mail.html.includes(words), `html: ${words}`); assert.ok(mail.text.includes(words), `text: ${words}`); }
+  assert.ok(!mail.html.includes('Quiet week') && !mail.text.includes('Quiet week'), 'the long report stays behind Full report');
+  assert.ok(!mail.html.includes('>0</span>'), 'only the newest week');
+  assert.ok(mail.html.indexOf('Anna Example') < mail.html.indexOf('Your week'), 'what to do comes first');
+  assert.ok(!mail.html.includes('background:#ffb224;color:#14110c;text-decoration:none;font-weight:600;border-radius:8px;padding:11px 18px'), 'no main button: each row has its own');
 });

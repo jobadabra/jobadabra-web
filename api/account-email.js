@@ -15,6 +15,7 @@ import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
 import {accountOf, createAccount, link} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
+import {cleanPart} from '../shared/daily-mail.js';
 import {alertOwner} from '../shared/notify-send.js';
 import {keepNames} from '../shared/install-names.js';
 import {emailCard} from '../shared/owner-cards.js';
@@ -160,7 +161,9 @@ export async function notify(request, env, now = new Date()) {
   const buttons = (Array.isArray(body.buttons) ? body.buttons : []).slice(0, 6).filter(b => b && /^https:\/\//.test(b.url) && b.text).map(b => ({text: String(b.text).slice(0, 80), url: String(b.url).slice(0, 500)}));
   const item = {subject: String(body.subject || '').slice(0, 150), html, text, buttons};
   const row = APP_ROWS.includes(body.mail) ? body.mail : '';
-  const toHold = async () => { const refused = await heldRefusal(env, account.email, row, now); return refused ? {ok: false, reason: refused} : hold(env, account, {...item, row, install}, now); };
+  // The weekly report may come with its short form, a `week` part of the daily message (owner, 15 Dec 2026): drawn as figures and bullets there; the long html stays for the old digest.
+  const week = body.kind === 'activity' && body.part?.id === 'week' ? cleanPart(body.part) : null;
+  const toHold = async () => { const refused = await heldRefusal(env, account.email, row, now); return refused ? {ok: false, reason: refused} : hold(env, account, {...item, row, install, ...(week && {part: week})}, now); };
   if (body.kind === 'activity') return json(200, await toHold());   // not new matches, not urgent: waits for the daily or weekly digest (api/mail-held.js)
   // Why (owner, 14 Dec 2026, "Yes, new matches join"): a search's matches are a line of the one daily message; the engine on a person's own GitHub still asks to send them at once.
   if (row === 'app-matches' && await joinsDaily(env, account.id)) return json(200, await toHold());
