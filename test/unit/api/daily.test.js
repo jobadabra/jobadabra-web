@@ -53,7 +53,7 @@ async function person({files = [...FILES, '0174_daily_message.sql'], installs = 
   return {e, sent, call, give, account, held: () => e.STATS.db.prepare('SELECT COUNT(*) AS n FROM mail_held').get().n};
 }
 
-test('one mail at 10:00 the person\'s time joins everything, with one main button and Done / Dismiss', async () => {
+test('one mail at 10:00 the person\'s time joins everything, each row with its own button and Done / Dismiss', async () => {
   const {e, sent, give, call, held} = await person();
   assert.deepEqual(await give(), {ok: true, sentAt: ''});
   await call(notify, 'POST', {subject: 'Weekly', html: '<b>Weekly report</b>', kind: 'activity', mail: 'app-weekly'});
