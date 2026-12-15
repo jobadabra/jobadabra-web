@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {changeOf, page, view} from '../../../admin/popups.js';
 import {POPUP_QUERIES, discoveryTable, popupTable} from '../../../shared/popups.js';
 import {DEFAULTS, discoveryConfig} from '../../../shared/discovery-config.js';
+import {GROWTH} from '../../../admin/headlines-growth.js';
 
 const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }}; };
 const ROWS = {popups: [['linkedin-consent', 10, 6, 3, 8], ['update', 4, 4, 0, 3]], buttons: [['linkedin-consent', 'turn-on', 4], ['linkedin-consent', 'not-now', 2]],
@@ -40,4 +41,14 @@ test('the super admin saves the order, the switches and the numbers as the next 
   assert.equal(done.status, 303);
   assert.deepEqual([(await discoveryConfig(env)).version, (await discoveryConfig(env)).useMinutes], [2, 45]);
   assert.equal((await view(new Request('https://x.example/admin/growth/pop-ups', {method: 'POST', body: form}), env)).status, 404, 'no one else');
+});
+
+test('Growth\'s Overview: pop-ups shown and the share answered with a button; a dash before PostHog is read', async () => {
+  const now = new Date('2026-12-15T09:00:00Z'), tiles = GROWTH['/admin/growth/pop-ups'];
+  const read = {WAITLIST: kv()};
+  await read.WAITLIST.put('popups-usage', JSON.stringify({rows: ROWS, at: '2026-12-15T08:30:00Z', out: []}));
+  const [shown, pressed] = await tiles({...read, STATS: {prepare: () => ({all: async () => ({results: []}), first: async () => null})}}, now);
+  assert.deepEqual([shown.value, pressed.value, pressed.sub], ['14', '71%', '10 of 14']);
+  const [none] = await tiles({WAITLIST: kv()}, now);
+  assert.equal(none.value, '–');
 });
