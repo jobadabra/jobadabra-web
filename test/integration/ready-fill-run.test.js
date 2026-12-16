@@ -29,7 +29,37 @@ test('main.mjs answers 400 for a refused task and hands the task to runNight', (
 
 test('the browser flags the image check needs come from an env only it sets: the image bakes none in', () => {
   // Why (9 Nov 2026, cloud runner 2/4): the check serves its read page over https with its own certificate and sets NIGHT_BROWSER_ARGS=--ignore-certificate-errors on its container; a deployed container must never carry that.
-  assert.match(readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8'), /extraArgs: \(process\.env\.NIGHT_BROWSER_ARGS \|\| ''\)/);
+  // Since the egress floor (16 Dec 2026): the floor's own flags come first (its proxy and --ignore-certificate-errors-spki-list, trusting its own ephemeral CA only, never every certificate).
+  const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /egress: floor, extraArgs: \[\.\.\.floor\.args, \.\.\.\(process\.env\.NIGHT_BROWSER_ARGS \|\| ''\)/);
+  assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/egress-floor.mjs', import.meta.url), 'utf8'), /--ignore-certificate-errors[^-]/, 'the floor never trusts every certificate');
   assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/Dockerfile', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
   assert.doesNotMatch(readFileSync(new URL('../../workers/ready-runner/wrangler.jsonc', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
+});
+
+test('a second /run while the floor starts is refused: the run is claimed before the floor\'s start is awaited (no two floors, none leaked)', () => {
+  // Why (review on #758): the busy check ran before `await startFloor`, so two /run calls could both pass it and start two floors, one never closed.
+  const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /\['running', 'starting'\]\.includes\(status\.state\)\) return json\(response, 409/);
+  assert.match(main, /status = \{state: 'starting'[^\n]*\n\s*try \{ floor = await startFloor/, 'the claim comes right before the await');
+  assert.match(main, /catch \(error\) \{ status = \{state: 'idle'/, 'a floor that did not start releases the claim');
+});
+
+test('the night\'s status reports the floor\'s numbers on both ends, held or failed, as a copy: cross-host submits (destination hosts only) and unopened permits', async () => {
+  // Why (16 Dec 2026, coordinator; review on #758): a form posting to another host than its page is refused; the night says so under its own reason, so the first real case shows in the numbers.
+  const {floorReport} = await import('../../hosted/ready-fill/egress-floor.mjs');
+  const stats = {refused: 3, passed: 9, once: 1, unopened: 1, crossHost: {count: 2, hosts: ['api.ats.example']}};
+  const report = floorReport(stats);
+  assert.deepEqual(report, {refused: 3, passed: 9, once: 1, unopened: 1, crossHost: {count: 2, hosts: ['api.ats.example']}});
+  stats.crossHost.hosts.push('later.example');
+  assert.deepEqual(report.crossHost.hosts, ['api.ats.example'], 'a copy, never the live array');
+  assert.deepEqual(floorReport(undefined), {refused: 0, passed: 0, once: 0, unopened: 0, crossHost: {count: 0, hosts: []}});
+  const {withFloor} = await import('../../hosted/ready-fill/egress-floor.mjs');
+  const running = {state: 'running', task: 'auto', jobs: 2, filled: 1};
+  assert.deepEqual(withFloor(running, stats, {state: 'held'}), {...running, state: 'held', floor: floorReport(stats)}, 'a held night carries the numbers');
+  assert.deepEqual(withFloor(running, stats, {state: 'failed', error: 'boom'}), {...running, state: 'failed', error: 'boom', floor: floorReport(stats)}, 'a failed night too');
+  assert.equal('refused' in withFloor(running, stats, {state: 'held'}), false, 'no stale top-level count beside status.floor');
+  const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
+  assert.equal(main.match(/status = withFloor\(status, floor\?\.stats, \{state: '(held|failed)'/g)?.length, 2, 'both ends of a night go through withFloor');
+  assert.doesNotMatch(main, /refused: 0/, 'the night starts with no top-level refused count');
 });
