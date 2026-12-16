@@ -18,7 +18,9 @@ let phase = 'fill';   // which night the stand-in site plays: its batch lists th
 const QUESTION = 'Why do you want this role?';   // the read's page text: it may reach the site, never the container's log
 const FORM_PAGE = `<h1>Apply: SRE at Acme</h1><form method="post"><label>${QUESTION} <input name="why" required></label><button type="submit" onclick="fetch('/pressed')">Submit application</button></form>`;
 // Why (9 Nov 2026, cloud runner 2/4, tries 1-2 on "unreadable"): the night's extension copy is allowed on https://*/* only (extension-copy.mjs), and every real job is https; a read page served over http waits for "Allow" and never looks.
-// The read's page is therefore served over https with a certificate made for this run, and the container's Chromium is told to accept it (NIGHT_BROWSER_ARGS, set by this check alone).
+// The read's page is therefore served over https with a certificate made for this run. Why (17 Dec 2026, the release after web#758 failed "unreadable"): since the egress floor, the
+// floor's proxy makes the upstream https connection and checks the certificate itself (Chromium only sees the floor's own leaf), so it is the container's Node that must trust this
+// page: the check mounts its certificate and names it in NODE_EXTRA_CA_CERTS. The browser gets no --ignore-certificate-errors: it trusts the floor's CA alone, as in production.
 const job = id => ({id, url: id === 'r1' ? `https://host.docker.internal:${TLS_PORT}/read-job` : `http://host.docker.internal:${SITE_PORT}/job`, title: 'SRE', company: 'Acme', fit: 80, kit: {answers: {}}, letter: 'Dear Acme', cv: '', letterPdf: ''});
 const handle = (request, response) => {
   const chunks = []; request.on('data', chunk => chunks.push(chunk)); request.on('end', () => {
@@ -37,6 +39,7 @@ const handle = (request, response) => {
 };
 const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ready-check-tls-')), keyFile = path.join(certDir, 'key.pem'), certFile = path.join(certDir, 'cert.pem');
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certFile, '-days', '1', '-subj', '/CN=host.docker.internal', '-addext', 'subjectAltName=DNS:host.docker.internal'], {stdio: 'ignore'});
+fs.chmodSync(certFile, 0o644);   // the container's own user reads it through the mount (its folder stays private on the runner)
 const site = http.createServer(handle), pages = https.createServer({key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile)}, handle);
 const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8'}).trim();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -70,7 +73,7 @@ async function readinessNight() {
 await new Promise(resolve => site.listen(SITE_PORT, '0.0.0.0', resolve));
 await new Promise(resolve => pages.listen(TLS_PORT, '0.0.0.0', resolve));
 try {
-  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-e', 'NIGHT_BROWSER_ARGS=--ignore-certificate-errors', '-p', `${BOX_PORT}:8080`, image);
+  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-p', `${BOX_PORT}:8080`, image);
   let up = false;
   for (const end = Date.now() + 60000; !up && Date.now() < end; await pause(500)) up = await fetch(`http://127.0.0.1:${BOX_PORT}/health`).then(r => r.ok, () => false);
   if (!up) throw new Error('the container did not answer /health within 60 s');
