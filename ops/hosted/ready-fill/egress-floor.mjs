@@ -157,3 +157,6 @@ export function floorReport(stats) {
   return {refused: stats?.refused || 0, passed: stats?.passed || 0, once: stats?.once || 0, unopened: stats?.unopened || 0,
     crossHost: {count: stats?.crossHost?.count || 0, hosts: [...(stats?.crossHost?.hosts || [])]}};
 }
+
+/** The night's status as it ends, held or failed, with the floor's numbers (a copy): {...status, ...change, floor}. The one place main.mjs ends a night's status. */
+export const withFloor = (status, stats, change) => ({...status, ...change, floor: floorReport(stats)});

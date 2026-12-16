@@ -54,7 +54,12 @@ test('the night\'s status reports the floor\'s numbers on both ends, held or fai
   stats.crossHost.hosts.push('later.example');
   assert.deepEqual(report.crossHost.hosts, ['api.ats.example'], 'a copy, never the live array');
   assert.deepEqual(floorReport(undefined), {refused: 0, passed: 0, once: 0, unopened: 0, crossHost: {count: 0, hosts: []}});
+  const {withFloor} = await import('../../hosted/ready-fill/egress-floor.mjs');
+  const running = {state: 'running', task: 'auto', jobs: 2, filled: 1};
+  assert.deepEqual(withFloor(running, stats, {state: 'held'}), {...running, state: 'held', floor: floorReport(stats)}, 'a held night carries the numbers');
+  assert.deepEqual(withFloor(running, stats, {state: 'failed', error: 'boom'}), {...running, state: 'failed', error: 'boom', floor: floorReport(stats)}, 'a failed night too');
+  assert.equal('refused' in withFloor(running, stats, {state: 'held'}), false, 'no stale top-level count beside status.floor');
   const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
-  assert.equal(main.match(/floor: floorReport\(floor\?\.stats\)/g)?.length, 1, 'the failed night reports them');
-  assert.match(main, /status\.floor = floorReport\(floor\?\.stats\)/, 'the held night reports them');
+  assert.equal(main.match(/status = withFloor\(status, floor\?\.stats, \{state: '(held|failed)'/g)?.length, 2, 'both ends of a night go through withFloor');
+  assert.doesNotMatch(main, /refused: 0/, 'the night starts with no top-level refused count');
 });
