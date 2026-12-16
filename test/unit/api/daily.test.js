@@ -8,7 +8,7 @@ import {list, tick} from '../../../api/daily.js';
 import {choices} from '../../../api/mail-choices.js';
 import {sendDigests} from '../../../api/mail-held.js';
 import {mailNight} from '../../../api/ready-mail.js';
-import {cleanPart, dueNow, gapDays, localOf} from '../../../shared/daily-mail.js';
+import {cleanPart, cleanParts, drawParts, dueNow, gapDays, joinMatches, localOf} from '../../../shared/daily-mail.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {digest} from '../../../shared/hosted-notify.js';
 import {dropInstall} from '../../../shared/install-names.js';
@@ -53,7 +53,7 @@ async function person({files = [...FILES, '0174_daily_message.sql'], installs = 
   return {e, sent, call, give, account, held: () => e.STATS.db.prepare('SELECT COUNT(*) AS n FROM mail_held').get().n};
 }
 
-test('one mail at 10:00 the person\'s time joins everything, each row with its own button and Done / Dismiss', async () => {
+test('one mail at 10:00 the person\'s time joins everything, one button a part and none an item', async () => {
   const {e, sent, give, call, held} = await person();
   assert.deepEqual(await give(), {ok: true, sentAt: ''});
   await call(notify, 'POST', {subject: 'Weekly', html: '<b>Weekly report</b>', kind: 'activity', mail: 'app-weekly'});
@@ -67,7 +67,7 @@ test('one mail at 10:00 the person\'s time joins everything, each row with its o
   assert.equal(mail.subject, 'Jobadabra · 3 forms to send, 1 reply');
   for (const words of ['Forms filled, ready to send', 'Dialysis Nurse · Demo Klinik', 'Anna Example', 'Weekly report', '5 new matches', '2 applications sent']) assert.ok(mail.html.includes(words) && mail.text.includes(words), words);
   assert.equal(mail.html.split('Review the 3 forms').length - 1, 1);
-  assert.match(mail.html, /\/act\/[0-9a-f]{40}\/done/);
+  assert.ok(!/\/act\//.test(mail.html + mail.text), 'no Done or Dismiss of an item in the mail (owner, 16 Dec 2026): the app or its page does that');
   assert.ok(!/\[\[press/.test(mail.html + mail.text));
   assert.equal(held(), 0);
   await tick(e, at(`${MON}T09:05:00Z`));
@@ -122,7 +122,7 @@ test('a press on Done in a mail counts as coming back', async () => {
   await give([{...PARTS[0], keys: ['new']}], '2026-12-15T07:00:00Z', {cameAt: '2026-12-01T07:00:00Z'});
   await tick(e, ten('2026-12-15'));
   assert.equal(sent.length, 1, 'away for two weeks: once a week');
-  e.STATS.db.prepare('UPDATE mail_presses SET pressed_at = ?').run('2026-12-14T12:00:00Z');
+  e.STATS.db.prepare("INSERT INTO mail_presses (token, install, page, kinds, who, locale, expires_at, pressed_at) VALUES ('t', 'install-aaaa', 'p', 'done', 'x', 'en', '2027-01-01', '2026-12-14T12:00:00Z')").run();   // a press in an older mail
   await tick(e, at('2026-12-15T09:05:00Z'));
   assert.equal(sent.length, 2);
 });
@@ -167,21 +167,21 @@ test('what our servers did while the app was closed joins as lines; what the app
   assert.equal(sent.length, 0);
   await tick(e, ten(MON));
   assert.equal(sent[0].subject, 'Jobadabra · 1 form to check, 1 reply, 3 new matches');
-  assert.ok(sent[0].text.includes('3 · New matches') && sent[0].text.includes('Nurse a · Demo Spital · fit 91'));
+  assert.ok(sent[0].text.includes('3 · New matches') && sent[0].text.includes('Nurse a · Demo Spital (91)'));
   await digest(e, account, [match('d', 80)], at('2026-12-15T02:00:00Z'));
   await give([{...PARTS[0], keys: ['x']}], '2026-12-15T07:00:00Z');
   await tick(e, ten('2026-12-15'));
   assert.ok(!sent[1].text.includes('Nurse d'));
 });
 
-test('two installs on one address: one mail, each press belongs to its own install', async () => {
+test('two installs on one address: one mail with both, and no press of an item in it', async () => {
   const {e, sent, give} = await person({installs: ['install-aaaa', 'install-bbbb']});
   await give();
   await give([{...PARTS[1], lines: [{...PARTS[1].lines[0], text: 'Ben Example', press: {...PARTS[1].lines[0].press, page: 'b'.repeat(32)}}], keys: ['r2']}], `${MON}T07:30:00Z`, {install: 'install-bbbb'});
   await tick(e, ten(MON));
   assert.equal(sent.length, 1);
   assert.ok(sent[0].html.includes('Anna Example') && sent[0].html.includes('Ben Example'));
-  assert.deepEqual(e.STATS.db.prepare('SELECT install, page FROM mail_presses ORDER BY install').all().map(row => `${row.install} ${row.page[0]}`), ['install-aaaa a', 'install-bbbb b']);
+  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM mail_presses').get().n, 0);
   await dropInstall(e, e.STATS.db.prepare('SELECT id FROM pro_accounts').get().id, 'install-bbbb');
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM daily_lists').get().n, 1);
 });
@@ -236,16 +236,15 @@ const ITEMS = [
   {id: 'mail', n: 1, short: '1 question', title: 'Which job is this for?', lines: [{text: 'Studio Partner', chip: 'Tue 15 Dec 15:00', sub: 'Calendar invitation: audit', see: {text: 'Answer', url: `${OPEN}&item=${ID}`}, press: {page: ID, who: 'Studio Partner', kinds: ['not', 'hide']}}], keys: ['w1']},
   {id: 'matches', row: 'app-matches', n: 141, short: '141 new matches', title: 'New matches', lines: [{text: 'Platform Engineer', sub: 'Birch Bank', fit: 77, url: `${OPEN}&item=${'d'.repeat(16)}`}], more: {text: 'See all 141', url: OPEN}, keys: ['m1']},
 ];
-test('an item has its status, its reason, a link to itself and its own buttons; a match its fit and link', async () => {
+test('an item is one line, its status and a link to itself, never the AI\'s reason or buttons of its own; a match its fit and link, then one button', async () => {
   const {e, sent, give} = await person();
   await give(ITEMS);
   await tick(e, ten(MON));
   const [{html, text}] = sent;
-  for (const words of ['Studio Partner', 'Tue 15 Dec 15:00', 'Calendar invitation: audit', 'Answer', 'Not a job', 'Dismiss', 'Birch Bank', 'See all 141']) assert.ok(html.includes(words) && text.includes(words), words);
-  assert.ok(html.includes(`/open?view=jobs&amp;item=${ID}`) && text.includes(`/open?view=jobs&item=${ID}`));
+  for (const words of ['Studio Partner', 'Tue 15 Dec 15:00', 'Birch Bank', 'See all 141']) assert.ok(html.includes(words) && text.includes(words), words);
+  for (const words of ['Calendar invitation: audit', '>Answer<', 'Not a job', 'Dismiss']) assert.ok(!html.includes(words) && !text.includes(words), words);
+  assert.ok(html.includes(`<a href="${OPEN.replace(/&/g, '&amp;')}&amp;item=${ID}"`), 'the name opens the item');
   assert.match(html, /<a href="[^"]*item=d{16}"[^>]*>Platform Engineer<\/a>[\s\S]*>77</);
-  assert.match(html, /\/act\/[0-9a-f]{40}\/not[\s\S]*\/act\/[0-9a-f]{40}\/hide/);
-  assert.ok(html.indexOf('>Answer<') < html.indexOf('>Not a job<'), 'the link to the item comes first');
 });
 
 test('a link of an item goes to our own /open page only, and a fit is a number from 0 to 100', () => {
@@ -279,4 +278,28 @@ test('the week comes as a few figures and short bullets, never the long report; 
   assert.ok(!mail.html.includes('>0</span>'), 'only the newest week');
   assert.ok(mail.html.indexOf('Anna Example') < mail.html.indexOf('Your week'), 'what to do comes first');
   assert.ok(!mail.html.includes('background:#ffb224;color:#14110c;text-decoration:none;font-weight:600;border-radius:8px;padding:11px 18px'), 'no main button: each row has its own');
+});
+
+// Owner, 16 Dec 2026, of the daily mail: "these parts are too wordy. They just don't look [good] in the email. They're not readable."
+test('a part shows 3 items, one line each, then "+N more" and its one button', () => {
+  const item = n => ({text: `Studio ${n}`, chip: 'Interview scheduled', sub: 'The AI says why', see: {text: 'Answer', url: `${OPEN}&item=${String(n).repeat(32)}`}});
+  const {html, text, presses} = drawParts(cleanParts([{id: 'which', n: 8, short: '8 questions', title: 'Which job is this for?', lines: [1, 2, 3, 4].map(item), button: {text: 'Answer the 8 questions', url: OPEN}, keys: ['w']}]));
+  assert.ok(html.includes('Studio 3') && !html.includes('Studio 4') && !html.includes('The AI says why'), html);
+  assert.equal(html.split('Answer the 8 questions').length - 1, 1); assert.ok(html.includes('+5 more') && text.includes('+5 more'));
+  assert.deepEqual(presses, []);
+});
+
+test('the app\'s matches and our servers\' are one section: the counts added, the 3 best by score, one button with the added count', () => {
+  const app = {id: 'matches', n: 104, short: '104 new matches', title: 'New matches', lines: [{text: 'A', fit: 88}, {text: 'B', fit: 70}], button: {text: 'See the 104 new matches', url: OPEN}, more: {text: 'See all 104', url: OPEN}, keys: ['m:1']};
+  const ours = {id: 'matches', n: 20, title: '20 new matches', lines: [{text: 'C', sub: 'Quarry', fit: 82}, 'D · Old · fit 75'], button: {text: 'Open in the app', url: OPEN}, keys: ['m:9']};
+  const [one, ...rest] = joinMatches(cleanParts([app, {id: 'forms', title: 'Forms', keys: []}, ours]));
+  assert.deepEqual([one.n, one.lines.map(line => line.text), one.button.text, one.keys, rest.map(part => part.id)], [124, ['A', 'C', 'B', 'D · Old · fit 75'], '124 new matches →', ['m:1', 'm:9'], ['forms']]);
+  const {html} = drawParts([one]);
+  assert.ok(html.includes('Quarry') && !html.includes('D · Old'), 'the 3 best: A, C, B'); assert.ok(!html.includes('See all') && html.includes('124 new matches →'));
+});
+
+test('the day\'s insight is two lines: the finding, then the next step', () => {
+  const {html, text} = drawParts(cleanParts([{id: 'insight', row: 'app-insights', title: '💡 Insight', lines: ['Recruiters got you all 8 interviews.', 'Next step: answer them the same day.'], keys: ['i:1']}]));
+  assert.ok(html.includes('Recruiters got you all 8 interviews.') && html.includes('Next step: answer them the same day.'));
+  assert.equal(text, '💡 Insight\nRecruiters got you all 8 interviews.\nNext step: answer them the same day.');
 });

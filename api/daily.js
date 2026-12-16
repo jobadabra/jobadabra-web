@@ -6,7 +6,7 @@
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
 import {choiceRefusal} from '../shared/mail-choices.js';
-import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, localOf, mergeParts, subjectLine, subjectOf, zoneOf} from '../shared/daily-mail.js';
+import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, localOf, mergeParts, subjectLine, subjectOf, zoneOf} from '../shared/daily-mail.js';
 import {sourceLine} from '../shared/install-names.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {readAccount} from '../shared/pro.js';
@@ -101,7 +101,7 @@ async function gather(env, account, lists, said, now) {
   // Our own part joins the first list's (or stands alone): the forms first, the matches after what waits, "Done for you" last.
   const first = blocks[0] || {install: lists[0].install, parts: []};
   if (ours.length && !blocks.length) blocks.push(first);
-  first.parts = [...ours.filter(part => part.id === 'ready'), ...first.parts.filter(part => !part.quiet), ...ours.filter(part => part.id !== 'ready'), ...first.parts.filter(part => part.quiet)];
+  first.parts = joinMatches([...ours.filter(part => part.id === 'ready'), ...first.parts.filter(part => !part.quiet), ...ours.filter(part => part.id !== 'ready'), ...first.parts.filter(part => part.quiet)], locale);   // the app's matches and our servers' as one section
   const parts = blocks.flatMap(block => block.parts), html = [], text = [];
   let room = MAX_PRESSES;
   for (const block of blocks) {

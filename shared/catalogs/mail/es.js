@@ -136,6 +136,7 @@ export const messages = {
   "matchesPart": "Nuevas ofertas",
   "readyPart": "Formularios rellenados, listos para revisar",
   "dailyTodo": "Pendiente hoy",
+  "dailyMore": "+{count} más",
   "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} formulario por revisar",
