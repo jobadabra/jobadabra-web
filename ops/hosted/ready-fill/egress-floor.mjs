@@ -17,12 +17,13 @@ import {execFileSync} from 'node:child_process';
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SUBMIT_PATH = /\/(submit|apply|applications?)(\.json)?\/?$/i;   // the same word floor as no-submit.mjs looksLikeSubmit: a floor, never a meaning
-export const ANY = '*';   // allowOnce(ANY): the auto night's press may post to another host than its page (an ATS's own API host); still exactly one write
 export const ALLOW_MS = 60000;   // how long the auto night's one press stays open at most (its own permit window is shorter: auto-commands.mjs PRESS_WINDOW_MS)
 
 /**
- * Pure: what the floor does with one request. `request` {method, host, path, headers}; `state` {own: Set of hosts the night may always write to, once: Map host -> until (ms)}.
+ * Pure: what the floor does with one request. `request` {method, host, path, headers}; `state` {own: Set of hosts the night may always write to, once: Map host -> {until (ms), origin}}.
  * -> 'pass' | 'refuse' | 'pass-once' (the auto night's one press, used up by the caller).
+ * Why (16 Dec 2026, coordinator on jobadabra #4812): the press opens one write for the permitted job only: to its form page's own host, sent by that page (its Origin, or its
+ * Referer's origin when a browser sends no Origin). A submit to any other host, or from any other page, stays refused during the permit.
  */
 export function decide({method, host, path, headers = {}}, {own = new Set(), once = new Map()} = {}, now = Date.now()) {
   if (READS.has(String(method).toUpperCase())) return 'pass';
@@ -30,7 +31,20 @@ export function decide({method, host, path, headers = {}}, {own = new Set(), onc
   if (own.has(name)) return 'pass';
   const submit = String(headers['sec-fetch-dest'] || '').toLowerCase() === 'document' || SUBMIT_PATH.test(String(path || '').split('?')[0]);
   if (!submit) return 'pass';
-  return Math.max(once.get(name) || 0, once.get(ANY) || 0) > now ? 'pass-once' : 'refuse';
+  const permit = once.get(name);
+  return permit && permit.until > now && senderOf(headers) === permit.origin ? 'pass-once' : 'refuse';
+}
+
+// The origin of the page that sent a request: its Origin header, else its Referer's origin; '' when neither says.
+function senderOf(headers) {
+  const origin = String(headers.origin || '');
+  if (origin && origin !== 'null') return origin.toLowerCase();
+  try { return new URL(String(headers.referer || '')).origin.toLowerCase(); } catch { return ''; }
+}
+
+/** The permit's scope for a form page's address: {host, origin}, or null when it is not an http(s) address (then nothing is opened). */
+export function scopeOf(page) {
+  try { const url = new URL(String(page || '')); return /^https?:$/.test(url.protocol) ? {host: url.hostname.toLowerCase(), origin: url.origin.toLowerCase()} : null; } catch { return null; }
 }
 
 // The CA and the leaves are made with the openssl binary (in the image: the Playwright base is Ubuntu; on CI runners too), so the image takes no new npm dependency.
@@ -65,7 +79,7 @@ function leafFor(ca, host, kept) {
 
 /**
  * Start the floor. `own`: hosts the night may always write to (our site, the stand-in); `log(what, fields)`; `upstream` options for tests (a CA to trust upstream).
- * -> {port, spki, args: the Chromium flags, allowOnce(host, ms), stats: {refused, passed, once}, close()}. Throws when it cannot listen: the night must not start then.
+ * -> {port, spki, args: the Chromium flags, allowOnce(page, ms), stats: {refused, passed, once}, close()}. Throws when it cannot listen: the night must not start then.
  */
 export async function startFloor({own = [], log = () => {}, upstream = {}} = {}) {
   const ca = makeCa(), leaves = new Map();
@@ -83,7 +97,7 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     const name = String(host).toLowerCase().replace(/:\d+$/, '');
     const verdict = decide({method: request.method, host, path, headers: request.headers}, state);
     if (verdict === 'refuse') { request.resume(); return refuse(response, name, request.method); }
-    if (verdict === 'pass-once') { state.once.delete(name); state.once.delete(ANY); stats.once++; log('egress press let through once', {host: name}); }   // one write, whichever key opened it
+    if (verdict === 'pass-once') { state.once.delete(name); stats.once++; log('egress press let through once', {host: name}); }   // one write
     stats.passed++;
     const headers = {...request.headers};
     delete headers['proxy-connection'];
@@ -111,7 +125,8 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
   return {
     port, spki: ca.spki, stats,
     args: [`--proxy-server=http://127.0.0.1:${port}`, `--ignore-certificate-errors-spki-list=${ca.spki}`, '--proxy-bypass-list=<-loopback>'],
-    allowOnce: (host, ms = ALLOW_MS) => state.once.set(String(host).toLowerCase().replace(/:\d+$/, ''), Date.now() + Math.min(ms, ALLOW_MS)),
+    // The auto night's permit (jobadabra desktop/ready-fill/auto-night.mjs): one write to the form page's own host, from that page, for at most ALLOW_MS. -> true when opened.
+    allowOnce: (page, ms = ALLOW_MS) => { const scope = scopeOf(page); if (!scope) return false; state.once.set(scope.host, {until: Date.now() + Math.min(ms, ALLOW_MS), origin: scope.origin}); return true; },
     // Bounded (review on #758): open tunnels and keep-alive connections are ended, and the close never waits more than 2 s; the CA's folder always goes.
     close: async () => {
       for (const socket of tunnels) socket.destroy();

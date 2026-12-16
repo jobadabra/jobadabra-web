@@ -10,7 +10,7 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {test} from 'node:test';
 import {chromium} from '../../desktop/e2e/lib/visit-page.mjs';
-import {decide, startFloor} from '../../hosted/ready-fill/egress-floor.mjs';
+import {decide, scopeOf, startFloor} from '../../hosted/ready-fill/egress-floor.mjs';
 
 const TEST_MS = 120000;
 const HOST = 'employer.floor.example';
@@ -49,9 +49,17 @@ test('the floor\'s rule: reads pass, own hosts pass, a form submit or an /apply 
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own}), 'refuse');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/careers/save', headers: {'sec-fetch-dest': 'document'}}, {own}), 'refuse', 'a form submit is a navigation');
   assert.equal(decide({method: 'PUT', host: 'x.example:443', path: '/api/applications'}, {own}), 'refuse');
-  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: new Map([['x.example', Date.now() + 1000]])}), 'pass-once');
-  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: new Map([['x.example', Date.now() - 1]])}), 'refuse', 'an expired press');
-  assert.equal(decide({method: 'POST', host: 'api.ats.example', path: '/v1/applications'}, {own, once: new Map([['*', Date.now() + 1000]])}), 'pass-once', 'the press may post to another host');
+  const permit = until => new Map([['x.example', {until, origin: 'https://x.example'}]]);
+  const fromPage = {origin: 'https://x.example'};
+  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: fromPage}, {own, once: permit(Date.now() + 1000)}), 'pass-once');
+  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: {referer: 'https://x.example/jobs/1'}}, {own, once: permit(Date.now() + 1000)}), 'pass-once', 'no Origin: the Referer says the page');
+  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: fromPage}, {own, once: permit(Date.now() - 1)}), 'refuse', 'an expired press');
+  // During the permit: a submit to any other host, or from any other page, is still refused.
+  assert.equal(decide({method: 'POST', host: 'api.other.example', path: '/v1/applications', headers: fromPage}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'another host');
+  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: {origin: 'https://evil.example'}}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'another page');
+  assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'a sender that says nothing');
+  assert.deepEqual(scopeOf('https://Jobs.X.example:8443/apply?id=1'), {host: 'jobs.x.example', origin: 'https://jobs.x.example:8443'});
+  assert.equal(scopeOf('about:blank'), null, 'no address, nothing opened');
 });
 
 test('through the floor no submission reaches the employer: a beacon on pagehide, a form submit, a keepalive POST (positive control: without the floor they do)', {timeout: TEST_MS}, async () => {
@@ -89,7 +97,7 @@ test('through the floor no submission reaches the employer: a beacon on pagehide
     assert.ok(floor.stats.refused >= 20 + 1, `refused and counted: ${floor.stats.refused}`);
 
     // The auto night's one press: opened for the host, exactly one submission passes, the next is refused.
-    floor.allowOnce(HOST, 10000);
+    assert.equal(floor.allowOnce(url, 10000), true, 'opened for the form page\'s own host');
     const tab = await browser.newPage();
     await tab.goto(url);
     assert.equal(await tab.evaluate(() => window.keepalive()), 200, 'the one permitted press passes');
