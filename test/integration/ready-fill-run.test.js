@@ -31,8 +31,16 @@ test('the browser flags the image check needs come from an env only it sets: the
   // Why (9 Nov 2026, cloud runner 2/4): the check serves its read page over https with its own certificate and sets NIGHT_BROWSER_ARGS=--ignore-certificate-errors on its container; a deployed container must never carry that.
   // Since the egress floor (16 Dec 2026): the floor's own flags come first (its proxy and --ignore-certificate-errors-spki-list, trusting its own ephemeral CA only, never every certificate).
   const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /extraArgs: \[\.\.\.floor\.args, \.\.\.\(process\.env\.NIGHT_BROWSER_ARGS \|\| ''\)/);
+  assert.match(main, /egress: floor, extraArgs: \[\.\.\.floor\.args, \.\.\.\(process\.env\.NIGHT_BROWSER_ARGS \|\| ''\)/);
   assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/egress-floor.mjs', import.meta.url), 'utf8'), /--ignore-certificate-errors[^-]/, 'the floor never trusts every certificate');
   assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/Dockerfile', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
   assert.doesNotMatch(readFileSync(new URL('../../workers/ready-runner/wrangler.jsonc', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
+});
+
+test('a second /run while the floor starts is refused: the run is claimed before the floor\'s start is awaited (no two floors, none leaked)', () => {
+  // Why (review on #758): the busy check ran before `await startFloor`, so two /run calls could both pass it and start two floors, one never closed.
+  const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /\['running', 'starting'\]\.includes\(status\.state\)\) return json\(response, 409/);
+  assert.match(main, /status = \{state: 'starting'[^\n]*\n\s*try \{ floor = await startFloor/, 'the claim comes right before the await');
+  assert.match(main, /catch \(error\) \{ status = \{state: 'idle'/, 'a floor that did not start releases the claim');
 });

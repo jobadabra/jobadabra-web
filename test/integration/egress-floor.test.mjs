@@ -51,6 +51,7 @@ test('the floor\'s rule: reads pass, own hosts pass, a form submit or an /apply 
   assert.equal(decide({method: 'PUT', host: 'x.example:443', path: '/api/applications'}, {own}), 'refuse');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: new Map([['x.example', Date.now() + 1000]])}), 'pass-once');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: new Map([['x.example', Date.now() - 1]])}), 'refuse', 'an expired press');
+  assert.equal(decide({method: 'POST', host: 'api.ats.example', path: '/v1/applications'}, {own, once: new Map([['*', Date.now() + 1000]])}), 'pass-once', 'the press may post to another host');
 });
 
 test('through the floor no submission reaches the employer: a beacon on pagehide, a form submit, a keepalive POST (positive control: without the floor they do)', {timeout: TEST_MS}, async () => {
@@ -97,7 +98,9 @@ test('through the floor no submission reaches the employer: a beacon on pagehide
     assert.equal(floor.stats.once, 1);
     await browser.close();
   } finally {
+    const closing = Date.now();
     await floor.close();
+    assert.ok(Date.now() - closing < 3000, 'the floor closes promptly, even with tunnels open');
     employer.server.close();
     fs.rmSync(employer.dir, {recursive: true, force: true});
   }

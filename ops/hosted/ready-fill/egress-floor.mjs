@@ -17,6 +17,7 @@ import {execFileSync} from 'node:child_process';
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const SUBMIT_PATH = /\/(submit|apply|applications?)(\.json)?\/?$/i;   // the same word floor as no-submit.mjs looksLikeSubmit: a floor, never a meaning
+export const ANY = '*';   // allowOnce(ANY): the auto night's press may post to another host than its page (an ATS's own API host); still exactly one write
 export const ALLOW_MS = 60000;   // how long the auto night's one press stays open at most (its own permit window is shorter: auto-commands.mjs PRESS_WINDOW_MS)
 
 /**
@@ -29,7 +30,7 @@ export function decide({method, host, path, headers = {}}, {own = new Set(), onc
   if (own.has(name)) return 'pass';
   const submit = String(headers['sec-fetch-dest'] || '').toLowerCase() === 'document' || SUBMIT_PATH.test(String(path || '').split('?')[0]);
   if (!submit) return 'pass';
-  return (once.get(name) || 0) > now ? 'pass-once' : 'refuse';
+  return Math.max(once.get(name) || 0, once.get(ANY) || 0) > now ? 'pass-once' : 'refuse';
 }
 
 // The CA and the leaves are made with the openssl binary (in the image: the Playwright base is Ubuntu; on CI runners too), so the image takes no new npm dependency.
@@ -82,7 +83,7 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     const name = String(host).toLowerCase().replace(/:\d+$/, '');
     const verdict = decide({method: request.method, host, path, headers: request.headers}, state);
     if (verdict === 'refuse') { request.resume(); return refuse(response, name, request.method); }
-    if (verdict === 'pass-once') { state.once.delete(name); stats.once++; log('egress press let through once', {host: name}); }
+    if (verdict === 'pass-once') { state.once.delete(name); state.once.delete(ANY); stats.once++; log('egress press let through once', {host: name}); }   // one write, whichever key opened it
     stats.passed++;
     const headers = {...request.headers};
     delete headers['proxy-connection'];
@@ -91,9 +92,10 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     out.on('error', () => { if (!response.headersSent) response.writeHead(502, {connection: 'close'}); response.end(); });
     request.pipe(out);
   };
-  const server = http.createServer(handle(null));
+  const server = http.createServer(handle(null)), tunnels = new Set();   // the CONNECT sockets: server.close() does not track them, so close() ends them itself
   // https: answer CONNECT, then speak TLS ourselves with the host's leaf and serve the requests inside through the same handler.
   server.on('connect', (request, socket, head) => {
+    tunnels.add(socket); socket.on('close', () => tunnels.delete(socket));
     const host = String(request.url || '').replace(/:\d+$/, '');
     let context;
     try { context = leafFor(ca, host, leaves); } catch { log('egress refused', {host: '(not a host)', method: 'CONNECT'}); socket.end('HTTP/1.1 403 Forbidden\r\n\r\n'); return; }
@@ -110,6 +112,12 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     port, spki: ca.spki, stats,
     args: [`--proxy-server=http://127.0.0.1:${port}`, `--ignore-certificate-errors-spki-list=${ca.spki}`, '--proxy-bypass-list=<-loopback>'],
     allowOnce: (host, ms = ALLOW_MS) => state.once.set(String(host).toLowerCase().replace(/:\d+$/, ''), Date.now() + Math.min(ms, ALLOW_MS)),
-    close: () => new Promise(resolve => server.close(() => { fs.rmSync(ca.dir, {recursive: true, force: true}); resolve(); })),
+    // Bounded (review on #758): open tunnels and keep-alive connections are ended, and the close never waits more than 2 s; the CA's folder always goes.
+    close: async () => {
+      for (const socket of tunnels) socket.destroy();
+      server.closeAllConnections?.();
+      await Promise.race([new Promise(resolve => server.close(() => resolve())), new Promise(resolve => setTimeout(resolve, 2000))]);
+      fs.rmSync(ca.dir, {recursive: true, force: true});
+    },
   };
 }

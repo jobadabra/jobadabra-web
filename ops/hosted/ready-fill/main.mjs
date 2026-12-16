@@ -25,11 +25,13 @@ const server = http.createServer(async (request, response) => {
       const given = JSON.parse(Buffer.concat(chunks).toString() || '{}');
       const run = parseRun(given, TASKS);
       if (run.error) return json(response, 400, {ok: false, error: run.error});
-      if (night || status.state === 'running') return json(response, 409, {ok: false, error: 'already running'});
+      if (night || ['running', 'starting'].includes(status.state)) return json(response, 409, {ok: false, error: 'already running'});
+      // Claimed before the floor's start is awaited (review on #758): a second /run meanwhile is refused above, so two floors can never start and one leak.
+      status = {state: 'starting', jobs: 0, filled: 0};
       try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log}); }
-      catch (error) { log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
+      catch (error) { status = {state: 'idle', jobs: 0, filled: 0}; log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
       token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0, refused: 0};
-      runNight({chromium, site: run.site, token, task: run.task, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
+      runNight({chromium, site: run.site, token, task: run.task, egress: floor, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
         .then(done => { night = done; status.state = 'held'; status.refused = floor?.stats.refused || 0; }, error => { status = {...status, state: 'failed', error: why(error)}; log('night failed', {error: status.error}); return endFloor(); });
       return json(response, 202, {ok: true});
     }
