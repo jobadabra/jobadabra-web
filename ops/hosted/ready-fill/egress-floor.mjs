@@ -88,7 +88,7 @@ function leafFor(ca, host, kept) {
 export async function startFloor({own = [], log = () => {}, upstream = {}} = {}) {
   const ca = makeCa(), leaves = new Map();
   const state = {own: new Set(own.map(host => String(host).toLowerCase())), once: new Map()};
-  const stats = {refused: 0, passed: 0, once: 0, crossHost: {count: 0, hosts: []}};   // crossHost.hosts: destination hosts only (at most 20), never a path or a body
+  const stats = {refused: 0, passed: 0, once: 0, unopened: 0, crossHost: {count: 0, hosts: []}};   // unopened: permits asked with no page address (each one refuses its press)   // crossHost.hosts: destination hosts only (at most 20), never a path or a body
   const refuse = (response, host, method) => {
     stats.refused++;
     log('egress refused', {host, method, refused: stats.refused});
@@ -135,7 +135,13 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     port, spki: ca.spki, stats,
     args: [`--proxy-server=http://127.0.0.1:${port}`, `--ignore-certificate-errors-spki-list=${ca.spki}`, '--proxy-bypass-list=<-loopback>'],
     // The auto night's permit (jobadabra desktop/ready-fill/auto-night.mjs): one write to the form page's own host, from that page, for at most ALLOW_MS. -> true when opened.
-    allowOnce: (page, ms = ALLOW_MS) => { const scope = scopeOf(page); if (!scope) return false; state.once.set(scope.host, {until: Date.now() + Math.min(ms, ALLOW_MS), origin: scope.origin}); return true; },
+    // Why (review on #758): a caller that passes a bare host (the old contract) opens nothing; that is counted and logged, never silent, so it shows in the night's status.
+    allowOnce: (page, ms = ALLOW_MS) => {
+      const scope = scopeOf(page);
+      if (!scope) { stats.unopened++; log('egress permit not opened: no page address', {unopened: stats.unopened}); return false; }
+      state.once.set(scope.host, {until: Date.now() + Math.min(ms, ALLOW_MS), origin: scope.origin});
+      return true;
+    },
     // Bounded (review on #758): open tunnels and keep-alive connections are ended, and the close never waits more than 2 s; the CA's folder always goes.
     close: async () => {
       for (const socket of tunnels) socket.destroy();
@@ -144,4 +150,10 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
       fs.rmSync(ca.dir, {recursive: true, force: true});
     },
   };
+}
+
+/** The floor's numbers for the night's status, copied (never the live arrays): {refused, passed, once, unopened, crossHost: {count, hosts}}; zeros without a floor. */
+export function floorReport(stats) {
+  return {refused: stats?.refused || 0, passed: stats?.passed || 0, once: stats?.once || 0, unopened: stats?.unopened || 0,
+    crossHost: {count: stats?.crossHost?.count || 0, hosts: [...(stats?.crossHost?.hosts || [])]}};
 }

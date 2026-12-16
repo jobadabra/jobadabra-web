@@ -8,7 +8,7 @@ import {attach, handoff} from './live.mjs';
 import {gone, runNight, TASKS, why} from './night.mjs';
 import {parseRun} from './run-request.mjs';
 import {onStop} from './stop.mjs';
-import {startFloor} from './egress-floor.mjs';
+import {floorReport, startFloor} from './egress-floor.mjs';
 
 let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0}, floor = null;
 // The egress floor (egress-floor.mjs) under every night's browser: started before the night, never a night without it (fail closed), closed with the night.
@@ -32,7 +32,7 @@ const server = http.createServer(async (request, response) => {
       catch (error) { status = {state: 'idle', jobs: 0, filled: 0}; log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
       token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0, refused: 0};
       runNight({chromium, site: run.site, token, task: run.task, egress: floor, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
-        .then(done => { night = done; status.state = 'held'; status.refused = floor?.stats.refused || 0; status.crossHost = {...(floor?.stats.crossHost || {count: 0, hosts: []})}; }, error => { status = {...status, state: 'failed', error: why(error)}; log('night failed', {error: status.error}); return endFloor(); });
+        .then(done => { night = done; status.state = 'held'; status.floor = floorReport(floor?.stats); }, error => { status = {...status, state: 'failed', error: why(error), floor: floorReport(floor?.stats)}; log('night failed', {error: status.error}); return endFloor(); });
       return json(response, 202, {ok: true});
     }
     if (url.pathname === '/health') return json(response, 200, {ok: true, ...status});

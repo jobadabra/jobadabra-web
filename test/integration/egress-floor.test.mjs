@@ -98,6 +98,8 @@ test('through the floor no submission reaches the employer: a beacon on pagehide
     assert.ok(floor.stats.refused >= 20 + 1, `refused and counted: ${floor.stats.refused}`);
 
     // The auto night's one press: opened for the host, exactly one submission passes, the next is refused.
+    assert.equal(floor.allowOnce(HOST, 10000), false, 'a bare host (the old contract) opens nothing');
+    assert.equal(floor.stats.unopened, 1, 'and is counted, never silent');
     assert.equal(floor.allowOnce(url, 10000), true, 'opened for the form page\'s own host');
     const tab = await browser.newPage();
     await tab.goto(url);

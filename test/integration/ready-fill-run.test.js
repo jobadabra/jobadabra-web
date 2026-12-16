@@ -45,8 +45,16 @@ test('a second /run while the floor starts is refused: the run is claimed before
   assert.match(main, /catch \(error\) \{ status = \{state: 'idle'/, 'a floor that did not start releases the claim');
 });
 
-test('the night\'s status reports the floor\'s cross-host submits: a count and destination hosts only', () => {
-  // Why (16 Dec 2026, coordinator): a form posting to another host than its page is refused; the night says so under its own reason, so the first real case shows in the numbers.
+test('the night\'s status reports the floor\'s numbers on both ends, held or failed, as a copy: cross-host submits (destination hosts only) and unopened permits', async () => {
+  // Why (16 Dec 2026, coordinator; review on #758): a form posting to another host than its page is refused; the night says so under its own reason, so the first real case shows in the numbers.
+  const {floorReport} = await import('../../hosted/ready-fill/egress-floor.mjs');
+  const stats = {refused: 3, passed: 9, once: 1, unopened: 1, crossHost: {count: 2, hosts: ['api.ats.example']}};
+  const report = floorReport(stats);
+  assert.deepEqual(report, {refused: 3, passed: 9, once: 1, unopened: 1, crossHost: {count: 2, hosts: ['api.ats.example']}});
+  stats.crossHost.hosts.push('later.example');
+  assert.deepEqual(report.crossHost.hosts, ['api.ats.example'], 'a copy, never the live array');
+  assert.deepEqual(floorReport(undefined), {refused: 0, passed: 0, once: 0, unopened: 0, crossHost: {count: 0, hosts: []}});
   const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
-  assert.match(main, /status\.crossHost = \{\.\.\.\(floor\?\.stats\.crossHost \|\| \{count: 0, hosts: \[\]\}\)\}/);
+  assert.equal(main.match(/floor: floorReport\(floor\?\.stats\)/g)?.length, 1, 'the failed night reports them');
+  assert.match(main, /status\.floor = floorReport\(floor\?\.stats\)/, 'the held night reports them');
 });
