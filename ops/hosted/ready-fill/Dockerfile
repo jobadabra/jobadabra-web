@@ -23,7 +23,7 @@ COPY desktop/lib/submit-proof.js desktop/lib/apply-eligibility.js /desktop/lib/
 COPY desktop/lib/form-judge.js desktop/lib/page-kind.js desktop/lib/account-judge.js desktop/lib/confirmation-judge.js /desktop/lib/
 COPY desktop/lib/ladder/value-class.js /desktop/lib/ladder/
 COPY desktop/lib/ladder/rung1-kept.js desktop/lib/ladder/rung2-sketch.js desktop/lib/ladder/rung3-digest.js /desktop/lib/ladder/
-COPY desktop/lib/ai/models.js /desktop/lib/ai/models.js
+COPY desktop/lib/ai/models.js desktop/lib/ai/stop-of.js /desktop/lib/ai/
 # desktop/shared/alias-schema.js is generated in the app by scripts/stage.mjs from this file, so the image takes it from its source.
 COPY extension/alias-schema.js /desktop/shared/alias-schema.js
 COPY desktop/package.json /desktop/package.json
