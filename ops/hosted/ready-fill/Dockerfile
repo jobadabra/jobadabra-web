@@ -2,6 +2,8 @@
 # Cloudflare Container, standard-1; the Worker POSTs /run {site, token}. Build from the repo root: docker build -f hosted/ready-fill/Dockerfile .
 FROM mcr.microsoft.com/playwright:v1.49.1-noble
 WORKDIR /night
+# The egress floor (egress-floor.mjs) makes its ephemeral CA and leaf certificates with the openssl binary: installed here, so no npm dependency is needed for it.
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
 COPY hosted/ready-fill/package.json ./
 RUN npm install --no-audit --no-fund --omit=dev
 COPY desktop/ready-fill/*.mjs ./

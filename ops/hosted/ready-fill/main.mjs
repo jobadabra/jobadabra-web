@@ -8,8 +8,11 @@ import {attach, handoff} from './live.mjs';
 import {gone, runNight, TASKS, why} from './night.mjs';
 import {parseRun} from './run-request.mjs';
 import {onStop} from './stop.mjs';
+import {startFloor} from './egress-floor.mjs';
 
-let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0};
+let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0}, floor = null;
+// The egress floor (egress-floor.mjs) under every night's browser: started before the night, never a night without it (fail closed), closed with the night.
+const endFloor = async () => { const was = floor; floor = null; await was?.close().catch(() => {}); };
 const log = (what, data = {}) => console.log(JSON.stringify({what, ...data}));   // counts and words only
 const json = (response, code, data) => { response.writeHead(code, {'content-type': 'application/json'}); response.end(JSON.stringify(data)); };
 const allowed = url => !!token && url.searchParams.get('t') === token;
@@ -23,9 +26,11 @@ const server = http.createServer(async (request, response) => {
       const run = parseRun(given, TASKS);
       if (run.error) return json(response, 400, {ok: false, error: run.error});
       if (night || status.state === 'running') return json(response, 409, {ok: false, error: 'already running'});
-      token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0};
-      runNight({chromium, site: run.site, token, task: run.task, extraArgs: (process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean), log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
-        .then(done => { night = done; status.state = 'held'; }, error => { status = {...status, state: 'failed', error: why(error)}; log('night failed', {error: status.error}); });
+      try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log}); }
+      catch (error) { log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
+      token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0, refused: 0};
+      runNight({chromium, site: run.site, token, task: run.task, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
+        .then(done => { night = done; status.state = 'held'; status.refused = floor?.stats.refused || 0; }, error => { status = {...status, state: 'failed', error: why(error)}; log('night failed', {error: status.error}); return endFloor(); });
       return json(response, 202, {ok: true});
     }
     if (url.pathname === '/health') return json(response, 200, {ok: true, ...status});
@@ -33,7 +38,7 @@ const server = http.createServer(async (request, response) => {
     if (!allowed(url)) return json(response, 401, {ok: false, error: 'unauthorized'});
     if (url.pathname === '/state') return json(response, 200, {ok: true, ...status, held: [...(night?.held.keys() || [])]});
     if (url.pathname === '/handoff') { const page = night?.held.get(url.searchParams.get('job')); return page ? json(response, 200, {...await handoff(page), night: night.nights?.get(url.searchParams.get('job')) || {}}) : json(response, 404, {ok: false, error: 'not held'}); }
-    if (request.method === 'POST' && url.pathname === '/close') { await night?.close(); night = null; token = ''; status = {state: 'idle', jobs: 0, filled: 0}; return json(response, 200, {ok: true}); }
+    if (request.method === 'POST' && url.pathname === '/close') { await night?.close(); await endFloor(); night = null; token = ''; status = {state: 'idle', jobs: 0, filled: 0}; return json(response, 200, {ok: true}); }
     json(response, 404, {ok: false});
   } catch (error) { json(response, 500, {ok: false, error: String(error).slice(0, 200)}); }
 });
@@ -43,5 +48,5 @@ server.on('upgrade', (request, socket, head) => {
   if (!page) { socket.destroy(); return; }
   sockets.handleUpgrade(request, socket, head, ws => attach(ws, page).catch(() => ws.close()));
 });
-onStop(process, server, () => { for (const ws of sockets.clients) ws.close(1001, 'stopping'); return night?.close(); }, {log});   // Cloudflare's stop (hosted/ready-fill/stop.mjs says why this is needed)
+onStop(process, server, () => { for (const ws of sockets.clients) ws.close(1001, 'stopping'); return Promise.resolve(night?.close()).then(endFloor); }, {log});   // Cloudflare's stop (hosted/ready-fill/stop.mjs says why this is needed)
 server.listen(Number(process.env.PORT) || 8080, () => log('ready-fill listening'));
