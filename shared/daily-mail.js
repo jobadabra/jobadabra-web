@@ -2,7 +2,7 @@
 // The app writes the words in the person's language; this only checks, orders and draws them. Sending: api/daily.js. Guard: test/unit/api/daily.test.js.
 import {LIGHT as C} from './mail-palette.js';
 import {mailText} from './mail-copy.js';
-import {SITE, esc, pressLink} from './mail-frame.js';
+import {SITE, esc} from './mail-frame.js';
 
 const DAY = 86400000, MAX_PARTS = 10, MAX_LINES = 5, MAX_KEYS = 60, MAX_FIGURES = 4;
 export const HOUR = 10, UNTIL = 12;   // the person's own time: from 10:00, and not after 12:00 (a mail that could not go waits for the next day)
@@ -83,9 +83,9 @@ const fitOf = fit => (fit === undefined ? '' : `<td align="right" valign="top" s
 const muted = text => `<span class="jp-muted" style="display:block;color:${C.muted};font-size:13px">${esc(text)}</span>`;
 const plain = each => !['chip', 'sub', 'fit', 'url', 'see'].some(key => key in each);   // an older app's line: its words only
 const heading = text => `<p class="jp-muted" style="margin:22px 0 8px;color:${C.muted};font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(text)}</p>`;
-/** The one yellow button of a row (the thing to do); the others are pressLink's outlined ones. */
+/** The one yellow button of a part (the thing to do). */
 const doLink = (url, label) => `<a href="${esc(url)}" style="display:inline-block;margin:8px 8px 0 0;padding:6px 11px;border:1px solid ${C.fill};border-radius:8px;background:${C.fill};color:${C.onFill};font-size:13px;font-weight:600;text-decoration:none">${esc(label)}</a>`;
-const named = each => (each.url ? `<a href="${esc(each.url)}" style="color:inherit;text-decoration:none">${esc(each.text)}</a>` : esc(each.text));
+const named = each => { const to = each.url || each.see?.url; return to ? `<a href="${esc(to)}" style="color:inherit;text-decoration:none">${esc(each.text)}</a>` : esc(each.text); };   // an item's name opens it: no button of its own
 
 // One row: its words on the left, its buttons on the right.
 const row = (words, buttons) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line jp-row" style="border-top:1px solid ${C.line}"><tr><td valign="middle" style="padding:10px 0">${words}</td>`
@@ -94,14 +94,25 @@ const bold = html => `<b class="jp-ink" style="font-weight:600;font-size:15px">$
 
 // A match: its name, where, its fit.
 const matchHtml = (each, mark) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" style="padding:7px 0">${bold(named(each))}${chipOf(each.chip)}${each.sub ? muted(each.sub) : ''}${mark && `<div>${mark}</div>`}</td>${fitOf(each.fit)}</tr></table>`;
-const itemText = (each, mark) => [`  ${[each.text, each.chip].filter(Boolean).join(' · ')}${each.fit === undefined ? '' : ` (${each.fit})`}`, each.sub && `  ${each.sub}`, each.url && !each.see && `  ${each.url}`, each.see && `${each.see.text}: ${each.see.url}`, mark].filter(Boolean).join('\n');
 
-const kindOf = part => (part.quiet ? 'quiet' : part.figures ? 'week' : part.lines.some(each => each.fit !== undefined) ? 'list' : 'todo');
-const ORDER = ['todo', 'list', 'week', 'quiet'];
+const kindOf = part => (part.quiet ? 'quiet' : part.figures ? 'week' : part.id === 'insight' ? 'note' : part.id === 'matches' || part.lines.some(each => each.fit !== undefined) ? 'list' : 'todo');
+const ORDER = ['todo', 'list', 'note', 'week', 'quiet'];
+const SHOWN = 3;   // item lines a part shows (owner, 16 Dec 2026: "these parts are too wordy"); its one button opens the rest
 
-/** The body of `parts` for one install: {html, text, presses}. `[[press:n]]` marks where api/mail-press.js draws the buttons of presses[n]. */
+/** All matches as one part (owner, 16 Dec 2026: the app's matches and those of a closed app's Always on runs were two blocks): the counts added, the lines by score, one button with the added count. Pure. */
+export function joinMatches(parts, locale = 'en') {
+  const all = parts.filter(part => part.id === 'matches');
+  if (all.length < 2) return parts;
+  const score = each => (each.fit === undefined ? -1 : each.fit);
+  const one = {...all[0], n: all.reduce((sum, part) => sum + part.n, 0), lines: all.flatMap(part => part.lines).sort((a, b) => score(b) - score(a)).slice(0, MAX_LINES),
+    keys: [...new Set(all.flatMap(part => part.keys))].slice(0, MAX_KEYS), more: null};
+  const url = all.find(part => part.button)?.button.url;
+  one.button = url ? {text: `${mailText(locale, 'digestTitle', {count: one.n})} →`, url} : null;   // each part's own words carry its own count
+  return parts.filter(part => part.id !== 'matches' || part === all[0]).map(part => (part === all[0] ? one : part));
+}
+
+/** The body of `parts` for one install: {html, text}. No item carries a press of its own (owner, 16 Dec 2026): Done, Not a job and Dismiss are the app's or the item's page's. */
 export function drawParts(parts, locale = 'en') {
-  const presses = [], mark = each => (each.press ? `[[press:${presses.push(each.press) - 1}]]` : '');
   const sorted = [...parts].sort((a, b) => ORDER.indexOf(kindOf(a)) - ORDER.indexOf(kindOf(b)));
   let todo = false;
   const drawn = sorted.map(part => {
@@ -116,21 +127,30 @@ export function drawParts(parts, locale = 'en') {
         + `${more ? `<p style="margin:10px 0 0"><a href="${esc(more.url)}" class="jp-link" style="color:${C.signal};font-weight:600;text-decoration:none">${esc(more.text)} →</a></p>` : ''}`,
       text: [part.title, part.figures.map(each => `${each.n} ${each.label}`).join(' · '), part.listTitle, ...part.lines.map(each => `• ${each.text}`), more && `${more.text}: ${more.url}`].filter(Boolean).join('\n')};
     }
-    const lines = part.lines.map(each => [each, mark(each)]), title = `${part.n ? `${part.n} · ` : ''}${part.title}`;
-    const text = [title, ...lines.map(each => itemText(...each)), more && `${more.text}: ${more.url}`].filter(Boolean).join('\n');
-    if (kind === 'list') return {html: `${heading(title)}${lines.map(each => matchHtml(...each)).join('')}${more ? pressLink(more.url, more.text) : ''}`, text};
+    if (kind === 'note') {   // the day's insight: the finding, then the next step; its numbers and confidence stay in the app
+      const [finding, step] = part.lines;
+      return {html: `${heading(part.title)}<p class="jp-ink" style="margin:0 0 6px;font-weight:600">${esc(finding?.text || '')}</p>${step ? muted(step.text) : ''}`, text: [part.title, finding?.text, step?.text].filter(Boolean).join('\n')};
+    }
+    const button = part.button || more, act = button ? doLink(button.url, button.text) : '';
+    const shown = part.lines.slice(0, SHOWN), left = Math.max(0, (part.n || part.lines.length) - shown.length);
+    const moreLine = left && shown.length ? mailText(locale, 'dailyMore', {count: left}) : '';
+    const title = `${part.n ? `${part.n} · ` : ''}${part.title}`;
+    const oneLine = each => [each.text, each.chip].filter(Boolean).join(' · ');
+    if (kind === 'list') {
+      const text = [title, ...shown.map(each => `  ${[each.text, each.sub].filter(Boolean).join(' · ')}${each.fit === undefined ? '' : ` (${each.fit})`}`), button && `${button.text}: ${button.url}`].filter(Boolean).join('\n');
+      return {html: `${heading(title)}${shown.map(each => matchHtml({...each, chip: ''}, '')).join('')}${act ? `<div style="padding:2px 0 6px">${act}</div>` : ''}`, text};
+    }
     const first = !todo && (todo = true);
-    const items = lines.filter(([each]) => !plain(each));
-    // A part of names only (forms, questions, an older app's lines): one row, its count in words, the names under it, its own button.
+    const items = shown.some(each => !plain(each)) ? shown : [];   // a mixed part shows its plain lines as items too; names only stay one row
+    // One line an item (who · what happened · date), at most SHOWN, then "+N more" and the part's one button; a part of names only (forms, questions): one row with its count and the names.
     const html = items.length
-      ? items.map(([each, pressed]) => row(`${bold(named(each))}${chipOf(each.chip)}${muted(each.sub || part.title)}`, `${each.see ? doLink(each.see.url, each.see.text) : ''}${pressed}`)).join('')
-        + lines.filter(([each]) => plain(each)).map(([each, pressed]) => row(muted(each.text), pressed)).join('')
-        + (items.some(([each]) => each.see) || !part.button ? '' : row('', doLink(part.button.url, part.button.text)))
-      : row(`${bold(esc(part.short || part.title))}${pill(part.short ? 0 : part.n)}${muted([part.short && part.title, part.lines.map(each => each.text).join('; ')].filter(Boolean).join(' · '))}`,
-        `${part.button ? doLink(part.button.url, part.button.text) : ''}${lines.map(([, pressed]) => pressed).join('')}`);
-    return {html: `${first ? heading(mailText(locale, 'dailyTodo')) : ''}${html}${more ? `<div style="padding:2px 0 6px">${pressLink(more.url, more.text)}</div>` : ''}`, text: `${first ? `${mailText(locale, 'dailyTodo')}\n\n` : ''}${text}`};
+      ? items.map(each => row(`${bold(named(each))}${each.chip ? `<span class="jp-muted" style="color:${C.muted}"> · ${esc(each.chip)}</span>` : ''}`, '')).join('')
+        + (moreLine ? row(muted(moreLine), '') : '') + (act ? row('', act) : '')
+      : row(`${bold(esc(part.short || part.title))}${pill(part.short ? 0 : part.n)}${muted([part.short && part.title, part.lines.map(each => each.text).join('; ')].filter(Boolean).join(' · '))}`, act);
+    const text = [title, ...(items.length ? items.map(each => `  ${oneLine(each)}`) : [`  ${part.lines.map(each => each.text).join('; ')}`]), moreLine && `  ${moreLine}`, button && `${button.text}: ${button.url}`].filter(Boolean).join('\n');
+    return {html: `${first ? heading(mailText(locale, 'dailyTodo')) : ''}${html}`, text: `${first ? `${mailText(locale, 'dailyTodo')}\n\n` : ''}${text}`};
   });
-  return {html: drawn.map(each => each.html).join(''), text: drawn.map(each => each.text).join('\n\n'), presses};
+  return {html: drawn.map(each => each.html).join(''), text: drawn.map(each => each.text).join('\n\n')};
 }
 
 /** "3 forms to send, 1 reply": the words of the subject and title, from the first three parts that have a short form. */

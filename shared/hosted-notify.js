@@ -46,7 +46,7 @@ async function forDaily(env, account, {addr, row, good, byFit}, now) {
   if (!allowed.ok) return stop(env, account, allowed.reason);
   const locale = await recipientNotificationLanguage(env, addr), count = good.length, button = {text: mailText(locale, 'openInApp'), url: `${SITE}/open?view=jobs`};
   const part = {id: 'matches', n: count, title: mailText(locale, 'matchesPart'), once: true, button, keys: good.map(m => `m:${m.job}`.slice(0, 40)),
-    lines: byFit.slice(0, 3).map(job => [job.title, job.company, job.fit == null ? '' : `${mailText(locale, 'digestFit')} ${job.fit}`].filter(Boolean).join(' · '))};
+    lines: byFit.slice(0, 3).map(job => ({text: job.title, ...(job.company && {sub: job.company}), ...(Number.isInteger(job.fit) && {fit: job.fit})}))};   // drawn as rows with their score (shared/daily-mail.js), never one run-on line
   const held = await hold(env, {id: account}, {subject: mailText(locale, 'digestSubject', {count}), html: jobRows(byFit), text: jobText(byFit, locale), buttons: [button], install: row.install, part}, now);
   return {sent: false, why: held.ok ? 'daily' : held.reason};
 }
