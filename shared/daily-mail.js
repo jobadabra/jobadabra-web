@@ -75,25 +75,24 @@ export const fresh = (parts, said) => parts.filter(part => !part.once || part.ke
 /** Whether a mail would say anything the last one did not. */
 export const changed = (parts, said) => parts.some(part => part.keys.some(key => !said.includes(key)));
 
-// How the mail looks (owner, 15 Dec 2026: "change the email content/UI to be more readable… It's like a novel"; picture approved the same day): what to do first, one row each with its own
-// buttons on the right, then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". A phone puts the buttons under the words (jp-act, shared/mail-frame.js).
+// How the mail looks (owner, 15 Dec 2026: "It's like a novel"; 16 Dec: "too wordy"; 17 Dec: "alignment of the buttons is too chaotic. One left, one right"): what to do first, one line an item,
+// then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Every part's one button sits left under its last row, the same size and gap everywhere.
 const pill = n => (n ? ` <span class="jp-pill" style="display:inline-block;font-weight:700;font-size:12px;background:${C.soft};color:${C.softInk};border-radius:8px;padding:1px 7px;margin-left:4px">${n}</span>` : '');
 const chipOf = text => (text ? ` <span class="jp-box jp-ink" style="display:inline-block;background:${C.quiet};color:${C.ink};border-radius:999px;font-size:12px;padding:1px 9px">${esc(text)}</span>` : '');
-const fitOf = fit => (fit === undefined ? '' : `<td align="right" valign="top" style="padding:8px 0 0 10px"><span class="jp-fit" style="font:600 12px ui-monospace,Menlo,monospace;background:${C.goodSoft};color:${C.good};border-radius:999px;padding:3px 9px">${fit}</span></td>`);
+const fitOf = fit => (fit === undefined ? '' : `<td width="48" align="right" valign="middle" style="width:48px;padding:10px 0 10px 12px;white-space:nowrap"><span class="jp-fit" style="font:600 12px ui-monospace,Menlo,monospace;background:${C.goodSoft};color:${C.good};border-radius:999px;padding:3px 9px">${fit}</span></td>`);
 const muted = text => `<span class="jp-muted" style="display:block;color:${C.muted};font-size:13px">${esc(text)}</span>`;
 const plain = each => !['chip', 'sub', 'fit', 'url', 'see'].some(key => key in each);   // an older app's line: its words only
 const heading = text => `<p class="jp-muted" style="margin:22px 0 8px;color:${C.muted};font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(text)}</p>`;
-/** The one yellow button of a part (the thing to do). */
-const doLink = (url, label) => `<a href="${esc(url)}" style="display:inline-block;margin:8px 8px 0 0;padding:6px 11px;border:1px solid ${C.fill};border-radius:8px;background:${C.fill};color:${C.onFill};font-size:13px;font-weight:600;text-decoration:none">${esc(label)}</a>`;
+/** The one yellow button of a part (the thing to do): left, under the part's last row, the same gap above it in every part. */
+const doLink = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="left" style="padding:12px 0 4px"><a href="${esc(url)}" style="display:inline-block;padding:8px 14px;border:1px solid ${C.fill};border-radius:8px;background:${C.fill};color:${C.onFill};font-size:13px;font-weight:600;line-height:18px;text-decoration:none">${esc(label)}</a></td></tr></table>`;
 const named = each => { const to = each.url || each.see?.url; return to ? `<a href="${esc(to)}" style="color:inherit;text-decoration:none">${esc(each.text)}</a>` : esc(each.text); };   // an item's name opens it: no button of its own
 
-// One row: its words on the left, its buttons on the right.
-const row = (words, buttons) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line jp-row" style="border-top:1px solid ${C.line}"><tr><td valign="middle" style="padding:10px 0">${words}</td>`
-  + `${buttons ? `<td class="jp-act" align="right" valign="middle" style="padding:2px 0 10px 12px;white-space:nowrap">${buttons}</td>` : ''}</tr></table>`;
+// One row of a part: its words, the same divider and padding as a match's row.
+const row = words => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line jp-row" style="border-top:1px solid ${C.line}"><tr><td valign="middle" style="padding:10px 0">${words}</td></tr></table>`;
 const bold = html => `<b class="jp-ink" style="font-weight:600;font-size:15px">${html}</b>`;
 
 // A match: its name, where, its fit.
-const matchHtml = (each, mark) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td valign="top" style="padding:7px 0">${bold(named(each))}${chipOf(each.chip)}${each.sub ? muted(each.sub) : ''}${mark && `<div>${mark}</div>`}</td>${fitOf(each.fit)}</tr></table>`;
+const matchHtml = (each, mark) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" class="jp-line" style="border-top:1px solid ${C.line}"><tr><td valign="middle" style="padding:10px 0">${bold(named(each))}${chipOf(each.chip)}${each.sub ? muted(each.sub) : ''}${mark && `<div>${mark}</div>`}</td>${fitOf(each.fit)}</tr></table>`;
 
 const kindOf = part => (part.quiet ? 'quiet' : part.figures ? 'week' : part.id === 'insight' ? 'note' : part.id === 'matches' || part.lines.some(each => each.fit !== undefined) ? 'list' : 'todo');
 const ORDER = ['todo', 'list', 'note', 'week', 'quiet'];
@@ -107,7 +106,7 @@ export function joinMatches(parts, locale = 'en') {
   const one = {...all[0], n: all.reduce((sum, part) => sum + part.n, 0), lines: all.flatMap(part => part.lines).sort((a, b) => score(b) - score(a)).slice(0, MAX_LINES),
     keys: [...new Set(all.flatMap(part => part.keys))].slice(0, MAX_KEYS), more: null};
   const url = all.find(part => part.button)?.button.url;
-  one.button = url ? {text: `${mailText(locale, 'digestTitle', {count: one.n})} →`, url} : null;   // each part's own words carry its own count
+  one.button = url ? {text: mailText(locale, 'dailyMatchesButton', {count: one.n}), url} : null;   // each part's own words carry its own count; the app's own words, said with the added count
   return parts.filter(part => part.id !== 'matches' || part === all[0]).map(part => (part === all[0] ? one : part));
 }
 
@@ -138,15 +137,15 @@ export function drawParts(parts, locale = 'en') {
     const oneLine = each => [each.text, each.chip].filter(Boolean).join(' · ');
     if (kind === 'list') {
       const text = [title, ...shown.map(each => `  ${[each.text, each.sub].filter(Boolean).join(' · ')}${each.fit === undefined ? '' : ` (${each.fit})`}`), button && `${button.text}: ${button.url}`].filter(Boolean).join('\n');
-      return {html: `${heading(title)}${shown.map(each => matchHtml({...each, chip: ''}, '')).join('')}${act ? `<div style="padding:2px 0 6px">${act}</div>` : ''}`, text};
+      return {html: `${heading(title)}${shown.map(each => matchHtml({...each, chip: ''}, '')).join('')}${act}`, text};
     }
     const first = !todo && (todo = true);
     const items = shown.some(each => !plain(each)) ? shown : [];   // a mixed part shows its plain lines as items too; names only stay one row
     // One line an item (who · what happened · date), at most SHOWN, then "+N more" and the part's one button; a part of names only (forms, questions): one row with its count and the names.
     const html = items.length
-      ? items.map(each => row(`${bold(named(each))}${each.chip ? `<span class="jp-muted" style="color:${C.muted}"> · ${esc(each.chip)}</span>` : ''}`, '')).join('')
-        + (moreLine ? row(muted(moreLine), '') : '') + (act ? row('', act) : '')
-      : row(`${bold(esc(part.short || part.title))}${pill(part.short ? 0 : part.n)}${muted([part.short && part.title, part.lines.map(each => each.text).join('; ')].filter(Boolean).join(' · '))}`, act);
+      ? items.map(each => row(`${bold(named(each))}${each.chip ? `<span class="jp-muted" style="color:${C.muted}"> · ${esc(each.chip)}</span>` : ''}`)).join('')
+        + (moreLine ? row(muted(moreLine)) : '') + act
+      : row(`${bold(esc(part.short || part.title))}${pill(part.short ? 0 : part.n)}${muted([part.short && part.title, part.lines.map(each => each.text).join('; ')].filter(Boolean).join(' · '))}`) + act;
     const text = [title, ...(items.length ? items.map(each => `  ${oneLine(each)}`) : [`  ${part.lines.map(each => each.text).join('; ')}`]), moreLine && `  ${moreLine}`, button && `${button.text}: ${button.url}`].filter(Boolean).join('\n');
     return {html: `${first ? heading(mailText(locale, 'dailyTodo')) : ''}${html}`, text: `${first ? `${mailText(locale, 'dailyTodo')}\n\n` : ''}${text}`};
   });

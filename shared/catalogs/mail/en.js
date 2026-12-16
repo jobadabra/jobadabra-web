@@ -126,6 +126,7 @@ export const messages = {
   "readyPart": "Forms filled, ready to check",
   "dailyTodo": "To do today",
   "dailyMore": "+{count} more",
+  "dailyMatchesButton": {"one": "See the {count} new matches", "other": "See the {count} new matches"},
   "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} form to check",

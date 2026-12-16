@@ -69,6 +69,8 @@ test('one mail at 10:00 the person\'s time joins everything, one button a part a
   assert.equal(mail.html.split('Review the 3 forms').length - 1, 1);
   assert.ok(!/\/act\//.test(mail.html + mail.text), 'no Done or Dismiss of an item in the mail (owner, 16 Dec 2026): the app or its page does that');
   assert.ok(!/\[\[press/.test(mail.html + mail.text));
+  assert.ok(mail.html.includes('Stop these emails') && mail.text.includes('Stop these emails'), 'the footer keeps its stop link (a "yours" mail has no Email settings link: shared/mail-footer.js)');
+  assert.match(mail.headers?.['List-Unsubscribe'] || '', /^<https:\/\//, 'and the one-press unsubscribe header');
   assert.equal(held(), 0);
   await tick(e, at(`${MON}T09:05:00Z`));
   assert.equal(sent.length, 1, 'one a day');
@@ -298,9 +300,9 @@ test('the app\'s matches and our servers\' are one section: the counts added, th
   const app = {id: 'matches', n: 104, short: '104 new matches', title: 'New matches', lines: [{text: 'A', fit: 88}, {text: 'B', fit: 70}], button: {text: 'See the 104 new matches', url: OPEN}, more: {text: 'See all 104', url: OPEN}, keys: ['m:1']};
   const ours = {id: 'matches', n: 20, title: '20 new matches', lines: [{text: 'C', sub: 'Quarry', fit: 82}, 'D · Old · fit 75'], button: {text: 'Open in the app', url: OPEN}, keys: ['m:9']};
   const [one, ...rest] = joinMatches(cleanParts([app, {id: 'forms', title: 'Forms', keys: []}, ours]));
-  assert.deepEqual([one.n, one.lines.map(line => line.text), one.button.text, one.keys, rest.map(part => part.id)], [124, ['A', 'C', 'B', 'D · Old · fit 75'], '124 new matches →', ['m:1', 'm:9'], ['forms']]);
+  assert.deepEqual([one.n, one.lines.map(line => line.text), one.button.text, one.keys, rest.map(part => part.id)], [124, ['A', 'C', 'B', 'D · Old · fit 75'], 'See the 124 new matches', ['m:1', 'm:9'], ['forms']]);
   const {html} = drawParts([one]);
-  assert.ok(html.includes('Quarry') && !html.includes('D · Old'), 'the 3 best: A, C, B'); assert.ok(!html.includes('See all') && html.includes('124 new matches →'));
+  assert.ok(html.includes('Quarry') && !html.includes('D · Old'), 'the 3 best: A, C, B'); assert.ok(!html.includes('See all') && html.includes('See the 124 new matches'));
 });
 
 test('the day\'s insight is two lines: the finding, then the next step', () => {
