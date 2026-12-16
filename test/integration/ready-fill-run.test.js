@@ -44,3 +44,9 @@ test('a second /run while the floor starts is refused: the run is claimed before
   assert.match(main, /status = \{state: 'starting'[^\n]*\n\s*try \{ floor = await startFloor/, 'the claim comes right before the await');
   assert.match(main, /catch \(error\) \{ status = \{state: 'idle'/, 'a floor that did not start releases the claim');
 });
+
+test('the night\'s status reports the floor\'s cross-host submits: a count and destination hosts only', () => {
+  // Why (16 Dec 2026, coordinator): a form posting to another host than its page is refused; the night says so under its own reason, so the first real case shows in the numbers.
+  const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
+  assert.match(main, /status\.crossHost = \{\.\.\.\(floor\?\.stats\.crossHost \|\| \{count: 0, hosts: \[\]\}\)\}/);
+});

@@ -55,7 +55,8 @@ test('the floor\'s rule: reads pass, own hosts pass, a form submit or an /apply 
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: {referer: 'https://x.example/jobs/1'}}, {own, once: permit(Date.now() + 1000)}), 'pass-once', 'no Origin: the Referer says the page');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: fromPage}, {own, once: permit(Date.now() - 1)}), 'refuse', 'an expired press');
   // During the permit: a submit to any other host, or from any other page, is still refused.
-  assert.equal(decide({method: 'POST', host: 'api.other.example', path: '/v1/applications', headers: fromPage}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'another host');
+  assert.equal(decide({method: 'POST', host: 'api.other.example', path: '/v1/applications', headers: fromPage}, {own, once: permit(Date.now() + 1000)}), 'cross-host', 'another host: refused under its own reason');
+  assert.equal(decide({method: 'POST', host: 'api.other.example', path: '/v1/applications', headers: {origin: 'https://y.example'}}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'another page to another host: a plain refusal');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply', headers: {origin: 'https://evil.example'}}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'another page');
   assert.equal(decide({method: 'POST', host: 'x.example', path: '/jobs/1/apply'}, {own, once: permit(Date.now() + 1000)}), 'refuse', 'a sender that says nothing');
   assert.deepEqual(scopeOf('https://Jobs.X.example:8443/apply?id=1'), {host: 'jobs.x.example', origin: 'https://jobs.x.example:8443'});

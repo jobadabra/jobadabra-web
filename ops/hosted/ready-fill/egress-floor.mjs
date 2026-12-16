@@ -21,7 +21,7 @@ export const ALLOW_MS = 60000;   // how long the auto night's one press stays op
 
 /**
  * Pure: what the floor does with one request. `request` {method, host, path, headers}; `state` {own: Set of hosts the night may always write to, once: Map host -> {until (ms), origin}}.
- * -> 'pass' | 'refuse' | 'pass-once' (the auto night's one press, used up by the caller).
+ * -> 'pass' | 'refuse' | 'pass-once' (the auto night's one press, used up by the caller) | 'cross-host' (refused too: the permitted page sent its submit to another host).
  * Why (16 Dec 2026, coordinator on jobadabra #4812): the press opens one write for the permitted job only: to its form page's own host, sent by that page (its Origin, or its
  * Referer's origin when a browser sends no Origin). A submit to any other host, or from any other page, stays refused during the permit.
  */
@@ -31,8 +31,12 @@ export function decide({method, host, path, headers = {}}, {own = new Set(), onc
   if (own.has(name)) return 'pass';
   const submit = String(headers['sec-fetch-dest'] || '').toLowerCase() === 'document' || SUBMIT_PATH.test(String(path || '').split('?')[0]);
   if (!submit) return 'pass';
-  const permit = once.get(name);
-  return permit && permit.until > now && senderOf(headers) === permit.origin ? 'pass-once' : 'refuse';
+  const permit = once.get(name), sender = senderOf(headers);
+  if (permit && permit.until > now && sender === permit.origin) return 'pass-once';
+  // Why (16 Dec 2026, coordinator: "keep it strict … make that refusal visible"): a form whose page and submit address sit on different hosts is refused, under its own reason,
+  // so the first real case shows in the night's numbers before anyone widens the opening.
+  for (const [host, open] of once) if (host !== name && open.until > now && sender && sender === open.origin) return 'cross-host';
+  return 'refuse';
 }
 
 // The origin of the page that sent a request: its Origin header, else its Referer's origin; '' when neither says.
@@ -79,12 +83,12 @@ function leafFor(ca, host, kept) {
 
 /**
  * Start the floor. `own`: hosts the night may always write to (our site, the stand-in); `log(what, fields)`; `upstream` options for tests (a CA to trust upstream).
- * -> {port, spki, args: the Chromium flags, allowOnce(page, ms), stats: {refused, passed, once}, close()}. Throws when it cannot listen: the night must not start then.
+ * -> {port, spki, args: the Chromium flags, allowOnce(page, ms), stats: {refused, passed, once, crossHost: {count, hosts}}, close()}. Throws when it cannot listen: the night must not start then.
  */
 export async function startFloor({own = [], log = () => {}, upstream = {}} = {}) {
   const ca = makeCa(), leaves = new Map();
   const state = {own: new Set(own.map(host => String(host).toLowerCase())), once: new Map()};
-  const stats = {refused: 0, passed: 0, once: 0};
+  const stats = {refused: 0, passed: 0, once: 0, crossHost: {count: 0, hosts: []}};   // crossHost.hosts: destination hosts only (at most 20), never a path or a body
   const refuse = (response, host, method) => {
     stats.refused++;
     log('egress refused', {host, method, refused: stats.refused});
@@ -96,7 +100,12 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     const path = secure ? request.url : new URL(request.url).pathname + new URL(request.url).search;
     const name = String(host).toLowerCase().replace(/:\d+$/, '');
     const verdict = decide({method: request.method, host, path, headers: request.headers}, state);
-    if (verdict === 'refuse') { request.resume(); return refuse(response, name, request.method); }
+    if (verdict === 'cross-host') {
+      stats.crossHost.count++;
+      if (!stats.crossHost.hosts.includes(name) && stats.crossHost.hosts.length < 20) stats.crossHost.hosts.push(name);
+      log('egress refused a cross-host submit', {host: name});
+    }
+    if (verdict === 'refuse' || verdict === 'cross-host') { request.resume(); return refuse(response, name, request.method); }
     if (verdict === 'pass-once') { state.once.delete(name); stats.once++; log('egress press let through once', {host: name}); }   // one write
     stats.passed++;
     const headers = {...request.headers};
