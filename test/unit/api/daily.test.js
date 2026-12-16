@@ -283,10 +283,15 @@ test('the week comes as a few figures and short bullets, never the long report; 
 // Owner, 16 Dec 2026, of the daily mail: "these parts are too wordy. They just don't look [good] in the email. They're not readable."
 test('a part shows 3 items, one line each, then "+N more" and its one button', () => {
   const item = n => ({text: `Studio ${n}`, chip: 'Interview scheduled', sub: 'The AI says why', see: {text: 'Answer', url: `${OPEN}&item=${String(n).repeat(32)}`}});
-  const {html, text, presses} = drawParts(cleanParts([{id: 'which', n: 8, short: '8 questions', title: 'Which job is this for?', lines: [1, 2, 3, 4].map(item), button: {text: 'Answer the 8 questions', url: OPEN}, keys: ['w']}]));
+  const {html, text} = drawParts(cleanParts([{id: 'which', n: 8, short: '8 questions', title: 'Which job is this for?', lines: [1, 2, 3, 4].map(item), button: {text: 'Answer the 8 questions', url: OPEN}, keys: ['w']}]));
   assert.ok(html.includes('Studio 3') && !html.includes('Studio 4') && !html.includes('The AI says why'), html);
   assert.equal(html.split('Answer the 8 questions').length - 1, 1); assert.ok(html.includes('+5 more') && text.includes('+5 more'));
-  assert.deepEqual(presses, []);
+  assert.ok(!/\[\[press/.test(html + text));
+});
+
+test('a part with items and a plain line shows the plain line as an item too, never drops it', () => {
+  const {html, text} = drawParts(cleanParts([{id: 'reply', n: 2, short: '2 replies', title: 'Person waits', lines: [{text: 'Lumen Studio', chip: 'Reply received'}, 'Kestrel Health'], keys: ['r']}]));
+  assert.ok(html.includes('Lumen Studio') && html.includes('Kestrel Health') && text.includes('Kestrel Health'), html);
 });
 
 test('the app\'s matches and our servers\' are one section: the counts added, the 3 best by score, one button with the added count', () => {

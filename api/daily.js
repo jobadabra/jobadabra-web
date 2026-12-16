@@ -12,9 +12,8 @@ import {recipientNotificationLanguage} from '../shared/notification-preference.j
 import {readAccount} from '../shared/pro.js';
 import {installOfTrialKey} from '../shared/trial-key.js';
 import {deliver, digestOf, dropRefused, muteLine, REFUSED} from './mail-held.js';
-import {withPresses} from './mail-press.js';
 
-const KEEP_DAYS = 30, RETRY_MS = 30 * 60 * 1000, MAX_BYTES = 32 * 1024, MAX_PRESSES = 12;
+const KEEP_DAYS = 30, RETRY_MS = 30 * 60 * 1000, MAX_BYTES = 32 * 1024;
 const SHORT = {ready: 'readyShort', matches: 'digestTitle'}, WEEK = 'week';   // our own parts' words in the subject, counted after several runs are added up
 const json = (status, body) => Response.json(body, {status, headers: {'Cache-Control': 'no-store'}});
 
@@ -103,17 +102,14 @@ async function gather(env, account, lists, said, now) {
   if (ours.length && !blocks.length) blocks.push(first);
   first.parts = joinMatches([...ours.filter(part => part.id === 'ready'), ...first.parts.filter(part => !part.quiet), ...ours.filter(part => part.id !== 'ready'), ...first.parts.filter(part => part.quiet)], locale);   // the app's matches and our servers' as one section
   const parts = blocks.flatMap(block => block.parts), html = [], text = [];
-  let room = MAX_PRESSES;
   for (const block of blocks) {
     const body = drawParts(block.parts, locale), whose = blocks.length > 1 ? await sourceLine(env, block.install, locale) : '';
-    const done = await withPresses(env, block.install, body, body.presses.slice(0, room), locale, now);   // per install: a press is numbered within its own list, and belongs to that install's app
-    room = Math.max(0, room - body.presses.length);
-    html.push(`${muteLine(whose)}${done.html}`);
-    text.push([whose, done.text].filter(Boolean).join('\n'));
+    html.push(`${muteLine(whose)}${body.html}`);
+    text.push([whose, body.text].filter(Boolean).join('\n'));
   }
   const digest = waiting.length ? digestOf(waiting, locale) : null;
   if (digest) { html.push(digest.html); text.push(digest.text); }
-  // Why (owner, 15 Dec 2026, "too much text"): every row has its own button now, so no main button repeats one of them; a held mail keeps its own.
+  // Why (owner, 16 Dec 2026, "these parts are too wordy"): each part has its one button and no item a button of its own, so the mail adds no main button; a held mail keeps its own.
   const what = subjectOf(parts) || digest?.subject || parts[0]?.title || '';
   return {news: !!waiting.length || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
     mail: {subject: subjectLine(what, locale), title: what, html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: (digest?.buttons || []).slice(0, 6)}};

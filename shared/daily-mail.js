@@ -111,9 +111,8 @@ export function joinMatches(parts, locale = 'en') {
   return parts.filter(part => part.id !== 'matches' || part === all[0]).map(part => (part === all[0] ? one : part));
 }
 
-/** The body of `parts` for one install: {html, text, presses}. `[[press:n]]` marks where api/mail-press.js draws the buttons of presses[n]. */
+/** The body of `parts` for one install: {html, text}. No item carries a press of its own (owner, 16 Dec 2026): Done, Not a job and Dismiss are the app's or the item's page's. */
 export function drawParts(parts, locale = 'en') {
-  const presses = [];   // no press of an item in the mail any more: the app or its page does that (owner, 16 Dec 2026)
   const sorted = [...parts].sort((a, b) => ORDER.indexOf(kindOf(a)) - ORDER.indexOf(kindOf(b)));
   let todo = false;
   const drawn = sorted.map(part => {
@@ -142,7 +141,7 @@ export function drawParts(parts, locale = 'en') {
       return {html: `${heading(title)}${shown.map(each => matchHtml({...each, chip: ''}, '')).join('')}${act ? `<div style="padding:2px 0 6px">${act}</div>` : ''}`, text};
     }
     const first = !todo && (todo = true);
-    const items = shown.filter(each => !plain(each));
+    const items = shown.some(each => !plain(each)) ? shown : [];   // a mixed part shows its plain lines as items too; names only stay one row
     // One line an item (who · what happened · date), at most SHOWN, then "+N more" and the part's one button; a part of names only (forms, questions): one row with its count and the names.
     const html = items.length
       ? items.map(each => row(`${bold(named(each))}${each.chip ? `<span class="jp-muted" style="color:${C.muted}"> · ${esc(each.chip)}</span>` : ''}`, '')).join('')
@@ -151,7 +150,7 @@ export function drawParts(parts, locale = 'en') {
     const text = [title, ...(items.length ? items.map(each => `  ${oneLine(each)}`) : [`  ${part.lines.map(each => each.text).join('; ')}`]), moreLine && `  ${moreLine}`, button && `${button.text}: ${button.url}`].filter(Boolean).join('\n');
     return {html: `${first ? heading(mailText(locale, 'dailyTodo')) : ''}${html}`, text: `${first ? `${mailText(locale, 'dailyTodo')}\n\n` : ''}${text}`};
   });
-  return {html: drawn.map(each => each.html).join(''), text: drawn.map(each => each.text).join('\n\n'), presses};
+  return {html: drawn.map(each => each.html).join(''), text: drawn.map(each => each.text).join('\n\n')};
 }
 
 /** "3 forms to send, 1 reply": the words of the subject and title, from the first three parts that have a short form. */
