@@ -28,13 +28,21 @@ test('main.mjs answers 400 for a refused task and hands the task to runNight', (
 });
 
 test('the browser flags the image check needs come from an env only it sets: the image bakes none in', () => {
-  // Why (9 Nov 2026, cloud runner 2/4): the check serves its read page over https with its own certificate and sets NIGHT_BROWSER_ARGS=--ignore-certificate-errors on its container; a deployed container must never carry that.
+  // Why (9 Nov 2026, cloud runner 2/4): the check serves its read page over https with its own certificate (trusted since 17 Dec 2026 through NODE_EXTRA_CA_CERTS, not browser flags); NIGHT_BROWSER_ARGS stays a check-only door a deployed container must never carry.
   // Since the egress floor (16 Dec 2026): the floor's own flags come first (its proxy and --ignore-certificate-errors-spki-list, trusting its own ephemeral CA only, never every certificate).
   const main = readFileSync(new URL('../../hosted/ready-fill/main.mjs', import.meta.url), 'utf8');
   assert.match(main, /egress: floor, extraArgs: \[\.\.\.floor\.args, \.\.\.\(process\.env\.NIGHT_BROWSER_ARGS \|\| ''\)/);
   assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/egress-floor.mjs', import.meta.url), 'utf8'), /--ignore-certificate-errors[^-]/, 'the floor never trusts every certificate');
   assert.doesNotMatch(readFileSync(new URL('../../hosted/ready-fill/Dockerfile', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
   assert.doesNotMatch(readFileSync(new URL('../../workers/ready-runner/wrangler.jsonc', import.meta.url), 'utf8'), /NIGHT_BROWSER_ARGS|ignore-certificate-errors/);
+});
+
+test('the image check makes the floor trust its own read page, and never tells the browser to accept every certificate', () => {
+  // Guard: release — without it the runner's release smoke ends "readiness:unreadable" and no image ships (17 Dec 2026: the floor checks upstream certificates itself since web#758,
+  // so the check's self-signed page must be trusted by the container's Node; a browser told to ignore certificates would hide what production does).
+  const check = readFileSync(new URL('../../hosted/ready-fill/image-check.mjs', import.meta.url), 'utf8');
+  assert.match(check, /'-v', `\$\{certFile\}:\/check\/page-cert\.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=\/check\/page-cert\.pem'/);
+  assert.doesNotMatch(check, /'-e', 'NIGHT_BROWSER_ARGS=/);
 });
 
 test('a second /run while the floor starts is refused: the run is claimed before the floor\'s start is awaited (no two floors, none leaked)', () => {
