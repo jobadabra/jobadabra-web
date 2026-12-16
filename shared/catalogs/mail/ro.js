@@ -137,6 +137,7 @@ export const messages = {
   "readyPart": "Formulare completate, gata de verificat",
   "dailyTodo": "De făcut azi",
   "dailyMore": "+{count} în plus",
+  "dailyMatchesButton": {"one": "Vezi cele {count} potriviri noi", "few": "Vezi cele {count} potriviri noi", "other": "Vezi cele {count} de potriviri noi"},
   "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} formular de verificat",

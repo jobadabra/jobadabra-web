@@ -137,6 +137,7 @@ export const messages = {
   "readyPart": "Moduli compilati, pronti da controllare",
   "dailyTodo": "Da fare oggi",
   "dailyMore": "+{count} altri",
+  "dailyMatchesButton": {"one": "Vedi le {count} nuove offerte", "many": "Vedi le {count} nuove offerte", "other": "Vedi le {count} nuove offerte"},
   "dailySubject": "Jobadabra · {what}",
   "readyShort": {
     "one": "{count} modulo da controllare",
