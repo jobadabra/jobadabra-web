@@ -92,3 +92,17 @@ test('the owner\'s page shows a hung Connect Gmail with its step, and a flow is 
   assert.match(html, /Flow health[\s\S]*Connect Gmail[\s\S]*consent: no-answer ×1/);
   assert.match(html, /No problems reported/);
 });
+
+// Why (18 Dec 2026, coordinator 27, after the app counts a filled form handed to the person as a hand-off, jobadabra #4859): a hand-off no longer opens an alert, so a rise in
+// one reason must still show. The card lists where hand-offs ended, as it lists where failures stopped.
+test('hand-offs are counted by where they ended, apart from failures, and the owner\'s page shows them', async () => {
+  const e = env(), at = new Date().toISOString(), bg = (attempt, act, fields = {}) => ({...flow(attempt, act, fields), flow: 'background', at});
+  await send(e, [bg('aaaa1111', 'start'), bg('aaaa1111', 'end', {outcome: 'handoff', step: 'fill', reason: 'incomplete-or-uncertain'}),
+    bg('bbbb2222', 'start'), bg('bbbb2222', 'end', {outcome: 'handoff', step: 'fill', reason: 'incomplete-or-uncertain'}),
+    bg('cccc3333', 'start'), bg('cccc3333', 'end', {outcome: 'handoff', step: 'fill', reason: 'captcha-runtime'}),
+    bg('dddd4444', 'start'), bg('dddd4444', 'end', {outcome: 'failed', step: 'queue', reason: 'no-form'})]);
+  const [row] = summarize(await attempts(e.STATS, FROM));
+  assert.deepEqual(row.handed, [{at: 'fill: incomplete-or-uncertain', n: 2, versions: ['0.9.49']}, {at: 'fill: captcha-runtime', n: 1, versions: ['0.9.49']}]);
+  assert.deepEqual(row.stops, [{at: 'queue: no-form', n: 1, versions: ['0.9.49']}], 'a hand-off is never a stop');
+  assert.match(await page(e), /Handed over at[\s\S]*fill: incomplete-or-uncertain ×2/);
+});

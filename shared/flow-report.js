@@ -88,32 +88,39 @@ export async function attempts(db, from, now = Date.now()) {
   return [...[...byAttempt.values()].filter(entry => Object.hasOwn(FLOWS, entry.flow) && entry.flow !== 'setup'), ...await setupAttempts(db, from, now)];
 }
 
-/** One row per flow, most broken first: its attempts by outcome, the share that worked (ok of ok + failed + abandoned; null with none of them) and where the bad ones stopped. */
+/**
+ * One row per flow, most broken first: its attempts by outcome, the share that worked (ok of ok + failed + abandoned; null with none of them), where the bad ones stopped, and where the
+ * hand-offs ended. Why (18 Dec 2026, coordinator 27, when the app counted a filled form handed to the person as a hand-off): a hand-off never opens an alert, so a rise in one reason shows here.
+ */
 export function summarize(list) {
   const byFlow = new Map();
   for (const item of list) {
-    const row = byFlow.get(item.flow) || {flow: item.flow, started: 0, installs: new Set(), ok: 0, failed: 0, cancelled: 0, handoff: 0, abandoned: 0, open: 0, stops: new Map()};
+    const row = byFlow.get(item.flow) || {flow: item.flow, started: 0, installs: new Set(), ok: 0, failed: 0, cancelled: 0, handoff: 0, abandoned: 0, open: 0, stops: new Map(), handed: new Map()};
     row.started++; row.installs.add(item.install); row[item.outcome || 'open']++;
-    if (['failed', 'abandoned'].includes(item.outcome)) {
-      const key = [item.step, item.reason || (item.outcome === 'abandoned' ? 'no-answer' : 'other')].filter(Boolean).join(': '), stop = row.stops.get(key) || {at: key, n: 0, versions: new Set()};
-      stop.n++; stop.versions.add(item.version); row.stops.set(key, stop);
+    const place = ['failed', 'abandoned'].includes(item.outcome) ? row.stops : item.outcome === 'handoff' ? row.handed : null;
+    if (place) {
+      const key = [item.step, item.reason || (item.outcome === 'abandoned' ? 'no-answer' : 'other')].filter(Boolean).join(': '), stop = place.get(key) || {at: key, n: 0, versions: new Set()};
+      stop.n++; stop.versions.add(item.version); place.set(key, stop);
     }
     byFlow.set(item.flow, row);
   }
   return [...byFlow.values()].map(row => {
     const judged = row.ok + row.failed + row.abandoned;
     return {...row, installs: row.installs.size, rate: judged ? row.ok / judged : null,
-      stops: [...row.stops.values()].map(stop => ({...stop, versions: [...stop.versions]})).sort((a, b) => b.n - a.n)};
+      stops: listed(row.stops), handed: listed(row.handed)};
   }).sort((a, b) => (b.failed + b.abandoned) - (a.failed + a.abandoned) || b.started - a.started);
 }
+
+const listed = places => [...places.values()].map(stop => ({...stop, versions: [...stop.versions]})).sort((a, b) => b.n - a.n);
 
 /** The card on /admin/growth/app; nothing while no app sends flow reports. */
 export function flowCard(rows) {
   if (!rows?.length) return '';
   const num = n => n || '<span class="muted">0</span>';
+  const places = list => list.slice(0, 3).map(stop => `${esc(stop.at)} ×${stop.n} <small>(${esc(stop.versions.join(', '))})</small>`).join('<br>') || '–';
   const body = rows.map(row => `<tr><td style="white-space:nowrap">${esc(FLOWS[row.flow].label)}</td><td><b>${row.rate == null ? '–' : `${Math.round(100 * row.rate)}%`}</b></td><td style="white-space:nowrap">${row.started} <span class="muted">(${row.installs} install${row.installs === 1 ? '' : 's'})</span></td><td>${num(row.ok)}</td>
     <td>${num(row.failed)}</td><td>${num(row.abandoned)}</td><td>${num(row.cancelled)}</td><td>${num(row.handoff)}</td><td>${num(row.open)}</td>
-    <td class="muted">${row.stops.slice(0, 3).map(stop => `${esc(stop.at)} ×${stop.n} <small>(${esc(stop.versions.join(', '))})</small>`).join('<br>') || '–'}</td></tr>`).join('');
+    <td class="muted">${places(row.stops)}</td><td class="muted">${places(row.handed)}</td></tr>`).join('');
   return `<section class="card" id="flow-health" style="margin-bottom:12px"><h2>🩺 Flow health</h2><small class="muted">what people started in the app and how it ended. Worked % leaves out what the person cancelled, has to finish themselves, or is still running</small>
-<div class="scroll" style="overflow-x:auto"><table style="min-width:980px"><tr><th>Flow</th><th>Worked %</th><th>Started</th><th>Worked</th><th>Failed</th><th>Hung or quit</th><th>Cancelled</th><th>Handed over</th><th>Running</th><th>Stopped at</th></tr>${body}</table></div></section>`;
+<div class="scroll" style="overflow-x:auto"><table style="min-width:1180px"><tr><th>Flow</th><th>Worked %</th><th>Started</th><th>Worked</th><th>Failed</th><th>Hung or quit</th><th>Cancelled</th><th>Handed over</th><th>Running</th><th>Stopped at</th><th>Handed over at</th></tr>${body}</table></div></section>`;
 }
