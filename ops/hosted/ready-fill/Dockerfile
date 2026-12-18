@@ -15,7 +15,8 @@ COPY app-core/src ./app-core/src
 COPY desktop/lib/form-address.js desktop/lib/triage-reader.js desktop/lib/triage-read.js desktop/lib/session-tab.js /desktop/lib/
 # Why (14 Nov 2026, jobadabra#4331): triage-read.js imports ../renderer/apply-triage-mode.js (the readiness modes, no imports of its own).
 # Why (14 Dec 2026, jobadabra#4692): apply-eligibility.js and apply-readiness.js import ../renderer/open-to-apply.js (no imports of its own).
-COPY desktop/renderer/apply-triage-mode.js desktop/renderer/open-to-apply.js /desktop/renderer/
+# Why (18 Dec 2026, jobadabra#4855): open-to-apply.js imports ./row-check.js (no imports of its own).
+COPY desktop/renderer/apply-triage-mode.js desktop/renderer/open-to-apply.js desktop/renderer/row-check.js /desktop/renderer/
 # Why (10 Nov 2026, cs 2/4): the Full automation night's one Submit gate is a .js file (the *.mjs copy above does not take it) with the Mac's shared proof and eligibility checks; cs 3/4 imports it from the night.
 COPY desktop/ready-fill/submit-gate.js ./
 COPY desktop/lib/submit-proof.js desktop/lib/apply-eligibility.js /desktop/lib/
