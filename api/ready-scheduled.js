@@ -34,7 +34,8 @@ export const LIST_BYTES = 64 * 1024;   // the most a readiness list (links, titl
  */
 export async function earlyRefusal(env, install, request) {
   if (!(Number(request.headers.get('content-length')) > LIST_BYTES)) return null;
-  if (!autoOn(env, install) && !cloudOn(env, install)) return {status: 404, code: 'off', error: 'Full automation from the cloud is not available yet.'};
+  // Why (QA #19, 18 Dec 2026): this refusal is read from the headers alone (a large body = application data), so it cannot know the task: it says what was refused, not "Full automation".
+  if (!autoOn(env, install) && !cloudOn(env, install)) return {status: 404, code: 'off', error: 'Our servers do not take application data from this install: nothing was sent or kept.'};
   return dataRefusal(env, install);
 }
 
