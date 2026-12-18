@@ -437,3 +437,9 @@ test('fromTelegram turns a run of "• " lines into a list; the plain text keeps
   assert.equal(html, '<b>3 waiting</b><br><br><b>Solve the CAPTCHA (2)</b><ul><li><b>Auterion</b> · DevOps</li><li><b>A&amp;B</b> · Backend</li></ul><b>On the site (1)</b><br>No form found:<ul><li><b>Elastic</b> · Manager</li></ul>');
   assert.equal(text, '3 waiting\n\nSolve the CAPTCHA (2)\n• Auterion · DevOps\n• A&B · Backend\n\nOn the site (1)\nNo form found:\n• Elastic · Manager');
 });
+
+// Claude review on #764: a tag that spans lines never gets list tags inside it.
+test('fromTelegram leaves "• " lines alone inside a <pre> or a bold run across lines', () => {
+  const {html} = fromTelegram('<pre>• one\n• two</pre>\n<b>start\n• inside</b>\n• out');
+  assert.equal(html, '<pre>• one<br>• two</pre><br><b>start<br>• inside</b><ul><li>out</li></ul>');
+});
