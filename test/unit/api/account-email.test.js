@@ -429,3 +429,17 @@ test('invalid resend language does not send or modify account preference and sti
   assert.equal(sent.length, 0); assert.equal(e.STATS.db.prepare('SELECT notification_language AS value FROM pro_accounts').get().value, 'de');
   assert.equal((await resend(new Request('https://x/api', {method: 'POST', body: '{"language":"de"}'}), e)).status, 401);
 });
+
+// Why (owner, 18 Dec 2026, via coordinator 27, of the "applications are waiting for you" e-mail: "this email the same"): the app's grouped message (jobadabra lib/waiting-groups.js)
+// lists each group's jobs as "• " lines; in the e-mail they are a real list, the plain-text part keeps the bullets.
+test('fromTelegram turns a run of "• " lines into a list; the plain text keeps the bullets', () => {
+  const {html, text} = fromTelegram('<b>3 waiting</b>\n\n<b>Solve the CAPTCHA (2)</b>\n• <b>Auterion</b> · DevOps\n• <b>A&amp;B</b> · Backend\n\n<b>On the site (1)</b>\nNo form found:\n• <b>Elastic</b> · Manager');
+  assert.equal(html, '<b>3 waiting</b><br><br><b>Solve the CAPTCHA (2)</b><ul><li><b>Auterion</b> · DevOps</li><li><b>A&amp;B</b> · Backend</li></ul><b>On the site (1)</b><br>No form found:<ul><li><b>Elastic</b> · Manager</li></ul>');
+  assert.equal(text, '3 waiting\n\nSolve the CAPTCHA (2)\n• Auterion · DevOps\n• A&B · Backend\n\nOn the site (1)\nNo form found:\n• Elastic · Manager');
+});
+
+// Claude review on #764: a tag that spans lines never gets list tags inside it.
+test('fromTelegram leaves "• " lines alone inside a <pre> or a bold run across lines', () => {
+  const {html} = fromTelegram('<pre>• one\n• two</pre>\n<b>start\n• inside</b>\n• out');
+  assert.equal(html, '<pre>• one<br>• two</pre><br><b>start<br>• inside</b><ul><li>out</li></ul>');
+});

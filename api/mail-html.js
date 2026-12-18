@@ -27,5 +27,30 @@ export function fromTelegram(source) {
   plain(input.slice(last));
   if (href) html += '</a>';
   while (stack.length) html += `</${stack.pop()}>`;
-  return {html, text: text.trim()};
+  return {html: listed(html), text: text.trim()};
+}
+
+// Why (owner, 18 Dec 2026, via coordinator 27, of the "applications are waiting for you" e-mail: "this email the same"): a run of lines that start with "• " (the app's grouped
+// message, jobadabra lib/waiting-groups.js) is a real list in the e-mail, not text with line breaks; a blank line right after a list is the list's own spacing.
+const BULLET = '• ', OWN_TAG = /<(\/?)(?:b|strong|i|em|u|s|code|pre|a)\b[^>]*>/gi;
+// How many tags a line leaves open (negative: it closes earlier ones). A bullet line is a list item only with no tag open from earlier lines and its own tags closed (Claude
+// review on #764: a <pre> or a bold run across lines must never get list tags inside it).
+const openAfter = line => [...line.matchAll(OWN_TAG)].reduce((open, tag) => open + (tag[1] ? -1 : 1), 0);
+function listed(html) {
+  const lines = html.split('<br>'), blocks = [];
+  let open = 0;
+  for (const line of lines) {
+    const item = open === 0 && line.startsWith(BULLET) && openAfter(line) === 0;
+    open = Math.max(0, open + openAfter(line));
+    if (item) { const last = blocks.at(-1); if (Array.isArray(last)) last.push(line.slice(BULLET.length)); else blocks.push([line.slice(BULLET.length)]); }
+    else blocks.push(line);
+  }
+  let out = '', after = '';
+  for (const block of blocks) {
+    if (Array.isArray(block)) { out += `<ul>${block.map(item => `<li>${item}</li>`).join('')}</ul>`; after = 'list'; continue; }
+    if (after === 'list' && block === '') { after = 'gap'; continue; }
+    out += (after === 'text' ? '<br>' : '') + block;
+    after = 'text';
+  }
+  return out;
 }
