@@ -207,6 +207,9 @@ test('a large batch from an install that may not send application data is refuse
   const big = JSON.stringify({...auto(MORNING, 1, 's1'), facts: {profile: 'x'.repeat(70 * 1024)}});
   assert.deepEqual(await send(await pro({}, {yes: false}), big), {status: 403, code: 'consent', read: false});
   assert.deepEqual(await send(await pro({READY_AUTO: '', READY_CLOUD: 'off'}), big), {status: 404, code: 'off', read: false}, 'both switches off, as after the merge');
+  // Why (QA #19, 18 Dec 2026): the refusal named "Full automation from the cloud" for a plain night with CVs; it says what was refused, and only the refusal, no gate changes.
+  const words = async e => (await (await ready(new Request('https://x/api/ready/batch', {method: 'POST', headers: {...(await keyOf('member-1')), 'content-length': String(big.length)}, body: big}), e, now)).json()).error;
+  assert.equal(await words(await pro({READY_AUTO: '', READY_CLOUD: 'off'})), 'Our servers do not take application data from this install: nothing was sent or kept.');
   assert.equal((await send(await pro(), big)).status, 200, 'with the yes it is taken');
   const list = JSON.stringify({task: 'readiness', night: '2026-12-14', jobs: [{id: 'j1', url: formOf(1).url, title: 'Nurse', company: 'Acme'}]});
   assert.equal((await send(await pro({READY_AUTO: '', READY_CLOUD: 'off'}, {yes: false}), list)).read, true, 'a job list for a form check carries no CV: read as before');
