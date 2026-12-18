@@ -27,5 +27,24 @@ export function fromTelegram(source) {
   plain(input.slice(last));
   if (href) html += '</a>';
   while (stack.length) html += `</${stack.pop()}>`;
-  return {html, text: text.trim()};
+  return {html: listed(html), text: text.trim()};
+}
+
+// Why (owner, 18 Dec 2026, via coordinator 27, of the "applications are waiting for you" e-mail: "this email the same"): a run of lines that start with "• " (the app's grouped
+// message, jobadabra lib/waiting-groups.js) is a real list in the e-mail, not text with line breaks; a blank line right after a list is the list's own spacing.
+const BULLET = '• ';
+function listed(html) {
+  const lines = html.split('<br>'), blocks = [];
+  for (const line of lines) {
+    if (line.startsWith(BULLET)) { const last = blocks.at(-1); if (Array.isArray(last)) last.push(line.slice(BULLET.length)); else blocks.push([line.slice(BULLET.length)]); }
+    else blocks.push(line);
+  }
+  let out = '', after = '';
+  for (const block of blocks) {
+    if (Array.isArray(block)) { out += `<ul>${block.map(item => `<li>${item}</li>`).join('')}</ul>`; after = 'list'; continue; }
+    if (after === 'list' && block === '') { after = 'gap'; continue; }
+    out += (after === 'text' ? '<br>' : '') + block;
+    after = 'text';
+  }
+  return out;
 }
