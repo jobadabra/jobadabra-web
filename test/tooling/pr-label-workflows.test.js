@@ -14,11 +14,13 @@ test('the workflow only calls the shared one from jobadabra main: no copy of its
   assert.ok(labels.includes('pull-requests: write') && labels.includes('issues: write') && !labels.includes('contents: write'), 'its only writes are labels');
 });
 
-// Why (13 Nov 2026, jobadabra#4020; benchmarks #38 and jobadabra #4000): Gitar approves by only editing its comment, which starts nothing; its check ends 0-2 s later, so the check is a trigger.
-test('the label runs on a push to main, a PR push, Gitar\'s review, a NEW comment and Gitar\'s check (an edit starts nothing)', () => {
+// Why (13 Nov 2026, jobadabra#4020; benchmarks #38 and jobadabra #4000): Gitar approves by only editing its comment, which starts no labels job (jobadabra's pr-labels-shared.yml takes
+// Gitar's comment only when created); its check ends 0-2 s later, so the check is a trigger. Codex edits its summary when its review completes, so an edited comment starts the
+// workflow and the shared job runs for Codex's only (jobadabra #4883, the org template since #4906).
+test('the label runs on a push to main, a PR push, Gitar\'s review, a new or edited comment and Gitar\'s check', () => {
   assert.ok(on.includes('push:\n    branches: [main]'));
   assert.ok(on.includes('pull_request_target:\n    types: [opened, synchronize, reopened]'));
   assert.ok(on.includes('pull_request_review:\n    types: [submitted, dismissed]'));
-  assert.ok(on.includes('issue_comment:\n    types: [created]') && !on.includes('edited'));
+  assert.ok(on.includes('issue_comment:\n    types: [created, edited]'), 'Codex edits its summary as its review completes');
   assert.ok(on.includes('check_run:\n    types: [created, completed]'));
 });
