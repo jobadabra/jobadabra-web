@@ -8,7 +8,7 @@ import {list, tick} from '../../../api/daily.js';
 import {choices} from '../../../api/mail-choices.js';
 import {sendDigests} from '../../../api/mail-held.js';
 import {mailNight} from '../../../api/ready-mail.js';
-import {cleanPart, cleanParts, drawParts, dueNow, gapDays, joinMatches, localOf} from '../../../shared/daily-mail.js';
+import {cleanPart, cleanParts, drawParts, dueNow, gapDays, joinMatches, localOf, oneLine} from '../../../shared/daily-mail.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {digest} from '../../../shared/hosted-notify.js';
 import {dropInstall} from '../../../shared/install-names.js';
@@ -309,4 +309,24 @@ test('the day\'s insight is two lines: the finding, then the next step', () => {
   const {html, text} = drawParts(cleanParts([{id: 'insight', row: 'app-insights', title: '💡 Insight', lines: ['Recruiters got you all 8 interviews.', 'Next step: answer them the same day.'], keys: ['i:1']}]));
   assert.ok(html.includes('Recruiters got you all 8 interviews.') && html.includes('Next step: answer them the same day.'));
   assert.equal(text, '💡 Insight\nRecruiters got you all 8 interviews.\nNext step: answer them the same day.');
+});
+
+// Owner, 19 Dec 2026, of the daily mail with 8 questions, 5 form questions and 1 reply waiting: "Too many yellow buttons. Or too big. So basically the user can get a bit too overwhelmed."
+test('the mail has one yellow button, the first thing to do; every other part a text link', () => {
+  const part = (id, n, label, more = {}) => ({id, n, title: `${label} title`, lines: [{text: `${label} item`, chip: 'Reply received'}], button: {text: `Do ${label}`, url: OPEN}, keys: [id], ...more});
+  const {html, text} = drawParts(cleanParts([part('reply', 1, 'reply'), part('which', 8, 'which'), {id: 'forms', n: 5, short: '5 form questions', title: 'Form questions', lines: ['Data consent', 'Notice period'], button: {text: 'Do forms', url: OPEN}, keys: ['f']},
+    part('matches', 12, 'matches', {lines: [{text: 'Platform Engineer', fit: 80}]})]));
+  const filled = html.match(/<a [^>]*background:[^>]*>[^<]*<\/a>/g) || [];
+  assert.deepEqual(filled.map(each => each.replace(/<[^>]+>/g, '')), ['Do reply'], 'one filled button, the first to-do');
+  for (const label of ['Do which →', 'Do forms →', 'Do matches →']) assert.ok(html.includes(label), label);
+  for (const label of ['Do which', 'Do forms', 'Do matches']) assert.ok(text.includes(label), `text: ${label}`);
+  assert.ok(html.includes('Data consent · Notice period') && !html.includes('Form questions ·'), 'the names, not the title the short line already says');
+});
+
+test('a long insight is one line in the mail, cut at a clause; a short one stays whole', () => {
+  const long = 'Go is missing from your profile but appears in 37% of eligible jobs (42 of 113), and 6 good-fit matches name it as a gap, which suggests a real gap.';
+  assert.equal(oneLine(long), 'Go is missing from your profile but appears in 37% of eligible jobs (42 of 113)…');
+  assert.equal(oneLine('Recruiters got you all 8 interviews.'), 'Recruiters got you all 8 interviews.');
+  const {text} = drawParts(cleanParts([{id: 'insight', title: 'Insight', lines: [long, 'Add Go to your profile.'], keys: ['i']}]));
+  assert.equal(text, 'Insight\nGo is missing from your profile but appears in 37% of eligible jobs (42 of 113)…\nAdd Go to your profile.');
 });
