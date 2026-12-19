@@ -53,7 +53,7 @@ test('the alert is a registry event on Engineering, wired, on by default, "chang
 
 test('3 upstream failures from 2 people in a window send one 🔴 with the count, the cause and the installs; more failures send nothing; recovery sends one 🟢', async () => {
   const w = world(); await w.ready();
-  w.fail('upstream timed out (3040)');
+  w.fail('upstream timed out (5003)');
   assert.equal((await w.call('install-aaaa', 1000)).status, 502);
   assert.equal((await w.call('install-bbbb', 2000)).status, 502);
   await w.judge(3 * MIN); assert.equal(failing(w.sends).length, 0, '2 of 2 is under the 3-call floor');
@@ -61,7 +61,7 @@ test('3 upstream failures from 2 people in a window send one 🔴 with the count
   await w.judge(4 * MIN);
   assert.equal(failing(w.sends).length, 1);
   assert.match(w.sends[0], /^🔴 Free AI fails people's calls: 3 of 3 in 5 min/);
-  assert.match(w.sends[0], /Workers AI failed: upstream timed out \(3040\)/); assert.match(w.sends[0], /installs affected: 2/);
+  assert.match(w.sends[0], /Workers AI failed: upstream timed out \(5003\)/); assert.match(w.sends[0], /installs affected: 2/);
   for (let i = 0; i < 4; i++) await w.call('install-aaaa', 4.2 * MIN + i * 1000);
   await w.judge(5 * MIN); await w.judge(6 * MIN);
   assert.equal(failing(w.sends).length, 1, 'once per streak');
