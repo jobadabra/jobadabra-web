@@ -312,14 +312,14 @@ test('the day\'s insight is two lines: the finding, then the next step', () => {
 });
 
 // Owner, 19 Dec 2026, of the daily mail with 8 questions, 5 form questions and 1 reply waiting: "Too many yellow buttons. Or too big. So basically the user can get a bit too overwhelmed."
-test('the mail has one yellow button, the first thing to do; every other part a text link', () => {
+test('every action in the mail is the same text link with an arrow, the first to-do too: no filled button (owner, 19 Dec 2026)', () => {
   const part = (id, n, label, more = {}) => ({id, n, title: `${label} title`, lines: [{text: `${label} item`, chip: 'Reply received'}], button: {text: `Do ${label}`, url: OPEN}, keys: [id], ...more});
   const {html, text} = drawParts(cleanParts([part('reply', 1, 'reply'), part('which', 8, 'which'), {id: 'forms', n: 5, short: '5 form questions', title: 'Form questions', lines: ['Data consent', 'Notice period'], button: {text: 'Do forms', url: OPEN}, keys: ['f']},
     part('matches', 12, 'matches', {lines: [{text: 'Platform Engineer', fit: 80}]})]));
   const filled = html.match(/<a [^>]*background:[^>]*>[^<]*<\/a>/g) || [];
-  assert.deepEqual(filled.map(each => each.replace(/<[^>]+>/g, '')), ['Do reply'], 'one filled button, the first to-do');
-  for (const label of ['Do which →', 'Do forms →', 'Do matches →']) assert.ok(html.includes(label), label);
-  for (const label of ['Do which', 'Do forms', 'Do matches']) assert.ok(text.includes(label), `text: ${label}`);
+  assert.deepEqual(filled, [], 'no filled button');
+  for (const label of ['Do reply →', 'Do which →', 'Do forms →', 'Do matches →']) assert.ok(html.includes(label), label);
+  for (const label of ['Do reply', 'Do which', 'Do forms', 'Do matches']) assert.ok(text.includes(label), `text: ${label}`);
   assert.ok(html.includes('Data consent · Notice period') && !html.includes('Form questions ·'), 'the names, not the title the short line already says');
 });
 
