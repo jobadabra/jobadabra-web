@@ -46,7 +46,7 @@ export async function checkCap(env, cap, used, {now = new Date(), reached = fals
     const before = await (store.claim ? store.claim(flags, ttl) : claimLoose(store, flags, ttl));
     if (!before) return null;
     const unit = UNITS[cap.unit], done = used == null ? null : unit.amount(used), total = Number.isFinite(line) ? unit.amount(line) : null;
-    const text = capCard(level, {title: cap.title, used: done == null ? null : unit.show(done), line: total == null ? null : unit.show(total), done, total, word: unit.word, sees: cap.sees, fix: cap.fix, words: cap.words, link: cap.link}).text;
+    const text = capCard(level, {title: cap.title, used: done == null ? null : unit.show(done), line: total == null ? null : unit.show(total), done, total, word: unit.word, sees: cap.sees, fix: cap.fix, words: cap.words, link: cap.link, why: cap.why, whyTitle: cap.whyTitle}).text;
     if (!(await send(cap.event, level, text).catch(() => false))) await Promise.all(flags.filter((_, i) => !before[i]).map(flag => Promise.resolve(store.delete?.(flag)).catch(() => {})));
     return level;
   } catch { return null; }

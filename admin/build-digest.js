@@ -3,6 +3,7 @@
 // Used by jobs/daily-digest.mjs (CI) and the admin page. Guard: test/unit/admin/build/build-digest.test.js (a fixture of the 16 Oct 2026 PRs, no live AI).
 import {AiRefused} from './ai-refusal.js';
 import {zurichDay, zurichHour} from '../shared/zurich.js';
+import {openLine} from '../shared/owner-cards.js';
 export {zurichDay, zurichHour};   // the day of the digest is Zurich's, whatever the server clock says
 export const MODEL = 'claude-haiku-5-5';
 // The answer's room: 9 groups x 5 bullets x ~100 tokens is ~4,500 for a busy day (16 Oct 2026: ~50 PRs, 3,000 cut the JSON off: "not JSON" twice). A cut-off answer is retried once with MORE_TOKENS.
@@ -71,7 +72,7 @@ export function validate(answer, numbers) {
   if (!groups.length) return {error: 'no usable group'};
   const missing = numbers.filter(n => !seen.has(n)).sort((a, b) => a - b);
   if (missing.length) groups.push({emoji: '🧩', title: 'Smaller changes', bullets: [{lead: 'Tidy-ups and small fixes', text: 'Smaller changes that fit no goal above.', prs: missing}]});
-  return {groups, open: short(data.open, 240) || 'Nothing open.', dropped};
+  return {groups, open: short(openLine(data.open), 240) || 'Nothing open.', dropped};
 }
 
 // [972, 973, 974, 980] -> "#972-#974, #980": runs of 3 or more become a range.

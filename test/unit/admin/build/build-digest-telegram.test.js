@@ -58,3 +58,11 @@ test('post with `send` (the job hands it lib/telegram-post.mjs): every card goes
   assert.match((await post(digest, {send: async () => 'telegram: not sent (BUILDLOG_TELEGRAM_TOKEN / BUILDLOG_TELEGRAM_CHAT are not set)'})).skipped, /not sent/);
   await assert.rejects(post(digest, {send: async () => 'telegram: refused (401)'}), /401/);
 });
+
+test('an open line that already starts "Still open:" says the label once (owner\'s screenshot, 19 Dec 2026)', () => {
+  for (const open of ['Still open: unknown outcomes on two runs.', '**Still open:** unknown outcomes on two runs.', 'still open:unknown outcomes on two runs.']) {
+    const [text] = messages({...digest, open});
+    assert.equal((text.match(/Still open/gi) || []).length, 1, text);
+    assert.match(text, /Still open: unknown outcomes on two runs\./);
+  }
+});
