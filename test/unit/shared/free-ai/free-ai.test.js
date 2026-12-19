@@ -247,11 +247,11 @@ test('every 502 says in the log which path failed, on which model and step, afte
   const e = env();
   e.AI.run = async (model, input) => { e.seen.push({model, input}); return runaway; };
   await call(e, await key(), schemaBody, {'x-jp-action': 'places'});
-  e.AI.run = async () => { throw new Error('upstream timed out (3040)'); };
+  e.AI.run = async () => { throw new Error('upstream timed out (5003)'); };
   await call(e, await key(), schemaBody, {'x-jp-action': 'roles'});
   assert.equal(lines.length, 2);
   assert.match(lines[0], /free-ai 502: two bad JSON replies .*model=\S+ .*action=places .*ms=\d+/);
-  assert.match(lines[1], /free-ai 502: Workers AI failed: upstream timed out \(3040\) .*action=roles .*ms=\d+/);
+  assert.match(lines[1], /free-ai 502: Workers AI failed: upstream timed out \(5003\) .*action=roles .*ms=\d+/);
 });
 
 test('Gemma 4 end to end: the schema rides in the prompt, a fenced reply comes back as bare JSON, a fenced plain ask is left as written', async () => {
@@ -300,6 +300,33 @@ test('when Cloudflare itself says the free allocation is used up, the same words
   const e = env(); e.AI.run = async () => { throw new Error('4006: you have used up your daily free allocation of 10,000 neurons'); };
   const response = await call(e, await key());
   assert.equal(response.status, 503); assert.match((await response.json()).error.message, /busy today/i);
+});
+
+// Owner's alert, 19 Dec 2026: Workers AI's "3040: Capacity temporarily exceeded" became 502 "could not answer" for 5 of 8 calls in 5 minutes.
+test('Workers AI full (3040) once: asked again after a short pause, and answered', async () => {
+  const e = env({FREE_AI_FULL_PAUSE_MS: '1'}), first = e.AI.run;
+  let tries = 0;
+  e.AI.run = async (model, input) => { tries += 1; if (tries === 1) throw new Error('3040: Capacity temporarily exceeded, please try again.'); return first(model, input); };
+  const response = await call(e, await key());
+  assert.equal(response.status, 200); assert.equal(tries, 2);
+});
+
+test('Workers AI full (3040) twice: a 503 busy with a Retry-After the app waits for, not a 502', async () => {
+  const e = env({FREE_AI_FULL_PAUSE_MS: '1'});
+  let tries = 0;
+  e.AI.run = async () => { tries += 1; throw new Error('3040: Capacity temporarily exceeded, please try again.'); };
+  const response = await call(e, await key());
+  assert.equal(response.status, 503); assert.equal(tries, 2);
+  assert.equal(response.headers.get('retry-after'), '20');
+  const said = (await response.json()).error;
+  assert.equal(said.type, 'overloaded_error'); assert.match(said.message, /busy right now/); assert.doesNotMatch(said.message, /tomorrow/);
+});
+
+test('another Workers AI error is not asked again and stays a 502', async () => {
+  const e = env({FREE_AI_FULL_PAUSE_MS: '1'});
+  let tries = 0;
+  e.AI.run = async () => { tries += 1; throw new Error('5007: model not found'); };
+  assert.equal((await call(e, await key())).status, 502); assert.equal(tries, 1);
 });
 
 test('FREE_AI_NEURONS=off lifts the allowance (once the plan is paid)', async () => {
