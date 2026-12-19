@@ -29,7 +29,7 @@ export const MEMORY_WARN = {'ai-broker-next': 88};
 // A health card's words: a warning and a critical line, not a spend stop; its link is the Cloudflare dashboard's observability, where the cause is.
 const WORDS = {reached: 'is at its critical line', approaching: 'passed its warning line', reopen: 'To fix it', move: 'Before it gets there'};
 const LINK = {text: 'Open Cloudflare Observability', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability'};
-const cap = (name, title, event, approach, line, sees, fix) => ({name, title, event, period: 'day', unit: 'share', line: () => line, approach: () => approach, sees, fix, words: WORDS, link: LINK});
+const cap = (name, title, event, approach, line, sees, fix, why = []) => ({name, title, event, period: 'day', unit: 'share', line: () => line, approach: () => approach, sees, fix, words: WORDS, link: LINK, why, whyTitle: why.length ? 'Hurt runs' : ''});
 
 /** One Cloudflare GraphQL read. -> the account's node, or null. */
 async function graphql(env, query, variables, fetcher) {
@@ -92,7 +92,7 @@ async function hurtRuns(env, kind, now) {
     const reason = row.status === 'failed' && recent(row.finished_at) ? 'failed'
       : row.status === 'running' && !row.finished_at && recent(row.expires_at) && row.expires_at < at ? 'died'
       : row.expires_at && recent(row.finished_at) && new Date(row.finished_at) - new Date(row.expires_at) >= -60000 ? 'time limit' : null;
-    return reason ? [`${row.id} (${reason}${row.error ? `: ${row.error}` : ''})`] : [];
+    return reason ? [{id: row.id, text: `${row.id} (${reason}${row.error ? `: ${String(row.error).slice(0, 100)}` : ''})`}] : [];
   });
 }
 
@@ -102,7 +102,7 @@ async function hurtRuns(env, kind, now) {
  */
 export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {}) {
   const told = [], skipped = [], store = env.WAITLIST;
-  const check = async (c, used, reached) => { if (store && await checkCap(env, c, used, {now, reached, store, send: (event, level, text) => send(env, event, level, text, fetcher)})) told.push(c.name); };
+  const check = async (c, used, reached) => { const level = store && await checkCap(env, c, used, {now, reached, store, send: (event, level, text) => send(env, event, level, text, fetcher)}); if (level) told.push(c.name); return level; };
   const half = async (why, work) => { try { await work(); } catch (error) { skipped.push(`${why}: ${error.message}`); } };
   if (env.CF_HEALTH_TOKEN && env.CF_ACCOUNT_ID) {
     await half('containers', async () => {
@@ -111,10 +111,15 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
         if (memory != null) await check(cap(`health-memory:${app}`, `${who}: memory`, 'cloud-resources', MEMORY_WARN[app] ?? 80, 95, 'past 100% the container is killed and its run or night is lost', 'a bigger instance_type in its wrangler.jsonc, or find what holds the memory'), memory, memory >= 95);
         if (cpu >= 80) await half(`CPU ${app}`, async () => {
           const kind = label(app), runner = kind === 'Find jobs runner' || kind === 'Apply runner';
+          // A run already told is not told again: the once-a-day flag is a UTC day, so a run hurt just before midnight came twice (23:25 and 00:00 UTC, 18-19 Dec 2026).
+          const toldKey = run => `health-cpu-run:${app}:${run.id}`;
           const hurt = runner ? await hurtRuns(env, kind, now) : [];
-          if (runner && !hurt.length) return;
-          await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)${runner ? `; hurt runs: ${hurt.join(', ')}` : ''}`, 'cloud-resources', 80, 100,
-            runner ? 'runs in the same hour hit their time limit, died or failed' : 'every run on it is slowed down', runner ? 'inspect the hurt run logs, then reduce work per container or add vCPU' : 'more vCPU (instance_type) or less work per container'), cpu, cpu >= 100);
+          const fresh = (await Promise.all(hurt.map(async run => (store && await store.get(toldKey(run)) ? null : run)))).filter(Boolean);
+          if (runner && !fresh.length) return;
+          const level = await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100,
+            runner ? 'runs in the same hour hit their time limit, died or failed' : 'every run on it is slowed down', runner ? 'inspect the hurt run logs, then reduce work per container or add vCPU' : 'more vCPU (instance_type) or less work per container',
+            fresh.map(run => ({icon: '🏃', text: run.text}))), cpu, cpu >= 100);
+          if (level && store) await Promise.all(fresh.map(run => store.put(toldKey(run), '1', {expirationTtl: 2 * 86400})));
         });
         if (disk != null) await check(cap(`health-disk:${app}`, `${who}: disk`, 'cloud-resources', 80, 95, 'a full disk fails the next file write of the run', 'a bigger disk (instance_type) or clean the work folder'), disk, disk >= 95);
       }

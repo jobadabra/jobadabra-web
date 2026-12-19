@@ -4,6 +4,7 @@
 import {viewer} from '../shared/auth.js';
 import {equal} from '../shared/guard.js';
 import {esc} from '../shared/html.js';
+import {openLine} from '../shared/owner-cards.js';
 import {remember} from '../shared/auth.js';
 import {canClose, countOf, dayWords, isClosed, prList} from './build-digest.js';
 import {PUBLIC_REPO} from '../shared/repos.js';
@@ -67,7 +68,7 @@ function dayCard(row, {open = false, repo}) {
   const link = number => `<a href="https://github.com/${esc(repo)}/pull/${number}">#${number}</a>`;
   const state = isClosed(row.day, row.final_at) ? `<span class="pill" style="background:#7bd88f">Final</span>` : `<span class="pill" style="background:#f2c14e">Draft ${row.drafts}</span>`;
   const goals = groups.map(group => `<section class="card goal"><h2>${esc(group.emoji)} ${esc(group.title)} <span class="muted">${prCount(group)}</span></h2><ul>${group.bullets.map(bullet => itemRow(bullet, link)).join('')}</ul></section>`).join('');
-  return `<details class="day"${open ? ' open' : ''}><summary><b>${esc(dayWords(row.day))}</b> ${state} <span class="muted">${count} PRs${count ? `, #${min}-#${max}` : ''} · ${groups.length} goals · updated ${esc(String(row.updated_at).slice(11, 16))} UTC · ${usdText(row.usd)}</span></summary><div class="goals">${goals}</div><p><b>Still open:</b> ${esc(row.open_line || 'Nothing open.')}</p></details>`;
+  return `<details class="day"${open ? ' open' : ''}><summary><b>${esc(dayWords(row.day))}</b> ${state} <span class="muted">${count} PRs${count ? `, #${min}-#${max}` : ''} · ${groups.length} goals · updated ${esc(String(row.updated_at).slice(11, 16))} UTC · ${usdText(row.usd)}</span></summary><div class="goals">${goals}</div><p><b>Still open:</b> ${esc(openLine(row.open_line) || 'Nothing open.')}</p></details>`;
 }
 
 export function page(rows, {repo = PUBLIC_REPO, day = '', problem = null} = {}) {

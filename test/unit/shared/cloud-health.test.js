@@ -216,3 +216,23 @@ test('no token: the Cloudflare half is skipped and said, the runs half still tel
   assert.deepEqual(broken.told, []);
   assert.deepEqual(broken.skipped.map(why => why.split(':')[0]), ['containers', 'workers', 'runs']);
 });
+
+test('a hurt run is told once across UTC midnight, in the body; a new hurt run the next day is told', async t => {
+  // Owner's screenshot, 19 Dec 2026: the same failed run came at 23:25 and again at 00:00 UTC, its run and error crammed into the headline.
+  const late = new Date('2026-11-13T23:25:00Z'), midnight = new Date('2026-11-14T00:00:00Z'), later = new Date('2026-11-14T09:00:00Z');
+  const failed = ['run_a', 'failed', '2026-11-13T23:00:00.000Z', '2026-11-13T23:30:00.000Z', '2026-11-13T23:20:00.000Z', 'sqlite3.OperationalError: database is locked'];
+  const store = kv();
+  let c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [failed])}), {now: late, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine']);
+  const [headline] = c.sent[0].split('\n');
+  assert.match(headline, /CPU \(p95 over the last hour\) is at its critical line/);
+  assert.doesNotMatch(headline, /run_a|sqlite3/, 'the run and its error are in the body, not the headline');
+  assert.match(c.sent[0], /Hurt runs[^]*run_a \(failed: sqlite3\.OperationalError/);
+  c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [failed])}), {now: midnight, fetcher: c.fetcher})).told, [], 'the same run after midnight is not told again');
+  assert.equal(c.sent.length, 0);
+  const fresh = ['run_b', 'failed', '2026-11-14T08:30:00.000Z', '2026-11-14T09:00:00.000Z', '2026-11-14T08:45:00.000Z'];
+  c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [fresh])}), {now: later, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine']);
+  assert.match(c.sent[0], /run_b/);
+});

@@ -61,13 +61,15 @@ export function employerCard(kind, facts = {}) {
 
 /**
  * A line that stops something for everyone (shared/cap-alerts.js): 'approaching' (🟠 medium) or 'reached' (🔴 critical).
- * facts = {title, used, line (words, or null when unknown), done, total, word (the bar's numbers and unit), sees (what people get at the line), fix (what the owner can do, a lower-case phrase)}.
+ * facts = {title, used, line (words, or null when unknown), done, total, word (the bar's numbers and unit), sees (what people get at the line), fix (what the owner can do, a lower-case phrase),
+ *   why: [{icon, text}] and whyTitle (optional: what was hurt, in the body so the headline stays one short line)}.
  */
 export function capCard(level, facts) {
   const reached = level === 'reached', measured = facts.used != null && facts.line != null;
   const words = facts.words || {reached: 'reached its stop', approaching: 'is approaching its stop', reopen: 'To reopen it', move: 'To move the stop'};   // shared/cloud-health.js brings its own
   return card({level: reached ? 'red' : 'orange', headline: `${facts.title} ${reached ? words.reached : words.approaching}${measured ? `: ${facts.used} of ${facts.line}` : ''}`,
     bar: measured && Number.isFinite(facts.total) ? {done: Math.min(facts.done, facts.total), total: facts.total, doneWord: `${facts.word} used`, restWord: 'left'} : null,
+    why: facts.why || [], whyTitle: facts.whyTitle || '',
     verdict: {ok: false, text: `${reached ? 'Now' : `At ${facts.line ?? 'the stop'}`} ${facts.sees}. ${reached ? words.reopen : words.move}: ${facts.fix}.`}, link: facts.link || {text: 'Open the AI costs', url: site('/admin/ai/costs')}});
 }
 
@@ -167,10 +169,13 @@ export const storiesRunOutCard = ({posted}) => card({level: 'orange', headline: 
 export const instagramTokenCard = ({why}) => card({level: 'orange', headline: 'Instagram access stopped working', why: [{icon: '🔑', text: `Instagram said: ${String(why || 'no reason given').slice(0, 160)}`}], whyTitle: '',
   verdict: {ok: false, text: 'Stories cannot be posted. It is checked every day; if this keeps coming, make a new token in the Meta app.'}, link: {text: 'Open the Meta apps', url: 'https://developers.facebook.com/apps/'}});
 
+// The open line without a label of its own: the AI sometimes starts it "Still open:", which the card and the Build log page already say (owner's screenshot, 19 Dec 2026).
+export const openLine = text => String(text || '').replace(/^\s*(?:\*\*)?still open\s*:\s*(?:\*\*)?\s*/i, '').trim();
+
 /** The daily Build Log: {day, count, groups: [{emoji, title, lead, more}], open}. One message, top 3 goals + N more. */
 export const digestCard = facts => card({level: facts.count ? 'green' : 'grey', headline: facts.count ? `Build log ${facts.day}: about ${plural(facts.count, 'PR')} merged` : `Build log ${facts.day}: nothing merged`,
   why: facts.groups.map(group => ({icon: group.emoji, text: `${group.title}: ${group.lead}${group.more > 0 ? ` +${group.more}` : ''}`})), whyTitle: facts.groups.length ? 'What we achieved' : '',
-  verdict: facts.open ? {text: `Still open: ${facts.open}`} : null, link: {text: 'Open the Build log', url: site('/admin/agents/build-log')}});
+  verdict: openLine(facts.open) ? {text: `Still open: ${openLine(facts.open)}`} : null, link: {text: 'Open the Build log', url: site('/admin/agents/build-log')}});
 
 /** The Admin "Test" button of a channel. */
 export const testCard = name => card({level: 'grey', headline: `Test from Admin → Notifications (${name})`, verdict: {ok: true, text: 'If you read this, the channel works.'}});
