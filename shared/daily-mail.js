@@ -76,16 +76,15 @@ export const fresh = (parts, said) => parts.filter(part => !part.once || part.ke
 export const changed = (parts, said) => parts.some(part => part.keys.some(key => !said.includes(key)));
 
 // How the mail looks (owner, 15 Dec 2026: "It's like a novel"; 16 Dec: "too wordy"; 17 Dec: "alignment of the buttons is too chaotic. One left, one right"): what to do first, one line an item,
-// then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Each part's one action sits left under its last row; only the first thing to do is a yellow button (owner, 19 Dec 2026: "Too many yellow buttons"), the rest are text links.
+// then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Each part's one action sits left under its last row, the same bold text link with an arrow for every part: no yellow button (owner, 19 Dec 2026: "Too many yellow buttons", then the first one too).
 const pill = n => (n ? ` <span class="jp-pill" style="display:inline-block;font-weight:700;font-size:12px;background:${C.soft};color:${C.softInk};border-radius:8px;padding:1px 7px;margin-left:4px">${n}</span>` : '');
 const chipOf = text => (text ? ` <span class="jp-box jp-ink" style="display:inline-block;background:${C.quiet};color:${C.ink};border-radius:999px;font-size:12px;padding:1px 9px">${esc(text)}</span>` : '');
 const fitOf = fit => (fit === undefined ? '' : `<td width="48" align="right" valign="middle" style="width:48px;padding:10px 0 10px 12px;white-space:nowrap"><span class="jp-fit" style="font:600 12px ui-monospace,Menlo,monospace;background:${C.goodSoft};color:${C.good};border-radius:999px;padding:3px 9px">${fit}</span></td>`);
 const muted = text => `<span class="jp-muted" style="display:block;color:${C.muted};font-size:13px">${esc(text)}</span>`;
 const plain = each => !['chip', 'sub', 'fit', 'url', 'see'].some(key => key in each);   // an older app's line: its words only
 const heading = text => `<p class="jp-muted" style="margin:22px 0 8px;color:${C.muted};font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase">${esc(text)}</p>`;
-/** The mail's one yellow button: the first thing to do, left under its part's last row. Every other part gets a quiet link (owner, 19 Dec 2026, of this mail: "Too many yellow buttons. Or too big"). */
-const doLink = (url, label) => `<table role="presentation" cellpadding="0" cellspacing="0"><tr><td align="left" style="padding:12px 0 4px"><a href="${esc(url)}" style="display:inline-block;padding:6px 12px;border:1px solid ${C.fill};border-radius:8px;background:${C.fill};color:${C.onFill};font-size:13px;font-weight:600;line-height:18px;text-decoration:none">${esc(label)}</a></td></tr></table>`;
-/** Any other part's one action: a text link, left under its last row, the same gap as the button. */
+/** A part's one action: a bold text link with an arrow, left under its last row. No filled button: every action in the mail looks the same
+ * (owner, 19 Dec 2026: "Too many yellow buttons. Or too big"; then: the first one too, "Check what happened →" like "Answer the 4 questions →"). */
 const quietLink = (url, label) => `<p style="margin:8px 0 4px"><a href="${esc(url)}" class="jp-link" style="color:${C.signal};font-size:13px;font-weight:600;text-decoration:none">${esc(label)} →</a></p>`;
 /** A long insight line cut to about one line: at its last clause break before INSIGHT_MAX, else at a word, then "…". The whole text stays in the app. */
 const INSIGHT_MAX = 120;
@@ -123,7 +122,7 @@ export function joinMatches(parts, locale = 'en') {
 /** The body of `parts` for one install: {html, text}. No item carries a press of its own (owner, 16 Dec 2026): Done, Not a job and Dismiss are the app's or the item's page's. */
 export function drawParts(parts, locale = 'en') {
   const sorted = [...parts].sort((a, b) => ORDER.indexOf(kindOf(a)) - ORDER.indexOf(kindOf(b)));
-  let todo = false, primary = false;
+  let todo = false;
   const drawn = sorted.map(part => {
     const kind = kindOf(part), more = part.more;
     if (kind === 'quiet') return {html: `<p class="jp-muted jp-line" style="margin:18px 0 0;padding:12px 0;border-top:1px solid ${C.line};color:${C.muted};font-size:13px">${esc(part.title)}</p>`, text: part.title};
@@ -140,8 +139,8 @@ export function drawParts(parts, locale = 'en') {
       const [finding, step] = part.lines.map(each => oneLine(each.text));
       return {html: `${heading(part.title)}<p class="jp-ink" style="margin:0 0 6px;font-weight:600">${esc(finding || '')}</p>${step ? muted(step) : ''}`, text: [part.title, finding, step].filter(Boolean).join('\n')};
     }
-    const button = part.button || more, main = button && !primary && kind === 'todo' && (primary = true);
-    const act = !button ? '' : main ? doLink(button.url, button.text) : quietLink(button.url, button.text);
+    const button = part.button || more;
+    const act = button ? quietLink(button.url, button.text) : '';
     const shown = part.lines.slice(0, SHOWN), left = Math.max(0, (part.n || part.lines.length) - shown.length);
     const moreLine = left && shown.length ? mailText(locale, 'dailyMore', {count: left}) : '';
     const title = `${part.n ? `${part.n} · ` : ''}${part.title}`;
