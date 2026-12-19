@@ -27,6 +27,20 @@ export const MONTH_MESSAGE = `You reached this month's Free AI use. It resets ne
 export const TRIAL_MESSAGE = `You've used the Free AI included in your trial. Get Pro, or connect your own Claude or ChatGPT key in Settings → Connections → AI.`;
 const BUSY_MONTH = `Free AI is busy this month. Try again next month, or ${ADD_KEY}`;
 const error = (status, message, type = 'api_error') => Response.json({type: 'error', error: {type, message}}, {status});
+// Workers AI's own "3040: Capacity temporarily exceeded, please try again": the model is full for a moment, not our line and not the day's allowance.
+// Why (owner's alert, 19 Dec 2026: 5 of 8 calls in 5 minutes became 502 "could not answer" for one install): asked once more after a short pause; still full,
+// it is a 503 "busy" with a Retry-After, which the app's SDK waits for and asks again (src/ai/providers/anthropic_api.py transient_errors), instead of a failed step.
+const FULL = /\b3040\b|capacity temporarily exceeded/i, FULL_RETRY_AFTER = 20;
+class Full extends Error {}
+const busyNow = () => Response.json({type: 'error', error: {type: 'overloaded_error', message: 'Free AI is busy right now. Jobadabra will ask again in a moment.'}}, {status: 503, headers: {'retry-after': String(FULL_RETRY_AFTER)}});
+/** env.AI.run, asked a second time after a short pause when Workers AI is full (3040); still full -> throws Full. */
+async function runAi(env, model, input) {
+  try { return await env.AI.run(model, input); } catch (caught) {
+    if (!FULL.test(String(caught?.message))) throw caught;
+    await new Promise(resolve => setTimeout(resolve, num(env.FREE_AI_FULL_PAUSE_MS, 1500)));
+    try { return await env.AI.run(model, input); } catch (again) { throw FULL.test(String(again?.message)) ? new Full(String(again.message)) : again; }
+  }
+}
 // An install's own line: the same error plus which line it is, so the app never reads a day's use as a busy minute (the app's src/ai/providers/anthropic_api.py own_line), and the SDK's own "do not retry" header.
 const capped = ({status, message, capped: line}) => Response.json({type: 'error', error: {type: 'rate_limit_error', message, capped: line}}, {status, headers: {'x-should-retry': 'false'}});
 const num = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
@@ -128,14 +142,15 @@ async function answerCall(request, env, now, ctx, fetcher, trace) {
     // The model is passed on because the translator shapes the request by it.
     structured = Boolean(body.output_config?.format?.schema);
     const input = await toWorkersAi(body, readPdf, request.headers.get('x-jp-action') || '', model);   // the step picks the temperature (reading steps 0; desktop/lib/free-ai-models.js temperatureFor)
-    result = await env.AI.run(model, input);
+    result = await runAi(env, model, input);
     // Live (16 Oct 2026, 1 of 30): the model looped on whitespace to the token limit. A structured ask gets one more try, and both attempts are paid for.
     if (structured && !isJson(fromWorkersAi(result, model, structured).content[0].text)) {
-      const first = fromWorkersAi(result, model, structured).usage, again = await env.AI.run(model, {...input, temperature: body.temperature ?? 0.3});
+      const first = fromWorkersAi(result, model, structured).usage, again = await runAi(env, model, {...input, temperature: body.temperature ?? 0.3});
       if (!isJson(fromWorkersAi(again, model, structured).content[0].text)) return failed('two bad JSON replies');
       result = {...again, usage: {prompt_tokens: (again.usage?.prompt_tokens || 0) + first.input_tokens, completion_tokens: (again.usage?.completion_tokens || 0) + first.output_tokens}};
     }
   } catch (caught) {
+    if (caught instanceof Full) { trace.cause = 'Workers AI full (3040) twice'; return busyNow(); }
     if (/daily free allocation|4006/i.test(String(caught?.message))) { await later(ctx, capCheck(env, 'free-ai-neurons', null, {now, fetcher, reached: true})); return error(503, BUSY); }
     if (caught instanceof Unsupported) return error(422, `${caught.message} Add your own key in Settings → Connections → AI for this step.`, 'invalid_request_error');
     return failed(`Workers AI failed: ${String(caught?.message || caught).slice(0, 200)}`);
