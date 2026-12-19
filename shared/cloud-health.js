@@ -102,7 +102,8 @@ async function hurtRuns(env, kind, now) {
  */
 export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {}) {
   const told = [], skipped = [], store = env.WAITLIST;
-  const check = async (c, used, reached) => { const level = store && await checkCap(env, c, used, {now, reached, store, send: (event, level, text) => send(env, event, level, text, fetcher)}); if (level) told.push(c.name); return level; };
+  // `sent(level)` runs only after a card really went out (a failed send gives its flags back in checkCap, so the next tick tries again).
+  const check = async (c, used, reached, sent = null) => { if (store && await checkCap(env, c, used, {now, reached, store, send: async (event, level, text) => { const ok = await send(env, event, level, text, fetcher); if (ok && sent) await sent(level); return ok; }})) told.push(c.name); };
   const half = async (why, work) => { try { await work(); } catch (error) { skipped.push(`${why}: ${error.message}`); } };
   if (env.CF_HEALTH_TOKEN && env.CF_ACCOUNT_ID) {
     await half('containers', async () => {
@@ -112,14 +113,15 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
         if (cpu >= 80) await half(`CPU ${app}`, async () => {
           const kind = label(app), runner = kind === 'Find jobs runner' || kind === 'Apply runner';
           // A run already told is not told again: the once-a-day flag is a UTC day, so a run hurt just before midnight came twice (23:25 and 00:00 UTC, 18-19 Dec 2026).
-          const toldKey = run => `health-cpu-run:${app}:${run.id}`;
+          // Per level, as checkCap's own flags: a run told at the warning line may still be told at the critical one (review on #768).
+          const toldKey = (level, run) => `health-cpu-run:${app}:${level}:${run.id}`, level = cpu >= 100 ? 'reached' : 'approaching';
           const hurt = runner ? await hurtRuns(env, kind, now) : [];
-          const fresh = (await Promise.all(hurt.map(async run => (store && await store.get(toldKey(run)) ? null : run)))).filter(Boolean);
+          const fresh = (await Promise.all(hurt.map(async run => (store && await store.get(toldKey(level, run)) ? null : run)))).filter(Boolean);
           if (runner && !fresh.length) return;
-          const level = await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100,
+          await check(cap(`health-cpu:${app}`, `${who}: CPU (p95 over the last hour)`, 'cloud-resources', 80, 100,
             runner ? 'runs in the same hour hit their time limit, died or failed' : 'every run on it is slowed down', runner ? 'inspect the hurt run logs, then reduce work per container or add vCPU' : 'more vCPU (instance_type) or less work per container',
-            fresh.map(run => ({icon: '🏃', text: run.text}))), cpu, cpu >= 100);
-          if (level && store) await Promise.all(fresh.map(run => store.put(toldKey(run), '1', {expirationTtl: 2 * 86400})));
+            fresh.map(run => ({icon: '🏃', text: run.text}))), cpu, cpu >= 100,
+            async told => { await Promise.all(fresh.flatMap(run => (told === 'reached' ? ['reached', 'approaching'] : [told]).map(at => store.put(toldKey(at, run), '1', {expirationTtl: 2 * 86400})))); });
         });
         if (disk != null) await check(cap(`health-disk:${app}`, `${who}: disk`, 'cloud-resources', 80, 95, 'a full disk fails the next file write of the run', 'a bigger disk (instance_type) or clean the work folder'), disk, disk >= 95);
       }

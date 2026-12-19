@@ -14,9 +14,10 @@ const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null
 const APPS = [{id: 'aaaa-1', name: 'find-jobs-runner-engine', configuration: {memory_mib: 4096}}, {id: '5375b146b9b34714b745514835ad10fc', name: 'ai-broker-next', configuration: {}}];
 
 // A stand-in for Cloudflare (app list, container metrics, Worker invocations: the last hour vs the week) and Telegram (every card's text lands in `sent`).
-function cloud({containers = [], hour = [], week = [], down = false} = {}) {
+function cloud({containers = [], hour = [], week = [], down = false, refused = false} = {}) {
   const sent = [];
   const fetcher = async (url, init = {}) => {
+    if (/telegram/.test(url) && refused) return new Response('{"ok":false}', {status: 500});   // Telegram refuses: the card did not go out
     if (/telegram/.test(url)) { sent.push(JSON.parse(init.body).text); return new Response('{"ok":true,"result":{"message_id":1}}'); }
     if (down) throw new Error('cloudflare down');
     if (/containers\/applications/.test(url)) return Response.json({result: APPS});
@@ -235,4 +236,22 @@ test('a hurt run is told once across UTC midnight, in the body; a new hurt run t
   c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
   assert.deepEqual((await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [fresh])}), {now: later, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine']);
   assert.match(c.sent[0], /run_b/);
+});
+
+test('a hurt run whose card was not sent is told on the next tick; one told at the warning line is still told at the critical line', async t => {
+  const failed = ['run_c', 'failed', start, expiry, '2026-11-13T18:12:00.000Z'], store = kv();
+  let c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)], refused: true});
+  await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [failed])}), {now: DAY, fetcher: c.fetcher});
+  assert.equal(c.sent.length, 0, 'Telegram refused it');
+  c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  await cloudHealth(env({WAITLIST: store, STATS: runStats(t, [failed])}), {now: DAY, fetcher: c.fetcher});
+  assert.equal(c.sent.length, 1, 'the refused card is tried again on the next tick');
+  assert.match(c.sent[0], /run_c/);
+  const other = kv();
+  c = cloud({containers: [box('aaaa-1', 2 * GIB, 0.85)]});
+  assert.deepEqual((await cloudHealth(env({WAITLIST: other, STATS: runStats(t, [failed])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine']);
+  assert.match(c.sent[0], /passed its warning line/);
+  c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
+  assert.deepEqual((await cloudHealth(env({WAITLIST: other, STATS: runStats(t, [failed])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine'], 'the same run, now at the critical line');
+  assert.match(c.sent[0], /is at its critical line[^]*run_c/);
 });
