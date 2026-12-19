@@ -76,7 +76,7 @@ export const fresh = (parts, said) => parts.filter(part => !part.once || part.ke
 export const changed = (parts, said) => parts.some(part => part.keys.some(key => !said.includes(key)));
 
 // How the mail looks (owner, 15 Dec 2026: "It's like a novel"; 16 Dec: "too wordy"; 17 Dec: "alignment of the buttons is too chaotic. One left, one right"): what to do first, one line an item,
-// then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Each part's one action sits left under its last row; only the first thing to do is a yellow button (owner, 19 Dec 2026: "Too many yellow buttons"), the rest are text links.
+// then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Each part's one action sits left under its last row, the same bold text link with an arrow for every part: no yellow button (owner, 19 Dec 2026: "Too many yellow buttons", then the first one too).
 const pill = n => (n ? ` <span class="jp-pill" style="display:inline-block;font-weight:700;font-size:12px;background:${C.soft};color:${C.softInk};border-radius:8px;padding:1px 7px;margin-left:4px">${n}</span>` : '');
 const chipOf = text => (text ? ` <span class="jp-box jp-ink" style="display:inline-block;background:${C.quiet};color:${C.ink};border-radius:999px;font-size:12px;padding:1px 9px">${esc(text)}</span>` : '');
 const fitOf = fit => (fit === undefined ? '' : `<td width="48" align="right" valign="middle" style="width:48px;padding:10px 0 10px 12px;white-space:nowrap"><span class="jp-fit" style="font:600 12px ui-monospace,Menlo,monospace;background:${C.goodSoft};color:${C.good};border-radius:999px;padding:3px 9px">${fit}</span></td>`);
