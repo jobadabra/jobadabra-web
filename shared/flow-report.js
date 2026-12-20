@@ -1,7 +1,7 @@
 // Flow health: how the app's key flows end (Connect Gmail, the Google sign-in, AI setup, CV, Tailor CV, Apply, Find jobs). The app sends one "flow" report when an attempt
 // starts and one when it ends (public repo: desktop/lib/flow-health.js); this is the second check on the server, and the table on /admin/growth/app.
 // Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"):
-// a flow that failed or hung left no trace outside the person's computer. Only fixed words, a number and a random attempt id are kept: never an address, a job, a CV or an error's text.
+// a flow that failed or hung left no trace outside the person's computer. Only fixed words, durations and a random attempt id are kept: never an address, a job, a CV or an error's text.
 // Guard: test/unit/shared/flow-report.test.js.
 import {esc} from './html.js';
 
@@ -38,6 +38,7 @@ export function clean(item) {
   if (item.act === 'end' && !OUTCOMES.includes(item.outcome)) return null;
   const out = Object.fromEntries(ENVELOPE.filter(key => item[key] != null).map(key => [key, item[key]]));
   for (const [key, ok] of Object.entries(FIELDS)) if (item[key] != null && ok(item[key])) out[key] = item[key];
+  if (item.act === 'end' && FIELDS.seconds(item.slept_s)) out.slept_s = item.slept_s;
   if (item.reason && !out.reason) out.reason = 'other';
   if (FLOWS[item.flow].steps.includes(item.step)) out.step = item.step;
   return out;

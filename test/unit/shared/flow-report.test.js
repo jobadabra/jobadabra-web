@@ -28,6 +28,22 @@ test('only the listed fields are stored: an address, an error text or an unknown
   assert.ok(!/alex|secret/.test(summary));
 });
 
+test('a sleep handoff keeps only its numeric sleep duration and leaves awake failures counted', async () => {
+  const e = env();
+  const ended = flow('aaaa1111', 'end', {flow: 'mail', outcome: 'handoff', step: 'read', reason: 'slept', seconds: 14_210});
+  const failed = flow('bbbb2222', 'end', {flow: 'mail', outcome: 'failed', step: 'read', reason: 'unreachable'});
+  const response = await send(e, [{...ended, slept_s: 14_174, unexpected: 'extra'}, failed]);
+  assert.equal((await response.json()).stored, 2);
+  const stored = JSON.parse(e.STATS.db.prepare('SELECT data FROM telemetry ORDER BY rowid').get().data);
+  assert.equal(stored.slept_s, 14_174);
+  assert.equal(stored.unexpected, undefined);
+  assert.equal(clean({...ended, slept_s: 0}).slept_s, 0);
+  for (const slept_s of ['14174', true, Infinity, -1, 0.5, 1e6]) assert.deepEqual(clean({...ended, slept_s}), clean(ended));
+  assert.equal(clean({...ended, act: 'start', slept_s: 3}).slept_s, undefined);
+  const [row] = summarize(await attempts(e.STATS, FROM));
+  assert.deepEqual([row.handoff, row.failed, row.stops[0].at], [1, 1, 'read: unreachable']);
+});
+
 test('a report that names no known flow, act, attempt or outcome is dropped, and the rest of its batch is kept', async () => {
   for (const bad of [flow('aaaa1111', 'start', {flow: 'nonsense'}), flow('aaaa1111', 'middle'), flow('not an id', 'start'), flow('aaaa1111', 'end'), flow('aaaa1111', 'start', {flow: 'constructor'})]) assert.equal(clean(bad), null);
   const e = env();
