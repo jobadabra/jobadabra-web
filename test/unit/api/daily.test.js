@@ -77,7 +77,7 @@ test('one mail at 10:00 the person\'s time joins everything, one button a part a
 });
 
 test('what still waits is said again once a day, new or not; what was done once is not said twice, and alone it sends nothing', async () => {
-  const {e, sent, give} = await person();
+  const {e, sent, give, call} = await person();
   await give();
   await tick(e, ten(MON));
   await give(PARTS, '2026-12-15T07:00:00Z');
@@ -99,12 +99,11 @@ test('what still waits is said again once a day, new or not; what was done once 
   await give([PARTS[2]], '2026-12-18T07:00:00Z');
   assert.equal((await tick(e, ten('2026-12-18'))).nothing, 1, 'nothing waits and nothing is new');
   assert.equal(sent.length, 4);
-  const insight = {id: 'insight', title: 'Your insight', lines: ['Apply early'], keys: ['i1']};   // only told, never waiting
-  await give([insight], '2026-12-19T07:00:00Z');
+  // What our servers add (the week, the insight) is told once: never a mail a day.
+  await call(notify, 'POST', {subject: 'x', html: 'x', kind: 'activity', mail: 'app-weekly', part: {...WEEK, once: false}}, {now: at('2026-12-19T07:00:00Z')});
   await tick(e, ten('2026-12-19'));
   assert.equal(sent.length, 5);
-  await give([insight], '2026-12-20T07:00:00Z');
-  assert.equal((await tick(e, ten('2026-12-20'))).nothing, 1, 'the same insight is not sent every day');
+  assert.equal((await tick(e, ten('2026-12-20'))).nothing, 1, 'the same week is not sent again the next day');
 });
 
 test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {

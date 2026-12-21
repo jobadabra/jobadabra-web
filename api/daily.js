@@ -6,7 +6,7 @@
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
 import {choiceRefusal} from '../shared/mail-choices.js';
-import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, localOf, mergeParts, subjectLine, subjectOf, zoneOf} from '../shared/daily-mail.js';
+import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, localOf, mergeParts, subjectLine, subjectOf, waits, zoneOf} from '../shared/daily-mail.js';
 import {sourceLine} from '../shared/install-names.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {readAccount} from '../shared/pro.js';
@@ -97,6 +97,7 @@ async function gather(env, account, lists, said, now) {
     const left = fresh(parts, said);
     if (left.length) blocks.push({install: each.install, parts: left});
   }
+  const still = blocks.some(block => waits(block.parts));   // read before our own parts join: the insight and the week are told once
   // Our own part joins the first list's (or stands alone): the forms first, the matches after what waits, "Done for you" last.
   const first = blocks[0] || {install: lists[0].install, parts: []};
   if (ours.length && !blocks.length) blocks.push(first);
@@ -111,6 +112,6 @@ async function gather(env, account, lists, said, now) {
   if (digest) { html.push(digest.html); text.push(digest.text); }
   // Why (owner, 16 Dec 2026, "these parts are too wordy"): each part has its one button and no item a button of its own, so the mail adds no main button; a held mail keeps its own.
   const what = subjectOf(parts) || digest?.subject || parts[0]?.title || '';
-  return {news: !!waiting.length || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
+  return {news: !!waiting.length || still || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
     mail: {subject: subjectLine(what, locale), title: what, html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: (digest?.buttons || []).slice(0, 6)}};
 }
