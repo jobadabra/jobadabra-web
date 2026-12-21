@@ -76,22 +76,29 @@ test('one mail at 10:00 the person\'s time joins everything, one button a part a
   assert.equal(sent.length, 1, 'one a day');
 });
 
-test('nothing goes out when nothing changed; one new thing is enough, and what was done once is not said twice', async () => {
+test('what still waits is said again once a day, new or not; what was done once is not said twice, and alone it sends nothing', async () => {
   const {e, sent, give} = await person();
   await give();
   await tick(e, ten(MON));
   await give(PARTS, '2026-12-15T07:00:00Z');
-  assert.equal((await tick(e, ten('2026-12-15'))).nothing, 1);
-  assert.equal(sent.length, 1);
+  // Why (owner, 22 Dec 2026: "This information should reach the user at least once per day"): before, the same list was silent the next day.
+  await tick(e, ten('2026-12-15'));
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].html.includes('Forms filled') && !sent[1].html.includes('applications sent'));
+  await tick(e, at('2026-12-15T10:30:00Z'));
+  assert.equal(sent.length, 2, 'once a day');
   await give([{...PARTS[0], n: 4, short: '4 forms to send', keys: ['f1', 'f2', 'f3', 'f4']}, PARTS[2]], '2026-12-16T07:00:00Z');
   await tick(e, ten('2026-12-16'));
-  assert.equal(sent.length, 2);
-  assert.equal(sent[1].subject, 'Jobadabra · 4 forms to send');
-  assert.ok(!sent[1].html.includes('applications sent'));
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].subject, 'Jobadabra · 4 forms to send');
+  assert.ok(!sent[2].html.includes('applications sent'));
   await give([{...PARTS[0], n: 5, keys: ['f1', 'f5']}, PARTS[2]], '2026-12-17T07:00:00Z');
   await tick(e, ten('2026-12-17'));
-  assert.equal(sent.length, 3);
-  assert.ok(!sent[2].html.includes('applications sent'), 'still listed by the app, still not said again');
+  assert.equal(sent.length, 4);
+  assert.ok(!sent[3].html.includes('applications sent'), 'still listed by the app, still not said again');
+  await give([PARTS[2]], '2026-12-18T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-18'))).nothing, 1, 'nothing waits and nothing is new');
+  assert.equal(sent.length, 4);
 });
 
 test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {

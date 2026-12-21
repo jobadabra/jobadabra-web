@@ -72,8 +72,9 @@ export function mergeParts(parts) {
 
 /** The parts still worth saying: without those the last mail already said whole and that only happen once (an application sent, a match found). */
 export const fresh = (parts, said) => parts.filter(part => !part.once || part.keys.some(key => !said.includes(key)));
-/** Whether a mail would say anything the last one did not. */
-export const changed = (parts, said) => parts.some(part => part.keys.some(key => !said.includes(key)));
+/** Whether a mail has something to say: something the last one did not, or something that still waits for the person (a part not marked `once`).
+ * Why (owner, 22 Dec 2026: "This information should reach the user at least once per day"): the same list was silent the next day, though its forms still waited. */
+export const changed = (parts, said) => parts.some(part => (!part.once && !part.quiet) || part.keys.some(key => !said.includes(key)));
 
 // How the mail looks (owner, 15 Dec 2026: "It's like a novel"; 16 Dec: "too wordy"; 17 Dec: "alignment of the buttons is too chaotic. One left, one right"): what to do first, one line an item,
 // then the matches, then the week as a few big numbers and short bullets, then the muted "Done for you". Each part's one action sits left under its last row, the same bold text link with an arrow for every part: no yellow button (owner, 19 Dec 2026: "Too many yellow buttons", then the first one too).
