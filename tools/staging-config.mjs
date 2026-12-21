@@ -35,7 +35,6 @@ export function stagingToml(toml, name = 'www-staging') {
     const site = `https://${name}.jobpilotto.workers.dev`;
     toml = toml.replace(/^READY_TO_SEND = "(off|on)"/m, `READY_TO_SEND = "on"\nREADY_SITE = "${site}"\nTICK_ONLY = "ready"`)
       .replace(/^(READY_CLOUD|LINKEDIN_CLOUD_TRIAL|TIMERS|MARKETING_MAIL|MAIL) = "(off|on)"/gm, '$1 = "off"')   // READY_CLOUD: staging opens by the same secret list as the real site, so the test proves that list
-      .replace(/^READY_HOLD = "(off|on)"/m, 'READY_HOLD = "on"')   // Why (21 Dec 2026): the held-form trial runs here only, for a named test install (shared/ready-test.js holds)
       .replace(/^\[\[send_email\]\]\nname = "EMAIL"\n/m, '')
       .replace(/^crons = \[\]/m, 'crons = ["*/5 * * * *"]');
     for (const bucket of STAGING_DATA.buckets) toml = toml.replace(`bucket_name = "${bucket}"`, `bucket_name = "${bucket}-staging"`);
@@ -43,7 +42,7 @@ export function stagingToml(toml, name = 'www-staging') {
     for (const [what, landed] of [['D1', toml.includes(`database_id = "${STAGING_DATA.d1.id}"`) && !toml.includes(PRODUCTION.d1Id)], ['KV', toml.includes(`id = "${STAGING_DATA.kv.id}"`) && !toml.includes(PRODUCTION.kvId)],
       ['bucket', toml.includes(`bucket_name = "${STAGING_DATA.hostedBucket}"`)], ['queue', toml.includes(`queue = "${STAGING_DATA.hostedQueue}"`)], ['Apply queue', toml.includes(`queue = "${STAGING_DATA.readyQueue}"`) && !toml.includes(`queue = "${PRODUCTION.readyQueue}"`)],
       ['Apply runner', toml.includes(`service = "${STAGING_DATA.readyRunner}"`) && !toml.includes(`service = "${PRODUCTION.readyRunner}"`)], ['Apply site', toml.includes(`\nREADY_SITE = "${site}"`) && /^TICK_ONLY = "ready"/m.test(toml)],
-      ['held forms', /^READY_HOLD = "on"/m.test(toml)], ['mail', !/^\[\[send_email/m.test(toml) && /^MAIL = "off"/m.test(toml)], ['buckets', [...toml.matchAll(/^bucket_name = "(.+)"/gm)].every(([, bucket]) => bucket.endsWith('-staging'))],
+      ['mail', !/^\[\[send_email/m.test(toml) && /^MAIL = "off"/m.test(toml)], ['buckets', [...toml.matchAll(/^bucket_name = "(.+)"/gm)].every(([, bucket]) => bucket.endsWith('-staging'))],
       ['switch', /^HOSTED_ALWAYS_ON = "on"/m.test(toml) && toml.includes(`HOSTED_SITE = "https://${name}.jobpilotto.workers.dev"`)]]) if (!landed) throw new Error(`staging config: the ${what} was not switched to staging's own`);
   }
   if (/custom_domain/.test(toml) || !new RegExp(`^name = "${name}"`, 'm').test(toml) || toml.match(/^crons = \[[^\]]*\]/m)?.[0] !== (name === 'www-staging' ? 'crons = ["*/5 * * * *"]' : 'crons = []')) throw new Error('staging config still has production routes, cron or name');

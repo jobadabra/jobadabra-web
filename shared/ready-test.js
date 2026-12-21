@@ -42,7 +42,7 @@ export async function ownsForm(env, job, installs = testInstalls(env.READY_TEST_
 
 /**
  * Does this run's filled form stay open on our servers for up to 24 hours (workers/ready-runner/held.mjs)? Only while READY_HOLD is on, and only a named test install's scheduled fill: no person's form is held yet.
- * Owner, 21 Dec 2026: the trial costs at most $5; READY_HOLD is on on the staging copy only (tools/staging-config.mjs).
+ * Owner, 21 Dec 2026: the trial costs at most $5, in production: "let's skip staging. Let's go directly in production and test this in production".
  */
 export const holds = (env, row) => env.READY_HOLD === 'on' && row?.task === 'fill' && !!row.run && listed(env, row.install);
 /** What a form held its whole 24 hours costs, at the nights' price of a container second (api/ready-read-access.js MICRO_PER_SECOND): counted in full from the start, since an idle container reports nothing. */

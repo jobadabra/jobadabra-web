@@ -106,7 +106,7 @@ READY_TO_SEND = "on"
 # Scheduled runs on our servers for everyone (api/ready-scheduled.js): "off" = the app asks nobody for consent and no application data is taken. "on" is the owner's step; the privacy page and the FAQ change with it (shared/cloud-words.js).
 # READY_FILL_DAY_MAX (6 forms a day per install) and READY_FILL_ALL_DAY_MAX (300 for everyone, the owner is told at 80% and at 100%) may raise the limits.
 READY_CLOUD = "off"
-READY_HOLD = "off"   # a filled form stays open on our servers for up to 24 h (shared/ready-test.js holds): test installs only, on the staging copy only (owner, 21 Dec 2026: a trial of at most $5)
+READY_HOLD = "on"   # a filled form stays open on our servers for up to 24 h (shared/ready-test.js holds): only for an install named in READY_TEST_INSTALLS, on our own catching form. Owner, 21 Dec 2026: "let's skip staging. Let's go directly in production and test this in production"; at most $5. "off" ends new holds
 READY_NIGHT_MAX_USD = "1"   # a night's container + AI cost stops the batch here (owner, 17 Oct 2026: a cap per night)
 STRONG_ON = "off"   # "on" once the Workers Paid plan is on: kits/CVs/insights then use the stronger model
 LICENSE_PUBLIC_KEY = "cfYdshTDuVKHsd89v28_UbZieTTEpId-sKptFb1vu40"   # the owner's public key (desktop/lib/license.js)   # form reports that recur are queued for the private triage (secrets REPORT_TOKEN)
