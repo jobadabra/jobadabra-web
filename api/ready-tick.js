@@ -3,7 +3,7 @@
 // Nothing starts without the Queue binding (not created until the owner says so) or while READY_TO_SEND is off. Guard: test/unit/api/ready/ready-wiring.test.js.
 import {cloudOn} from './ready-consent.js';
 import {listed} from '../shared/ready-test.js';
-import {endHolds, mayHold, notHeld} from './ready-hold.js';
+import {endHolds, keepsForm, mayHold, notHeld} from './ready-hold.js';
 import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
@@ -23,7 +23,7 @@ export async function tick(env, now = new Date()) {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'finished', finished_at = ? WHERE id = ?").bind(stamp, row.id).run();
     if (row.state === 'running') await reportNight(env, row, now);   // a capped night was reported when it was capped
     await mailNight(env, row, now);   // running or capped: the night's time is up, so every form that will report has (the claim keeps it to one mail)
-    await closeNight(env, row.id);
+    if (!await keepsForm(env, row)) await closeNight(env, row.id);
     out.finished++;
   }
   if (!env.READY_QUEUE) return out;

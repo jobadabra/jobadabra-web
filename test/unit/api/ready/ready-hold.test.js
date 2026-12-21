@@ -121,6 +121,16 @@ test('a close that did not arrive is tried again; a server already gone counts a
   }
 });
 
+test('the run\'s own time limit leaves a filled form open; a run that filled nothing is closed there', async () => {
+  for (const [state, closes] of [['prepared', 0], ['partial', 0], ['filling', 1]]) {
+    const w = await begun();
+    w.e.STATS.db.prepare('UPDATE ready_jobs SET state = ?').run(state);
+    w.e.STATS.db.exec("UPDATE ready_batches SET state = 'capped', finished_at = NULL");
+    assert.equal((await tick(w.e, later(12 * 60))).finished, 1, state);
+    assert.equal(w.closed.length, closes, state);
+  }
+});
+
 test('a server that takes the close and never answers holds nobody up: given up after its limit, still marked open, closed on a later tick', {timeout: 5000}, async () => {
   const w = await begun();
   w.e.READY_HOLD = 'off';

@@ -20,6 +20,12 @@ export async function mayHold(env, row) {
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
 }
 
+/** At the run's own time limit: whether its server stays, as one with a filled form does until the hold's end. A run that filled nothing holds nothing and is closed as every other (Claude review on jobadabra-web #783). */
+export async function keepsForm(env, row) {
+  if (row.held !== 1) return false;
+  return !!await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND state IN ('prepared', 'partial') AND cleared_at IS NULL LIMIT 1").bind(row.id).first().catch(() => null);
+}
+
 /** The run could not be sent to its server after all: nothing was held, so nothing is counted. */
 export async function notHeld(env, id) {
   await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ? AND held = 1').bind(id).run().catch(error => console.error(`held form still marked: ${error.message}`));
