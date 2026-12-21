@@ -25,8 +25,8 @@ test('a person counts once, at the furthest step ever reached; with no reports y
   assert.match(QUERIES.steps, /properties\.feature\) IN \('/);
   assert.match(QUERIES.steps, /max\(indexOf\(\['not-ready', 'unseen', 'unused', 'used'\]/);
   const rows = {weeks: [], path: [[0, 0, 0, 0, 0]], features: [], screens: [], buttons: [], last: [], back: []}, at = '2026-12-13T10:00:00.000Z';
-  assert.match(page({rows, at}), /Features never used[\s\S]*Nothing yet/);
-  assert.match(page({rows: {...rows, steps: [['import', 1, 4, 1, 0]]}, at}), /Features never used[\s\S]*Import a job[\s\S]*hard to find/);
+  assert.match(page({rows, at}), /How far people get with each feature[\s\S]*Nothing yet/);
+  assert.match(page({rows: {...rows, steps: [['import', 1, 4, 1, 0]]}, at}), /How far people get with each feature[\s\S]*Import a job[\s\S]*hard to find/);
 });
 
 test('the one feature to name: of those 2 or more people could use, the least used, then the one that concerns most people', () => {

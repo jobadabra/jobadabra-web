@@ -62,8 +62,21 @@ test('no key yet: the page says what to add and asks PostHog nothing', async () 
 test('the page draws each graph with its numbers, and a name from outside is escaped', () => {
   const html = page({rows: {...ROWS, buttons: [['<img src=x>', 'jobs', 1, 1]]}, at: T0.toISOString()}, T0);
   for (const words of ['Active people per week', 'Where people stop', 'Features', 'Time on each screen', 'Buttons people press', 'Last screen before leaving', 'Do people come back']) assert.ok(html.includes(words), words);
-  assert.match(html, /Finished setup[\s\S]*50% of those who started/); assert.match(html, /find-card|&lt;img/); assert.ok(!html.includes('<img src=x>'));
+  assert.match(html, /Finished setup: 10 people, 50% of those who started/); assert.match(html, /find-card|&lt;img/); assert.ok(!html.includes('<img src=x>'));
   assert.ok(page({rows: Object.fromEntries(Object.keys(ROWS).map(key => [key, key === 'path' ? [[0, 0, 0, 0, 0]] : []])), at: T0.toISOString()}, T0).includes('Nothing yet'), 'an empty PostHog is a page, not an error');
+});
+
+test('weekly charts distinguish the snapshot week, a week with zero activity, and a future retention cell', () => {
+  const at = '2026-12-16T10:00:00.000Z';
+  const rows = {...ROWS, weeks: [['2026-11-22', 2], ['2026-12-06', 3]],
+    back: [['2026-11-29', 0, 2], ['2026-11-29', 1, 1], ['2026-12-13', 0, 3]]};
+  const html = page({rows, at}, new Date('2026-12-27T10:00:00Z'));
+  assert.match(html, /Week of 2026-11-29 · 0 people/);
+  assert.match(html, /Week of 2026-12-13 · 0 people so far/);
+  assert.doesNotMatch(html, /Week of 2026-12-27/);
+  assert.match(html, /50%<small>1\/2/);
+  assert.match(html, /0%<small>0\/2/);
+  assert.match(html, /aria-label="Future week"/);
 });
 
 test('a week with nobody is a 0, not the number of the last week somebody came', () => {
@@ -74,11 +87,11 @@ test('a week with nobody is a 0, not the number of the last week somebody came',
 test('where people get stuck: the button, how many people, dead or only repeated; empty ⌘K searches; a feature nobody dropped is not listed', () => {
   const html = page({rows: ROWS, at: T0.toISOString()}, T0), part = title => html.slice(html.indexOf(`<h2>${title}`), html.indexOf('</section>', html.indexOf(`<h2>${title}`)));
   const stuck = part('Buttons that seem stuck');
-  assert.match(stuck, /kit-go[\s\S]*3 people[\s\S]*nothing happened 4 of 5 times/);
+  assert.match(stuck, /kit-go[\s\S]*nothing happened 4 of 5 times[\s\S]*3 people/);
   assert.match(stuck, /qr-next[\s\S]*pressed up to 6 times in a row/);
   assert.match(stuck, /⌘K searches that found nothing: <b>9<\/b>, 2 people/);
   const once = part('Tried once, not again');
-  assert.match(once, /Application kit[\s\S]*3 of 4/); assert.ok(!/Open jobs/.test(once));
+  assert.match(once, /Application kit: 3 of 4 never used it on a second day[\s\S]*75%/); assert.ok(!/Open jobs/.test(once));
 });
 
 test('an answer kept from before these questions still draws the page', () => {

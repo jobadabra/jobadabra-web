@@ -66,10 +66,11 @@ export function columns(days, series, {unit = '', labelEvery = 5, whole = false,
 /**
  * One series as a line with a dot per day; the page's one tooltip gives each day's numbers. points: [{day: 'YYYY-MM-DD', value: number | null, tip}] oldest first.
  * A point with `muted` (an earlier era of the series, e.g. EURES on) is drawn in grey and never joined to the other era's line; a point with `hand` (a by-hand run) is a hollow dot, never joined.
+ * `interval` names the time unit in the chart's accessible label.
  * `percent`: the axis is fixed 0-100% (a share of something); else it is a money/count axis from 0; `whole`: whole-number ticks only (jobs, bugs: never half a job, as `columns`). A null value breaks the line: a day where nothing ran is a gap, never 0%.
  * Why (owner, 5 Nov 2026, sketch: "line: green % per kind"; no second axis): a share and a minutes count are two charts, so this draws one series on its own axis.
  */
-export function line(points, {tone = 's1', percent = true, name = '', labelEvery = 5, whole = false} = {}) {
+export function line(points, {tone = 's1', percent = true, name = '', labelEvery = 5, whole = false, interval = 'day'} = {}) {
   if (!points.some(point => point.value != null)) return '';
   const room = points.some(point => point.mark) ? MARK_ROOM : 0, M = {...BOX, t: BOX.t + room};
   const ticks = percent ? [0, 25, 50, 75, 100] : (whole ? countTicks : moneyTicks)(Math.max(...points.map(point => point.value || 0))), max = ticks[ticks.length - 1] || 1, suffix = percent ? '%' : '';
@@ -87,5 +88,5 @@ export function line(points, {tone = 's1', percent = true, name = '', labelEvery
     + (point.value == null ? '' : point.hand ? `<circle cx="${x(index).toFixed(1)}" cy="${y(point.value).toFixed(1)}" r="4.5" fill="var(--vz-card,#14181d)" stroke="var(--${point.muted ? 'off' : tone})" stroke-width="2.5"/>`
       : `<circle cx="${x(index).toFixed(1)}" cy="${y(point.value).toFixed(1)}" r="3.5" fill="var(--${point.muted ? 'off' : tone})" stroke="var(--vz-card,#14181d)" stroke-width="2"/>`)
     + (index % labelEvery === 0 || index === points.length - 1 ? `<text x="${x(index).toFixed(1)}" y="${H + room - 6}" text-anchor="middle" class="vz-axis">${points[index].day.slice(5).replace('-', '/')}</text>` : '') + '</g>').join('');
-  return `<svg class="vz-cols" viewBox="0 0 ${W} ${H + room}" role="img" aria-label="${esc(name)} per day">${grid}${strokes}${dots}${marksOf(points, {x0: M.l, slot, top: MARK_ROOM - 2, bottom: M.t + ph})}</svg>`;
+  return `<svg class="vz-cols" viewBox="0 0 ${W} ${H + room}" role="img" aria-label="${esc(name)} per ${esc(interval)}">${grid}${strokes}${dots}${marksOf(points, {x0: M.l, slot, top: MARK_ROOM - 2, bottom: M.t + ph})}</svg>`;
 }
