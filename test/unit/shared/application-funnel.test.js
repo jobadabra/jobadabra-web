@@ -6,8 +6,8 @@ import {FUNNEL_QUERIES, funnelCard, funnelOf} from '../../../shared/application-
 import {without} from '../../../shared/not-users.js';
 
 const ROWS = [
-  ['background', 'sent', '', 'greenhouse', 1, 1, 6, 3, 210], ['background', 'handed', 'ready-to-send', 'lever', 1, 1, 4, 3, 150], ['background', 'handed', 'required-question', 'workday', 1, 0, 7, 4, 180],
-  ['background', 'failed', 'no-form', 'workday', 0, 0, 2, 1, 40], ['background', 'started', '', 'other', 0, 0, 1, 1, 0],
+  ['background', 'sent', '', 'greenhouse', 1, 1, 6], ['background', 'handed', 'ready-to-send', 'lever', 1, 1, 4], ['background', 'handed', 'required-question', 'workday', 1, 0, 7],
+  ['background', 'failed', 'no-form', 'workday', 0, 0, 2], ['background', 'started', '', 'other', 0, 0, 1],
 ];
 
 test('each step counts the applications that reached it, and a form waiting for Submit is not a stop', () => {
@@ -24,7 +24,7 @@ test('the card shows all four modes, and says why it is empty', () => {
   assert.match(funnelCard({rows: {rows: []}}), /No applications reported yet/);
   assert.match(funnelCard({rows: null, noKey: true}), /not connected/);
   assert.match(funnelCard({rows: null}), /did not answer yet/);
-  assert.doesNotMatch(funnelCard({rows: {rows: [['background', 'handed', '<b>x</b>', '<i>', 1, 0, 1, 1, 1]]}}), /<b>x|<i>/);
+  assert.doesNotMatch(funnelCard({rows: {rows: [['background', 'handed', '<b>x</b>', '<i>', 1, 0, 1]]}}), /<b>x|<i>/);
 });
 
 test('the question counts each application once by its last event, and leaves out the owner\'s computers', () => {

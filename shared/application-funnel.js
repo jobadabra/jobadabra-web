@@ -16,7 +16,7 @@ const text = name => `ifNull(toString(properties.${name}), '')`;   // never null
 // One row per application first (its last event decides), then counted. Only our own names: anyone can send an event with the public key.
 const LAST = ['mode', 'ended', 'reason', 'site'].map(name => `argMax(${text(name)}, timestamp) AS ${name}`).join(', ');
 export const FUNNEL_QUERIES = {
-  rows: released(`SELECT mode, ended, reason, site, filled, ready, count() AS n, uniq(distinct_id), round(median(seconds)) FROM (SELECT distinct_id, ${text('attempt')} AS attempt, ${LAST}, max(${text('filled')} = 'true') AS filled, max(${text('ready')} = 'true') AS ready, argMax(ifNull(toFloat(properties.seconds), 0), timestamp) AS seconds FROM events WHERE event = 'application' AND timestamp > now() - INTERVAL 30 DAY GROUP BY distinct_id, attempt) WHERE mode IN (${listed(MODES)}) AND ended IN (${listed(ENDS)}) GROUP BY mode, ended, reason, site, filled, ready ORDER BY n DESC LIMIT 1000`),
+  rows: released(`SELECT mode, ended, reason, site, filled, ready, count() AS n FROM (SELECT distinct_id, ${text('attempt')} AS attempt, ${LAST}, max(${text('filled')} = 'true') AS filled, max(${text('ready')} = 'true') AS ready FROM events WHERE event = 'application' AND timestamp > now() - INTERVAL 30 DAY GROUP BY distinct_id, attempt) WHERE mode IN (${listed(MODES)}) AND ended IN (${listed(ENDS)}) GROUP BY mode, ended, reason, site, filled, ready ORDER BY n DESC LIMIT 1000`),
 };
 /** -> the kept answer (shared/app-usage.js answers). Never throws. */
 export const funnelAnswers = (env, now = new Date(), fetcher = fetch) => answers(env, {queries: FUNNEL_QUERIES, key: FUNNEL_KEPT}, now, fetcher);
