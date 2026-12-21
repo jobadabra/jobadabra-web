@@ -4,7 +4,7 @@
 import {holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
 import {readyToken} from './ready-morning.js';
 
-const DAY_MS = 24 * 3600_000, SITE = 'https://www.jobadabra.top';
+const DAY_MS = 24 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
 
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
 export async function mayHold(env, row) {
@@ -17,7 +17,7 @@ export async function mayHold(env, row) {
 }
 
 /** On each 5-minute tick: a held form ends when the switch is off, its install is no longer named, or the test runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
-export async function endHolds(env, now = new Date(), on = true) {
+export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOSE_MS} = {}) {
   let closed = 0;
   try {
     const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE held = 1').all();
@@ -26,7 +26,7 @@ export async function endHolds(env, now = new Date(), on = true) {
     for (const row of results) {
       const over = now - new Date(row.created_at) > 2 * DAY_MS;   // its server ended by itself long ago (held.mjs HOLD_MS)
       if (!over && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
-      if (!over && !await close(env, row.id)) continue;
+      if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
       closed++;
     }
@@ -34,9 +34,12 @@ export async function endHolds(env, now = new Date(), on = true) {
   return closed;
 }
 
-/** -> true once the form's server has closed, or had ended already (410). */
-async function close(env, id) {
+/** -> true once the form's server has closed, or had ended already (410). No answer in `ms` is a no: everyone's runs start after this on the same tick (Codex on jobadabra-web #783), and the next tick asks again. */
+async function close(env, id, ms) {
   if (!env.READY_RUNNER) return false;
-  const reply = await env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST'})).catch(() => null);
+  const asked = env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST', signal: AbortSignal.timeout(ms)})).catch(() => null);
+  let timer;
+  const reply = await Promise.race([asked, new Promise(done => { timer = setTimeout(() => done(null), ms); })]);
+  clearTimeout(timer);
   return !!reply && (reply.ok || reply.status === 410);
 }

@@ -17,18 +17,22 @@ export function compare(first, pages) {
   return {pages: first.length, same: same.length, whole: first.filter((page, i) => pages[i]?.opened === page.opened && pages[i].filled >= page.filled).length};
 }
 
-const ASK_MS = 5000;
+const ASK_MS = 5000, ANSWER_MS = 4000;   // the second is the container's, inside the site's ten seconds for a close (api/ready-hold.js)
+/** `work`, or an Error once `ms` went by without its answer. */
+async function within(work, ms) {
+  let timer;
+  try { return await Promise.race([work, new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer')), ms); })]); } finally { clearTimeout(timer); }
+}
 /**
  * What `ask()` (a run's own object: its report) says of a held form: its record, or null when it holds none. Asked before every call to a night's container, so it never throws and never waits long:
  * a fault of the held forms leaves every other night as it was. `failed` (its word in the log).
  */
 export async function recordOf(ask, {ms = ASK_MS, failed = why => console.error(`held forms: ${why}`)} = {}) {
-  let timer;
-  try { return await Promise.race([ask(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer')), ms); })]); } catch (error) { failed(error.message); return null; } finally { clearTimeout(timer); }
+  try { return await within(ask(), ms); } catch (error) { failed(error.message); return null; }
 }
 
 /** The Durable Object (`Base` = cloudflare:workers DurableObject; a test passes its own). `now` is the clock. */
-export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.stringify(line))} = {}) => class extends Base {
+export const heldForm = (Base, {now = Date.now, answerMs = ANSWER_MS, log = line => console.log(JSON.stringify(line))} = {}) => class extends Base {
   constructor(ctx, env) {
     super(ctx, env);
     // A deploy restarts this object, never its container: the runtime forgets the idle time with the object, so it is given again.
@@ -48,7 +52,8 @@ export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.s
     if (!record || record.ended) return gone(record ? `the form ended (${record.ended})` : 'nothing was held here');
     if (!this.ctx.container.running) { await this.#end('lost'); return gone('the server stopped'); }
     if (path !== '/close') return this.#port(request);
-    const reply = await this.#port(request);
+    const reply = await within(this.#port(request), answerMs).catch(() => null);
+    if (!reply) { await this.#end('closed'); return Response.json({ok: true}); }   // a frozen server cannot read the token and must not run on for a day: only our own site reaches this object (no public route)
     if (reply.ok) await this.#end('closed');   // a wrong token closes nothing
     return reply;
   }
@@ -72,7 +77,7 @@ export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.s
 
   async #listening(until) {
     for (;;) {
-      try { if ((await this.#port('/health')).ok) return; } catch { /* not listening yet */ }
+      try { if ((await within(this.#port('/health'), answerMs)).ok) return; } catch { /* not listening yet */ }
       if (!this.ctx.container.running || now() >= until) throw new Error('the container did not answer');
       await new Promise(resolve => { setTimeout(resolve, POLL_MS); });
     }
@@ -84,7 +89,7 @@ export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.s
     if (!record || record.ended) return;
     if (!this.ctx.container.running) { await this.#end('lost'); return; }
     if (now() >= record.until) { await this.#end('time'); return; }
-    const said = await this.#port('/health?pages=1').then(reply => reply.json()).catch(() => null), pages = said?.pages;   // no answer this time is only noted: `running` above tells a stopped one
+    const said = await within(this.#port('/health?pages=1').then(reply => reply.json()), answerMs).catch(() => null), pages = said?.pages;   // no answer this time is only noted: `running` above tells a stopped one
     if ((await this.#record()).ended) return;   // closed while this look waited: its end stays as it was told
     if (said && !['running', 'starting'].includes(said.state) && !pages?.length) { await this.#end(said.state === 'failed' ? 'failed' : 'empty'); return; }   // no form was filled: nothing to hold
     const next = {...record, checks: record.checks + 1, checkedAt: now(), ...(pages ? {} : {silent: (record.silent || 0) + 1})};

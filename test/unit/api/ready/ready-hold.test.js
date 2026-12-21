@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {formTag} from '../../../../shared/ready-test.js';
 import {ready, readyToken} from '../../../../api/ready.js';
+import {endHolds} from '../../../../api/ready-hold.js';
 import {tick} from '../../../../api/ready-tick.js';
 
 const root = new URL('../../../../', import.meta.url);
@@ -109,6 +110,17 @@ test('a close that did not arrive is tried again; a server already gone counts a
     await tick(w.e, later(5 * closes));
     assert.deepEqual([w.closed.length, w.held()], [closes, held]);
   }
+});
+
+test('a server that takes the close and never answers holds nobody up: given up after its limit, still marked open, closed on a later tick', {timeout: 5000}, async () => {
+  const w = await begun();
+  w.e.READY_HOLD = 'off';
+  w.reply = () => new Promise(() => {});
+  assert.equal(await endHolds(w.e, later(5), true, {closeMs: 20}), 0);
+  assert.deepEqual([w.closed.length, w.held()], [1, 1]);
+  w.reply = () => Response.json({ok: true});
+  await tick(w.e, later(10));
+  assert.deepEqual([w.closed.length, w.held()], [2, 0]);
 });
 
 // Codex on jobadabra-web #783: every old scheduled run was counted as a held day, so two of them refused the first real trial.

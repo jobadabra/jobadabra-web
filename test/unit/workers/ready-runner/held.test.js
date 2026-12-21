@@ -25,7 +25,7 @@ function world({runStatus = 202} = {}) {
       return Response.json({ok: true}, {status: url.searchParams.get('t') === TOKEN ? 200 : 401});
     }})};
   const storage = {get: async key => structuredClone(store.get(key)), put: async (key, value) => { store.set(key, structuredClone(value)); }, setAlarm: async ms => { store.set('alarm', ms); }, deleteAlarm: async () => { store.delete('alarm'); }};
-  const Held = heldForm(class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }, {now: () => at.ms, log: line => lines.push(line)});
+  const Held = heldForm(class { constructor(ctx, env) { this.ctx = ctx; this.env = env; } }, {now: () => at.ms, answerMs: 50, log: line => lines.push(line)});
   const wake = () => new Held({container: box, storage, blockConcurrencyWhile: fn => fn()}, {});
   const w = {at, box, store, log, lines, held: wake(), deploy() { box.images.base = `image@sha256:${Math.random()}`; w.held = wake(); }};
   w.call = path => w.held.fetch(new Request(`http://container${path}`, {method: 'POST'}));
@@ -105,6 +105,18 @@ test('a close while a look waits for the page: the form stays closed, with its o
   await w.call(`/close?t=${TOKEN}`);
   answer(); await look;
   assert.deepEqual([(await w.held.report()).ended, w.box.running, w.store.has('alarm')], ['closed', false, false]);
+});
+
+// The class of Codex's note on jobadabra-web #783 (a close that is never answered), one level down.
+test('a server that freezes: the look is noted and comes back, the day still ends, and a close ends it without its answer', {timeout: 5000}, async () => {
+  const freeze = w => { w.box.getTcpPort = () => ({fetch: () => new Promise(() => {})}); };
+  const w = world(); await w.run(); freeze(w); await w.look();
+  assert.deepEqual([(await w.held.report()).silent, w.store.has('alarm')], [1, true]);
+  w.at.ms += HOLD_MS; w.store.set('alarm', w.at.ms); await w.look();
+  assert.deepEqual([(await w.held.report()).ended, w.box.running], ['time', false]);
+  const closed = world(); await closed.run(); freeze(closed);
+  assert.equal((await closed.call(`/close?t=${TOKEN}`)).status, 200);
+  assert.deepEqual([(await closed.held.report()).ended, closed.box.running], ['closed', false]);
 });
 
 test('one look without an answer only is noted: a busy page is not a lost one', async () => {
