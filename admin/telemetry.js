@@ -7,7 +7,9 @@ import {appTrends} from './trends.js';
 import {feedbackList} from '../shared/feedback.js';
 import {tabCard} from '../shared/tab-handoff.js';
 import {flowCard} from '../shared/flow-report.js';
-import {funnelAnswers, funnelCard} from '../shared/application-funnel.js';
+import {funnelAnswers} from '../shared/application-funnel.js';
+import {APPLICATIONS_STYLE, applicationsCard} from './application-charts.js';
+import {VIZ_STYLE, VIZ_TOOLTIP} from './viz.js';
 import {flags} from '../shared/guard.js';
 import {report as knowledgeReport} from '../shared/knowledge.js';
 import {esc} from '../shared/html.js';
@@ -44,7 +46,7 @@ export function page(data) {
     <td><b>${row.users}</b></td><td>${row.n}</td><td title="${esc(row.versions)}">${built(row).old ? `<span class="muted">old builds only · ${esc(built(row).seen)}</span>` : `<span class="newest">on ${esc(built(row).seen || '?')}</span>`}</td><td class="muted">${esc(String(row.last).slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>App · Admin</title><link rel="icon" href="/favicon-32.png">
-<style>${CHIP_STYLE}${MACHINES_STYLE}
+<style>${CHIP_STYLE}${MACHINES_STYLE}${VIZ_STYLE}${APPLICATIONS_STYLE}
 :root{--bg:#0b0d10;--card:#14181d;--line:#262c33;--text:#f4efe3;--muted:#8d949c;--amber:#f5b54a;--red:#e5776b;--teal:#5ec4b6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px 16px 48px}h1{margin:0;font-size:24px}h2{margin:0 0 6px;font-size:15px}
@@ -64,7 +66,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--muted);margin:8px 0 0}.kind{
 <section class="card" style="margin-bottom:12px"><h2>Problems, most users first${chip(data, 'problems')}</h2><table><tr><th>Kind</th><th>Problem (click for a sample)</th><th>Users</th><th>Times</th><th>Newest build</th><th>Last</th></tr>
 ${table || '<tr><td colspan="6" class="muted">No problems reported. 🎉</td></tr>'}</table></section>
 ${flowCard(data.flows)}
-${funnelCard(data.applications)}
+${applicationsCard(data.applications)}
 ${tabCard(data.tabs)}
 ${machinesCard(data, chip(data, 'machines'))}
 <section class="card" style="margin-bottom:12px"><h2>How it helped${chip(data, 'helped')}</h2><small class="muted">all ${data.reporting} installs reporting, their latest totals</small>
@@ -109,7 +111,7 @@ ${(data.guard?.revoked || []).length ? `<small class="muted">Revoked: ${(data.gu
   ? `${(data.feedback || []).length} message${(data.feedback || []).length === 1 ? '' : 's'} in the last ${data.days < 30 ? 30 : data.days} days · <a href="/admin/feedback/inbox">Open Feedback →</a>`
   : '<span class="muted">No feedback yet.</span> <a href="/admin/feedback/inbox">Feedback →</a>'}</p></section>
 <p class="muted">Since ${esc(data.from)} (UTC). Scrubbed on each Mac before sending; no answers, CV, emails, names or keys. Kept ${KEEP_DAYS} days.</p>
-</main></body></html>`;
+</main>${VIZ_TOOLTIP}</body></html>`;
 }
 
 // GET /telemetry?days=7 (same key or cookie as /stats)
