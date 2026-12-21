@@ -1,4 +1,4 @@
-// The one daily message (api/daily.js, shared/daily-mail.js): one e-mail a day at 10:00 the person's time with everything that waits, nothing when nothing changed, less often when they stay away. Fake sender only.
+// The one daily message (api/daily.js, shared/daily-mail.js): one e-mail a day at 10:00 the person's time with everything that waits, nothing when nothing waits and nothing changed, less often when they stay away. Fake sender only.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -76,22 +76,45 @@ test('one mail at 10:00 the person\'s time joins everything, one button a part a
   assert.equal(sent.length, 1, 'one a day');
 });
 
-test('nothing goes out when nothing changed; one new thing is enough, and what was done once is not said twice', async () => {
-  const {e, sent, give} = await person();
+test('what still waits is said again once a day, new or not; what was done once is not said twice, and alone it sends nothing', async () => {
+  const {e, sent, give, call} = await person();
   await give();
   await tick(e, ten(MON));
   await give(PARTS, '2026-12-15T07:00:00Z');
-  assert.equal((await tick(e, ten('2026-12-15'))).nothing, 1);
-  assert.equal(sent.length, 1);
+  // Why (owner, 22 Dec 2026: "This information should reach the user at least once per day"): before, the same list was silent the next day.
+  await tick(e, ten('2026-12-15'));
+  assert.equal(sent.length, 2);
+  assert.ok(sent[1].html.includes('Forms filled') && !sent[1].html.includes('applications sent'));
+  await tick(e, at('2026-12-15T10:30:00Z'));
+  assert.equal(sent.length, 2, 'once a day');
   await give([{...PARTS[0], n: 4, short: '4 forms to send', keys: ['f1', 'f2', 'f3', 'f4']}, PARTS[2]], '2026-12-16T07:00:00Z');
   await tick(e, ten('2026-12-16'));
-  assert.equal(sent.length, 2);
-  assert.equal(sent[1].subject, 'Jobadabra · 4 forms to send');
-  assert.ok(!sent[1].html.includes('applications sent'));
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].subject, 'Jobadabra · 4 forms to send');
+  assert.ok(!sent[2].html.includes('applications sent'));
   await give([{...PARTS[0], n: 5, keys: ['f1', 'f5']}, PARTS[2]], '2026-12-17T07:00:00Z');
   await tick(e, ten('2026-12-17'));
-  assert.equal(sent.length, 3);
-  assert.ok(!sent[2].html.includes('applications sent'), 'still listed by the app, still not said again');
+  assert.equal(sent.length, 4);
+  assert.ok(!sent[3].html.includes('applications sent'), 'still listed by the app, still not said again');
+  await give([PARTS[2]], '2026-12-18T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-18'))).nothing, 1, 'nothing waits and nothing is new');
+  assert.equal(sent.length, 4);
+  // What our servers add (the week, the insight) is told once: never a mail a day.
+  await call(notify, 'POST', {subject: 'x', html: 'x', kind: 'activity', mail: 'app-weekly', part: {...WEEK, once: false}}, {now: at('2026-12-19T07:00:00Z')});
+  await tick(e, ten('2026-12-19'));
+  assert.equal(sent.length, 5);
+  assert.equal((await tick(e, ten('2026-12-20'))).nothing, 1, 'the same week is not sent again the next day');
+  // What the app only tells carries `once` in its own list (jobadabra desktop/lib/daily-parts.js: matches, few, sent, tailored, unread, updates): said one day, silent the next.
+  const news = {id: 'matches', title: '2 new strong matches', lines: ['Data Engineer'], keys: ['m1'], once: true};
+  await give([news], '2026-12-21T07:00:00Z');
+  await tick(e, ten('2026-12-21'));
+  const told = sent.length;
+  await give([news], '2026-12-22T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-22'))).nothing, 1, 'the same news in the app list is not sent again');
+  assert.equal(sent.length, told);
+  await give([{...news, once: undefined}], '2026-12-23T07:00:00Z');
+  await tick(e, ten('2026-12-23'));
+  assert.equal(sent.length, told + 1, 'only the mark decides: without `once` it waits, so it is said again');
 });
 
 test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {

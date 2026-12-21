@@ -1,12 +1,12 @@
 // The one daily message (owner, 13 Dec 2026: "One a day, joined"): the app hands over the newest list of what waits for the person, and at 10:00 their time they get ONE e-mail with it, app open or closed.
 // PUT /api/notify/daily {tz, cameAt, parts} replaces the install's list, DELETE takes it back (e-mail turned off). Parts: shared/daily-mail.js cleanPart. Key: the app's own (JPF1), never the one an Always on repo holds.
 // What joins: the app's list, what our servers found or filled while it was closed, and the mail held for the digest (api/mail-held.js). An account with no list (an older app) keeps the 05:30 UTC digest and its own mails.
-// Invariants: at most one a day, and none when nothing changed since the last; less often when the person stays away (gapDays); a part whose row the person turned off is left out; said is only what really went;
+// Invariants: at most one a day, and none when nothing waits and nothing changed since the last; less often when the person stays away (gapDays); a part whose row the person turned off is left out; said is only what really went;
 // something our servers held before the app's newest list is the app's to say, or it would be counted twice. Guard: test/unit/api/daily.test.js.
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
 import {choiceRefusal} from '../shared/mail-choices.js';
-import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, localOf, mergeParts, subjectLine, subjectOf, zoneOf} from '../shared/daily-mail.js';
+import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, localOf, mergeParts, subjectLine, subjectOf, waits, zoneOf} from '../shared/daily-mail.js';
 import {sourceLine} from '../shared/install-names.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {readAccount} from '../shared/pro.js';
@@ -97,6 +97,7 @@ async function gather(env, account, lists, said, now) {
     const left = fresh(parts, said);
     if (left.length) blocks.push({install: each.install, parts: left});
   }
+  const still = blocks.some(block => waits(block.parts));   // read before our own parts join: the insight and the week are told once
   // Our own part joins the first list's (or stands alone): the forms first, the matches after what waits, "Done for you" last.
   const first = blocks[0] || {install: lists[0].install, parts: []};
   if (ours.length && !blocks.length) blocks.push(first);
@@ -111,6 +112,6 @@ async function gather(env, account, lists, said, now) {
   if (digest) { html.push(digest.html); text.push(digest.text); }
   // Why (owner, 16 Dec 2026, "these parts are too wordy"): each part has its one button and no item a button of its own, so the mail adds no main button; a held mail keeps its own.
   const what = subjectOf(parts) || digest?.subject || parts[0]?.title || '';
-  return {news: !!waiting.length || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
+  return {news: !!waiting.length || still || changed(parts, said), keys: [...new Set([...listed, ...ours.flatMap(part => part.keys)])], held: rows, locale,
     mail: {subject: subjectLine(what, locale), title: what, html: html.join(digest && parts.length ? '<hr>' : ''), text: text.join('\n\n---\n\n'), buttons: (digest?.buttons || []).slice(0, 6)}};
 }
