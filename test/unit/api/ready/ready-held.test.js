@@ -119,6 +119,34 @@ test('a server that freezes: the look is noted and comes back, the day still end
   assert.deepEqual([(await closed.held.report()).ended, closed.box.running], ['closed', false]);
 });
 
+// Codex on jobadabra-web #783: the close left no trace, so the message that came later started a server nobody would close.
+test('a close that comes before the start: the late start opens no server', async () => {
+  const w = world();
+  assert.equal((await w.call(`/close?t=${TOKEN}`)).status, 410);
+  assert.equal((await w.run()).status, 409);
+  assert.deepEqual([w.box.running, (await w.held.report()).ended, w.store.has('alarm')], [false, 'closed', false]);
+});
+
+test('a server is never left with nobody looking: a deploy in the middle of its start, and a stop that failed', async () => {
+  const w = world(), port = w.box.getTcpPort;
+  w.box.getTcpPort = () => ({fetch: () => new Promise(() => {})});
+  w.run().catch(() => {});
+  while (!w.box.running) await new Promise(resolve => { setImmediate(resolve); });
+  assert.equal(w.store.get('alarm'), w.at.ms + CHECK_MS, 'looked after from its start');
+  w.deploy();
+  w.box.getTcpPort = port; w.box.state = 'starting'; w.box.pages = [];
+  await w.look();
+  assert.equal(w.store.has('alarm'), true);
+  const stuck = world(), destroy = stuck.box.destroy;
+  await stuck.run();
+  stuck.box.destroy = async () => { throw new Error('busy'); };
+  await stuck.call(`/close?t=${TOKEN}`);
+  assert.deepEqual([(await stuck.held.report()).ended, stuck.box.running], ['closed', true]);
+  stuck.box.destroy = destroy;
+  await stuck.look();
+  assert.deepEqual([stuck.box.running, stuck.store.has('alarm'), (await stuck.held.report()).ended], [false, false, 'closed']);
+});
+
 test('one look without an answer only is noted: a busy page is not a lost one', async () => {
   const w = world();
   await w.run(); await w.look();

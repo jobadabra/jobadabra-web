@@ -49,6 +49,7 @@ export const heldForm = (Base, {now = Date.now, answerMs = ANSWER_MS, log = line
   async fetch(request) {
     const path = new URL(request.url).pathname, record = await this.#record();
     if (path === '/run') return record ? Response.json({ok: false, error: 'already begun'}, {status: 409}) : this.#begin(request);
+    if (!record && path === '/close') await this.ctx.storage.put(RECORD, {began: now(), until: now(), checks: 0, ended: 'closed', endedAt: now()});   // closed before its start arrived: a late /run starts nothing (Codex on jobadabra-web #783)
     if (!record || record.ended) return gone(record ? `the form ended (${record.ended})` : 'nothing was held here');
     if (!this.ctx.container.running) { await this.#end('lost'); return gone('the server stopped'); }
     if (path !== '/close') return this.#port(request);
@@ -61,13 +62,13 @@ export const heldForm = (Base, {now = Date.now, answerMs = ANSWER_MS, log = line
   async #begin(request) {
     const at = now(), box = this.ctx.container;
     await this.ctx.storage.put(RECORD, {began: at, until: at + HOLD_MS, checks: 0});   // before the start: a second message meanwhile begins nothing
+    await this.ctx.storage.setAlarm(at + CHECK_MS);   // before it too: a deploy in the middle of a start restarts this object, and the container must not be left with nobody looking
     try {
       box.start({image: box.images.base, instance: INSTANCE, enableInternet: true});   // which addresses the browser may reach is the egress floor's (hosted/ready-fill/egress-floor.mjs)
       await box.setInactivityTimeout(IDLE_MS);
       await this.#listening(at + READY_MS);
       const reply = await this.#port(request);
       if (!reply.ok) throw new Error(`the run was refused (${reply.status})`);
-      await this.ctx.storage.setAlarm(at + CHECK_MS);
       return reply;
     } catch (error) {   // nothing may stay up that nobody looks after
       await this.#end('failed');
@@ -86,7 +87,8 @@ export const heldForm = (Base, {now = Date.now, answerMs = ANSWER_MS, log = line
   /** The look every CHECK_MS: ends the form at its time or when its server is gone, else notes whether the page is still the same one. */
   async alarm() {
     const record = await this.#record();
-    if (!record || record.ended) return;
+    if (!record) return;
+    if (record.ended) { await this.#stop(); return; }
     if (!this.ctx.container.running) { await this.#end('lost'); return; }
     if (now() >= record.until) { await this.#end('time'); return; }
     const said = await within(this.#port('/health?pages=1').then(reply => reply.json()), answerMs).catch(() => null), pages = said?.pages;   // no answer this time is only noted: `running` above tells a stopped one
@@ -100,12 +102,18 @@ export const heldForm = (Base, {now = Date.now, answerMs = ANSWER_MS, log = line
     await this.ctx.storage.setAlarm(Math.min(now() + CHECK_MS, record.until));
   }
 
+  /** The container goes; one that did not is tried again at the next look. */
+  async #stop() {
+    if (!this.ctx.container.running) return;
+    try { await this.ctx.container.destroy(); } catch (error) { log({what: 'held form not stopped', why: error.message}); await this.ctx.storage.setAlarm(now() + CHECK_MS); }
+  }
+
   async #end(why) {
     const record = await this.#record();
     if (record.ended) return;
     await this.ctx.storage.put(RECORD, {...record, ended: why, endedAt: now()});
     await this.ctx.storage.deleteAlarm();
-    if (this.ctx.container.running) await this.ctx.container.destroy().catch(() => {});
+    await this.#stop();
     log({what: 'held form ended', why, minutes: Math.round((now() - record.began) / 60_000), ...record.last});
   }
 };
