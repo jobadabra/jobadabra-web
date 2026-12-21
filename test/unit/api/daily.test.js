@@ -283,6 +283,12 @@ test('the week comes as a few figures and short bullets, never the long report; 
 });
 
 // Owner, 16 Dec 2026, of the daily mail: "these parts are too wordy. They just don't look [good] in the email. They're not readable."
+// 21 Dec 2026: the plain text said "+1 more" after it had named both forms; it counted the one line that holds the names.
+test('a part of names only says no "+N more", in the plain text as in the HTML: both forms are named', () => {
+  const {html, text} = drawParts(cleanParts([{id: 'forms', n: 2, short: '2 ready to send', title: 'Forms filled, ready to send', lines: ['Product Designer · Maple Health, UX Researcher · Birch Bank'], button: {text: 'Review the 2 forms', url: OPEN}, keys: ['s:1', 's:2']}]));
+  for (const drawn of [html, text]) { for (const name of ['Maple Health', 'Birch Bank', 'Review the 2 forms']) assert.ok(drawn.includes(name), name); assert.doesNotMatch(drawn, /\+\d+ more/); }
+});
+
 test('a part shows 3 items, one line each, then "+N more" and its one button', () => {
   const item = n => ({text: `Studio ${n}`, chip: 'Interview scheduled', sub: 'The AI says why', see: {text: 'Answer', url: `${OPEN}&item=${String(n).repeat(32)}`}});
   const {html, text} = drawParts(cleanParts([{id: 'which', n: 8, short: '8 questions', title: 'Which job is this for?', lines: [1, 2, 3, 4].map(item), button: {text: 'Answer the 8 questions', url: OPEN}, keys: ['w']}]));

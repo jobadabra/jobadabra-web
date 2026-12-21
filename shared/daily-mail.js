@@ -142,7 +142,6 @@ export function drawParts(parts, locale = 'en') {
     const button = part.button || more;
     const act = button ? quietLink(button.url, button.text) : '';
     const shown = part.lines.slice(0, SHOWN), left = Math.max(0, (part.n || part.lines.length) - shown.length);
-    const moreLine = left && shown.length ? mailText(locale, 'dailyMore', {count: left}) : '';
     const title = `${part.n ? `${part.n} · ` : ''}${part.title}`;
     const lineText = each => [each.text, each.chip].filter(Boolean).join(' · ');
     if (kind === 'list') {
@@ -151,6 +150,8 @@ export function drawParts(parts, locale = 'en') {
     }
     const first = !todo && (todo = true);
     const items = shown.some(each => !plain(each)) ? shown : [];   // a mixed part shows its plain lines as items too; names only stay one row
+    // Only items are counted: names can share one line, so a count of lines is no count of jobs.
+    const moreLine = left && items.length ? mailText(locale, 'dailyMore', {count: left}) : '';
     // One line an item (who · what happened · date), at most SHOWN, then "+N more" and the part's one button; a part of names only (forms, questions): one row with its count and the names.
     const html = items.length
       ? items.map(each => row(`${bold(named(each))}${each.chip ? `<span class="jp-muted" style="color:${C.muted}"> · ${esc(each.chip)}</span>` : ''}`)).join('')
