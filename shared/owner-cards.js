@@ -201,6 +201,8 @@ const plain = value => (/^[\w.+-]{1,30}$/.test(String(value ?? '')) ? String(val
 /** {install, version, platform, os, address} -> "install 3f9a21bc · v0.9.55 · Windows 10.0.26100 · ana@example.com"; a part that is not known is left out. */
 const whoLine = ({install, version, platform, os, address, own} = {}) => [install && `install ${String(install).slice(0, 8)}`, plain(version) && `v${plain(version)}`,
   Object.hasOwn(SYSTEMS, platform || '') && `${SYSTEMS[platform]} ${plain(os)}`.trim(), address, own && '🧪 our own computer'].filter(Boolean).join(' · ');
+/** The people of a card, one row each; the last one says how many more there are. */
+const whoRows = facts => (facts.who || []).map((who, i, all) => `👤 ${whoLine(who)}${i === all.length - 1 && facts.installs > all.length ? ` · +${facts.installs - all.length} more` : ''}`);
 
 // A key flow of the app that failed for people (shared/flow-alert.js): {label, version, rule, once, installs, failed, tries, stops: [[where, n]], who: up to 2 for whoLine, before, after}.
 // `once`: a step a person does once (Connect Gmail…): yellow, never red (owner, 21 Dec 2026: "Yes, add it (Recommended)").
@@ -211,11 +213,20 @@ const flowHeadline = ({rule, once, label, version, installs, before, after}) => 
   : once ? `${label} failed for ${people(installs)} in ${version}` : `${label} is broken in ${version}`);
 export const flowBrokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: flowHeadline(facts),
   facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}` : `📊 ${facts.failed} of ${plural(facts.tries, 'try', 'tries')} failed in 24 h${facts.installs > 1 ? ` · ${people(facts.installs)}` : ''}`,
-    ...(facts.who || []).map((who, i, all) => `👤 ${whoLine(who)}${i === all.length - 1 && facts.installs > all.length ? ` · +${facts.installs - all.length} more` : ''}`)],
+    ...whoRows(facts)],
   why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${stopWords(where)} ×${n}`})), whyTitle: 'What went wrong',
   verdict: {ok: false, text: facts.rule === 'rate' ? 'One message until it works again.' : 'One message for each cause until it works again.'}, link: flowLink});
 export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`,
   verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : facts.once ? 'People get through.' : 'The last 3 tries worked.'}, link: flowLink});
+
+// A problem the app noticed by itself (shared/problem-alert.js): {title, where, version, installs, times, who: up to 2 for whoLine}. No rate: a problem has no count of good tries.
+// Why these words (21 Dec 2026, owner, asked via AskUserQuestion with the red and green samples, "May it ship with these words?"): "Yes, as written (Recommended)".
+const problemLink = {text: 'Open Problems', url: site('/admin/growth/app#problems')};
+export const problemCard = facts => card({level: 'red', headline: `${facts.title} (${facts.version})`,
+  why: facts.where ? [{icon: '📍', text: facts.where}] : [], whyTitle: 'What the app noticed',
+  facts: [`📊 ${plural(facts.installs, 'install')}, ${plural(facts.times, 'time')}`, ...whoRows(facts)],
+  verdict: {ok: false, text: 'One message for this cause until it is quiet for 7 days.'}, link: problemLink});
+export const problemQuietCard = facts => card({level: 'green', headline: `Quiet again: ${facts.title} (${facts.version})`, verdict: {ok: true, text: `Not reported for 7 days, and ${facts.version} is still in use.`}, link: problemLink});
 
 // One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error} and `who` it was for whoLine; `error` is masked already (shared/hosted.js reasonOf).
 const cloudLogLink = {text: 'Open Cloudflare Observability', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability'};

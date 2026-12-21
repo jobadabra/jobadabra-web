@@ -18,6 +18,7 @@ const WORDS = {
   'no-room': 'too many forms were open', 'sent-unsure': 'Submit may already have been pressed', 'linkedin-paused': 'LinkedIn was paused', held: 'the application is held somewhere else', 'none-to-start': 'there was no job to start',
   'went-quiet': 'the search went quiet', 'not-delivered': 'the results were not saved', 'no-jobs': 'no jobs were found', 'nothing-scored': 'jobs were found, none was scored',
   'no-cv': 'the CV could not be read', 'no-posting': 'the job posting could not be read', 'not-finished': 'not finished within 24 hours',
+  terminated: 'the download was cut off', 'no-space': 'the disk is full', offline: 'the computer was offline', signature: "the update's signature was not accepted",
 };
 
 /** "step: reason" as the owner reads it. */

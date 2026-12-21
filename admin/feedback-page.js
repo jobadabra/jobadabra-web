@@ -217,6 +217,7 @@ const make = row => {
   top.append(meta); if (canAct && row.actions.length) top.append(menuOf(row, card));
   text.textContent = row.text;
   card.append(top, text);
+  if (row.place.length) { const box = el('div', 'told'); for (const label of row.place) box.append(el('span', 'chip', label)); card.append(box); }   // where it was sent from, what the person picked
   if (row.state_note) card.append(el('div', 'note', row.state === 'false_positive' ? 'Why: ' + row.state_note : row.state_note));
   card.id = row.ref || '';
   if (row.fixed_in || row.pr_url || row.linear_url || row.told || row.seen_at || row.ai_run_url) card.append(toldChips(row));
