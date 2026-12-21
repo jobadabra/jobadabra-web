@@ -145,6 +145,16 @@ test('a Cancel and a Dismiss that did not go through alert with their reason in 
   assert.deepEqual(events.map(event => [event.flow, stopWords(event.stops[0][0])]).sort(), [['cancel', 'the open form was not closed (close: form-not-closed)'], ['dismiss', 'the change was not saved (store: store-refused)']]);
 });
 
+// Why (21 Dec 2026, owner: "we should do all the things (even solving a captcha) within app"): nobody knew whether a site accepts a check solved in the app's own browser.
+test('a check solved in the app is kept as filling went on or as asked again, and asked again alerts in plain words', async () => {
+  const e = env(), at = '2026-12-21T10:00:00Z';
+  await send(e, [flow('aaaa1111', 'end', {flow: 'check', outcome: 'ok', step: 'fill', seconds: 8, at}), flow('bbbb2222', 'end', {flow: 'check', outcome: 'failed', step: 'solved', reason: 'check-again', seconds: 5, at})]);
+  const list = await attempts(e.STATS, FROM);
+  assert.deepEqual(list.map(({flow: id, outcome, step, reason}) => [id, outcome, step, reason ?? null]), [['check', 'ok', 'fill', null], ['check', 'failed', 'solved', 'check-again']]);
+  const [event] = judge(list, Date.parse(at) + 60_000, {}).events;
+  assert.deepEqual([event.flow, stopWords(event.stops[0][0])], ['check', 'the site asked for its check again after the person solved it (solved: check-again)']);
+});
+
 test('update and answer are kept with their steps, and their reasons have plain words', () => {
   for (const [id, step, reason, words] of [['update', 'download', 'no-space', 'the disk is full'], ['answer', 'save', 'failed', 'it stopped with an error']]) {
     const end = flow('aaaa1111', 'end', {flow: id, outcome: 'failed', step, reason});
