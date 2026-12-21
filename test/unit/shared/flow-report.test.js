@@ -137,3 +137,10 @@ test('Continue and the first form of a batch are kept with their seconds and the
   assert.deepEqual([event.kind, event.flow, event.stops[0][0]], ['down', 'continue', 'press: answers-lost']);
   assert.equal(stopWords('press: answers-lost'), 'the form started empty although it had answers (press: answers-lost)');
 });
+
+test('a Cancel and a Dismiss that did not go through alert with their reason in plain words', async () => {
+  const e = env(), at = '2026-12-21T10:00:00Z';
+  await send(e, [flow('aaaa1111', 'end', {flow: 'cancel', outcome: 'failed', step: 'close', reason: 'form-not-closed', seconds: 9, at}), flow('bbbb2222', 'end', {flow: 'dismiss', outcome: 'failed', step: 'store', reason: 'store-refused', seconds: 4, at})]);
+  const {events} = judge(await attempts(e.STATS, FROM), Date.parse(at) + 60_000, {});
+  assert.deepEqual(events.map(event => [event.flow, stopWords(event.stops[0][0])]).sort(), [['cancel', 'the open form was not closed (close: form-not-closed)'], ['dismiss', 'the change was not saved (store: store-refused)']]);
+});

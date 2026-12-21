@@ -18,6 +18,8 @@ export const FLOWS = {
   batch: {label: 'Apply to jobs (batch)', steps: ['prepare', 'start']},
   'batch-open': {label: 'Apply to jobs: first form opens', steps: ['press', 'open']},   // from the press until the hidden browser has the first form; an ok end's reason says whether kits were made first (ready, prepared)
   continue: {label: 'Continue an application', steps: ['press', 'open']},   // an ok end's reason: kept (its answers came back), fresh (there were none), running (already at work)
+  cancel: {label: 'Cancel an application', steps: ['close', 'store']},
+  dismiss: {label: 'Dismiss a job', steps: ['close', 'store']},
   background: {label: 'Apply in the background', steps: ['queue', 'fill', 'ready', 'send']},
   search: {label: 'Find jobs', steps: ['search', 'score']},
   kit: {label: 'Application kit', steps: ['draft']},

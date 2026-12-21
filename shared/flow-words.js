@@ -13,6 +13,7 @@ const WORDS = {
   'attempt-already-reserved': 'the application was already being sent', 'browser-session-unavailable': 'the background browser did not start', 'judgment-unavailable': 'the AI did not answer', 'page-unavailable': 'the page did not open',
   'page-moved': 'the page moved on by itself', 'submit-not-pressed': 'Submit could not be pressed', 'no-progress': 'the fill stood still',
   'not-prepared': 'no job could be prepared', 'not-read': 'the jobs could not be read', 'not-saved': 'the application could not be saved', 'form-check': 'the form check failed',
+  'store-refused': 'the change was not saved', 'form-not-closed': 'the open form was not closed',
   'answers-lost': 'the form started empty although it had answers', 'never-opened': 'no form opened', 'browser-silent': 'the background browser did not answer', 'no-session': 'the application was no longer in the list',
   'no-room': 'too many forms were open', 'sent-unsure': 'Submit may already have been pressed', 'linkedin-paused': 'LinkedIn was paused', held: 'the application is held somewhere else', 'none-to-start': 'there was no job to start',
   'went-quiet': 'the search went quiet', 'not-delivered': 'the results were not saved', 'no-jobs': 'no jobs were found', 'nothing-scored': 'jobs were found, none was scored',
