@@ -197,6 +197,18 @@ test('a run the queue refused holds nothing and costs no day; the next tick hold
   assert.deepEqual([w.held(), w.e.queue.at(-1).hold], [1, true]);
 });
 
+// Codex on jobadabra-web #783: a run taken while the switch was off had reserved no day, and got one as it started.
+test('the switch goes on after a run was taken: it is held only when its day still fits the money limit', async () => {
+  for (const [spent, held] of [[1_900_000, 1], [2_500_000, 0]]) {
+    const w = trial(ME, {READY_HOLD: 'off'}), old = await call(w.e, 'POST', 'batch', fill([job('j0')], '2026-12-14T07:00'));
+    w.e.STATS.db.prepare("UPDATE ready_batches SET state = 'finished', cost_micro = ? WHERE id = ?").run(spent, old.batch);
+    assert.equal((await call(w.e, 'POST', 'batch', fill())).status, 200);
+    w.e.READY_HOLD = 'on';
+    assert.equal((await tick(w.e, now)).started, 1, 'it runs either way');
+    assert.deepEqual([w.held(), !!w.e.queue[0].hold], [held, !!held], String(spent));
+  }
+});
+
 // Codex on jobadabra-web #783: every old scheduled run was counted as a held day, so two of them refused the first real trial.
 test('only a form that was held costs its day: runs taken back or filled before the switch cost none, one waiting to start is reserved, and an ended hold stays counted', async () => {
   const cost = async e => { const got = await call(e, 'GET', 'caught'); return [Math.round(got.costUsd * 100) / 100, Math.round(got.stillOpenUsd * 100) / 100]; };

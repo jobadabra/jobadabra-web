@@ -1,7 +1,7 @@
 // A filled form kept open on our servers for up to 24 hours (workers/ready-runner/held.mjs), the site's side: which run may be held, and when a held one must end before its day is over.
 // Owner, 21 Dec 2026: a trial in production, for a named test install only, at most $5 (shared/ready-test.js).
 // Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
-import {holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
+import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
 import {readyToken} from './ready-morning.js';
 
 const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
@@ -16,6 +16,8 @@ export async function mayHold(env, row) {
     if (!holds(env, row)) return false;
     const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
     if (!n || ours !== n) return false;
+    const {micro, openMicro} = await testCost(env);   // this run's fill is in it already; its day may not be, when the switch went on after the run was taken (Codex on jobadabra-web #783)
+    if (micro + openMicro + HOLD_MICRO > maxMicro(env)) return false;
     return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
 }
