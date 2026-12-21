@@ -26,7 +26,7 @@ export async function morning(request, env, install, sub, form = null) {
   const found = form || (sub === 'held' ? await env.STATS.prepare("SELECT id FROM ready_batches WHERE install = ? AND task = 'fill' AND state IN ('running', 'finished', 'capped') ORDER BY created_at DESC LIMIT 1").bind(install).first() : await holder(env, install, job));
   if (!found) return Response.json({ok: false, error: 'nothing held for this job'}, {status: 404});
   if (!env.READY_RUNNER) return unwired();
-  const address = `https://runner/${PATHS[sub]}?batch=${found.id}&t=${encodeURIComponent(await readyToken(env, found.id))}&job=${encodeURIComponent(job)}`;
+  const address = `https://runner/${PATHS[sub]}?batch=${found.id}&t=${encodeURIComponent(await readyToken(env, found.id))}&job=${encodeURIComponent(job)}${form ? '&by=person' : ''}`;   // by: whoever only has the 10-minute link looks, and never sends (early review, 21 Dec 2026)
   const reply = await env.READY_RUNNER.fetch(new Request(address, request));
   if (reply.status === 101) return reply;   // the live view's WebSocket
   // The owner was checked above: a container that refuses the night token (401: a fresh one, any image), lacks the tab (404) or holds no night (410) no longer holds the form.

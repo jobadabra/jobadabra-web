@@ -49,7 +49,7 @@ const sockets = new WebSocketServer({noServer: true});
 server.on('upgrade', (request, socket, head) => {
   const url = new URL(request.url, 'http://x'), page = allowed(url) && night?.held.get(url.searchParams.get('job'));
   if (!page) { socket.destroy(); return; }
-  sockets.handleUpgrade(request, socket, head, ws => attach(ws, page, night.press?.view(page)).catch(() => ws.close()));
+  sockets.handleUpgrade(request, socket, head, ws => attach(ws, page, url.searchParams.get('by') === 'person' ? night.press?.view(page) : undefined).catch(() => ws.close()));
 });
 onStop(process, server, () => { for (const ws of sockets.clients) ws.close(1001, 'stopping'); return Promise.resolve(night?.close()).then(endFloor); }, {log});   // Cloudflare's stop (hosted/ready-fill/stop.mjs says why this is needed)
 server.listen(Number(process.env.PORT) || 8080, () => log('ready-fill listening'));

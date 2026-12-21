@@ -22,7 +22,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url), path = TO_CONTAINER[url.pathname.slice(1)], night = url.searchParams.get('batch');
     if (!night || (!path && url.pathname !== '/report')) return new Response('Not found', {status: 404});
-    const call = new Request(`http://container/${path}?t=${encodeURIComponent(url.searchParams.get('t') || '')}&job=${encodeURIComponent(url.searchParams.get('job') || '')}`, request);
+    const call = new Request(`http://container/${path}?t=${encodeURIComponent(url.searchParams.get('t') || '')}&job=${encodeURIComponent(url.searchParams.get('job') || '')}${url.searchParams.get('by') === 'person' ? '&by=person' : ''}`, request);
     if (path === 'close' && url.searchParams.get('hold')) return heldOf(env, night).fetch(call);   // the site knows this run is held: a look that failed must never send its close to an empty server, whose "no" read as closed (Codex on jobadabra-web #783)
     const record = await recordOf(async () => heldOf(env, night).report());   // the object that holds the form says so itself: no flag here can disagree with it
     if (url.pathname === '/report') return Response.json({ok: true, form: record});

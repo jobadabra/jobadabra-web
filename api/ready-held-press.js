@@ -4,15 +4,18 @@
 //   An attempt without an outcome is told to the app as `unknown` (api/ready-scheduled.js runs): the person is asked whether it went, and it is never pressed again.
 // Invariants: only while the form is held, its install may hold one and the person's yes stands; nothing is reserved when a refusal is answered, except `already`. Guard: test/unit/api/ready/ready-held-press.test.js.
 import {equal, tokenFor} from '../shared/guard.js';
-import {installHit} from '../shared/install-caps.js';
-import {holds} from '../shared/ready-test.js';
-import {ownSubmits} from './ready-auto.js';
-import {agreed} from './ready-consent.js';
+import {holds, maxMicro, testCost} from '../shared/ready-test.js';
+import {ownSubmits, submitsHit} from './ready-auto.js';
+import {CONSENT_VERSION, agreed} from './ready-consent.js';
 import {holding} from './ready-hold.js';
 
 const no = (status, error) => ({status, body: {ok: false, error}});
-/** May this run's form be used by its person now? */
-const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(row, now) && holds(env, row) && await agreed(env, row.install);
+/** SQL: is this job (batch, job, consent version) still a filled form that is held, with the person's yes standing? */
+const HELD = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch JOIN ready_consents c ON c.install = b.install WHERE b.id = ? AND j.job = ? AND c.version = ? AND c.withdrawn_at IS NULL
+  AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial'))`;
+/** May this run's form be used by its person now? Asked at each use, not only on the tick that closes it (api/ready-hold.js): its day, its switch, the test runs' money and the yes. */
+const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(row, now) && holds(env, row)
+  && (await testCost(env)).micro < maxMicro(env) && await agreed(env, row.install);
 
 /** The held run of a container's token. Why (21 Dec 2026): the run's own check (api/ready.js batchOf) ends with its fill, or after 3 hours; the person may press at any time of the held day. -> the row or null. */
 export async function heldRun(env, bearer, now = new Date()) {
@@ -25,9 +28,10 @@ export async function heldRun(env, bearer, now = new Date()) {
 /** The held run with this person's form, for the live view. -> {id} or null. */
 export async function heldFor(env, install, job, now = new Date()) {
   if (env.READY_HOLD !== 'on') return null;   // the switch off: the live view is what it was before held forms
-  const row = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial')
-    ORDER BY b.created_at DESC LIMIT 1`).bind(install, job).first();
-  return await open(env, row, now) ? {id: row.id} : null;
+  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial')
+    ORDER BY b.created_at DESC`).bind(install, job).all();
+  for (const row of results) if (await open(env, row, now)) return {id: row.id};   // the newest that is still open: a newer one may have ended first
+  return null;
 }
 
 /**
@@ -38,16 +42,20 @@ export async function reservePress(env, row, given, now = new Date()) {
   const job = String(given?.job || ''), attempt = String(given?.attempt || ''), at = now.toISOString(), day = at.slice(0, 10), max = ownSubmits(env);
   if (!/^[\w.:-]{1,64}$/.test(job) || !/^[0-9a-f-]{36}$/.test(attempt)) return no(400, 'bad job');
   try {
-    const mine = await env.STATS.prepare('SELECT attempt, batch FROM ready_attempts WHERE install = ? AND job = ?').bind(row.install, job).first();
-    if (mine) return mine.attempt === attempt && mine.batch === row.id ? {status: 200, body: {ok: true, attempt}} : no(409, 'already');
-    const used = (await env.STATS.prepare('SELECT submits FROM ready_read_days WHERE install = ? AND day = ?').bind(row.install, day).first())?.submits || 0;
-    if (used >= max) { await installHit(env, 'cloud-submit-ceiling', row.install, null, max, {now, reached: true}).catch(() => {}); return no(429, 'ceiling'); }
-    const taken = await env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'held', job, ?, batch, ? FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial')
-      AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(row.install, attempt, at, row.id, job, row.install, job).run();
-    if (!taken.meta?.changes) return await env.STATS.prepare('SELECT 1 AS n FROM ready_attempts WHERE install = ? AND job = ?').bind(row.install, job).first() ? no(409, 'already') : no(409, 'not held');
-    // The attempt stands from here on: a count that failed must not tell the person "not sent" about a job that is now locked.
-    await env.STATS.batch([env.STATS.prepare('UPDATE ready_jobs SET attempt = ? WHERE batch = ? AND job = ?').bind(attempt, row.id, job),
-      env.STATS.prepare('INSERT INTO ready_read_days (install, day, submits) VALUES (?, ?, 1) ON CONFLICT (install, day) DO UPDATE SET submits = submits + 1').bind(row.install, day)]).catch(error => console.error(`held press not counted: ${error.message}`));
-    return {status: 200, body: {ok: true, attempt}};
+    // One transaction, every condition read inside it (early review, 21 Dec 2026): a yes taken back, a form cleared, the day's last place taken, or a write that failed between two steps leaves either the whole attempt or none of it.
+    const mine = 'EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ? AND attempt = ?)';
+    await env.STATS.batch([
+      env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'held', ?, ?, ?, ? WHERE ${HELD} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?)
+        AND COALESCE((SELECT submits FROM ready_read_days WHERE install = ? AND day = ?), 0) < ? ON CONFLICT DO NOTHING`).bind(row.install, job, attempt, row.id, at, row.id, job, CONSENT_VERSION, row.install, job, row.install, day, max),
+      // Counted once: the job's own row does not carry this attempt yet.
+      env.STATS.prepare(`INSERT INTO ready_read_days (install, day, submits) SELECT ?, ?, 1 WHERE ${mine} AND EXISTS (SELECT 1 FROM ready_jobs WHERE batch = ? AND job = ? AND attempt IS NOT ?)
+        ON CONFLICT (install, day) DO UPDATE SET submits = submits + 1`).bind(row.install, day, row.install, job, attempt, row.id, job, attempt),
+      env.STATS.prepare(`UPDATE ready_jobs SET attempt = ? WHERE batch = ? AND job = ? AND ${mine}`).bind(attempt, row.id, job, row.install, job, attempt)]);
+    const got = await env.STATS.prepare(`SELECT (SELECT attempt FROM ready_attempts WHERE install = ? AND job = ?) AS attempt, ${HELD} AS held, (SELECT submits FROM ready_read_days WHERE install = ? AND day = ?) AS submits`)
+      .bind(row.install, job, row.id, job, CONSENT_VERSION, row.install, day).first();
+    if (got.attempt && got.attempt !== attempt) return no(409, 'already');
+    if (!got.held) return no(409, 'not held');
+    await submitsHit(env, row.install, got.attempt ? got.submits : null, max, now);
+    return got.attempt ? {status: 200, body: {ok: true, attempt}} : no(429, 'ceiling');
   } catch (error) { console.error(`held press not reserved: ${error.message}`); return no(503, 'reserve failed'); }
 }
