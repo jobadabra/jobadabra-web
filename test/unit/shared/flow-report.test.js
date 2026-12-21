@@ -119,6 +119,7 @@ test('hand-offs are counted by where they ended, apart from failures, and the ow
     bg('dddd4444', 'start'), bg('dddd4444', 'end', {outcome: 'failed', step: 'queue', reason: 'no-form'})]);
   const [row] = summarize(await attempts(e.STATS, FROM));
   assert.deepEqual(row.handed, [{at: 'fill: incomplete-or-uncertain', n: 2, versions: ['0.9.49']}, {at: 'fill: captcha-runtime', n: 1, versions: ['0.9.49']}]);
+  assert.deepEqual([row.ok, row.handoff, row.failed, row.rate], [2, 1, 1, 2 / 3], 'a background form filled up to the person\'s questions worked (owner, 21 Dec 2026); a bot check is their turn');
   assert.deepEqual(row.stops, [{at: 'queue: no-form', n: 1, versions: ['0.9.49']}], 'a hand-off is never a stop');
   assert.match(await page(e), /Handed over at[\s\S]*fill: incomplete-or-uncertain ×2/);
 });

@@ -3,6 +3,7 @@
 // Why (10 Nov 2026): ~14 Worker files each built their own string (plain, HTML, emoji by taste); one file means a new alert cannot be a wall of text, and one test loops every builder
 // through checkCard (test/unit/shared/owner-cards.test.js). The link is inside the card, so senders pass no `link` to alertOwner.
 // Job: report health
+import {stopWords} from './flow-words.js';
 import {card, esc, plural} from './tg-card.js';
 
 const SITE = 'https://www.jobadabra.top';
@@ -198,20 +199,23 @@ export const jobNotStartedCard = facts => card({level: 'orange', headline: `Coul
 const SYSTEMS = {darwin: 'macOS', win32: 'Windows', linux: 'Linux'};
 const plain = value => (/^[\w.+-]{1,30}$/.test(String(value ?? '')) ? String(value) : '');
 /** {install, version, platform, os, address} -> "install 3f9a21bc · v0.9.55 · Windows 10.0.26100 · ana@example.com"; a part that is not known is left out. */
-const whoLine = ({install, version, platform, os, address} = {}) => [install && `install ${String(install).slice(0, 8)}`, plain(version) && `v${plain(version)}`,
-  Object.hasOwn(SYSTEMS, platform || '') && `${SYSTEMS[platform]} ${plain(os)}`.trim(), address].filter(Boolean).join(' · ');
+const whoLine = ({install, version, platform, os, address, own} = {}) => [install && `install ${String(install).slice(0, 8)}`, plain(version) && `v${plain(version)}`,
+  Object.hasOwn(SYSTEMS, platform || '') && `${SYSTEMS[platform]} ${plain(os)}`.trim(), address, own && '🧪 our own computer'].filter(Boolean).join(' · ');
 
-// A key flow of the app that is broken for people (shared/flow-alert.js): {label, version, rule, installs, n, stops: [[where, n]], who: up to 2 for whoLine, before, after}.
+// A key flow of the app that failed for people (shared/flow-alert.js): {label, version, rule, once, installs, failed, tries, stops: [[where, n]], who: up to 2 for whoLine, before, after}.
+// `once`: a step a person does once (Connect Gmail…): yellow, never red (owner, 21 Dec 2026: "Yes, add it (Recommended)").
 const percent = share => `${Math.round(100 * share)}%`;
 const flowLink = {text: 'Open Flow health', url: site('/admin/growth/app#flow-health')};
 const people = n => plural(n, 'person', 'people');
-export const flowBrokenCard = facts => card({level: 'red', headline: facts.rule === 'rate' ? `${facts.label} works less often: ${percent(facts.after)}, was ${percent(facts.before)}` : `${facts.label} is broken in ${facts.version}`,
-  facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}`
-    : `👥 ${{never: `${people(facts.installs)} tried, it never worked in this version`, people: `It failed for ${people(facts.installs)} in 24 h`, row: `It failed for 1 person, ${facts.n} times in a row`}[facts.rule]}`,
+const flowHeadline = ({rule, once, label, version, installs, before, after}) => (rule === 'rate' ? `${label} works less often: ${percent(after)}, was ${percent(before)}`
+  : once ? `${label} failed for ${people(installs)} in ${version}` : `${label} is broken in ${version}`);
+export const flowBrokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: flowHeadline(facts),
+  facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}` : `📊 ${facts.failed} of ${plural(facts.tries, 'try', 'tries')} failed in 24 h${facts.installs > 1 ? ` · ${people(facts.installs)}` : ''}`,
     ...(facts.who || []).map((who, i, all) => `👤 ${whoLine(who)}${i === all.length - 1 && facts.installs > all.length ? ` · +${facts.installs - all.length} more` : ''}`)],
-  why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${where} ×${n}`})), whyTitle: 'Where it stopped',
-  verdict: {ok: false, text: 'One message until it works again.'}, link: flowLink});
-export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`, verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : 'People get through.'}, link: flowLink});
+  why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${stopWords(where)} ×${n}`})), whyTitle: 'What went wrong',
+  verdict: {ok: false, text: facts.rule === 'rate' ? 'One message until it works again.' : 'One message for each cause until it works again.'}, link: flowLink});
+export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`,
+  verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : facts.once ? 'People get through.' : 'The last 3 tries worked.'}, link: flowLink});
 
 // One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error} and `who` it was for whoLine; `error` is masked already (shared/hosted.js reasonOf).
 const cloudLogLink = {text: 'Open Cloudflare Observability', url: 'https://dash.cloudflare.com/?to=/:account/workers-and-pages/observability'};
