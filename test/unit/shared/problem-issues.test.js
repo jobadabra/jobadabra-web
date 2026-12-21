@@ -46,6 +46,8 @@ test('the tick reads GitHub once, read-only, and keeps the issues; a failed read
   assert.equal(await refresh(env, new Date(), async () => ({ok: false})), null);
   assert.equal(await refresh(env, new Date(), async () => { throw new Error('offline'); }), null);
   assert.equal((await kept(env))[ID].issue, 40, 'what was known is still there');
+  await refresh(env, new Date(), async () => ({ok: true, json: async () => ({items: [issue(77, 'open', null, 'another|state')]})}));
+  assert.deepEqual(Object.keys(await kept(env)).sort(), ['another|state', ID].sort(), 'an issue the search no longer lists is kept');
   assert.equal(await refresh({}, new Date(), ok), null, 'no token, no request');
 });
 
@@ -55,9 +57,11 @@ test('the state of a cause: none, open, closed, fixed and quiet, or back again',
   assert.deepEqual(stateOf({versions: ['0.9.86']}), {kind: 'none'});
   assert.deepEqual(stateOf({versions: ['0.9.86'], issue: {issue: 7, open: true}}), {kind: 'open', issue: 7});
   assert.deepEqual(stateOf({versions: ['0.9.86'], issue: closed, seen: seen.slice(0, 1)}), {kind: 'closed', issue: 7});
-  assert.deepEqual(stateOf({versions: ['0.9.86'], issue: closed, seen, looks: {'0.9.86': {looks: 99, installs: 9}, '0.9.88': {looks: 30, installs: 3}, '0.9.89': {looks: 11, installs: 1}}}),
+  assert.deepEqual(stateOf({versions: ['0.9.86'], issue: closed, seen, looks: {'0.9.86': {looks: 99, who: ['x', 'y']}, '0.9.88': {looks: 30, who: ['a', 'b', 'c']}, '0.9.89': {looks: 11, who: ['a', 'd']}}}),
     {kind: 'fixed', issue: 7, fixedIn: '0.9.88', looks: 41, installs: 4, proven: true});
-  assert.equal(stateOf({versions: ['0.9.86'], issue: closed, seen, looks: {'0.9.88': {looks: 3, installs: 1}}}).proven, false, 'too few looks to be sure');
+  assert.equal(stateOf({versions: ['0.9.86'], issue: closed, seen, looks: {'0.9.88': {looks: 3, who: ['a']}}}).proven, false, 'too few looks to be sure');
+  assert.equal(stateOf({versions: ['0.9.86'], issue: closed, seen, looks: {'0.9.88': {looks: 15, who: ['a']}, '0.9.89': {looks: 15, who: ['a']}}}).installs, 1, 'one install on two versions is one install');
+  assert.equal(fixVersion(closed.closedAt, [...seen, {version: '0.9.1', first: '2026-12-19T00:00:00Z'}]), '0.9.88', 'an old build installed afresh after the close is no fix');
   assert.deepEqual(stateOf({versions: ['0.9.86', '0.9.89'], issue: closed, seen}), {kind: 'back', issue: 7, fixedIn: '0.9.88', again: '0.9.89'});
 });
 
@@ -67,7 +71,7 @@ test('from the stored reports to the card: the state column, Open an issue witho
   put(db, 'problem', 'install-bbbb', '0.9.89', '2026-12-21T10:00:00.000Z', {signal: 'silent', button: 'send'});
   for (const [install, n] of [['install-aaaa', 30], ['install-cccc', 11]]) put(db, 'health', install, '0.9.88', '2026-12-19T10:00:00.000Z', {checks: {'counter-rows': n}});
   put(db, 'health', 'install-aaaa', '0.9.86', '2026-12-10T10:00:00.000Z', {});
-  assert.deepEqual(await looksOf(db, '2026-12-01'), {'counter-rows': {'0.9.88': {looks: 41, installs: 2}}});
+  assert.deepEqual(await looksOf(db, '2026-12-01'), {'counter-rows': {'0.9.88': {looks: 41, who: ['install-aaaa', 'install-cccc']}}});
   await env.WAITLIST.put('problem:issues', JSON.stringify({issues: {[ID]: {issue: 5102, open: false, closedAt: '2026-12-17T12:00:00Z'}}}));
   const feedback = (ref, attempt, chips) => db.db.prepare("INSERT INTO feedback (at, day, install, version, platform, text, contact, ref, about, attempt, chips) VALUES ('2026-12-21T12:00:00.000Z', '2026-12-21', 'install-dddd', '0.9.89', 'darwin', 'secret words', '', ?, 'application', ?, ?)").run(ref, attempt, chips);
   feedback('a'.repeat(16), 'aaaa1111', 'stuck');

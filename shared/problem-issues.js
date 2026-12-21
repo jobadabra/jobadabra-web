@@ -47,7 +47,8 @@ export async function refresh(env, now = new Date(), fetcher = fetch) {
     const response = await fetcher(`https://api.github.com/search/issues?q=${query}&per_page=100&sort=created&order=desc`,
       {headers: {Authorization: `Bearer ${env.TIMERS_GITHUB_TOKEN}`, Accept: 'application/vnd.github+json', 'User-Agent': 'Jobadabra'}, signal: AbortSignal.timeout(5000)});
     if (!response.ok) return null;
-    const issues = issuesOf((await response.json()).items);
+    // The search gives the newest 100: what was known before stays, so an older cause's issue is not lost and offered again (Claude on #787).
+    const issues = {...await kept(env), ...issuesOf((await response.json()).items)};
     await env.WAITLIST.put(STATE, JSON.stringify({at: now.toISOString(), issues}));
     return issues;
   } catch { return null; }
@@ -55,14 +56,18 @@ export async function refresh(env, now = new Date(), fetcher = fetch) {
 /** The issues kept by the last tick: {id: {issue, open, closedAt}}; {} with none. */
 export const kept = async env => { try { return JSON.parse(await env.WAITLIST?.get(STATE) || '{}').issues || {}; } catch { return {}; } };
 
-/** The first app version seen after `closedAt`, the lowest of them: the one that carries the fix; '' when none came yet. `seen` = [{version, first}]. Pure. */
+/**
+ * The version that carries the fix: the lowest of the versions first seen after `closedAt` that are newer than every version known at the close; '' when none came yet. `seen` = [{version, first}].
+ * Why newer than all before: an old build installed afresh also reports for the first time after the close, and is no fix (Claude on #787). Pure.
+ */
 export function fixVersion(closedAt, seen) {
-  const after = seen.filter(({first}) => first > closedAt).map(({version}) => version);
+  const before = seen.filter(({first}) => first <= closedAt).map(({version}) => version).reduce((highest, version) => (!highest || newer(version, highest) ? version : highest), '');
+  const after = seen.filter(({first, version}) => first > closedAt && (!before || newer(version, before))).map(({version}) => version);
   return after.reduce((lowest, version) => (!lowest || newer(lowest, version) ? version : lowest), '');
 }
 
 /**
- * The state of one cause id across its versions. `versions` = the app versions that reported it, `issue` = its kept issue or undefined, `seen` = [{version, first}], `looks` = {version: {looks, installs}} of its check.
+ * The state of one cause id across its versions. `versions` = the app versions that reported it, `issue` = its kept issue or undefined, `seen` = [{version, first}], `looks` = {version: {looks, who: [install]}} of its check (an install counts once, on however many versions).
  * -> {kind: 'none'} | {kind: 'open', issue} | {kind: 'closed', issue} (closed, no later version yet) | {kind: 'fixed', issue, fixedIn, looks, installs, proven} | {kind: 'back', issue, fixedIn, again}. Pure.
  */
 export function stateOf({versions, issue, seen = [], looks = {}}) {
@@ -73,7 +78,7 @@ export function stateOf({versions, issue, seen = [], looks = {}}) {
   const again = versions.filter(version => version === fixedIn || newer(version, fixedIn)).reduce((highest, version) => (!highest || newer(version, highest) ? version : highest), '');
   if (again) return {kind: 'back', issue: issue.issue, fixedIn, again};
   const since = Object.entries(looks).filter(([version]) => version === fixedIn || newer(version, fixedIn)).map(([, count]) => count);
-  const total = since.reduce((sum, count) => sum + count.looks, 0), installs = since.reduce((sum, count) => sum + count.installs, 0);
+  const total = since.reduce((sum, count) => sum + count.looks, 0), installs = new Set(since.flatMap(count => count.who || [])).size;
   return {kind: 'fixed', issue: issue.issue, fixedIn, looks: total, installs, proven: total >= QUIET.looks && installs >= QUIET.installs};
 }
 
@@ -81,18 +86,18 @@ export function stateOf({versions, issue, seen = [], looks = {}}) {
 export async function versionsSeen(db) {
   return ((await db.prepare("SELECT version, MIN(at) AS first FROM telemetry WHERE version != '' GROUP BY version").all()).results || []).map(row => ({version: row.version, first: row.first}));
 }
-/** How often each check looked and found nothing, from each install's daily health line since `from`: {check: {version: {looks, installs}}}. */
+/** How often each check looked and found nothing, from each install's daily health line since `from`: {check: {version: {looks, who: [install]}}}. */
 export async function looksOf(db, from) {
   const rows = (await db.prepare("SELECT install, version, json_extract(data, '$.checks') AS checks FROM telemetry WHERE kind = 'health' AND day >= ? AND json_extract(data, '$.checks') IS NOT NULL").bind(from).all()).results || [];
-  const out = {}, who = {};
+  const out = {};
   for (const row of rows) {
     let checks = {};
     try { checks = JSON.parse(row.checks) || {}; } catch { continue; }
     for (const [check, n] of Object.entries(checks)) {
       if (!Number.isInteger(n) || n <= 0) continue;
-      const at = (out[check] ||= {})[row.version] ||= {looks: 0, installs: 0}, key = `${check}|${row.version}`;
+      const at = (out[check] ||= {})[row.version] ||= {looks: 0, who: []};
       at.looks += n;
-      if (!(who[key] ||= new Set()).has(row.install)) { who[key].add(row.install); at.installs += 1; }
+      if (!at.who.includes(row.install)) at.who.push(row.install);
     }
   }
   return out;
