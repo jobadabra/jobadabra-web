@@ -85,6 +85,7 @@ export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.s
     if (!this.ctx.container.running) { await this.#end('lost'); return; }
     if (now() >= record.until) { await this.#end('time'); return; }
     const said = await this.#port('/health?pages=1').then(reply => reply.json()).catch(() => null), pages = said?.pages;   // no answer this time is only noted: `running` above tells a stopped one
+    if ((await this.#record()).ended) return;   // closed while this look waited: its end stays as it was told
     if (said && !['running', 'starting'].includes(said.state) && !pages?.length) { await this.#end(said.state === 'failed' ? 'failed' : 'empty'); return; }   // no form was filled: nothing to hold
     const next = {...record, checks: record.checks + 1, checkedAt: now(), ...(pages ? {} : {silent: (record.silent || 0) + 1})};
     if (pages?.length && !record.first) next.first = pages;
@@ -96,6 +97,7 @@ export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.s
 
   async #end(why) {
     const record = await this.#record();
+    if (record.ended) return;
     await this.ctx.storage.put(RECORD, {...record, ended: why, endedAt: now()});
     await this.ctx.storage.deleteAlarm();
     if (this.ctx.container.running) await this.ctx.container.destroy().catch(() => {});

@@ -93,6 +93,20 @@ test('why a form ended is told: its server stopped by itself, nothing was filled
   assert.deepEqual(compare([{opened: 1, filled: 4}, {opened: 2, filled: 4}, {opened: 3, filled: 4}], [{opened: 1, filled: 5}, {opened: 2, filled: 3}, {opened: 9, filled: 4}]), {pages: 3, same: 2, whole: 1});
 });
 
+// Codex on jobadabra-web #783: the look wrote its old record over the end, so a closed form read as open, then as lost.
+test('a close while a look waits for the page: the form stays closed, with its own word, and nothing looks again', async () => {
+  const w = world(), port = w.box.getTcpPort();
+  await w.run();
+  let asked, answer;
+  const waiting = new Promise(done => { asked = done; }), gate = new Promise(done => { answer = done; });
+  w.box.getTcpPort = () => ({fetch: async request => { if (!new URL(request.url).searchParams.has('pages')) return port.fetch(request); const reply = await port.fetch(request); asked(); await gate; return reply; }});
+  const look = w.look();
+  await waiting;
+  await w.call(`/close?t=${TOKEN}`);
+  answer(); await look;
+  assert.deepEqual([(await w.held.report()).ended, w.box.running, w.store.has('alarm')], ['closed', false, false]);
+});
+
 test('one look without an answer only is noted: a busy page is not a lost one', async () => {
   const w = world();
   await w.run(); await w.look();

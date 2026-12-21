@@ -58,9 +58,9 @@ export async function testCost(env) {
   const names = testInstalls(env.READY_TEST_INSTALLS);
   if (!names.length) return {micro: 0, openMicro: 0};
   const row = await env.STATS.prepare(`SELECT COALESCE(SUM(cost_micro), 0) AS micro, COALESCE(SUM(CASE WHEN state IN ('queued', 'running', 'capped') THEN MAX(0, ? - cost_micro) ELSE 0 END), 0) AS open,
-    COALESCE(SUM(task = 'fill' AND run != ''), 0) AS fills
+    COALESCE(SUM(held > 0), 0) AS holds, COALESCE(SUM(state = 'queued' AND task = 'fill' AND run != ''), 0) AS coming
     FROM ready_batches WHERE install IN (${names.map(() => '?').join(',')})`).bind(nightMicro(env), ...names).first();
-  return {micro: row.micro + (env.READY_HOLD === 'on' ? row.fills * HOLD_MICRO : 0), openMicro: row.open};
+  return {micro: row.micro + row.holds * HOLD_MICRO, openMicro: row.open + (env.READY_HOLD === 'on' ? row.coming * HOLD_MICRO : 0)};   // Codex on jobadabra-web #783: a run taken back, or filled before the switch, held nothing and costs no day
 }
 
 /** What a named install may not send: any job that is not our catching form, or a run that could pass the money limit. Asked of every kind of batch. -> null (also for everyone not named), or {status, code, error}. */

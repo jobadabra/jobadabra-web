@@ -27,7 +27,7 @@ export async function endHolds(env, now = new Date(), on = true) {
       const over = now - new Date(row.created_at) > 2 * DAY_MS;   // its server ended by itself long ago (held.mjs HOLD_MS)
       if (!over && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
       if (!over && !await close(env, row.id)) continue;
-      await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ?').bind(row.id).run();
+      await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
       closed++;
     }
   } catch (error) { console.error(`held forms not looked at: ${error.message}`); }

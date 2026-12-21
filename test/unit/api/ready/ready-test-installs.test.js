@@ -144,7 +144,7 @@ test('a held form: only a named test install\'s scheduled fill, only while READY
   }
   const money = site(ME, {READY_HOLD: 'on'});
   let taken = 0;
-  for (const hour of ['08', '09', '10', '11']) if ((await call(money, 'POST', 'batch', fill([job(`j${hour}`)], `2026-12-14T${hour}:00`))).status === 200) { taken++; money.STATS.db.prepare("UPDATE ready_batches SET state = 'finished'").run(); }
+  for (const hour of ['08', '09', '10', '11']) if ((await call(money, 'POST', 'batch', fill([job(`j${hour}`)], `2026-12-14T${hour}:00`))).status === 200) { taken++; money.STATS.db.prepare("UPDATE ready_batches SET state = 'finished', held = 2").run(); }
   assert.equal(taken, 2, 'two whole days of holding, then the money limit: never past the $5');
 });
 

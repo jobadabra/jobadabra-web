@@ -50,7 +50,7 @@ const ON = {READY_HOLD: 'on', READY_CLOUD: 'on'}, later = minutes => new Date(no
 function trial(list, extra = {}) {
   const closed = [], e = site(list, {...ON, ...extra}), w = {e, closed, reply: () => Response.json({ok: true})};
   e.READY_RUNNER = {fetch: async request => { closed.push(new URL(request.url).pathname); return w.reply(); }};
-  w.held = () => e.STATS.db.prepare('SELECT COALESCE(SUM(held), 0) AS n FROM ready_batches').get().n;
+  w.held = () => e.STATS.db.prepare('SELECT COALESCE(SUM(held = 1), 0) AS n FROM ready_batches').get().n;
   w.finish = async id => call(e, 'POST', 'result', {job: 'j1', state: 'prepared', filled: 5, left: 0, ms: 1000, costMicro: 12}, {headers: {authorization: `Bearer ${await readyToken(e, id)}`}});
   return w;
 }
@@ -111,12 +111,30 @@ test('a close that did not arrive is tried again; a server already gone counts a
   }
 });
 
-test('a fault of the held forms stops no run: without its column the test form is filled and closed as every other, and a person\'s run starts', async () => {
+// Codex on jobadabra-web #783: every old scheduled run was counted as a held day, so two of them refused the first real trial.
+test('only a form that was held costs its day: runs taken back or filled before the switch cost none, one waiting to start is reserved, and an ended hold stays counted', async () => {
+  const cost = async e => { const got = await call(e, 'GET', 'caught'); return [Math.round(got.costUsd * 100) / 100, Math.round(got.stillOpenUsd * 100) / 100]; };
+  const w = trial(ME, {READY_HOLD: 'off'});
+  for (const hour of ['05', '06', '07']) await call(w.e, 'POST', 'batch', fill([job(`j${hour}`)], `2026-12-14T${hour}:00`));
+  w.e.STATS.db.exec("UPDATE ready_batches SET state = 'finished', deleted_at = '2026-12-14T05:00:00Z'");
+  w.e.READY_HOLD = 'on';
+  assert.deepEqual(await cost(w.e), [0, 0]);
+  const made = await call(w.e, 'POST', 'batch', fill());
+  assert.deepEqual([made.status, await cost(w.e)], [200, [0, 2.04]], 'its fill and its day are reserved');
+  await tick(w.e, now);
+  await w.finish(made.batch);
+  assert.deepEqual(await cost(w.e), [1.04, 0]);
+  w.e.READY_HOLD = 'off';
+  await tick(w.e, later(5));
+  assert.deepEqual([w.held(), await cost(w.e)], [0, [1.04, 0]], 'the money is spent');
+});
+
+test('a fault of the held forms stops no run: without its column a person\'s run is taken, filled and closed as before; only the test install waits', async () => {
   const w = trial(ME), broken = w.e.STATS.prepare;
   w.e.STATS.prepare = text => { if (/held/.test(text)) throw new Error('no such column: held'); return broken(text); };
-  const made = await call(w.e, 'POST', 'batch', fill());
-  await call(w.e, 'POST', 'batch', fill([{...job(), url: 'https://jobs.example.test/1'}]), {install: OTHER});
-  assert.deepEqual(await tick(w.e, now), {started: 2, finished: 0});
+  await assert.rejects(call(w.e, 'POST', 'batch', fill()), /held/);
+  const made = await call(w.e, 'POST', 'batch', fill([{...job(), url: 'https://jobs.example.test/1'}]), {install: OTHER});
+  assert.deepEqual(await tick(w.e, now), {started: 1, finished: 0});
   assert.equal(w.e.queue.some(message => 'hold' in message), false);
   assert.equal((await w.finish(made.batch)).status, 200);
   assert.deepEqual(w.closed, ['/close']);
