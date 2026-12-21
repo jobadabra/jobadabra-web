@@ -170,3 +170,12 @@ test('the steps of an attempt are kept on its end only: ten pairs of a listed st
   for (const trail of [undefined, 'link', [], [{}]]) assert.equal('trail' in clean({...end, trail}), false);
   assert.equal('trail' in clean({...end, act: 'start'}), false);
 });
+
+// Why: a flow id or a step the site does not list is dropped in silence, so each connection the app counts is named here.
+test('every connection the app counts is accepted with its step', () => {
+  const sent = {'linkedin-jobs': ['sign-in', 'save'], notion: ['connect'], telegram: ['press-start'], cloud: ['set-up'], 'tg-cloud': ['set-up']};
+  for (const [id, steps] of Object.entries(sent)) for (const step of steps) {
+    const kept = clean(flow('aaaa1111', 'end', {flow: id, outcome: 'failed', step, reason: 'timeout'}));
+    assert.deepEqual([kept?.flow, kept?.step], [id, step], `${id} ${step}`);
+  }
+});

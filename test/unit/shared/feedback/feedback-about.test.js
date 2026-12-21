@@ -44,3 +44,7 @@ test('the three reasons a search report offers are kept, beside the older four',
   assert.equal(cleanAbout({chips: ['too-few', 'not-fit', 'missing-job']}).chips, 'too-few,not-fit,missing-job');
   assert.equal(cleanAbout({chips: ['wrong-places', 'board-has-more']}).chips, 'wrong-places,board-has-more');
 });
+
+test('a report from a connection that did not connect is named', () => {
+  assert.deepEqual(aboutLabels({about: 'connect'}), ['📍 About a connection that did not connect']);
+});
