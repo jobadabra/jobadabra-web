@@ -102,3 +102,13 @@ test('his own key that Anthropic refuses (401) also stops the night\'s AI, and a
   sent.length = 0; assert.equal((await call(f, 'POST', 'ai', ask, second.bearer)).status, 200);   // fell back to Free AI
   assert.equal(sent.length, 0);
 });
+
+test('the work table is sealed with the facts and read back by the night; a broken one is dropped', async () => {
+  const table = {nationality: ['RO'], rows: [{codes: ['DE'], status: 'yes, freely'}]};
+  for (const [work, kept] of [[table, JSON.stringify(table)], ['nonsense', '']]) {
+    const e = env(), made = await (await call(e, 'POST', 'batch', {night: '2026-10-18', facts: {profile: 'p', work}, jobs: [{id: 'j1', url: 'https://boards.example.com/a/1'}]},
+      {'x-ready-owner': 'owner-secret', 'x-api-key': await keyOf('owner-install-1')})).json();
+    const token = await start(e, made.batch, now);
+    assert.equal((await (await call(e, 'GET', 'batch', undefined, {authorization: `Bearer ${token}`})).json()).facts.work, kept);
+  }
+});
