@@ -11,7 +11,7 @@ export const GONE = 'gone: the server no longer holds this form';
 // -> {status, body}
 export async function fillAgain(env, install, job, now = new Date()) {
   if (!env.READY_QUEUE) return {status: 503, body: {ok: false, error: 'not wired: the Queue is not set up'}};
-  const row = await env.STATS.prepare("SELECT b.id, b.state, b.created_at, j.state AS job_state FROM ready_batches b JOIN ready_jobs j ON j.batch = b.id WHERE b.install = ? AND b.task = 'fill' AND j.job = ? AND j.cleared_at IS NULL ORDER BY b.created_at DESC LIMIT 1")
+  const row = await env.STATS.prepare("SELECT b.*, j.state AS job_state FROM ready_batches b JOIN ready_jobs j ON j.batch = b.id WHERE b.install = ? AND b.task = 'fill' AND j.job = ? AND j.cleared_at IS NULL ORDER BY b.created_at DESC LIMIT 1")
     .bind(install, job).first();
   if (['queued', 'filling'].includes(row?.job_state) && ['queued', 'running'].includes(row?.state)) return {status: 409, body: {ok: false, error: 'already filling'}};
   // A night already running takes the form at the end of its line (sketch, owner 18 Oct 2026: "one server, forms in a line"): the container reads the night again after each form.
@@ -20,7 +20,8 @@ export async function fillAgain(env, install, job, now = new Date()) {
     if (row?.state === 'capped') return {status: 409, body: {ok: false, error: 'capped: this night reached its spending limit'}};
     return {status: 410, body: {ok: false, error: GONE}};
   }
-  await closeNight(env, row.id);   // a container fills a night once: the night starts again in a fresh one (the forms' kept hand-offs still open in the browser)
+  const closed = await closeNight(env, row.id);   // a container fills a night once: the night starts again in a fresh one (the forms' kept hand-offs still open in the browser)
+  if (row.held === 1 && !closed) return {status: 502, body: {ok: false, error: 'the open form could not be closed: try again'}};   // two servers would hold one run
   await env.STATS.batch([await requeue(env, row.id, job), env.STATS.prepare("UPDATE ready_batches SET state = 'queued', finished_at = NULL WHERE id = ?").bind(row.id)]);
   return startBatch(env, row.id, now);
 }

@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {formTag} from '../../../../shared/ready-test.js';
 import {ready, readyToken, sweep} from '../../../../api/ready.js';
+import {erase} from '../../../../api/ready-erase.js';
 import {fillAgain} from '../../../../api/ready-again.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {tick} from '../../../../api/ready-tick.js';
@@ -50,8 +51,8 @@ const auto = (jobs = [job()], run = RUN) => { const body = {...fill(jobs.map(ite
 const ON = {READY_HOLD: 'on', READY_CLOUD: 'on'}, later = minutes => new Date(now.getTime() + minutes * 60_000);
 /** A site whose runner notes the closes it gets and answers `reply()`. */
 function trial(list, extra = {}) {
-  const closed = [], e = site(list, {...ON, ...extra}), w = {e, closed, reply: () => Response.json({ok: true})};
-  e.READY_RUNNER = {fetch: async request => { closed.push(new URL(request.url).pathname); return w.reply(); }};
+  const closed = [], e = site(list, {...ON, ...extra}), w = {e, closed, named: [], reply: () => Response.json({ok: true})};
+  e.READY_RUNNER = {fetch: async request => { const url = new URL(request.url); closed.push(url.pathname); w.named.push(url.searchParams.has('hold')); return w.reply(); }};
   w.held = () => e.STATS.db.prepare('SELECT COALESCE(SUM(held = 1), 0) AS n FROM ready_batches').get().n;
   w.finish = async id => call(e, 'POST', 'result', {job: 'j1', state: 'prepared', filled: 5, left: 0, ms: 1000, costMicro: 12}, {headers: {authorization: `Bearer ${await readyToken(e, id)}`}});
   return w;
@@ -103,12 +104,28 @@ test('a held form closes by itself when the switch goes off, the money limit is 
   }
 });
 
-test('a server that refuses our token holds nothing: counted as closed', async () => {
+// Codex on jobadabra-web #783: a close that reached the wrong, empty server was refused there and read as closed, so the real one ran on.
+test('only the form\'s own server can say it is closed: it is asked by name, and a refusal is asked again', async () => {
   const w = await begun();
   w.e.READY_HOLD = 'off';
   w.reply = () => new Response('', {status: 401});
   await tick(w.e, later(5));
-  assert.deepEqual([w.closed.length, w.held()], [1, 0]);
+  assert.deepEqual([w.named, w.held()], [[true], 1]);
+  w.reply = () => Response.json({ok: true});
+  await tick(w.e, later(10));
+  assert.deepEqual([w.named, w.held()], [[true, true], 0]);
+});
+
+test('erased while its server does not answer: asked again until it is closed; Fill again starts no second server meanwhile', async () => {
+  const w = await begun(), e = w.e;
+  w.reply = () => { throw new Error('away'); };
+  assert.equal((await fillAgain(e, ME, 'j1', later(5))).status, 502);
+  await erase(e, ME, later(6));
+  await tick(e, later(10));
+  assert.deepEqual([w.named, w.held(), e.queue.length], [[true, true, true], 1, 1]);
+  w.reply = () => Response.json({ok: true});
+  await tick(e, later(15));
+  assert.deepEqual([w.closed.length, w.held()], [4, 0]);
 });
 
 test('a close that did not arrive is tried again; a server already gone counts as closed', async () => {
