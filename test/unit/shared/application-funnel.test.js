@@ -27,6 +27,12 @@ test('the card shows all four modes, and says why it is empty', () => {
   assert.doesNotMatch(funnelCard({rows: {rows: [['background', 'handed', '<b>x</b>', '<i>', 1, 0, 1]]}}), /<b>x|<i>/);
 });
 
+test('a made-up reason or form system stays text, whatever it holds: anyone can send an event with the public key', () => {
+  const evil = 'x|<img src=x onerror=alert(1)>|9', html = funnelCard({rows: {rows: [['background', 'handed', evil, '__proto__', 1, 0, 2], ['background', 'handed', evil, evil, 1, 0, 1]]}});
+  assert.ok(!html.includes('<img') && html.includes('&lt;img') && html.includes('×3'));
+  assert.deepEqual(funnelOf([['background', 'handed', evil, '__proto__', 1, 0, 2]])[1].sites, [['__proto__', 0, 2]]);
+});
+
 test('the question counts each application once by its last event, and leaves out the owner\'s computers', () => {
   assert.match(FUNNEL_QUERIES.rows, /argMax\(ifNull\(toString\(properties\.reason\), ''\), timestamp\)/);
   assert.match(without(FUNNEL_QUERIES.rows, ['0123456789abcdef']), /distinct_id NOT IN \('0123456789abcdef'\)/);

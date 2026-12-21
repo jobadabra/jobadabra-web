@@ -21,12 +21,17 @@ export const FUNNEL_QUERIES = {
 /** -> the kept answer (shared/app-usage.js answers). Never throws. */
 export const funnelAnswers = (env, now = new Date(), fetcher = fetch) => answers(env, {queries: FUNNEL_QUERIES, key: FUNNEL_KEPT}, now, fetcher);
 
-const add = (counts, key, n) => { counts[key] = (counts[key] || 0) + n; };
-const top = counts => Object.entries(counts).sort((a, b) => b[1] - a[1]);
+// The counts kept for these words, `empty` the first time. The words are compared, never joined into one: a reason is anyone's text (the public key), and one that held the joint moved its own text into the count (Codex on #773).
+function entry(list, key, empty) {
+  const known = list.find(each => each.key.every((word, i) => word === key[i]));
+  if (known) return known.counts;
+  list.push({key, counts: empty});
+  return empty;
+}
 /** One entry per mode, all four: {mode, started, filled, ready, sent, open, why: [[ended, reason, n]], sites: [[site, sent, all]]}. `why` leaves out a form that only waits for the person's Submit. Pure. */
 export function funnelOf(rows) {
   return Object.keys(MODES).map(mode => {
-    const all = {mode, started: 0, filled: 0, ready: 0, sent: 0, open: 0}, why = {}, sites = {};
+    const all = {mode, started: 0, filled: 0, ready: 0, sent: 0, open: 0}, why = [], sites = [];
     for (const [, ended, reason, site, filled, ready, n] of rows.filter(row => row[0] === mode)) {
       const sent = ended === 'sent';
       all.started += n;
@@ -34,10 +39,12 @@ export function funnelOf(rows) {
       if (sent || ready) all.ready += n;
       if (sent) all.sent += n;
       if (ended === 'started') all.open += n;
-      else if (!sent && reason !== 'ready-to-send') add(why, `${ended}|${reason}`, n);
-      sites[site] = [(sites[site]?.[0] || 0) + (sent ? n : 0), (sites[site]?.[1] || 0) + n];
+      else if (!sent && reason !== 'ready-to-send') entry(why, [ended, reason], [0])[0] += n;
+      const counts = entry(sites, [site], [0, 0]);
+      counts[0] += sent ? n : 0;
+      counts[1] += n;
     }
-    return {...all, why: top(why).map(([key, n]) => [...key.split('|'), n]), sites: Object.entries(sites).sort((a, b) => b[1][1] - a[1][1]).map(([site, counts]) => [site, ...counts])};
+    return {...all, why: why.map(({key, counts}) => [...key, ...counts]).sort((a, b) => b[2] - a[2]), sites: sites.map(({key, counts}) => [...key, ...counts]).sort((a, b) => b[2] - a[2])};
   });
 }
 
