@@ -8,8 +8,9 @@ const {parseRun} = await import(new URL('../../hosted/ready-fill/run-request.mjs
 const TASKS = ['fill', 'readiness'];
 
 test('a body without a task is a fill night, as every night before the cloud runner', () => {
-  assert.deepEqual(parseRun({site: 'https://x', token: 't'}, TASKS), {site: 'https://x', token: 't', task: 'fill'});
-  assert.deepEqual(parseRun({}, TASKS), {site: '', token: '', task: 'fill'});
+  assert.deepEqual(parseRun({site: 'https://x', token: 't'}, TASKS), {site: 'https://x', token: 't', task: 'fill', hold: false});
+  assert.deepEqual(parseRun({}, TASKS), {site: '', token: '', task: 'fill', hold: false});
+  for (const [hold, is] of [[true, true], ['true', false], [1, false]]) assert.equal(parseRun({hold}, TASKS).hold, is, 'a form is held only when the site says so');
 });
 
 test('readiness and fill pass; auto, a typo and a non-string are refused before anything opens', () => {

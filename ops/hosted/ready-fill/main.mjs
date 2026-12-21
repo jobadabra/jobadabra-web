@@ -32,7 +32,7 @@ const server = http.createServer(async (request, response) => {
       try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log}); }
       catch (error) { status = {state: 'idle', jobs: 0, filled: 0}; log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
       token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0};   // the floor's numbers come with the night's end (status.floor)
-      runNight({chromium, site: run.site, token, task: run.task, egress: floor, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
+      runNight({chromium, site: run.site, token, task: run.task, hold: run.hold, egress: floor, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
         .then(done => { night = done; status = withFloor(status, floor?.stats, {state: 'held'}); }, error => { status = withFloor(status, floor?.stats, {state: 'failed', error: why(error)}); log('night failed', {error: status.error}); return endFloor(); });
       return json(response, 202, {ok: true});
     }
@@ -49,7 +49,7 @@ const sockets = new WebSocketServer({noServer: true});
 server.on('upgrade', (request, socket, head) => {
   const url = new URL(request.url, 'http://x'), page = allowed(url) && night?.held.get(url.searchParams.get('job'));
   if (!page) { socket.destroy(); return; }
-  sockets.handleUpgrade(request, socket, head, ws => attach(ws, page).catch(() => ws.close()));
+  sockets.handleUpgrade(request, socket, head, ws => attach(ws, page, night.press?.view(page)).catch(() => ws.close()));
 });
 onStop(process, server, () => { for (const ws of sockets.clients) ws.close(1001, 'stopping'); return Promise.resolve(night?.close()).then(endFloor); }, {log});   // Cloudflare's stop (hosted/ready-fill/stop.mjs says why this is needed)
 server.listen(Number(process.env.PORT) || 8080, () => log('ready-fill listening'));

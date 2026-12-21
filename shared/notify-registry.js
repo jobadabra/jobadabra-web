@@ -58,6 +58,7 @@ export const ALERTS = [
   a('ready-submit-ceiling', '☁️ A cloud Full automation install hit its abuse ceiling', 'ai', 'daily', 'engineering', {wired: true}),
   // Why (owner, 13 Dec 2026): scheduled runs have a daily total for everyone, with an alert (api/ready-scheduled.js).
   a('ready-fill-total', '☁️ Scheduled runs near or at the daily total', 'ai', 'daily', 'engineering', {wired: true}),
+  a('held-form-ended', '☁️ A form held open on our servers ended by itself', 'ai', 'every', 'engineering', {wired: true}),
   a('ai-fixer-round', '🔧 AI fixer: PR ready / red / conflict', 'ai', 'every', 'engineering', {wired: true, jobs: ['ai-fixer.yml', 'ai-fixer-follow.yml']}),
   a('ai-persona-night', '🧑‍💻 AI persona night report', 'ai', 'problems', 'engineering', {status: 'new', modes: ['every', 'problems'], jobs: ['ai-user-agents.yml'], parked: 'no sender exists in any repo yet (12 Nov 2026): nothing posts it to an old bot; built when the owner wants the alert'}),
   a('e2e-weekly', '📅 Weekly e2e summary (Mondays)', 'main', 'every', 'engineering', {wired: true, jobs: ['e2e-weekly.yml']}),   // Why (12 Nov 2026, owner: "Still getting on old telegram bots"): tools/ci-intel/jobs/e2e-weekly.mjs posted with the CI-alerts bot only
