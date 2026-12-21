@@ -90,6 +90,12 @@ export async function attempts(db, from, now = Date.now()) {
 }
 
 /**
+ * Did this attempt do its job? A background form filled up to the person's own questions did (the app hands it over with this code only when something was filled in, its lib/apply-flow-watch.js).
+ * Why (21 Dec 2026, owner, on "Apply in the background is broken": 4 of its 5 forms were filled and waited for the person): the card and the alert count such a form as worked, by this one rule.
+ */
+export const worked = item => item.outcome === 'ok' || (item.flow === 'background' && item.outcome === 'handoff' && item.step === 'fill' && item.reason === 'incomplete-or-uncertain');
+
+/**
  * One row per flow, most broken first: its attempts by outcome, the share that worked (ok of ok + failed + abandoned; null with none of them), where the bad ones stopped, and where the
  * hand-offs ended. Why (18 Dec 2026, coordinator 27, when the app counted a filled form handed to the person as a hand-off): a hand-off never opens an alert, so a rise in one reason shows here.
  */
@@ -97,7 +103,7 @@ export function summarize(list) {
   const byFlow = new Map();
   for (const item of list) {
     const row = byFlow.get(item.flow) || {flow: item.flow, started: 0, installs: new Set(), ok: 0, failed: 0, cancelled: 0, handoff: 0, abandoned: 0, open: 0, stops: new Map(), handed: new Map()};
-    row.started++; row.installs.add(item.install); row[item.outcome || 'open']++;
+    row.started++; row.installs.add(item.install); row[worked(item) ? 'ok' : item.outcome || 'open']++;
     const place = ['failed', 'abandoned'].includes(item.outcome) ? row.stops : item.outcome === 'handoff' ? row.handed : null;
     if (place) {
       const key = [item.step, item.reason || (item.outcome === 'abandoned' ? 'no-answer' : 'other')].filter(Boolean).join(': '), stop = place.get(key) || {at: key, n: 0, versions: new Set()};
@@ -122,6 +128,6 @@ export function flowCard(rows) {
   const body = rows.map(row => `<tr><td style="white-space:nowrap">${esc(FLOWS[row.flow].label)}</td><td><b>${row.rate == null ? '–' : `${Math.round(100 * row.rate)}%`}</b></td><td style="white-space:nowrap">${row.started} <span class="muted">(${row.installs} install${row.installs === 1 ? '' : 's'})</span></td><td>${num(row.ok)}</td>
     <td>${num(row.failed)}</td><td>${num(row.abandoned)}</td><td>${num(row.cancelled)}</td><td>${num(row.handoff)}</td><td>${num(row.open)}</td>
     <td class="muted">${places(row.stops)}</td><td class="muted">${places(row.handed)}</td></tr>`).join('');
-  return `<section class="card" id="flow-health" style="margin-bottom:12px"><h2>🩺 Flow health</h2><small class="muted">what people started in the app and how it ended. Worked % leaves out what the person cancelled, has to finish themselves, or is still running</small>
+  return `<section class="card" id="flow-health" style="margin-bottom:12px"><h2>🩺 Flow health</h2><small class="muted">what people started in the app and how it ended. Worked % leaves out what the person cancelled, has to finish themselves, or is still running; a background form filled up to the person's questions worked</small>
 <div class="scroll" style="overflow-x:auto"><table style="min-width:1180px"><tr><th>Flow</th><th>Worked %</th><th>Started</th><th>Worked</th><th>Failed</th><th>Hung or quit</th><th>Cancelled</th><th>Handed over</th><th>Running</th><th>Stopped at</th><th>Handed over at</th></tr>${body}</table></div></section>`;
 }

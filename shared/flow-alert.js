@@ -1,20 +1,25 @@
 // "A key flow is broken for people" as an alert (owner, 12 Dec 2026, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the
-// users reporting it to us?"). The site's five-minute tick reads the flow reports of the last two weeks (shared/flow-report.js) and tells the owner once per flow and app version when it opens (🔴) and once
-// when it closes (🟢). Rules approved by the owner on 12 Dec 2026 (docs/superpowers/plans/2026-12-12-flow-health.md); a flow opens when
-//   never   it failed or hung in the last 24 h and has not worked in that version (in the two weeks read), or
-//   people  2 installs failed within 24 h, or row: 1 install failed 3 times in a row, or
+// users reporting it to us?"). The site's five-minute tick reads the flow reports of the last two weeks (shared/flow-report.js) and tells the owner once per flow, app version and cause when it fails
+// (🔴 "broken", 🟡 for a step a person does once) and once when it works again (🟢). A flow opens when
+//   failed  one try failed or hung in the last 24 h with a cause not told yet. Why (21 Dec 2026, owner, asked via AskUserQuestion about waiting for more failures: "To me, even one failure should show as broken.
+//           THis will allow us to detect bugs much earlier."): before, a version that had worked once stayed silent until 2 people or 3 tries in a row failed. The card says "1 of 5 tries failed", so one failure reads as one.
+//   gave up 2 people, or one person 3 times in a row, cancelled after more than a minute: what a stuck person does, but one cancel is no failure.
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline).
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
-// Never counted: handed over, offline, a cancel. A cancel after a minute is what a stuck person does: it counts for `people` and `row`, not for `never`.
-// Invariants: one card per opening; a closed card opens again only on failures after its close; a card nobody could deliver is tried again at the next tick; a broken flow's card names its installs (shared/install-who.js; owner, 14 Dec 2026), an address only
+// It works again when the last 3 tries of anybody worked: one good try proves nothing about a cause met by one form in five. A one-time step: when somebody it failed for got through, or the last 3 did.
+// Never counted: handed over (but a background form filled up to the person's questions worked, shared/flow-report.js worked), offline, a quick cancel.
+// Invariants: one card per opening; causes found at the same tick share a card; a failure is told once, also when its app reports a second end with another reason; a closed cause opens again only on failures after its
+//   close; a card nobody could deliver is tried again at the next tick; a card names its installs (shared/install-who.js; owner, 14 Dec 2026) and says which are our own computers (shared/not-users.js), an address only
 //   where the report says the person was told; a falling rate names nobody: it is about a share, not a person.
 // Guard: test/unit/shared/flow-alert.test.js.
-import {FLOWS, attempts} from './flow-report.js';
+import {FLOWS, attempts, worked} from './flow-report.js';
+import {notUsers} from './not-users.js';
 import {alertOwner} from './notify-send.js';
 import {whoReported} from './install-who.js';
 import {flowBackCard, flowBrokenCard} from './owner-cards.js';
 
 const DAY = 86400_000, STATE = 'flow:alerts', STUCK_CANCEL_S = 60, IN_A_ROW = 3, DROP = 0.2, MIN_ATTEMPTS = 10, MIN_INSTALLS = 3, SHOWN = 2;
+const ONCE = new Set(['gmail', 'google', 'ai', 'cv']);   // a person does these once: who fails here may never try again
 const time = item => Date.parse(item.at);
 const broke = item => item.outcome === 'abandoned' || (item.outcome === 'failed' && item.reason !== 'offline');
 const gaveUp = item => item.outcome === 'cancelled' && item.seconds > STUCK_CANCEL_S;
@@ -35,17 +40,22 @@ function whoOf(list) {
   return [...byInstall.values()].reverse();
 }
 
-/** Why one flow in one version is broken now, or null. `list` = its attempts in time order, `since` = when its last card closed. */
-function broken(list, now, since) {
-  const fresh = list.filter(item => time(item) > since), today = fresh.filter(item => time(item) > now - DAY), failed = today.filter(broke);
-  if (failed.length && !list.some(item => item.outcome === 'ok')) return {rule: 'never', bad: failed};
-  const bad = today.filter(item => broke(item) || gaveUp(item));
-  if (installsOf(bad).size >= 2) return {rule: 'people', bad};
-  for (const install of installsOf(bad)) {
-    const last = fresh.filter(item => item.install === install && (item.outcome === 'ok' || broke(item) || gaveUp(item))).slice(-IN_A_ROW);
-    if (last.length === IN_A_ROW && last.every(item => item.outcome !== 'ok')) return {rule: 'row', bad: last};
-  }
-  return null;
+/**
+ * What went wrong in one flow and version and is not told yet: {bad: the attempts, failed, tries: both of the last 24 h}, or null. `list` = its attempts in time order,
+ * `entryOf(cause)` = what is kept of that cause, `told` = the attempts of earlier cards.
+ */
+function broken(list, now, entryOf, told) {
+  const today = list.filter(item => time(item) > now - DAY), fresh = item => !told.has(item.attempt) && !entryOf(stopOf(item))?.open && time(item) > (entryOf(stopOf(item))?.at || 0);
+  const quit = today.filter(gaveUp), inARow = install => { const last = list.filter(item => item.install === install && (worked(item) || broke(item) || gaveUp(item))).slice(-IN_A_ROW); return last.length === IN_A_ROW && !last.some(worked); };
+  const stuck = installsOf(quit).size >= 2 || [...installsOf(quit)].some(inARow), failing = item => broke(item) || (stuck && gaveUp(item));
+  const bad = today.filter(item => failing(item) && fresh(item));
+  return bad.length ? {bad, failed: today.filter(failing).length, tries: today.filter(item => failing(item) || worked(item)).length} : null;
+}
+
+/** Whether a told cause is over: `after` = the tries since its card. */
+function over(after, flow, installs) {
+  const last = after.slice(-IN_A_ROW), good = after.length > 0 && worked(after.at(-1));
+  return good && ((last.length === IN_A_ROW && last.every(worked)) || (ONCE.has(flow) && installs.includes(after.at(-1).install)));
 }
 
 /**
@@ -53,37 +63,45 @@ function broken(list, now, since) {
  */
 function weeks(list, now) {
   const share = (from, to) => {
-    const judged = list.filter(item => time(item) > from && time(item) <= to && (item.outcome === 'ok' || broke(item)));
-    return judged.length < MIN_ATTEMPTS || installsOf(judged).size < MIN_INSTALLS ? null : {rate: judged.filter(item => item.outcome === 'ok').length / judged.length, bad: judged.filter(broke)};
+    const judged = list.filter(item => time(item) > from && time(item) <= to && (worked(item) || broke(item)));
+    return judged.length < MIN_ATTEMPTS || installsOf(judged).size < MIN_INSTALLS ? null : {rate: judged.filter(worked).length / judged.length, bad: judged.filter(broke)};
   };
   return {after: share(now - 7 * DAY, now), before: share(now - 14 * DAY, now - 7 * DAY)};
 }
 
 /**
- * What to tell now. `list` = attempts() of two weeks, `state` = {key: {open, at, installs, usual}} from the last tick, key = "flow version" (or "flow rate").
- * -> {events: [{kind: 'down'|'up', key, flow, version, rule, installs, n, stops, who, before, after}], state} with the state after every event is told.
+ * What to tell now. `list` = attempts() of two weeks, `state` = {key: {open, at, installs, tries, usual}} from the last tick, key = "flow version|cause" (or "flow rate").
+ * -> {events: [{kind: 'down'|'up', keys, flow, version, rule, once, installs, failed, tries, stops, who, before, after}], state} with the state after every event is told.
  */
 export function judge(list, now, state) {
-  const next = Object.fromEntries(Object.entries(state).filter(([, entry]) => entry.open || entry.at > now - 14 * DAY)), events = [], groups = new Map(), flows = new Map();
+  // A key without a cause ("flow version") is from before 21 Dec 2026: what it told is not told again, and it leaves after two weeks.
+  const lasting = key => key.includes('|') || key.endsWith(' rate');
+  const next = Object.fromEntries(Object.entries(state).filter(([key, entry]) => (entry.open && lasting(key)) || entry.at > now - 14 * DAY)), events = [], groups = new Map(), flows = new Map();
   const push = (map, key, item) => map.set(key, [...(map.get(key) || []), item]);
   for (const item of [...list].filter(item => item.outcome && time(item) <= now + DAY).sort((a, b) => time(a) - time(b))) { if (!FLOWS[item.flow].rateOnly) push(groups, `${item.flow} ${item.version}`, item); push(flows, item.flow, item); }
-  const open = (key, facts, bad) => { events.push({kind: 'down', key, ...facts, installs: installsOf(bad).size, n: bad.length, stops: stops(bad), who: facts.rule === 'rate' ? [] : whoOf(bad)}); next[key] = {open: true, at: now, installs: [...installsOf(bad)]}; };
-  const close = (key, facts) => { events.push({kind: 'up', key, ...facts}); next[key] = {open: false, at: now}; };
-  for (const [key, items] of groups) {
-    const was = next[key], {flow, version} = items[0];
-    if (!was?.open) { const why = broken(items, now, was?.at || 0); if (why) open(key, {flow, version, rule: why.rule}, why.bad); continue; }
-    // Works again: somebody it failed for got through, or the last 3 attempts of anybody did (one success of a person it never failed for proves nothing).
-    const after = items.filter(item => time(item) > was.at && (item.outcome === 'ok' || broke(item))), last = after.slice(-IN_A_ROW);
-    if (after.at(-1)?.outcome === 'ok' && (was.installs.includes(after.at(-1).install) || (last.length === IN_A_ROW && last.every(item => item.outcome === 'ok')))) close(key, {flow, version});
+  const open = (keys, facts, bad, kept) => {
+    events.push({kind: 'down', keys, once: ONCE.has(facts.flow), ...facts, installs: installsOf(bad).size, stops: stops(bad), who: facts.rule === 'rate' ? [] : whoOf(bad)});
+    for (const key of keys) next[key] = {open: true, at: now, ...kept(key)};
+  };
+  const close = (keys, facts) => { events.push({kind: 'up', keys, once: ONCE.has(facts.flow), ...facts}); for (const key of keys) next[key] = {...next[key], open: false, at: now}; };
+  for (const [group, items] of groups) {
+    const {flow, version} = items[0], prefix = `${group}|`, mine = Object.keys(next).filter(key => key.startsWith(prefix)), before = next[group]?.at || 0;
+    const told = new Set(mine.flatMap(key => next[key].tries || []));
+    const ended = mine.filter(key => next[key].open && over(items.filter(item => time(item) > next[key].at && (worked(item) || broke(item) || gaveUp(item))), flow, next[key].installs || []));
+    if (ended.length) close(ended, {flow, version});
+    const found = broken(items, now, cause => next[prefix + cause] || (before ? {at: before} : null), told);
+    if (!found) continue;
+    const {bad, ...counts} = found, of = key => bad.filter(item => prefix + stopOf(item) === key);
+    open([...new Set(bad.map(item => prefix + stopOf(item)))], {flow, version, rule: 'failed', ...counts}, bad, key => ({installs: [...installsOf(of(key))], tries: of(key).map(item => item.attempt)}));
   }
   for (const [flow, items] of flows) {
     const key = `${flow} rate`, was = next[key], {after, before} = weeks(items, now), version = items.at(-1).version;
     if (!after) continue;   // too few attempts to say anything: an open alert stays open
     if (!was?.open) {
-      if (before && before.rate - after.rate >= DROP - 1e-9) { open(key, {flow, version, rule: 'rate', before: before.rate, after: after.rate}, after.bad); next[key].usual = before.rate; }
+      if (before && before.rate - after.rate >= DROP - 1e-9) open([key], {flow, version, rule: 'rate', before: before.rate, after: after.rate}, after.bad, () => ({usual: before.rate}));
     // Why (12 Dec 2026, Gitar on #698): closing whenever the drop was under 20 points told a recovery on a quiet weekend, on a rate that moved by one attempt, and a week later, when the bad week had
     // become the week before. It closes only when the flow is back within 10 points of the rate it had before the drop.
-    } else if (was.usual - after.rate < DROP / 2) close(key, {flow, version, rule: 'rate'});
+    } else if (was.usual - after.rate < DROP / 2) close([key], {flow, version, rule: 'rate'});
   }
   return {events, state: next};
 }
@@ -94,13 +112,14 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
   const saved = await env.WAITLIST.get(STATE) || '{}', before = JSON.parse(saved);
   const list = await attempts(env.STATS, new Date(now.getTime() - 14 * DAY).toISOString().slice(0, 10), now.getTime());
   const {events, state} = judge(list, now.getTime(), before), told = [];
+  const own = new Set(events.length ? await notUsers(env).catch(() => []) : []);
+  // The state's first word is the kind: the log keeps 60 characters of it, and a 🟢 that reads like its 🔴 would be held back as the same news.
   for (const event of events) {
-    const who = await Promise.all((event.who || []).slice(0, SHOWN).map(item => whoReported(env, item)));
+    const who = await Promise.all((event.who || []).slice(0, SHOWN).map(async item => ({...await whoReported(env, item), own: own.has(item.install)})));
     const facts = {...event, who, label: FLOWS[event.flow].label}, down = event.kind === 'down';
-    const sent = await alertOwner(env, 'flow-broken', {text: (down ? flowBrokenCard : flowBackCard)(facts).text, html: true, address: who.map(item => item.address).filter(Boolean), level: down ? 'problem' : 'ok', state: `${event.key} ${event.kind}`, fetcher, now}).catch(() => null);
-    if (sent && (sent.sent || sent.via === 'switchboard')) told.push(event);
-    else if (before[event.key]) state[event.key] = before[event.key];
-    else delete state[event.key];
+    const sent = await alertOwner(env, 'flow-broken', {text: (down ? flowBrokenCard : flowBackCard)(facts).text, html: true, address: who.map(item => item.address).filter(Boolean), level: down ? 'problem' : 'ok', state: `${event.kind} ${event.keys.join(', ')}`, fetcher, now}).catch(() => null);
+    if (sent && (sent.sent || sent.via === 'switchboard')) { told.push(event); continue; }
+    for (const key of event.keys) { if (before[key]) state[key] = before[key]; else delete state[key]; }
   }
   if (JSON.stringify(state) !== saved) await env.WAITLIST.put(STATE, JSON.stringify(state));
   return told;

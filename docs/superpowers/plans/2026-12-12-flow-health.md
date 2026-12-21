@@ -8,12 +8,13 @@ without the users reporting it to us?" Plan, PostHog dashboard and alert rules a
 - `abandoned` = past the flow's time limit (a hang), or left open when the app last closed (told at the next start). A later finish wins.
 - Site reports (kind `flow`, `shared/flow-report.js`) feed the card on /admin/growth/app and the alert. PostHog gets the same events for one dashboard. Sentry gets nothing new.
 
-## The alert: one card per flow and app version, to Engineering, when
-1. the flow fails or hangs and has never worked in that version; or
-2. 2 installs fail within 24 h, or 1 install fails 3 times in a row; or
+## The alert: one card per flow, app version and cause, to Engineering, when
+1. one try fails or hangs, also where the flow already worked (owner, 21 Dec 2026: "To me, even one failure should show as broken. THis will allow us to detect bugs much earlier."); the card says "1 of 5 tries failed" and the cause in plain words; or
+2. 2 people, or 1 person 3 times in a row, cancel after more than 60 s (what a stuck person does); or
 3. success is 20 points below the week before, with at least 10 attempts from 3 installs in each of the two weeks.
 
-One "works again" follows. `cancelled`, `handoff` and `offline` never count, except a cancel after more than 60 s (what a stuck person does), which counts for rule 2.
+A step a person does once (Connect Gmail, Google sign-in, AI setup, CV import) is 🟡 instead of 🔴, never both. One "works again" follows: after 3 good tries in a row, or for a one-time step when somebody it failed for gets through.
+A background form filled up to the person's questions worked. Quick `cancelled`, other `handoff` and `offline` never count. A computer marked "Not a user" is named "our own computer"; its failures are told like any other.
 
 ## Progress
 - [x] 1/8 site: store flow reports, the Flow health card, the privacy line
