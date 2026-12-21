@@ -27,6 +27,11 @@ export const FLOWS = {
   mail: {label: 'Check Gmail', steps: ['read']},
   update: {label: 'App update', steps: ['check', 'download', 'verify', 'install', 'restart']},
   answer: {label: 'Save an answer', steps: ['save']},
+  'linkedin-jobs': {label: 'Connect LinkedIn jobs', steps: ['sign-in', 'save']},
+  notion: {label: 'Connect Notion', steps: ['connect']},
+  telegram: {label: 'Connect Telegram', steps: ['press-start']},
+  cloud: {label: 'Set up Always on (own GitHub)', steps: ['set-up']},
+  'tg-cloud': {label: 'Set up the Telegram buttons', steps: ['set-up']},
   extension: {label: 'Connect the Chrome extension', steps: ['store', 'connect'], rateOnly: true},   // many people look at the store page and decide not to add it: only a fall in the rate is news
 };
 export const OUTCOMES = ['ok', 'failed', 'cancelled', 'handoff', 'abandoned'];
