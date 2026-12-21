@@ -5,6 +5,7 @@
 // was caught, so a refusal by Telegram (bad chat id, 4xx) vanished and nobody could tell whether the owner had been told.
 import {escTags} from '../shared/html.js';
 import {TEXT_FILES} from '../shared/feedback.js';
+import {cleanAbout, pickedWords} from '../shared/feedback-about.js';
 import {suggestImpact} from '../shared/feedback-impact.js';
 import {alertOwner} from '../shared/notify-send.js';
 import {feedbackCard, fitWords, shortAddress} from '../shared/owner-cards.js';
@@ -62,7 +63,8 @@ export async function feedback(request, env, fetcher = fetch, now = new Date(), 
   if (request.method !== 'POST') return new Response(null, {status: 405});
   if (!env.STATS) return Response.json({ok: false, error: 'not configured'}, {status: 503});
   const body = await request.json().catch(() => ({}));
-  const text = clip(body.text, MAX_TEXT).trim();
+  // Why (21 Dec 2026, owner: "very easy ways (buttons, popups)"): a reason picked at a place is enough; without both, words stay required.
+  const place = cleanAbout(body), text = clip(body.text, MAX_TEXT).trim() || pickedWords(place);
   const install = clip(body.install, 64);
   if (!text || !/^[\w-]{8,64}$/.test(install)) return Response.json({ok: false, error: 'give a message'}, {status: 400});
   // Why (owner, 3 Nov 2026: "this should be mandatory for every feedback sent"): every row says which build and which system it came from, so a bug can be reproduced and an answer can be matched
@@ -93,9 +95,9 @@ export async function feedback(request, env, fetcher = fetch, now = new Date(), 
     shot = null; for (const kind of Object.keys(kept)) delete kept[kind];
   }
   const row = {at: now.toISOString(), day, install, version, platform,
-    text, contact: clip(body.contact, 200).trim(), ref, screen: clip(body.screen, 60).trim(), shot: shot?.type || '', logs: kept.logs ? 1 : 0, page: kept.page ? 1 : 0, profile: kept.profile ? 1 : 0};
-  await env.STATS.prepare('INSERT INTO feedback (at, day, install, version, platform, text, contact, ref, screen, shot, logs, page, profile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(row.at, row.day, row.install, row.version, row.platform, row.text, row.contact, row.ref, row.screen, row.shot, row.logs, row.page, row.profile).run();
+    text, contact: clip(body.contact, 200).trim(), ref, screen: clip(body.screen, 60).trim(), shot: shot?.type || '', logs: kept.logs ? 1 : 0, page: kept.page ? 1 : 0, profile: kept.profile ? 1 : 0, ...place};
+  await env.STATS.prepare('INSERT INTO feedback (at, day, install, version, platform, text, contact, ref, screen, shot, logs, page, profile, about, attempt, chips) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(row.at, row.day, row.install, row.version, row.platform, row.text, row.contact, row.ref, row.screen, row.shot, row.logs, row.page, row.profile, row.about, row.attempt, row.chips).run();
   const notified = await tell(env, fetcher, row, shot, body.mailTold === true);
   await env.STATS.prepare('UPDATE feedback SET notified = ? WHERE ref = ?').bind(notified, ref).run().catch(error => console.log('feedback notified not saved', error.message));
   if (notified.startsWith('failed')) console.log('feedback notify failed', notified);

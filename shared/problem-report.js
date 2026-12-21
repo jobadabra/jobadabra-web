@@ -1,0 +1,96 @@
+// Problems the app notices by itself: a state that cannot be, a press that stays silent, a person who struggles. The app sends one "problem" report per attempt and cause; this is the second check
+// on the server and the rows of the Problems card on /admin/growth/app (admin/problems-card.js). The alert is shared/problem-alert.js.
+// Why (21 Dec 2026, owner: "detect all bugs/failures/problems/errors on every installation and act on them before user stop using the app"): 1 of the 18 bugs of that day's live test was known without a person telling us.
+// Only fixed words, whole numbers and a random attempt id are kept: never a job, an address, a question, an answer or an error's text.
+// The report's own kind is "problem", so which of the three kinds of signal it is travels as `signal`. Guard: test/unit/shared/problem-report.test.js.
+import {FLOWS, ID, cleanTrail, isStep} from './flow-report.js';
+import {stopWords} from './flow-words.js';
+
+export const SIGNALS = ['state', 'silent', 'struggle'];
+/** A state that cannot be: the check's id -> what it saw, as the owner reads it. */
+export const CHECKS = {
+  'ready-open-question': 'Ready to send has an open question',
+  'two-states': 'Jobs and Applying disagree about one job',
+  'sent-asked-no-press': '"Was it sent?" asked, Submit was never pressed',
+  'step-without-page': 'A step needs a page that is closed',
+  'counter-rows': 'A tab counts other than its rows',
+  'cancelled-returns': 'A cancelled application came back',
+  'kept-missing': 'A filled form was not kept',
+  'send-refused': 'The form refused a Send',
+  'filling-nobody': 'A job is in Filling, nothing works on it',
+  'answer-not-asked': 'An answer is wanted that the form does not ask for',
+};
+/** The buttons that start work in the app: id -> its name. */
+export const BUTTONS = {apply: 'Apply', continue: 'Continue', answer: 'Answer', use: 'Use', send: 'Send', cancel: 'Cancel', stop: 'Stop', update: 'Update'};
+export const ATTEMPT = /^[a-z0-9]{8}$/;
+const whole = v => Number.isInteger(v) && v >= 0 && v < 1e6, word = v => typeof v === 'string' && ID.test(v), plain = v => typeof v === 'string' && /^[\w.+-]{1,64}$/.test(v);
+const ENVELOPE = {at: v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]{5,12}Z$/.test(v) && !Number.isNaN(Date.parse(v)), install: v => typeof v === 'string' && /^[\w-]{8,64}$/.test(v), version: plain, platform: plain, os: plain, source: plain};
+
+/** The report as it may be stored, or null when it names no known signal, no known check (for a state), or has no usable time, install or version. */
+export function clean(item) {
+  if (!SIGNALS.includes(item?.signal) || !['at', 'install', 'version'].every(key => ENVELOPE[key](item[key]))) return null;
+  const state = item.signal === 'state';
+  if (state && !(typeof item.check === 'string' && Object.hasOwn(CHECKS, item.check))) return null;
+  const out = {kind: 'problem', ...Object.fromEntries(Object.entries(ENVELOPE).filter(([key, ok]) => ok(item[key])).map(([key]) => [key, item[key]])), signal: item.signal};
+  if (state) out.check = item.check;
+  if (item.code != null && item.code !== '') out.code = word(item.code) ? item.code : 'other';
+  if (item.button != null) out.button = typeof item.button === 'string' && Object.hasOwn(BUTTONS, item.button) ? item.button : 'other';
+  if (typeof item.flow === 'string' && Object.hasOwn(FLOWS, item.flow)) out.flow = item.flow;
+  if (out.flow ? FLOWS[out.flow].steps.includes(item.step) : isStep(item.step)) out.step = item.step;
+  if (typeof item.attempt === 'string' && ATTEMPT.test(item.attempt)) out.attempt = item.attempt;
+  for (const key of ['seconds', 'n']) if (whole(item[key])) out[key] = item[key];
+  if (['sqlite', 'notion'].includes(item.store)) out.store = item.store;
+  const trail = cleanTrail(item.trail);
+  if (trail.length) out.trail = trail;
+  return out;
+}
+
+const CAUSE = ['version', 'check', 'signal', 'button', 'flow', 'step', 'code'];
+/** One cause = the check (else the signal with its button or flow) + step + code + app version. */
+export const causeOf = item => CAUSE.map(field => (field === 'flow' && (item.check || item.button) ? '' : item[field] || '')).join('|');
+/** What was seen, without where it stopped: a second report of one attempt with a better code is still the same news. */
+export const seenOf = cause => cause.split('|').slice(0, CAUSE.indexOf('step')).join('|');
+/** The fields of a cause back from its key. */
+export const causeFields = cause => Object.fromEntries(cause.split('|').map((value, i) => [CAUSE[i], value]));
+
+/** What was seen, in plain words. */
+export function titleOf({check, signal, button, flow}) {
+  if (check) return CHECKS[check];
+  const what = button ? BUTTONS[button] || 'Another button' : flow ? FLOWS[flow].label : 'A press';
+  return {silent: `${what}: a press got no answer`, struggle: `${what}: somebody struggled`}[signal];
+}
+/** Where and why, in plain words with the codes beside them; '' when the report named neither. */
+export const whereOf = ({step, code}) => (code ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
+
+/** Every problem report received since `from` (a day), oldest first. */
+export async function reports(db, from) {
+  const rows = (await db.prepare("SELECT data FROM telemetry WHERE kind = 'problem' AND day >= ? ORDER BY at, rowid").bind(from).all()).results || [];
+  return rows.map(row => JSON.parse(row.data));
+}
+
+/** The steps before the problem that were seen most often, with the seconds of their newest report; [] with none. */
+function usualTrail(list) {
+  const paths = new Map();
+  for (const {trail} of list) {
+    if (!trail) continue;
+    const path = trail.map(([step]) => step).join(' ');
+    paths.set(path, {n: (paths.get(path)?.n || 0) + 1, trail});
+  }
+  return [...paths.values()].sort((a, b) => b.n - a.n)[0]?.trail || [];
+}
+
+/**
+ * One row per cause since `from`, most installs first: {title, where, version, installs, times, first, last, seconds: the longest, trail, people}.
+ * `people` = the feedbacks a person sent from one of its attempts; null when they could not be read.
+ */
+export async function causes(db, from) {
+  const byCause = new Map();
+  for (const item of await reports(db, from)) byCause.set(causeOf(item), [...(byCause.get(causeOf(item)) || []), item]);
+  if (!byCause.size) return [];
+  const told = await db.prepare("SELECT attempt, COUNT(*) AS n FROM feedback WHERE attempt != '' GROUP BY attempt").all().then(({results}) => new Map((results || []).map(row => [row.attempt, row.n])), () => null);
+  return [...byCause].map(([cause, list]) => {
+    const fields = causeFields(cause), attempts = new Set(list.map(item => item.attempt).filter(Boolean));
+    return {title: titleOf(fields), where: whereOf(fields), version: fields.version, installs: new Set(list.map(item => item.install)).size, times: list.length, first: list[0].at, last: list.at(-1).at,
+      seconds: Math.max(0, ...list.map(item => item.seconds || 0)), trail: usualTrail(list), people: told && [...attempts].reduce((sum, attempt) => sum + (told.get(attempt) || 0), 0)};
+  }).sort((a, b) => b.installs - a.installs || b.times - a.times || b.last.localeCompare(a.last));
+}

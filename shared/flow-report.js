@@ -24,16 +24,22 @@ export const FLOWS = {
   search: {label: 'Find jobs', steps: ['search', 'score']},
   kit: {label: 'Application kit', steps: ['draft']},
   mail: {label: 'Check Gmail', steps: ['read']},
+  update: {label: 'App update', steps: ['check', 'download', 'verify', 'install', 'restart']},
+  answer: {label: 'Save an answer', steps: ['save']},
   extension: {label: 'Connect the Chrome extension', steps: ['store', 'connect'], rateOnly: true},   // many people look at the store page and decide not to add it: only a fall in the rate is news
 };
 export const OUTCOMES = ['ok', 'failed', 'cancelled', 'handoff', 'abandoned'];
-const ID = /^[a-z][a-z0-9_-]{0,39}$/;   // a reason is the app's own code (its fixed list is the app's); a sentence, an address or a path never has this shape
+export const ID = /^[a-z][a-z0-9_-]{0,39}$/;   // a reason is the app's own code (its fixed list is the app's); a sentence, an address or a path never has this shape
 const FIELDS = {
   flow: v => Object.hasOwn(FLOWS, v), act: v => ['start', 'end'].includes(v), attempt: v => /^[a-z0-9]{8}$/.test(v), route: v => ID.test(v),
   outcome: v => OUTCOMES.includes(v), reason: v => ID.test(v), seconds: v => Number.isInteger(v) && v >= 0 && v < 1e6,
   mailTold: v => v === true,   // this app's words say that we can see the e-mail address beside a report (shared/install-who.js)
   score: v => ['changed', 'same', 'not-rescored'].includes(v),   // Tailor CV only: what the fit score did
 };
+const STEPS = new Set(Object.values(FLOWS).flatMap(flow => flow.steps)), TRAIL = 10;
+export const isStep = step => STEPS.has(step);
+/** The last ten steps of an attempt as [step, seconds since the one before]; a step of no list is "other", a pair of another shape is left out. The same on a problem report (shared/problem-report.js). */
+export const cleanTrail = trail => (Array.isArray(trail) ? trail : []).filter(pair => Array.isArray(pair) && FIELDS.seconds(pair[1])).slice(-TRAIL).map(([step, seconds]) => [isStep(step) ? step : 'other', seconds]);
 const ENVELOPE = ['kind', 'at', 'install', 'version', 'platform', 'os', 'source'];
 
 /** The report as it may be stored: its envelope and the listed fields, or null when it names no known flow, act and attempt. A reason of another shape is kept as "other". */
@@ -43,6 +49,8 @@ export function clean(item) {
   const out = Object.fromEntries(ENVELOPE.filter(key => item[key] != null).map(key => [key, item[key]]));
   for (const [key, ok] of Object.entries(FIELDS)) if (item[key] != null && ok(item[key])) out[key] = item[key];
   if (item.act === 'end' && FIELDS.seconds(item.slept_s)) out.slept_s = item.slept_s;
+  const trail = item.act === 'end' ? cleanTrail(item.trail) : [];
+  if (trail.length) out.trail = trail;
   if (item.reason && !out.reason) out.reason = 'other';
   if (FLOWS[item.flow].steps.includes(item.step)) out.step = item.step;
   return out;

@@ -144,3 +144,19 @@ test('a Cancel and a Dismiss that did not go through alert with their reason in 
   const {events} = judge(await attempts(e.STATS, FROM), Date.parse(at) + 60_000, {});
   assert.deepEqual(events.map(event => [event.flow, stopWords(event.stops[0][0])]).sort(), [['cancel', 'the open form was not closed (close: form-not-closed)'], ['dismiss', 'the change was not saved (store: store-refused)']]);
 });
+
+test('update and answer are kept with their steps, and their reasons have plain words', () => {
+  for (const [id, step, reason, words] of [['update', 'download', 'no-space', 'the disk is full'], ['answer', 'save', 'failed', 'it stopped with an error']]) {
+    const end = flow('aaaa1111', 'end', {flow: id, outcome: 'failed', step, reason});
+    assert.deepEqual(clean(end), end);
+    assert.equal(stopWords(`${step}: ${reason}`), `${words} (${step}: ${reason})`);
+  }
+});
+
+test('the steps of an attempt are kept on its end only: ten pairs of a listed step and whole seconds', () => {
+  const end = flow('aaaa1111', 'end', {outcome: 'failed', step: 'link', trail: [['prepare', 0], ['alex@example.com', 4], ['link', 1.5], 'link', ['link', 9]]});
+  assert.deepEqual(clean(end).trail, [['prepare', 0], ['other', 4], ['link', 9]]);
+  assert.equal(clean({...end, trail: Array.from({length: 30}, () => ['link', 1])}).trail.length, 10);
+  for (const trail of [undefined, 'link', [], [{}]]) assert.equal('trail' in clean({...end, trail}), false);
+  assert.equal('trail' in clean({...end, act: 'start'}), false);
+});

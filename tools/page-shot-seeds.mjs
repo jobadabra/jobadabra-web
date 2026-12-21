@@ -6,7 +6,7 @@ import {aiPersona} from './page-shot-seed-ai-persona.mjs';
 import {bugBundle} from './page-shot-seed-bug-bundle.mjs';
 import {aiCostFull} from './page-shot-seed-ai-cost.mjs';
 import {dayShare} from './page-shot-seed-day-share.mjs';
-import {flowHealth} from './page-shot-seed-flow-health.mjs'; import {applications} from './page-shot-seed-applications.mjs';
+import {flowHealth} from './page-shot-seed-flow-health.mjs'; import {problems} from './page-shot-seed-problems.mjs'; import {applications} from './page-shot-seed-applications.mjs';
 import {appUsage} from './page-shot-seed-app-usage.mjs'; import {popups} from './page-shot-seed-popups.mjs'; import {machines} from './page-shot-seed-machines.mjs'; import {featureAdoption} from './page-shot-seed-feature-adoption.mjs';
 import {healFull, testingFull} from './page-shot-seed-testing.mjs';
 import {searchFinish, searchFinishRead, searchFinishWeek} from './page-shot-seed-finish.mjs'; import {searchScoreboard} from './page-shot-seed-scoreboard.mjs'; import {qualityBoard} from './page-shot-seed-quality.mjs'; import {searchNight, searchNight18, searchNightEuresOff, searchNightNotRun, searchNightYield, searchTrend, searchTrendPrs} from './page-shot-seed-night.mjs'; import {finderSilence} from './page-shot-seed-finders.mjs'; import {methodsCost} from './page-shot-seed-methods-cost.mjs';
@@ -38,6 +38,7 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
   },
   feedback: feedbackSeed,
   'flow-health': flowHealth,
+  problems,   // the Problems card above Flow health, on /admin/growth/app, and a feedback of the same attempt in the inbox
   applications,   // the Applications card beside Flow health, on /admin/growth/app
   'app-usage': appUsage,
   'feature-adoption': featureAdoption,   // what installs have switched on, on /admin/growth/feature-adoption

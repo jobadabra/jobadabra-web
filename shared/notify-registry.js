@@ -82,6 +82,8 @@ export const ALERTS = [
   // Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"): the app reports how
   // each attempt at a key flow ended; one card per flow and version when it breaks, one when it works again (shared/flow-alert.js).
   a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes'], namesAddress: true}),
+  // Why (21 Dec 2026, owner: "even one failure should show as broken"): what no flow reports (a state that cannot be, a silent press, a person who struggles), once per cause and version (shared/problem-alert.js).
+  a('app-problem', '🚨 The app noticed a problem by itself · 🟢 quiet for 7 days', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   // one read a day of each fixed job source, with the failed reads of people's apps; one card when a source is bad two days in a row, one when it is back (shared/source-alert.js).
   a('source-down', '🔌 A job source stopped working (jobs.ch, Wikidata…) · 🟢 works again', 'site', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
   a('free-ai-spend', '💸 Free AI near (🟠) or at (🔴) its day, month, allowance or web-search stop', 'ai', 'every', 'users', {wired: true}),   // shared/cap-alerts.js
