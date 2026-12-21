@@ -1,4 +1,4 @@
-// The one daily message (api/daily.js, shared/daily-mail.js): one e-mail a day at 10:00 the person's time with everything that waits, nothing when nothing changed, less often when they stay away. Fake sender only.
+// The one daily message (api/daily.js, shared/daily-mail.js): one e-mail a day at 10:00 the person's time with everything that waits, nothing when nothing waits and nothing changed, less often when they stay away. Fake sender only.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -99,6 +99,12 @@ test('what still waits is said again once a day, new or not; what was done once 
   await give([PARTS[2]], '2026-12-18T07:00:00Z');
   assert.equal((await tick(e, ten('2026-12-18'))).nothing, 1, 'nothing waits and nothing is new');
   assert.equal(sent.length, 4);
+  const insight = {id: 'insight', title: 'Your insight', lines: ['Apply early'], keys: ['i1']};   // only told, never waiting
+  await give([insight], '2026-12-19T07:00:00Z');
+  await tick(e, ten('2026-12-19'));
+  assert.equal(sent.length, 5);
+  await give([insight], '2026-12-20T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-20'))).nothing, 1, 'the same insight is not sent every day');
 });
 
 test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {

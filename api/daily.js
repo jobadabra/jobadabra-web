@@ -1,7 +1,7 @@
 // The one daily message (owner, 13 Dec 2026: "One a day, joined"): the app hands over the newest list of what waits for the person, and at 10:00 their time they get ONE e-mail with it, app open or closed.
 // PUT /api/notify/daily {tz, cameAt, parts} replaces the install's list, DELETE takes it back (e-mail turned off). Parts: shared/daily-mail.js cleanPart. Key: the app's own (JPF1), never the one an Always on repo holds.
 // What joins: the app's list, what our servers found or filled while it was closed, and the mail held for the digest (api/mail-held.js). An account with no list (an older app) keeps the 05:30 UTC digest and its own mails.
-// Invariants: at most one a day, and none when nothing changed since the last; less often when the person stays away (gapDays); a part whose row the person turned off is left out; said is only what really went;
+// Invariants: at most one a day, and none when nothing waits and nothing changed since the last; less often when the person stays away (gapDays); a part whose row the person turned off is left out; said is only what really went;
 // something our servers held before the app's newest list is the app's to say, or it would be counted twice. Guard: test/unit/api/daily.test.js.
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
