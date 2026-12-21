@@ -17,6 +17,16 @@ export function compare(first, pages) {
   return {pages: first.length, same: same.length, whole: first.filter((page, i) => pages[i]?.opened === page.opened && pages[i].filled >= page.filled).length};
 }
 
+const ASK_MS = 5000;
+/**
+ * What `ask()` (a run's own object: its report) says of a held form: its record, or null when it holds none. Asked before every call to a night's container, so it never throws and never waits long:
+ * a fault of the held forms leaves every other night as it was. `failed` (its word in the log).
+ */
+export async function recordOf(ask, {ms = ASK_MS, failed = why => console.error(`held forms: ${why}`)} = {}) {
+  let timer;
+  try { return await Promise.race([ask(), new Promise((_, no) => { timer = setTimeout(() => no(new Error('no answer')), ms); })]); } catch (error) { failed(error.message); return null; } finally { clearTimeout(timer); }
+}
+
 /** The Durable Object (`Base` = cloudflare:workers DurableObject; a test passes its own). `now` is the clock. */
 export const heldForm = (Base, {now = Date.now, log = line => console.log(JSON.stringify(line))} = {}) => class extends Base {
   constructor(ctx, env) {

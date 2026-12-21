@@ -22,7 +22,7 @@ import {erase, sweepKept} from './ready-erase.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {workTable} from './ready-work.js';
-import {holds, listed, testRefusal} from '../shared/ready-test.js';
+import {listed, testRefusal} from '../shared/ready-test.js';
 import {catchingForm, caught} from './ready-form.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -225,7 +225,7 @@ async function result(request, env, now) {
   await env.STATS.prepare('UPDATE ready_batches SET cost_micro = ?, state = ?, finished_at = ? WHERE id = ?').bind(total, next, next === row.state ? null : stamp(now), row.id).run();
   if (next !== row.state) await reportNight(env, {...row, cost_micro: total}, now);
   if (next === 'finished' && !cloud) await mailNight(env, row, now);
-  if (next === 'finished' && brief && !holds(env, row)) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
+  if (next === 'finished' && brief && !row.held) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
   return json({ok: true, stop: next !== 'running'});
 }
 

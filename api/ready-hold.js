@@ -1,0 +1,42 @@
+// A filled form kept open on our servers for up to 24 hours (workers/ready-runner/held.mjs), the site's side: which run may be held, and when a held one must end before its day is over.
+// Owner, 21 Dec 2026: a trial in production, for a named test install only, at most $5 (shared/ready-test.js).
+// Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
+import {holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
+import {readyToken} from './ready-morning.js';
+
+const DAY_MS = 24 * 3600_000, SITE = 'https://www.jobadabra.top';
+
+/** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
+export async function mayHold(env, row) {
+  try {
+    if (!holds(env, row)) return false;
+    const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
+    if (!n || ours !== n) return false;
+    return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
+  } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
+}
+
+/** On each 5-minute tick: a held form ends when the switch is off, its install is no longer named, or the test runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
+export async function endHolds(env, now = new Date(), on = true) {
+  let closed = 0;
+  try {
+    const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE held = 1').all();
+    if (!results.length) return 0;
+    const {micro} = await testCost(env), spent = micro >= maxMicro(env);
+    for (const row of results) {
+      const over = now - new Date(row.created_at) > 2 * DAY_MS;   // its server ended by itself long ago (held.mjs HOLD_MS)
+      if (!over && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
+      if (!over && !await close(env, row.id)) continue;
+      await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ?').bind(row.id).run();
+      closed++;
+    }
+  } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
+  return closed;
+}
+
+/** -> true once the form's server has closed, or had ended already (410). */
+async function close(env, id) {
+  if (!env.READY_RUNNER) return false;
+  const reply = await env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST'})).catch(() => null);
+  return !!reply && (reply.ok || reply.status === 410);
+}

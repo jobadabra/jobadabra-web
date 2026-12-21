@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {CHECK_MS, HOLD_MS, IDLE_MS, INSTANCE, compare, heldForm} from '../../../../workers/ready-runner/held.mjs';
+import {CHECK_MS, HOLD_MS, IDLE_MS, INSTANCE, compare, heldForm, recordOf} from '../../../../workers/ready-runner/held.mjs';
 import {readConfig, stagingConfig} from '../../../../tools/runner-config.mjs';
 import {HOLD_MICRO} from '../../../../shared/ready-test.js';
 import {MICRO_PER_SECOND} from '../../../../api/ready-read-access.js';
@@ -113,6 +113,19 @@ test('the queue message decides: only `hold: true` goes to the held forms, anyth
   const went = [], ack = () => {};
   await consume({messages: [{body: {batch: 'a', hold: true}, ack}, {body: {batch: 'b'}, ack}, {body: {batch: 'c', hold: 'yes'}, ack}]}, (night, hold) => ({fetch: async () => { went.push([night, hold]); return new Response('{}'); }}));
   assert.deepEqual(went, [['a', true], ['b', false], ['c', false]]);
+});
+
+// Coordinator 27, 21 Dec 2026: "a failure of the hold never touches normal Always on fills".
+test('a fault of the held forms leaves the nights alone: no record is read as none, a silent one is not waited for, and a hold that cannot start stops no other message', async () => {
+  const said = [], failed = why => said.push(why);
+  assert.equal(await recordOf(async () => ({began: 1}), {failed}).then(record => record.began), 1);
+  assert.deepEqual([await recordOf(async () => { throw new Error('no such object'); }, {failed}), await recordOf(() => { throw new Error('no binding'); }, {failed}), await recordOf(() => new Promise(() => {}), {ms: 5, failed})], [null, null, null]);
+  assert.deepEqual(said, ['no such object', 'no binding', 'no answer']);
+  const acked = [], night = (id, hold) => ({body: {batch: id, ...(hold ? {hold} : {})}, ack: () => acked.push(id)});
+  const done = await consume({messages: [night('held', true), night('normal')]}, (_, hold) => { if (hold) throw new Error('the new server type is broken'); return {fetch: async () => new Response('{}', {status: 202})}; }, {error() {}});
+  assert.deepEqual([done, acked.sort()], [{ok: 1, failed: 1}, ['held', 'normal']]);
+  const worker = readFileSync(new URL('../../../../workers/ready-runner/worker.js', import.meta.url), 'utf8');
+  assert.match(worker, /const record = await recordOf\(async \(\) => heldOf\(env, night\)\.report\(\)\);/, 'the runner asks through it');
 });
 
 test('the config: a policy whose deploys leave running servers alone, on staging too, and a day\'s price that covers the time', () => {
