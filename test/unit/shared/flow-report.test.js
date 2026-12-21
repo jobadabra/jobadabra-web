@@ -5,7 +5,9 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
+import {judge} from '../../../shared/flow-alert.js';
 import {attempts, clean, summarize} from '../../../shared/flow-report.js';
+import {stopWords} from '../../../shared/flow-words.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -122,4 +124,16 @@ test('hand-offs are counted by where they ended, apart from failures, and the ow
   assert.deepEqual([row.ok, row.handoff, row.failed, row.rate], [2, 1, 1, 2 / 3], 'a background form filled up to the person\'s questions worked (owner, 21 Dec 2026); a bot check is their turn');
   assert.deepEqual(row.stops, [{at: 'queue: no-form', n: 1, versions: ['0.9.49']}], 'a hand-off is never a stop');
   assert.match(await page(e), /Handed over at[\s\S]*fill: incomplete-or-uncertain ×2/);
+});
+
+// Why (21 Dec 2026, owner: "detect all bugs/failures/problems/errors on every installation and act on them before user stop using the app"): a Continue took 26 s and a batch 97 s, and only that computer knew.
+test('Continue and the first form of a batch are kept with their seconds and their store, and an empty restart that lost answers alerts at once in plain words', async () => {
+  const e = env(), at = '2026-12-21T10:00:00Z';
+  await send(e, [flow('aaaa1111', 'start', {flow: 'continue', route: 'notion', at}), flow('aaaa1111', 'end', {flow: 'continue', route: 'notion', outcome: 'ok', reason: 'kept', step: 'open', seconds: 12, at}),
+    flow('bbbb2222', 'end', {flow: 'batch-open', route: 'sqlite', outcome: 'ok', reason: 'ready', step: 'open', seconds: 25, at}), flow('cccc3333', 'end', {flow: 'continue', route: 'notion', outcome: 'failed', reason: 'answers-lost', step: 'press', seconds: 3, at})]);
+  const list = await attempts(e.STATS, FROM);
+  assert.deepEqual(list.map(({flow: id, route, outcome, reason, seconds}) => [id, route, outcome, reason, seconds]), [['continue', 'notion', 'ok', 'kept', 12], ['batch-open', 'sqlite', 'ok', 'ready', 25], ['continue', 'notion', 'failed', 'answers-lost', 3]]);
+  const [event] = judge(list, Date.parse(at) + 60_000, {}).events;
+  assert.deepEqual([event.kind, event.flow, event.stops[0][0]], ['down', 'continue', 'press: answers-lost']);
+  assert.equal(stopWords('press: answers-lost'), 'the form started empty although it had answers (press: answers-lost)');
 });

@@ -16,6 +16,8 @@ export const FLOWS = {
   letter: {label: 'Cover letter', steps: ['posting', 'write', 'print']},
   apply: {label: 'Apply in Chrome', steps: ['open', 'take', 'fill']},
   batch: {label: 'Apply to jobs (batch)', steps: ['prepare', 'start']},
+  'batch-open': {label: 'Apply to jobs: first form opens', steps: ['press', 'open']},   // from the press until the hidden browser has the first form; an ok end's reason says whether kits were made first (ready, prepared)
+  continue: {label: 'Continue an application', steps: ['press', 'open']},   // an ok end's reason: kept (its answers came back), fresh (there were none), running (already at work)
   background: {label: 'Apply in the background', steps: ['queue', 'fill', 'ready', 'send']},
   search: {label: 'Find jobs', steps: ['search', 'score']},
   kit: {label: 'Application kit', steps: ['draft']},
@@ -72,12 +74,12 @@ async function setupAttempts(db, from, now) {
 }
 
 /**
- * Every attempt since `from` (a day), one entry each: {install, attempt, flow, version, at, outcome, step, reason, seconds, platform, os, mailTold}. `outcome` is null while no end arrived. A flow that
+ * Every attempt since `from` (a day), one entry each: {install, attempt, flow, route, version, at, outcome, step, reason, seconds, platform, os, mailTold}. `outcome` is null while no end arrived. A flow that
  * finished after it was called abandoned sent two ends: the last one counts.
  */
 export async function attempts(db, from, now = Date.now()) {
   const rows = (await db.prepare(`SELECT install, version, at, json_extract(data, '$.flow') AS flow, json_extract(data, '$.act') AS act, json_extract(data, '$.attempt') AS attempt,
-      json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds,
+      json_extract(data, '$.outcome') AS outcome, json_extract(data, '$.step') AS step, json_extract(data, '$.reason') AS reason, json_extract(data, '$.seconds') AS seconds, json_extract(data, '$.route') AS route,
       platform, json_extract(data, '$.os') AS os, json_extract(data, '$.mailTold') AS mailTold
     FROM telemetry WHERE kind = 'flow' AND day >= ? ORDER BY at, rowid`).bind(from).all()).results || [];
   const byAttempt = new Map();
