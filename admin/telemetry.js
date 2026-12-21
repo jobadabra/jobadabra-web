@@ -7,6 +7,7 @@ import {appTrends} from './trends.js';
 import {feedbackList} from '../shared/feedback.js';
 import {tabCard} from '../shared/tab-handoff.js';
 import {flowCard} from '../shared/flow-report.js';
+import {funnelAnswers, funnelCard} from '../shared/application-funnel.js';
 import {flags} from '../shared/guard.js';
 import {report as knowledgeReport} from '../shared/knowledge.js';
 import {esc} from '../shared/html.js';
@@ -63,6 +64,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--muted);margin:8px 0 0}.kind{
 <section class="card" style="margin-bottom:12px"><h2>Problems, most users first${chip(data, 'problems')}</h2><table><tr><th>Kind</th><th>Problem (click for a sample)</th><th>Users</th><th>Times</th><th>Newest build</th><th>Last</th></tr>
 ${table || '<tr><td colspan="6" class="muted">No problems reported. 🎉</td></tr>'}</table></section>
 ${flowCard(data.flows)}
+${funnelCard(data.applications)}
 ${tabCard(data.tabs)}
 ${machinesCard(data, chip(data, 'machines'))}
 <section class="card" style="margin-bottom:12px"><h2>How it helped${chip(data, 'helped')}</h2><small class="muted">all ${data.reporting} installs reporting, their latest totals</small>
@@ -118,10 +120,11 @@ export async function view(request, env, now = new Date()) {
   if (request.method === 'POST') return act(request, env, now);
   const days = [1, 7, 30].includes(Number(new URL(request.url).searchParams.get('days'))) ? Number(new URL(request.url).searchParams.get('days')) : 7;
   try {
+    const applications = funnelAnswers(env, now);
     const [data, feedback, setup, byChannel] = await Promise.all([problems(env.STATS, days, now), feedbackList(env.STATS, Math.max(days, 30), now).catch(() => []),
       funnel(env.STATS, Math.max(days, 30), now).catch(() => null), channels(env.STATS, Math.max(days, 30), now).catch(() => [])]);
     const guardData = await flags(env.STATS, 7, now).catch(() => null), learned = await knowledgeReport(env.STATS, 7, now).catch(() => null), trends = await appTrends(env.STATS, now).catch(() => null), out = await notUsers(env).catch(() => null);
-    return new Response(page({...data, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
+    return new Response(page({...data, applications: await applications, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
   } catch (error) {  // e.g. the table isn't there yet: say what to do, not a blank error
     return new Response(`App reports can't be read yet: ${esc(error.message)}. Apply the database migrations: cd site && npx wrangler@4 d1 migrations apply www-stats --remote`,
       {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}});
