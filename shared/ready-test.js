@@ -64,13 +64,13 @@ export async function testCost(env) {
 }
 
 /** What a named install may not send: any job that is not our catching form, or a run that could pass the money limit. Asked of every kind of batch. -> null (also for everyone not named), or {status, code, error}. */
-export async function testRefusal(env, install, jobs) {
+export async function testRefusal(env, install, jobs, {task, run}) {
   if (!listed(env, install)) return null;
   for (const job of jobs) {
     if (!isCatchingForm(env, job.url) || !await ownsForm(env, new URL(job.url).pathname.slice(FORM_PATH.length), [install])) return {status: 403, code: 'test-form', error: 'A test install may only use our own test form.'};
   }
   const {micro, openMicro} = await testCost(env);
-  const held = env.READY_HOLD === 'on' ? HOLD_MICRO : 0;   // this run's own form may be held too
+  const held = holds(env, {install, task, run}) ? HOLD_MICRO : 0;   // only a run whose form may be held reserves its day (Codex on jobadabra-web #783)
   if (micro + openMicro + nightMicro(env) + held > maxMicro(env)) return {status: 402, code: 'test-money', error: 'The test runs reached their money limit.'};
   return null;
 }

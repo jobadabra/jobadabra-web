@@ -148,7 +148,7 @@ async function batch(request, env, now) {
   }
   const same = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).all()).results.find(row => (row.run || '') === run);   // `run` read here, not in the SQL: a deploy whose migration did not apply must not stop the nights from before
   if (run && same) return json({ok: true, batch: same.id, already: true, state: same.state});   // Why (13 Dec 2026): the app that heard no answer asks again; the first run stands and nothing is counted twice
-  const testNo = await testRefusal(env, install, jobs);   // a named test install: our own catching form only, within its money limit; null for everyone else
+  const testNo = await testRefusal(env, install, jobs, {task, run});   // a named test install: our own catching form only, within its money limit; null for everyone else
   if (testNo) return json({ok: false, error: testNo.error, code: testNo.code}, testNo.status);
   const old = same;
   // Why (code review of cs 2/4): replacing an auto night deleted its rows, so its attempts and sealed outcomes, and its container's token; a night that started or pressed is never replaced
