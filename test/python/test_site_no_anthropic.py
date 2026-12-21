@@ -25,7 +25,8 @@ MAX_ENTRIES = 3   # lower this when an entry goes; never raise it
 # the Admin key only READS what Anthropic billed; it makes no model call and spends nothing. This guard bans keys that buy model calls.
 COST_READERS = {'ANTHROPIC_ADMIN_KEY'}
 
-PATTERN = re.compile(r'\b[A-Z0-9_]*ANTHROPIC[A-Z0-9_]*\b|claude-code-action|CLAUDE_CODE_OAUTH[A-Z_]*|api\.anthropic\.com')
+# Why (owner, 21 Dec 2026: "I have 2 claude subscription"): CLAUDE_CODE_OAUTH_TOKEN_2, the second plan of the same reviewer, reads as CLAUDE_CODE_OAUTH_TOKEN, so one entry covers both and any other file naming either still fails.
+PATTERN = re.compile(r'\b[A-Z0-9_]*ANTHROPIC[A-Z0-9_]*\b|claude-code-action|CLAUDE_CODE_OAUTH(?:_[A-Z]+)*|api\.anthropic\.com')
 
 
 def code_lines(path):
