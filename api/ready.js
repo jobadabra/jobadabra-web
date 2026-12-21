@@ -12,7 +12,7 @@ import {fillAgain} from './ready-again.js';
 import {ENDED, LIVE, progress, stop} from './ready-line.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
-import {closeNight, morning, readyToken} from './ready-morning.js';
+import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
 import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
@@ -22,7 +22,7 @@ import {erase, sweepKept} from './ready-erase.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {workTable} from './ready-work.js';
-import {listed, testRefusal} from '../shared/ready-test.js';
+import {holds, listed, testRefusal} from '../shared/ready-test.js';
 import {catchingForm, caught} from './ready-form.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -225,7 +225,7 @@ async function result(request, env, now) {
   await env.STATS.prepare('UPDATE ready_batches SET cost_micro = ?, state = ?, finished_at = ? WHERE id = ?').bind(total, next, next === row.state ? null : stamp(now), row.id).run();
   if (next !== row.state) await reportNight(env, {...row, cost_micro: total}, now);
   if (next === 'finished' && !cloud) await mailNight(env, row, now);
-  if (next === 'finished' && brief) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
+  if (next === 'finished' && brief && !holds(env, row)) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
   return json({ok: true, stop: next !== 'running'});
 }
 
@@ -304,12 +304,13 @@ export async function sweep(env, now = new Date()) {
   return out;
 }
 
-// /api/ready/<form/…|caught|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<form/…|caught|hold|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
   if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
   if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
+  if (sub === 'hold') { const install = await installOf(request, env); return listed(env, install) ? heldReport(env, install) : notFound(); }   // the held-form trial: a named test install reads its own form's record
   if (sub === 'consent') return consent(request, env, now, {refusedNow});   // the person's yes to their application data here (api/ready-consent.js)
   if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
     const install = await installOf(request, env);

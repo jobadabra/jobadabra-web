@@ -39,3 +39,12 @@ export async function closeNight(env, id) {
   if (!env.READY_RUNNER) return;
   await env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST'})).catch(() => {});
 }
+
+/** What the held-form trial saw of an install's newest scheduled fill (workers/ready-runner/held.mjs report): times, counts and why it ended, never an answer. Wakes no container. */
+export async function heldReport(env, install) {
+  const row = await env.STATS.prepare("SELECT id FROM ready_batches WHERE install = ? AND task = 'fill' AND run != '' ORDER BY created_at DESC LIMIT 1").bind(install).first();
+  if (!row) return Response.json({ok: true, form: null});
+  if (!env.READY_RUNNER) return unwired();
+  const reply = await env.READY_RUNNER.fetch(new Request(`https://runner/report?batch=${row.id}`));
+  return new Response(reply.body, {status: reply.status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
+}

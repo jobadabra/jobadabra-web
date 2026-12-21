@@ -9,6 +9,7 @@ import {gone, runNight, TASKS, why} from './night.mjs';
 import {parseRun} from './run-request.mjs';
 import {onStop} from './stop.mjs';
 import {startFloor, withFloor} from './egress-floor.mjs';
+import {heldPages} from './held-pages.mjs';
 
 let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0}, floor = null;
 // The egress floor (egress-floor.mjs) under every night's browser: started before the night, never a night without it (fail closed), closed with the night.
@@ -35,7 +36,7 @@ const server = http.createServer(async (request, response) => {
         .then(done => { night = done; status = withFloor(status, floor?.stats, {state: 'held'}); }, error => { status = withFloor(status, floor?.stats, {state: 'failed', error: why(error)}); log('night failed', {error: status.error}); return endFloor(); });
       return json(response, 202, {ok: true});
     }
-    if (url.pathname === '/health') return json(response, 200, {ok: true, ...status});
+    if (url.pathname === '/health') return json(response, 200, {ok: true, ...status, ...(url.searchParams.has('pages') ? {pages: await heldPages(night?.held)} : {})});
     if (['/state', '/handoff'].includes(url.pathname) && gone(night, status)) return json(response, 410, {ok: false, error: 'gone: this container holds no night'});   // a fresh one woken after a deploy: the runner stops it
     if (!allowed(url)) return json(response, 401, {ok: false, error: 'unauthorized'});
     if (url.pathname === '/state') return json(response, 200, {ok: true, ...status, held: [...(night?.held.keys() || [])]});

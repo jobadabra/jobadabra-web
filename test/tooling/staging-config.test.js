@@ -57,6 +57,12 @@ test('the staging runner can never call the real site: staging names itself, and
   assert.deepEqual([done, started, acked.sort()], [{ok: 1, failed: 2}, ['own'], ['none', 'own', 'real']]);
 });
 
+// Why (21 Dec 2026): the held-form trial is for a named test install on staging; production's switch is the owner's step after its numbers.
+test('a held form is on staging only: production\'s switch is off, and a copy that lost it fails loudly', () => {
+  assert.ok(/^READY_HOLD = "off"/m.test(toml) && /^READY_HOLD = "on"/m.test(staging));
+  assert.throws(() => stagingToml(toml.replace(/^READY_HOLD = .*$/m, '')), /the held forms was not switched/);
+});
+
 test('no mail can leave staging, its switches for everyone are off, and no bucket is production\'s', () => {
   assert.ok(!/^\[\[send_email|^name = "EMAIL"/m.test(staging) && /^MAIL = "off"/m.test(staging) && /^READY_CLOUD = "off"/m.test(staging) && /^TIMERS = "off"/m.test(staging));
   const buckets = [...staging.matchAll(/^bucket_name = "(.+)"/gm)].map(([, name]) => name);

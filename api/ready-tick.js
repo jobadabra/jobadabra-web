@@ -2,7 +2,7 @@
 // (the runner Worker workers/ready-runner starts the container from it); a night still running past its end is finished (its unfilled jobs are "failed: timeout"), its cost reported and its tabs closed.
 // Nothing starts without the Queue binding (not created until the owner says so) or while READY_TO_SEND is off. Guard: test/unit/api/ready/ready-wiring.test.js.
 import {cloudOn} from './ready-consent.js';
-import {listed} from '../shared/ready-test.js';
+import {holds, listed} from '../shared/ready-test.js';
 import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
@@ -55,8 +55,8 @@ async function dispatch(env, id, now) {
   const token = await start(env, id, now);
   if (!token) return 'taken';
   try {
-    const task = (await env.STATS.prepare('SELECT task FROM ready_batches WHERE id = ?').bind(id).first())?.task || 'fill';
-    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task});
+    const row = await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first();
+    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task: row?.task || 'fill', ...(holds(env, row) ? {hold: true} : {})});
   } catch {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'queued', expires_at = NULL WHERE id = ? AND state = 'running'").bind(id).run();
     return 'refused';
