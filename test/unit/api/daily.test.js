@@ -104,6 +104,17 @@ test('what still waits is said again once a day, new or not; what was done once 
   await tick(e, ten('2026-12-19'));
   assert.equal(sent.length, 5);
   assert.equal((await tick(e, ten('2026-12-20'))).nothing, 1, 'the same week is not sent again the next day');
+  // What the app only tells carries `once` in its own list (jobadabra desktop/lib/daily-parts.js: matches, few, sent, tailored, unread, updates): said one day, silent the next.
+  const news = {id: 'matches', title: '2 new strong matches', lines: ['Data Engineer'], keys: ['m1'], once: true};
+  await give([news], '2026-12-21T07:00:00Z');
+  await tick(e, ten('2026-12-21'));
+  const told = sent.length;
+  await give([news], '2026-12-22T07:00:00Z');
+  assert.equal((await tick(e, ten('2026-12-22'))).nothing, 1, 'the same news in the app list is not sent again');
+  assert.equal(sent.length, told);
+  await give([{...news, once: undefined}], '2026-12-23T07:00:00Z');
+  await tick(e, ten('2026-12-23'));
+  assert.equal(sent.length, told + 1, 'only the mark decides: without `once` it waits, so it is said again');
 });
 
 test('a switch turned off for one mail and on again: what was told is not told again, what was never told is', async () => {
