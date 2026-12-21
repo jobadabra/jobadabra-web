@@ -3,7 +3,7 @@
 // Nothing starts without the Queue binding (not created until the owner says so) or while READY_TO_SEND is off. Guard: test/unit/api/ready/ready-wiring.test.js.
 import {cloudOn} from './ready-consent.js';
 import {listed} from '../shared/ready-test.js';
-import {endHolds, mayHold} from './ready-hold.js';
+import {endHolds, mayHold, notHeld} from './ready-hold.js';
 import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
@@ -56,11 +56,14 @@ export async function startBatch(env, id, now = new Date()) {
 async function dispatch(env, id, now) {
   const token = await start(env, id, now);
   if (!token) return 'taken';
+  let hold = false;
   try {
     const row = await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first();
-    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task: row?.task || 'fill', ...(await mayHold(env, row) ? {hold: true} : {})});
+    hold = await mayHold(env, row);
+    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task: row?.task || 'fill', ...(hold ? {hold} : {})});
   } catch {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'queued', expires_at = NULL WHERE id = ? AND state = 'running'").bind(id).run();
+    if (hold) await notHeld(env, id);
     return 'refused';
   }
   return 'sent';

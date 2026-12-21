@@ -152,6 +152,7 @@ test('a fault of the held forms leaves the nights alone: no record is read as no
   assert.deepEqual([done, acked.sort()], [{ok: 1, failed: 1}, ['held', 'normal']]);
   const worker = readFileSync(new URL('../../../../workers/ready-runner/worker.js', import.meta.url), 'utf8');
   assert.match(worker, /const record = await recordOf\(async \(\) => heldOf\(env, night\)\.report\(\)\);/, 'the runner asks through it');
+  assert.match(worker, /if \(record && !record\.ended\) return heldOf/, 'a run filled again after its hold is reached in its new server');
 });
 
 test('the config: a policy whose deploys leave running servers alone, on staging too, and a day\'s price that covers the time', () => {

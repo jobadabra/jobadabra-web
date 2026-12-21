@@ -25,7 +25,7 @@ export default {
     const record = await recordOf(async () => heldOf(env, night).report());   // the object that holds the form says so itself: no flag here can disagree with it
     if (url.pathname === '/report') return Response.json({ok: true, form: record});
     const call = new Request(`http://container/${path}?t=${encodeURIComponent(url.searchParams.get('t') || '')}&job=${encodeURIComponent(url.searchParams.get('job') || '')}`, request);
-    if (record) return heldOf(env, night).fetch(call);   // it ends itself (held.mjs)
+    if (record && !record.ended) return heldOf(env, night).fetch(call);   // it ends itself (held.mjs); once ended, the run may be filled again in a server of the usual kind
     const container = getContainer(env.READY, night);
     const reply = await container.fetch(call);
     if (path === 'close' || [401, 410].includes(reply.status)) await container.stop().catch(() => {});   // 410 (or 401 from an older image: the site's token is always right): the call woke a fresh container that holds no night; it is not kept awake for 3 h

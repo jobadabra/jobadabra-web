@@ -9,11 +9,20 @@ const DAY_MS = 24 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.t
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
 export async function mayHold(env, row) {
   try {
+    if (row?.held) {   // Fill again on a run held before: its server is closed (api/ready-again.js) and never starts twice (held.mjs), so this fill goes to a server of the usual kind
+      if (row.held === 1) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
+      return false;
+    }
     if (!holds(env, row)) return false;
     const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
     if (!n || ours !== n) return false;
     return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
+}
+
+/** The run could not be sent to its server after all: nothing was held, so nothing is counted. */
+export async function notHeld(env, id) {
+  await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ? AND held = 1').bind(id).run().catch(error => console.error(`held form still marked: ${error.message}`));
 }
 
 /** On each 5-minute tick: a held form ends when the switch is off, its install is no longer named, or the test runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
@@ -34,12 +43,12 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
   return closed;
 }
 
-/** -> true once the form's server has closed, or had ended already (410). No answer in `ms` is a no: everyone's runs start after this on the same tick (Codex on jobadabra-web #783), and the next tick asks again. */
+/** -> true once the form's server has closed, or holds nothing any more (410, or 401: our token is always right, so a server that refuses it holds no form of this run). No answer in `ms` is a no: everyone's runs start after this on the same tick (Codex on jobadabra-web #783), and the next tick asks again. */
 async function close(env, id, ms) {
   if (!env.READY_RUNNER) return false;
   const asked = env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST', signal: AbortSignal.timeout(ms)})).catch(() => null);
   let timer;
   const reply = await Promise.race([asked, new Promise(done => { timer = setTimeout(() => done(null), ms); })]);
   clearTimeout(timer);
-  return !!reply && (reply.ok || reply.status === 410);
+  return !!reply && (reply.ok || [401, 410].includes(reply.status));
 }

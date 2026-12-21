@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {formTag} from '../../../../shared/ready-test.js';
 import {ready, readyToken} from '../../../../api/ready.js';
+import {fillAgain} from '../../../../api/ready-again.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {tick} from '../../../../api/ready-tick.js';
 
@@ -102,6 +103,14 @@ test('a held form closes by itself when the switch goes off, the money limit is 
   }
 });
 
+test('a server that refuses our token holds nothing: counted as closed', async () => {
+  const w = await begun();
+  w.e.READY_HOLD = 'off';
+  w.reply = () => new Response('', {status: 401});
+  await tick(w.e, later(5));
+  assert.deepEqual([w.closed.length, w.held()], [1, 0]);
+});
+
 test('a close that did not arrive is tried again; a server already gone counts as closed', async () => {
   const w = await begun();
   w.e.READY_HOLD = 'off';
@@ -121,6 +130,29 @@ test('a server that takes the close and never answers holds nobody up: given up 
   w.reply = () => Response.json({ok: true});
   await tick(w.e, later(10));
   assert.deepEqual([w.closed.length, w.held()], [2, 0]);
+});
+
+// Codex on jobadabra-web #783: the same run id reached the object that had ended, which never starts twice, so the form stayed queued until its time was up.
+test('Fill again on a held form: its server closes and the new fill goes to one of the usual kind, closed at its end; the held day stays counted once', async () => {
+  const w = await begun();
+  const e = w.e, [{id}] = e.STATS.db.prepare('SELECT id FROM ready_batches').all();
+  assert.equal((await fillAgain(e, ME, 'j1', later(10))).status, 202);
+  assert.deepEqual([w.closed, e.queue.map(message => [message.batch, message.hold]), w.held()], [['/close'], [[id, true], [id, undefined]], 0]);
+  await w.finish(id);
+  assert.deepEqual(w.closed, ['/close', '/close']);
+  assert.equal(Math.round((await call(e, 'GET', 'caught')).costUsd * 100) / 100, 1.04);
+});
+
+// Codex on jobadabra-web #783: the mark stayed when the queue refused the run, so a day nobody held was charged for good.
+test('a run the queue refused holds nothing and costs no day; the next tick holds it', async () => {
+  const w = trial(ME), send = w.e.READY_QUEUE.send;
+  await call(w.e, 'POST', 'batch', fill());
+  w.e.READY_QUEUE.send = async () => { throw new Error('queue down'); };
+  assert.equal((await tick(w.e, now)).started, 0);
+  assert.deepEqual([w.held(), (await call(w.e, 'GET', 'caught')).costUsd], [0, 0]);
+  w.e.READY_QUEUE.send = send;
+  assert.equal((await tick(w.e, later(5))).started, 1);
+  assert.deepEqual([w.held(), w.e.queue.at(-1).hold], [1, true]);
 });
 
 // Codex on jobadabra-web #783: every old scheduled run was counted as a held day, so two of them refused the first real trial.
