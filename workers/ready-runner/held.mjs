@@ -3,7 +3,7 @@
 // Design: idle -> begin -> open -> (closed | time | lost | empty | failed). The record in this object's storage is the one owner of that state; a run is begun once, and an ended one never starts again.
 //   A new image is NOT a reason to stop (the AI broker's lib/do-container.mjs drains for one: its calls are seconds, this page is a person's work). The runtime stops a container IDLE_MS after this object
 //   last did something, so the alarm looks in every CHECK_MS; an alarm that stops firing therefore ends the container, and the cost, within the hour.
-// Invariants: never more than HOLD_MS; the record holds times, counts and one word for the end, never an answer, an address or the night's token. Guard: test/unit/workers/ready-runner/held.test.js.
+// Invariants: never more than HOLD_MS; the record holds times, counts and one word for the end, never an answer, an address or the night's token. Guard: test/unit/api/ready/ready-held.test.js.
 
 /** The size a held form runs in: Cloudflare's standard-1, as the nights' (three filled tabs took about 1.3 GB). shared/cloud-health.js SIZE_FROM_CODE carries the memory. */
 export const INSTANCE = {vcpu: 0.5, memoryMib: 4096, diskMb: 8000};
