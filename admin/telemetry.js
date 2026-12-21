@@ -7,6 +7,7 @@ import {appTrends} from './trends.js';
 import {feedbackList} from '../shared/feedback.js';
 import {tabCard} from '../shared/tab-handoff.js';
 import {problemsCard} from './problems-card.js';
+import {withStates} from '../shared/problem-issues.js';
 import {flowCard} from '../shared/flow-report.js';
 import {funnelAnswers} from '../shared/application-funnel.js';
 import {APPLICATIONS_STYLE, applicationsCard} from './application-charts.js';
@@ -51,7 +52,7 @@ export function page(data) {
 :root{--bg:#0b0d10;--card:#14181d;--line:#262c33;--text:#f4efe3;--muted:#8d949c;--amber:#f5b54a;--red:#e5776b;--teal:#5ec4b6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px 16px 48px}h1{margin:0;font-size:24px}h2{margin:0 0 6px;font-size:15px}
-a{color:var(--amber)}.muted{color:var(--muted)}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+a{color:var(--amber)}.muted{color:var(--muted)}a.btn{display:inline-block;margin-top:4px;padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:#1b2027;color:var(--text);font-size:12px;text-decoration:none}header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap;margin-bottom:18px}
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}.tile b{display:block;font-size:32px;margin-top:4px}
 table{width:100%;border-collapse:collapse}th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:6px 4px}
@@ -66,7 +67,7 @@ pre{white-space:pre-wrap;font-size:12px;color:var(--muted);margin:8px 0 0}.kind{
 <div class="tiles">${tiles.map(([label, value, note]) => `<div class="card tile"><span class="muted">${label}</span><b>${value}</b>${note ? `<small class="muted">${note}</small>` : ''}</div>`).join('')}</div>
 <section class="card" style="margin-bottom:12px"><h2>Problems, most users first${chip(data, 'problems')}</h2><table><tr><th>Kind</th><th>Problem (click for a sample)</th><th>Users</th><th>Times</th><th>Newest build</th><th>Last</th></tr>
 ${table || '<tr><td colspan="6" class="muted">No problems reported. 🎉</td></tr>'}</table></section>
-${problemsCard(data.noticed, valueChip)}
+${problemsCard(data.noticed, valueChip, data.missed)}
 ${flowCard(data.flows)}
 ${applicationsCard(data.applications)}
 ${tabCard(data.tabs)}
@@ -127,6 +128,8 @@ export async function view(request, env, now = new Date()) {
     const applications = funnelAnswers(env, now);
     const [data, feedback, setup, byChannel] = await Promise.all([problems(env.STATS, days, now), feedbackList(env.STATS, Math.max(days, 30), now).catch(() => []),
       funnel(env.STATS, Math.max(days, 30), now).catch(() => null), channels(env.STATS, Math.max(days, 30), now).catch(() => [])]);
+    const caused = await withStates(env, env.STATS, data.noticed, now);   // each cause's issue, fix and quiet count; a part that cannot be read leaves the rows as they are
+    Object.assign(data, {noticed: caused.rows, missed: caused.missed});
     const guardData = await flags(env.STATS, 7, now).catch(() => null), learned = await knowledgeReport(env.STATS, 7, now).catch(() => null), trends = await appTrends(env.STATS, now).catch(() => null), out = await notUsers(env).catch(() => null);
     return new Response(page({...data, applications: await applications, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
   } catch (error) {  // e.g. the table isn't there yet: say what to do, not a blank error

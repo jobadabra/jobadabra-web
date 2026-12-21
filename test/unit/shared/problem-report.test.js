@@ -67,7 +67,7 @@ test('one row per check, step, code and version: installs, times, first and last
   await post(e, '/api/feedback', {text: 'It is stuck', install: 'install-bbbb', version: '0.9.81', platform: 'darwin', about: 'application', attempt: 'bbbb2222'});
   const rows = await causes(e.STATS, FROM);
   assert.equal(rows.length, 4);
-  assert.deepEqual(rows[0], {title: 'A step needs a page that is closed', where: 'no application form was found (fill: no-form)', version: '0.9.81', installs: 2, times: 3, first: at(10), last: at(12), seconds: 0, trail: [['queue', 0], ['fill', 20]], people: 1});
+  assert.deepEqual(rows[0], {cause: '0.9.81|step-without-page|state|||fill|no-form', title: 'A step needs a page that is closed', where: 'no application form was found (fill: no-form)', version: '0.9.81', installs: 2, times: 3, first: at(10), last: at(12), seconds: 0, trail: [['queue', 0], ['fill', 20]], people: 1});
   assert.ok(rows.some(row => row.title === 'Cancel: a press got no answer'));
   const html = problemsCard(rows, chip);
   assert.match(html, /4 causes[\s\S]*reported by a person <b>×1<\/b>[\s\S]*queue → fill <small>\(20 s\)/);

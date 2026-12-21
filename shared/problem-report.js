@@ -80,7 +80,7 @@ function usualTrail(list) {
 }
 
 /**
- * One row per cause since `from`, most installs first: {title, where, version, installs, times, first, last, seconds: the longest, trail, people}.
+ * One row per cause since `from`, most installs first: {cause, title, where, version, installs, times, first, last, seconds: the longest, trail, people}.
  * `people` = the feedbacks a person sent from one of its attempts; null when they could not be read.
  */
 export async function causes(db, from) {
@@ -90,7 +90,7 @@ export async function causes(db, from) {
   const told = await db.prepare("SELECT attempt, COUNT(*) AS n FROM feedback WHERE attempt != '' GROUP BY attempt").all().then(({results}) => new Map((results || []).map(row => [row.attempt, row.n])), () => null);
   return [...byCause].map(([cause, list]) => {
     const fields = causeFields(cause), attempts = new Set(list.map(item => item.attempt).filter(Boolean));
-    return {title: titleOf(fields), where: whereOf(fields), version: fields.version, installs: new Set(list.map(item => item.install)).size, times: list.length, first: list[0].at, last: list.at(-1).at,
+    return {cause, title: titleOf(fields), where: whereOf(fields), version: fields.version, installs: new Set(list.map(item => item.install)).size, times: list.length, first: list[0].at, last: list.at(-1).at,
       seconds: Math.max(0, ...list.map(item => item.seconds || 0)), trail: usualTrail(list), people: told && [...attempts].reduce((sum, attempt) => sum + (told.get(attempt) || 0), 0)};
   }).sort((a, b) => b.installs - a.installs || b.times - a.times || b.last.localeCompare(a.last));
 }
