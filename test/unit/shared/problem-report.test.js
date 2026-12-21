@@ -5,6 +5,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
+import {chip} from '../../../admin/chip.js';
 import {problemsCard} from '../../../admin/problems-card.js';
 import {BUTTONS, CHECKS, SIGNALS, causes, clean, titleOf} from '../../../shared/problem-report.js';
 
@@ -68,7 +69,7 @@ test('one row per check, step, code and version: installs, times, first and last
   assert.equal(rows.length, 4);
   assert.deepEqual(rows[0], {title: 'A step needs a page that is closed', where: 'no application form was found (fill: no-form)', version: '0.9.81', installs: 2, times: 3, first: at(10), last: at(12), seconds: 0, trail: [['queue', 0], ['fill', 20]], people: 1});
   assert.ok(rows.some(row => row.title === 'Cancel: a press got no answer'));
-  const html = problemsCard(rows);
+  const html = problemsCard(rows, chip);
   assert.match(html, /4 causes[\s\S]*reported by a person <b>×1<\/b>[\s\S]*queue → fill <small>\(20 s\)/);
   assert.equal(html.match(/reported by a person/g).length, 1);
 });
@@ -81,5 +82,5 @@ test('a read that fails says so: the whole card, or only the count of people', a
   e.STATS.db.exec('ALTER TABLE feedback RENAME TO gone');
   const rows = await causes(e.STATS, FROM);
   assert.equal(rows[0].people, null);
-  assert.match(problemsCard(rows), /which of them a person reported too could not be read/);
+  assert.match(problemsCard(rows, chip), /which of them a person reported too could not be read/);
 });

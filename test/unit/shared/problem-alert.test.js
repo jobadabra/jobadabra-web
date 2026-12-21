@@ -80,6 +80,16 @@ test('an attempt whose flow failed is told by the flow alert alone; one whose fl
   await w.send(16 * MIN, {attempt: undefined, check: 'counter-rows'}); await w.judge(20 * MIN); assert.equal(w.sends.length, 3);
 });
 
+test('a failed flow that arrives too late for the flow alert leaves its problem to this one; one the flow alert told stays told on the days after', async () => {
+  const w = await world(), failed = {kind: 'flow', act: 'end', outcome: 'failed', reason: 'no-form', check: undefined, signal: undefined};
+  await w.send(2 * DAY, failed, 0); await w.send(2 * DAY, {}, 0); await w.judge(2 * DAY + MIN);
+  assert.equal(w.sends.length, 1, 'the app was offline for two days: nobody else tells it');
+  const later = {attempt: 'bbbb2222', check: 'kept-missing'};
+  await w.send(3 * DAY, {...failed, attempt: 'bbbb2222'}); await w.send(3 * DAY, later);
+  for (const at of [3 * DAY + MIN, 4 * DAY + HOUR, 10 * DAY]) await w.judge(at);
+  assert.equal(w.sends.length, 1, 'told by the flow alert on its day, and not a second time when that day is over');
+});
+
 test('quiet again after 7 days without a report, only while the version still reports anything; told once', async () => {
   const w = await world();
   await w.send(0); await w.judge(5 * MIN);
