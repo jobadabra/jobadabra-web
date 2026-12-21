@@ -36,6 +36,17 @@ export async function morning(request, env, install, sub) {
 
 // A night with nothing left to hold: its container closes the tabs and its browser. Best effort; the container also sleeps by itself.
 export async function closeNight(env, id) {
-  if (!env.READY_RUNNER) return;
-  await env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}`, {method: 'POST'})).catch(() => {});
+  if (!env.READY_RUNNER) return false;
+  const hold = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first().catch(() => null))?.held === 1;   // its own server, named: api/ready-hold.js asks again until it has closed
+  const reply = await env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}${hold ? '&hold=1' : ''}`, {method: 'POST'})).catch(() => null);
+  return !!reply && (reply.ok || reply.status === 410);
+}
+
+/** What the held-form trial saw of an install's newest scheduled fill (workers/ready-runner/held.mjs report): times, counts and why it ended, never an answer. Wakes no container. */
+export async function heldReport(env, install) {
+  const row = await env.STATS.prepare("SELECT id FROM ready_batches WHERE install = ? AND task = 'fill' AND run != '' ORDER BY created_at DESC LIMIT 1").bind(install).first();
+  if (!row) return Response.json({ok: true, form: null});
+  if (!env.READY_RUNNER) return unwired();
+  const reply = await env.READY_RUNNER.fetch(new Request(`https://runner/report?batch=${row.id}`));
+  return new Response(reply.body, {status: reply.status, headers: {'content-type': 'application/json', 'cache-control': 'no-store'}});
 }

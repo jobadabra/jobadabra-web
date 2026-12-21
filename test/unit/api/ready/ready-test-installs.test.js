@@ -17,7 +17,7 @@ const now = new Date('2026-12-14T06:00:00Z'), RUN = '2026-12-14T08:00';
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql',
-    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql']) db.exec(readFileSync(new URL(`db/migrations/${file}`, root), 'utf8'));
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql']) db.exec(readFileSync(new URL(`db/migrations/${file}`, root), 'utf8'));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who)); CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   db.exec('CREATE TABLE IF NOT EXISTS install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER NOT NULL DEFAULT 0, credit_added_micro INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}),
@@ -120,6 +120,34 @@ test('the money: what ran and what may still run stay within the limit; the same
   assert.deepEqual([money.costUsd, money.stillOpenUsd, money.maxUsd], [2, 2, 4]);
   assert.equal((await call(site(ME, {READY_TEST_MAX_USD: '0.5'}), 'POST', 'batch', fill())).code, 'test-money', 'the limit can be lowered');
   assert.equal((await call(site(ME, {READY_TEST_MAX_USD: '50'}), 'GET', 'caught')).maxUsd, 4, 'and never raised');
+});
+
+// Owner, 21 Dec 2026: "Build it..", a trial of at most $5. A held server costs money while nobody touches it and reports nothing, so its whole day is counted when the run is taken.
+test('a held form: only a named test install\'s scheduled fill, only while READY_HOLD is on; its server is not closed at the end, and its day is counted before it is spent', async () => {
+  const finished = async (list, extra) => {
+    const closed = [], e = site(list, {READY_CLOUD: 'on', ...extra, READY_RUNNER: {fetch: async request => { closed.push(new URL(request.url).pathname); return new Response('{"ok":true,"form":null}'); }}});
+    const made = await call(e, 'POST', 'batch', fill([list ? job() : {...job(), url: 'https://jobs.example.test/1'}]));
+    await tick(e, now);
+    const bearer = {authorization: `Bearer ${await readyToken(e, made.batch)}`};
+    await call(e, 'POST', 'result', {job: 'j1', state: 'prepared', filled: 5, left: 0, ms: 1000, costMicro: 12}, {headers: bearer});
+    return {e, closed, hold: e.queue[0].hold};
+  };
+  const held = await finished(ME, {READY_HOLD: 'on'});
+  assert.deepEqual([held.hold, held.closed], [true, []]);
+  assert.equal((await call(held.e, 'GET', 'hold')).status, 200, 'the test install reads its form\'s record');
+  assert.deepEqual([(await call(held.e, 'GET', 'hold', undefined, {install: OTHER})).status, (await call(held.e, 'GET', 'hold', undefined, {headers: {}})).status], [404, 404], 'nobody else does');
+  await call(held.e, 'DELETE', 'data');
+  assert.deepEqual(held.closed.slice(-1), ['/close'], '"Delete everything" ends the hold too');
+  for (const [list, extra] of [[ME, {}], [ME, {READY_HOLD: 'off'}], ['', {READY_HOLD: 'on'}]]) {
+    const other = await finished(list, extra);
+    assert.deepEqual([other.hold, other.closed], [undefined, ['/close']], `list "${list && 'named'}" ${JSON.stringify(extra)}: closed as before`);
+  }
+  const money = site(ME, {READY_HOLD: 'on'});
+  let taken = 0;
+  for (const hour of ['08', '09', '10', '11']) if ((await call(money, 'POST', 'batch', fill([job(`j${hour}`)], `2026-12-14T${hour}:00`))).status === 200) { taken++; money.STATS.db.prepare("UPDATE ready_batches SET state = 'finished', held = 2").run(); }
+  assert.equal(taken, 2, 'two whole days of holding, then the money limit: never past the $5');
+  // Codex on jobadabra-web #783: a read reserved a held day it can never use, and was refused with money left.
+  assert.equal((await call(money, 'POST', 'batch', {task: 'readiness', night: '2026-12-14', jobs: [{id: 'j1', url: job().url}]})).status, 200);
 });
 
 test('the form counts every Submit and keeps no value; closed while nobody is named', async () => {

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
+import {INSTANCE as HELD} from '../../../workers/ready-runner/held.mjs';
 import {MEMORY_WARN, SIZE_FROM_CODE, cloudHealth, label} from '../../../shared/cloud-health.js';
 import {HEADROOM_MIB, INSTANCE, MEASURED_PEAK_MIB} from '../../../workers/ai-broker/lib/do-container.mjs';
 import {CODEX_PARALLEL, PARALLEL} from '../workers/ai-broker/harness.mjs';
@@ -123,6 +124,8 @@ test('Apply CPU needs a hurt batch of its own; the AI broker keeps CPU-only aler
 
 test('the AI broker\'s size in the check is the size its code starts it with', () => {
   assert.equal(SIZE_FROM_CODE['ai-broker-next'], INSTANCE.memoryMib);
+  assert.equal(SIZE_FROM_CODE['apply-runner-held'], HELD.memoryMib);
+  assert.equal(label('apply-runner-held'), 'Held forms');
   assert.deepEqual(['find-jobs-runner-engine', 'find-jobs-runner-x', 'apply-runner-browser', 'apply-runner-x', 'ai-broker-next'].map(label),
     ['Find jobs runner', 'Find jobs runner', 'Apply runner', 'Apply runner', 'AI broker']);
 });

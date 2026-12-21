@@ -14,12 +14,12 @@ const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
 // Our Workers, by name: the site, its runners, the AI broker; the staging copies and the account's other Workers are left out.
 export const OURS = name => /^(www|jobadabra-|find-jobs-runner|apply-runner)/.test(name) && !/-staging/.test(name);
 // What the owner calls each container app (an app is named by its Worker and class).
-export const label = app => /hosted-runner|find-jobs/.test(app) ? 'Find jobs runner' : /ready-runner|apply-runner/.test(app) ? 'Apply runner' : /ai-broker/.test(app) ? 'AI broker' : app;
+export const label = app => /apply-runner-held/.test(app) ? 'Held forms' : /hosted-runner|find-jobs/.test(app) ? 'Find jobs runner' : /ready-runner|apply-runner/.test(app) ? 'Apply runner' : /ai-broker/.test(app) ? 'AI broker' : app;
 // A status that is the Worker's own failure, not the caller's (a disconnect is the caller leaving).
 const FAILED = new Set(['scriptThrewException', 'exceededResources', 'exceededCpu', 'exceededMemory', 'internalError']);
 
 // An app on the durable_object policy sets its own size when it starts, so Cloudflare's app list has none: its memory in MiB, held equal to the code by test/unit/shared/cloud-health.test.js.
-export const SIZE_FROM_CODE = {'ai-broker-next': 4096, 'ai-broker-claude': 4096};   // workers/ai-broker/lib/do-container.mjs INSTANCE.memoryMib (both: ClaudeHelper starts the same size)
+export const SIZE_FROM_CODE = {'ai-broker-next': 4096, 'ai-broker-claude': 4096, 'apply-runner-held': 4096};   // workers/ai-broker/lib/do-container.mjs INSTANCE.memoryMib (both: ClaudeHelper starts the same size); workers/ready-runner/held.mjs INSTANCE
 
 // Where a container's memory warning starts, in % of its size; any other app warns at 80.
 // Why (14 Dec 2026, owner: "Warn at 88%, keep the guard"): since the cut to 4 GiB a normal burst of 8 Codex calls read 81.8%, and the planned peak of 12 calls is 87% (do-container.mjs

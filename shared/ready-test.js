@@ -40,6 +40,14 @@ export async function ownsForm(env, job, installs = testInstalls(env.READY_TEST_
   return false;
 }
 
+/**
+ * Does this run's filled form stay open on our servers for up to 24 hours (workers/ready-runner/held.mjs)? Only while READY_HOLD is on, and only a named test install's scheduled fill: no person's form is held yet.
+ * Owner, 21 Dec 2026: the trial costs at most $5, in production: "let's skip staging. Let's go directly in production and test this in production".
+ */
+export const holds = (env, row) => env.READY_HOLD === 'on' && row?.task === 'fill' && !!row.run && listed(env, row.install);
+/** What a form held its whole 24 hours costs, at the nights' price of a container second (api/ready-read-access.js MICRO_PER_SECOND): counted in full from the start, since an idle container reports nothing. */
+export const HOLD_MICRO = 24 * 3600 * 12;
+
 const usdOf = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 const nightMicro = env => Math.round(usdOf(env.READY_NIGHT_MAX_USD, 1) * 1e6);
 /** The money limit of all test runs together; READY_TEST_MAX_USD may only lower it. */
@@ -49,18 +57,20 @@ export const maxMicro = env => Math.round(Math.min(usdOf(env.READY_TEST_MAX_USD,
 export async function testCost(env) {
   const names = testInstalls(env.READY_TEST_INSTALLS);
   if (!names.length) return {micro: 0, openMicro: 0};
-  const row = await env.STATS.prepare(`SELECT COALESCE(SUM(cost_micro), 0) AS micro, COALESCE(SUM(CASE WHEN state IN ('queued', 'running', 'capped') THEN MAX(0, ? - cost_micro) ELSE 0 END), 0) AS open
+  const row = await env.STATS.prepare(`SELECT COALESCE(SUM(cost_micro), 0) AS micro, COALESCE(SUM(CASE WHEN state IN ('queued', 'running', 'capped') THEN MAX(0, ? - cost_micro) ELSE 0 END), 0) AS open,
+    COALESCE(SUM(held > 0), 0) AS holds, COALESCE(SUM(state = 'queued' AND task = 'fill' AND run != ''), 0) AS coming
     FROM ready_batches WHERE install IN (${names.map(() => '?').join(',')})`).bind(nightMicro(env), ...names).first();
-  return {micro: row.micro, openMicro: row.open};
+  return {micro: row.micro + row.holds * HOLD_MICRO, openMicro: row.open + (env.READY_HOLD === 'on' ? row.coming * HOLD_MICRO : 0)};   // Codex on jobadabra-web #783: a run taken back, or filled before the switch, held nothing and costs no day
 }
 
 /** What a named install may not send: any job that is not our catching form, or a run that could pass the money limit. Asked of every kind of batch. -> null (also for everyone not named), or {status, code, error}. */
-export async function testRefusal(env, install, jobs) {
+export async function testRefusal(env, install, jobs, {task, run}) {
   if (!listed(env, install)) return null;
   for (const job of jobs) {
     if (!isCatchingForm(env, job.url) || !await ownsForm(env, new URL(job.url).pathname.slice(FORM_PATH.length), [install])) return {status: 403, code: 'test-form', error: 'A test install may only use our own test form.'};
   }
   const {micro, openMicro} = await testCost(env);
-  if (micro + openMicro + nightMicro(env) > maxMicro(env)) return {status: 402, code: 'test-money', error: 'The test runs reached their money limit.'};
+  const held = holds(env, {install, task, run}) ? HOLD_MICRO : 0;   // only a run whose form may be held reserves its day (Codex on jobadabra-web #783)
+  if (micro + openMicro + nightMicro(env) + held > maxMicro(env)) return {status: 402, code: 'test-money', error: 'The test runs reached their money limit.'};
   return null;
 }

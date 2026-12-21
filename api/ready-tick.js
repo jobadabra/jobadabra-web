@@ -3,6 +3,7 @@
 // Nothing starts without the Queue binding (not created until the owner says so) or while READY_TO_SEND is off. Guard: test/unit/api/ready/ready-wiring.test.js.
 import {cloudOn} from './ready-consent.js';
 import {listed} from '../shared/ready-test.js';
+import {endHolds, keepsForm, mayHold, notHeld} from './ready-hold.js';
 import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
@@ -13,6 +14,7 @@ export const SITE = 'https://www.jobadabra.top', MAX_STARTS = 3;
 // -> {started, finished}
 export async function tick(env, now = new Date()) {
   const out = {started: 0, finished: 0};
+  if (env.STATS) await endHolds(env, now, readyOn(env));   // also with Ready to send off: a held form costs money until it is closed
   if (!readyOn(env) || !env.STATS) return out;
   const stamp = now.toISOString();
   const {results: over} = await env.STATS.prepare("SELECT * FROM ready_batches WHERE state IN ('running', 'capped') AND expires_at < ?").bind(stamp).all();
@@ -21,7 +23,7 @@ export async function tick(env, now = new Date()) {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'finished', finished_at = ? WHERE id = ?").bind(stamp, row.id).run();
     if (row.state === 'running') await reportNight(env, row, now);   // a capped night was reported when it was capped
     await mailNight(env, row, now);   // running or capped: the night's time is up, so every form that will report has (the claim keeps it to one mail)
-    await closeNight(env, row.id);
+    if (!await keepsForm(env, row)) await closeNight(env, row.id);
     out.finished++;
   }
   if (!env.READY_QUEUE) return out;
@@ -54,11 +56,14 @@ export async function startBatch(env, id, now = new Date()) {
 async function dispatch(env, id, now) {
   const token = await start(env, id, now);
   if (!token) return 'taken';
+  let hold = false;
   try {
-    const task = (await env.STATS.prepare('SELECT task FROM ready_batches WHERE id = ?').bind(id).first())?.task || 'fill';
-    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task});
+    const row = await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first();
+    hold = await mayHold(env, row);
+    await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task: row?.task || 'fill', ...(hold ? {hold} : {})});
   } catch {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'queued', expires_at = NULL WHERE id = ? AND state = 'running'").bind(id).run();
+    if (hold) await notHeld(env, id);
     return 'refused';
   }
   return 'sent';

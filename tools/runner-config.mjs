@@ -21,7 +21,7 @@ export function stagingConfig(config, runner = 'find-jobs') {
   const {queue, staging} = RUNNERS[runner], out = structuredClone(config);
   out.name = staging.name;
   out.queues = {consumers: config.queues.consumers.map(consumer => ({...consumer, queue: staging.queue}))};
-  out.containers = config.containers.map(container => ({...container, max_instances: staging.maxInstances}));
+  out.containers = config.containers.map(container => container.scheduling_policy === 'durable_object' ? container : {...container, max_instances: staging.maxInstances});   // that policy refuses a deploy with max_instances
   if (staging.vars) out.vars = {...config.vars, ...staging.vars};   // ONLY_SITE: this runner refuses a run that names another site (api/ready-consume.js)
   if (out.name === config.name || out.queues.consumers.some(consumer => consumer.queue === queue)) throw new Error('staging runner config still has the production name or queue');
   return out;

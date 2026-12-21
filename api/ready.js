@@ -10,9 +10,10 @@ import {relay} from './ready-ai.js';
 import {makeLink, viaLink} from './ready-link.js';
 import {fillAgain} from './ready-again.js';
 import {ENDED, LIVE, progress, stop} from './ready-line.js';
+import {holding} from './ready-hold.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
-import {closeNight, morning, readyToken} from './ready-morning.js';
+import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
 import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
@@ -148,7 +149,7 @@ async function batch(request, env, now) {
   }
   const same = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).all()).results.find(row => (row.run || '') === run);   // `run` read here, not in the SQL: a deploy whose migration did not apply must not stop the nights from before
   if (run && same) return json({ok: true, batch: same.id, already: true, state: same.state});   // Why (13 Dec 2026): the app that heard no answer asks again; the first run stands and nothing is counted twice
-  const testNo = await testRefusal(env, install, jobs);   // a named test install: our own catching form only, within its money limit; null for everyone else
+  const testNo = await testRefusal(env, install, jobs, {task, run});   // a named test install: our own catching form only, within its money limit; null for everyone else
   if (testNo) return json({ok: false, error: testNo.error, code: testNo.code}, testNo.status);
   const old = same;
   // Why (code review of cs 2/4): replacing an auto night deleted its rows, so its attempts and sealed outcomes, and its container's token; a night that started or pressed is never replaced
@@ -225,7 +226,7 @@ async function result(request, env, now) {
   await env.STATS.prepare('UPDATE ready_batches SET cost_micro = ?, state = ?, finished_at = ? WHERE id = ?').bind(total, next, next === row.state ? null : stamp(now), row.id).run();
   if (next !== row.state) await reportNight(env, {...row, cost_micro: total}, now);
   if (next === 'finished' && !cloud) await mailNight(env, row, now);
-  if (next === 'finished' && brief) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
+  if (next === 'finished' && brief && row.held !== 1) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
   return json({ok: true, stop: next !== 'running'});
 }
 
@@ -286,8 +287,9 @@ async function mine(request, env, now, sub) {
 export async function sweep(env, now = new Date()) {
   const out = {swept: 0, purged: 0};
   if (!env.HOSTED_STATE || !env.STATS) return out;   // Why (13 Dec 2026): also while READY_TO_SEND is off: closing the feature must not keep anyone's data
-  const {results} = await env.STATS.prepare('SELECT id, install, task FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
+  const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
   for (const row of results) {
+    if (holding(row, now)) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }   // Codex on jobadabra-web #783: what was sent goes after its day; the open form stays for its own, which starts later (a run is sent before it is due)
     // Why (code review of cs 2/4): an auto night's outcome waits for the app however long the Mac is off (a press it never hears of is the worst case); its form data still goes after a day
     if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); await dropKept(env, row.install, row.id, null, now, FORM_KINDS).catch(() => {}); continue; }
     await clear(env, row.install, row.id, null, now); out.swept++;
@@ -304,12 +306,13 @@ export async function sweep(env, now = new Date()) {
   return out;
 }
 
-// /api/ready/<form/…|caught|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<form/…|caught|hold|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
   if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
   if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
+  if (sub === 'hold') { const install = await installOf(request, env); return listed(env, install) ? heldReport(env, install) : notFound(); }   // the held-form trial: a named test install reads its own form's record
   if (sub === 'consent') return consent(request, env, now, {refusedNow});   // the person's yes to their application data here (api/ready-consent.js)
   if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
     const install = await installOf(request, env);

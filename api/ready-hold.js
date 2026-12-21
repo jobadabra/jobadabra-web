@@ -1,0 +1,65 @@
+// A filled form kept open on our servers for up to 24 hours (workers/ready-runner/held.mjs), the site's side: which run may be held, and when a held one must end before its day is over.
+// Owner, 21 Dec 2026: a trial in production, for a named test install only, at most $5 (shared/ready-test.js).
+// Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
+import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
+import {readyToken} from './ready-morning.js';
+
+const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
+
+/** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
+export async function mayHold(env, row) {
+  try {
+    if (row?.held) {   // Fill again on a run held before: its server is closed (api/ready-again.js) and never starts twice (held.mjs), so this fill goes to a server of the usual kind
+      if (row.held === 1) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
+      return false;
+    }
+    if (!holds(env, row)) return false;
+    const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
+    if (!n || ours !== n) return false;
+    const {micro, openMicro} = await testCost(env);   // this run's fill is in it already; its day may not be, when the switch went on after the run was taken (Codex on jobadabra-web #783)
+    if (micro + openMicro + HOLD_MICRO > maxMicro(env)) return false;
+    return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
+  } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
+}
+
+/** Whether a held form's own day still runs: 24 hours from the run's start (held.mjs), with ten minutes for its server to begin. `expires_at` is that start plus api/ready.js RUN_HOURS. */
+export const holding = (row, now) => row.held === 1 && now.getTime() < Date.parse(row.expires_at) - RUN_MS + HOLD_MS;
+
+/** At the run's own time limit: whether its server stays, as one with a filled form does until the hold's end. A run that filled nothing holds nothing and is closed as every other (Claude review on jobadabra-web #783). */
+export async function keepsForm(env, row) {
+  if (row.held !== 1) return false;
+  return !!await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND state IN ('prepared', 'partial') AND cleared_at IS NULL LIMIT 1").bind(row.id).first().catch(() => null);
+}
+
+/** The run could not be sent to its server after all: nothing was held, so nothing is counted. */
+export async function notHeld(env, id) {
+  await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ? AND held = 1').bind(id).run().catch(error => console.error(`held form still marked: ${error.message}`));
+}
+
+/** On each 5-minute tick: a held form ends when its run was deleted (the person erased it: a close that failed then is asked again here), the switch is off, its install is no longer named, or the test runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
+export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOSE_MS} = {}) {
+  let closed = 0;
+  try {
+    const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE held = 1').all();
+    if (!results.length) return 0;
+    const {micro} = await testCost(env), spent = micro >= maxMicro(env);
+    for (const row of results) {
+      const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
+      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
+      if (!over && !await close(env, row.id, closeMs)) continue;
+      await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
+      closed++;
+    }
+  } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
+  return closed;
+}
+
+/** -> true once the form's server has closed, or holds nothing any more (410). Any other answer is a no, and so is no answer in `ms`: everyone's runs start after this on the same tick (Codex on jobadabra-web #783), and the next tick asks again. */
+async function close(env, id, ms) {
+  if (!env.READY_RUNNER) return false;
+  const asked = env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}&hold=1`, {method: 'POST', signal: AbortSignal.timeout(ms)})).catch(() => null);
+  let timer;
+  const reply = await Promise.race([asked, new Promise(done => { timer = setTimeout(() => done(null), ms); })]);
+  clearTimeout(timer);
+  return !!reply && (reply.ok || reply.status === 410);
+}
