@@ -147,7 +147,7 @@ test('a held form: only a named test install\'s scheduled fill, only while READY
   for (const hour of ['08', '09', '10', '11']) if ((await call(money, 'POST', 'batch', fill([job(`j${hour}`)], `2026-12-14T${hour}:00`))).status === 200) { taken++; money.STATS.db.prepare("UPDATE ready_batches SET state = 'finished', held = 2").run(); }
   assert.equal(taken, 2, 'two whole days of holding, then the money limit: never past the $5');
   // Codex on jobadabra-web #783: a read reserved a held day it can never use, and was refused with money left.
-  assert.notEqual((await call(money, 'POST', 'batch', {task: 'readiness', night: '2026-12-14', jobs: [{id: 'j1', url: job().url}]})).code, 'test-money');
+  assert.equal((await call(money, 'POST', 'batch', {task: 'readiness', night: '2026-12-14', jobs: [{id: 'j1', url: job().url}]})).status, 200);
 });
 
 test('the form counts every Submit and keeps no value; closed while nobody is named', async () => {

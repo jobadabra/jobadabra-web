@@ -4,7 +4,7 @@
 import {holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
 import {readyToken} from './ready-morning.js';
 
-const DAY_MS = 24 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
+const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
 
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
 export async function mayHold(env, row) {
@@ -19,6 +19,9 @@ export async function mayHold(env, row) {
     return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
 }
+
+/** Whether a held form's own day still runs: 24 hours from the run's start (held.mjs), with ten minutes for its server to begin. `expires_at` is that start plus api/ready.js RUN_HOURS. */
+export const holding = (row, now) => row.held === 1 && now.getTime() < Date.parse(row.expires_at) - RUN_MS + HOLD_MS;
 
 /** At the run's own time limit: whether its server stays, as one with a filled form does until the hold's end. A run that filled nothing holds nothing and is closed as every other (Claude review on jobadabra-web #783). */
 export async function keepsForm(env, row) {
@@ -39,7 +42,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     if (!results.length) return 0;
     const {micro} = await testCost(env), spent = micro >= maxMicro(env);
     for (const row of results) {
-      const over = now - new Date(row.created_at) > 2 * DAY_MS;   // its server ended by itself long ago (held.mjs HOLD_MS)
+      const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
       if (!over && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();

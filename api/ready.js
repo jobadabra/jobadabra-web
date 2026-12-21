@@ -10,6 +10,7 @@ import {relay} from './ready-ai.js';
 import {makeLink, viaLink} from './ready-link.js';
 import {fillAgain} from './ready-again.js';
 import {ENDED, LIVE, progress, stop} from './ready-line.js';
+import {holding} from './ready-hold.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
@@ -286,8 +287,9 @@ async function mine(request, env, now, sub) {
 export async function sweep(env, now = new Date()) {
   const out = {swept: 0, purged: 0};
   if (!env.HOSTED_STATE || !env.STATS) return out;   // Why (13 Dec 2026): also while READY_TO_SEND is off: closing the feature must not keep anyone's data
-  const {results} = await env.STATS.prepare('SELECT id, install, task FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
+  const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
   for (const row of results) {
+    if (holding(row, now)) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }   // Codex on jobadabra-web #783: what was sent goes after its day; the open form stays for its own, which starts later (a run is sent before it is due)
     // Why (code review of cs 2/4): an auto night's outcome waits for the app however long the Mac is off (a press it never hears of is the worst case); its form data still goes after a day
     if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); await dropKept(env, row.install, row.id, null, now, FORM_KINDS).catch(() => {}); continue; }
     await clear(env, row.install, row.id, null, now); out.swept++;

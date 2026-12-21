@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {formTag} from '../../../../shared/ready-test.js';
-import {ready, readyToken} from '../../../../api/ready.js';
+import {ready, readyToken, sweep} from '../../../../api/ready.js';
 import {fillAgain} from '../../../../api/ready-again.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {tick} from '../../../../api/ready-tick.js';
@@ -129,6 +129,21 @@ test('the run\'s own time limit leaves a filled form open; a run that filled not
     assert.equal((await tick(w.e, later(12 * 60))).finished, 1, state);
     assert.equal(w.closed.length, closes, state);
   }
+});
+
+// Codex on jobadabra-web #783: the daily clean-up counts from when a run was sent, so one sent 12 hours early lost its form 12 hours into its own day.
+test('a run sent 12 hours before it starts: what was sent is deleted after a day, the open form stays for its own 24 hours, then its rows go too', async () => {
+  const w = await begun(), e = w.e, [{id}] = e.STATS.db.prepare('SELECT id FROM ready_batches').all();
+  const left = () => [e.HOSTED_STATE.m.size, e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE cleared_at IS NULL').get().n, w.closed.length];
+  e.STATS.db.prepare('UPDATE ready_batches SET created_at = ?').run(later(-12 * 60).toISOString());
+  assert.deepEqual(left(), [1, 1, 0]);
+  for (const hours of [13, 23.9]) {
+    await tick(e, later(hours * 60)); await sweep(e, later(hours * 60));
+    assert.deepEqual(left(), [0, 1, 0], `${hours} h`);
+  }
+  assert.equal((await fillAgain(e, ME, 'j1', later(13 * 60))).status, 410, 'nothing left to fill it from: the open form is not closed for it');
+  await tick(e, later(24.5 * 60)); await sweep(e, later(24.5 * 60));
+  assert.deepEqual([left(), w.held(), e.STATS.db.prepare('SELECT state FROM ready_batches WHERE id = ?').get(id).state], [[0, 0, 1], 0, 'deleted']);
 });
 
 test('a server that takes the close and never answers holds nobody up: given up after its limit, still marked open, closed on a later tick', {timeout: 5000}, async () => {
