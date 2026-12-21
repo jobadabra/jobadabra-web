@@ -38,3 +38,9 @@ test('a check and an app page are named too', () => {
   assert.deepEqual(aboutLabels({about: 'jobs'}), ['📍 About the page jobs']);
   for (const about of Object.keys(PLACES)) assert.equal(aboutLabels({about}).length, 1);
 });
+
+// Why (21 Dec 2026, owner on the report window: "the options here dont' make too much sense for the user"): a search report now offers what a person notices; older apps still send the first four.
+test('the three reasons a search report offers are kept, beside the older four', () => {
+  assert.equal(cleanAbout({chips: ['too-few', 'not-fit', 'missing-job']}).chips, 'too-few,not-fit,missing-job');
+  assert.equal(cleanAbout({chips: ['wrong-places', 'board-has-more']}).chips, 'wrong-places,board-has-more');
+});

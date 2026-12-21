@@ -4,8 +4,9 @@ import {ID} from './flow-report.js';
 import {ATTEMPT, CHECKS} from './problem-report.js';
 
 /** The places with a button of their own; besides these, a check's id or the name of an app page. */
-export const PLACES = {'search-few': 'a search with few jobs', 'search-failed': 'a search that failed', application: 'an application', 'application-end': 'how an application ended', update: 'an app update', form: 'a form in Chrome'};
+export const PLACES = {search: 'a search', 'search-few': 'a search with few jobs', 'search-failed': 'a search that failed', application: 'an application', 'application-end': 'how an application ended', update: 'an app update', form: 'a form in Chrome'};
 export const CHIPS = {'board-has-more': 'A job board I use shows more', 'company-hiring': 'A company I know is hiring', 'wrong-places': 'Wrong places', 'wrong-roles': 'Wrong roles',
+  'too-few': 'Too few jobs', 'not-fit': "These jobs don't fit me", 'missing-job': 'A job I know is missing',
   stuck: 'It is stuck', 'wrong-answer': 'Wrong answer filled', 'what-next': "I don't know what to do next", 'not-sent': 'It says sent, but it was not'};
 const MAX_CHIPS = 4;
 
