@@ -125,6 +125,7 @@ import {caps as freeAiCaps} from '../../shared/free-ai-caps.js';
 import {tick as freeAiFailing} from '../../shared/free-ai-alert.js';
 import {tick as flowAlert} from '../../shared/flow-alert.js';
 import {tick as problemAlert} from '../../shared/problem-alert.js';
+import {refresh as problemIssues} from '../../shared/problem-issues.js';
 import {tick as alwaysOnAlert} from '../../shared/always-on-alert.js';
 import {tick as sourceAlert} from '../../shared/source-alert.js';
 import {tick as usageWeekly} from '../../shared/app-usage-weekly.js';
@@ -438,6 +439,7 @@ export default {
       ctx.waitUntil(alwaysOnAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`always on alert: ${error.message}`)));   // a person's Always on search that failed: told once a day, and once when it works again
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again
       ctx.waitUntil(problemAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`problem alert: ${error.message}`)));   // a problem the app noticed by itself: told once per cause and version, and once when it is quiet for 7 days
+      ctx.waitUntil(problemIssues(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`problem issues: ${error.message}`)));   // each cause's GitHub issue and state, one read-only search (shared/problem-issues.js)
       ctx.waitUntil(sourceAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`source alert: ${error.message}`)));   // a fixed job source that stopped working: read once a day, told once, and once when it is back
       ctx.waitUntil(usageWeekly(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`usage weekly: ${error.message}`)));   // Mondays from 9:00 in Zurich: how people used the app, once
       ctx.waitUntil(adoptionWatch(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.digest === 'sent' || done.watch === 'sent') console.log(`feature adoption: ${JSON.stringify(done)}`); }).catch(error => console.error(`feature adoption: ${error.message}`)));   // Mondays from 9:00 in Zurich: the key switches; every day from 9:00: one look for a drop
