@@ -161,3 +161,12 @@ test('a struggle says what the person did, and a try on our own computer does no
   await w.send(8 * DAY, {...circle, install: 'install-ours', attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
   assert.equal(w.sends.filter(text => text.startsWith('🟡')).length, 2, 'ours again after a week');
 });
+
+// Found in review on #791: the switchboard holds a message whose state equals the last one, so ours, alone, was never told again.
+test('our own repeat a week later is told even when nothing else was told in between', async () => {
+  const w = await world(), circle = {signal: 'struggle', check: undefined, button: 'panel-notices', code: 'circle', n: 3, flow: undefined, step: undefined, install: 'install-ours'};
+  await w.env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?)').bind('install-ours', new Date(T0).toISOString()).run();
+  await w.send(MIN, circle); await w.judge(5 * MIN);
+  await w.send(8 * DAY, {...circle, attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
+  assert.equal(w.sends.length, 2);
+});

@@ -89,7 +89,7 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
     const who = await Promise.all((event.who || []).slice(0, SHOWN).map(async item => ({...await whoReported(env, item), own: own.has(item.install)})));
     const text = (down ? problemCard : problemQuietCard)({...event, title: titleOf(fields), where: whereOf(fields), version: fields.version, who}).text;
     // The log keeps 60 characters of the state and holds back a repeat: the kind first, then a short hash, because two causes can begin with the same 60 characters.
-    const sent = await alertOwner(env, 'app-problem', {text, html: true, level: down ? 'problem' : 'ok', state: `${event.ours ? 'ours' : event.kind} ${await hash(event.cause)}`, fetcher, now}).catch(() => null);
+    const sent = await alertOwner(env, 'app-problem', {text, html: true, level: down ? 'problem' : 'ok', state: `${event.ours ? `ours ${day(now)}` : event.kind} ${await hash(event.cause)}`, fetcher, now}).catch(() => null);
     if (sent && (sent.sent || sent.via === 'switchboard')) { told.push(event); continue; }
     if (event.ours) { delete state.ours[event.cause]; continue; }
     const was = before.causes?.[event.cause];
