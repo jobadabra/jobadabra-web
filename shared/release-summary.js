@@ -1,6 +1,6 @@
 // A stable release told by topic: the shape the mail and the pages read, the AI's instructions, the check of its answer, and the grouping made by code when the AI has none.
 // Why (owner, 22 Dec 2026, after 0.9.97 went out as 182 single lines): "hilight the most important/big updates", "Let's group them more", and, asked about approval: "Don't wait for me. Do the grouping by yourself. Automatically."
-// A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only (the page says "And N small fixes.").
+// A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only; `moreFixes` says so (the page says "And N small fixes.").
 import {FORBIDDEN} from '../admin/changelog.js';
 
 /** The topics, fixed: the AI sorts into them, code draws their names. `words` are only the floor for a grouping made without the AI. */
@@ -75,7 +75,7 @@ export function summaryFrom(answer, sections, since = null) {
     }
     const small = [...new Set(Array.isArray(item.small) ? item.small : [])].filter(n => Number.isInteger(n) && sections[n - 1] && !written.has(n));
     const more = small.filter(n => sections[n - 1].kind === 'fixes').length;
-    if (lines.length || more) topics.push({size: written.size + small.length, topic: {emoji: topic.emoji, name: topic.name, lines, ...(more && {more})}});
+    if (lines.length || more) topics.push({size: written.size + small.length, topic: {emoji: topic.emoji, name: topic.name, lines, ...(more && {more, moreFixes: true})}});
   }
   if (topics.reduce((sum, one) => sum + one.topic.lines.length, 0) > MAX_TOTAL_LINES) return {error: `more than ${MAX_TOTAL_LINES} lines`};
   return {summary: {since, highlights, topics: ordered(topics)}};
@@ -85,11 +85,13 @@ export function summaryFrom(answer, sections, since = null) {
 const FILLER = new Set('a an and are can in is it now of on screen the to you your'.split(' '));
 const wordsOf = text => new Set((clean(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(word => !FILLER.has(word)));
 const same = (a, b) => { const shared = [...a].filter(word => b.has(word)).length; return shared / (a.size + b.size - shared) >= 0.8; };
+// Or one lead says all the other does ("Shorter messages" / "Shorter, consistent messages"), two words at least.
+const within = (a, b) => { const [short, long] = a.size <= b.size ? [a, b] : [b, a]; return short.size >= 2 && [...short].every(word => long.has(word)); };
 function merged(notes) {
   const kept = [];
   for (const note of notes) {
-    const words = wordsOf(note.text), twin = kept.find(one => same(one.words, words));
-    if (twin) twin.from.push(noteId(note)); else kept.push({note, words, from: [noteId(note)]});
+    const words = wordsOf(note.text), lead = wordsOf(note.title), twin = kept.find(one => same(one.words, words) || within(one.lead, lead));
+    if (twin) twin.from.push(noteId(note)); else kept.push({note, words, lead, from: [noteId(note)]});
   }
   return kept;
 }
@@ -109,7 +111,7 @@ export function codeSummary(sections, since = null) {
     const shown = merged(notes.filter(note => rank(note) < 2)).slice(0, Math.min(MAX_LINES, room));
     room -= shown.length;
     const more = notes.filter(note => rank(note) === 2).length;
-    return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...(more && {more})};
+    return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...(more && {more, moreFixes: true})};
   }).filter(topic => topic.lines.length || topic.more);
   return {since, highlights: [], topics};
 }

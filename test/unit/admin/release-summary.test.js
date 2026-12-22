@@ -20,7 +20,9 @@ const good = {highlights: [{emoji: '📝', title: 'Send from the app', text: 'Ap
 test('a good answer becomes topics, biggest first, and only fixes are counted as small', () => {
   const {summary} = summaryFrom(JSON.stringify(good), notes, '0.8.0');
   assert.deepEqual(summary.topics.map(topic => [topic.name, topic.lines.length, topic.more]), [['Finding jobs', 1, 1], ['Applying', 0, 1]]);
+  assert.equal(summary.topics[0].moreFixes, true);
   assert.deepEqual(summary.highlights[0].from, [noteId(notes[0])]);
+  assert.equal(summary.topics.every(topic => !topic.more || topic.moreFixes === true), true);
   assert.deepEqual(summaryProblems(summary, notes), []);
 });
 
@@ -33,10 +35,12 @@ test('an answer that invents a number, a note or a topic is refused', () => {
 });
 
 test('without the AI, code groups the same notes: no highlights, fixes only counted, near-twins one line', () => {
-  const twins = [...notes, {kind: 'improvements', title: 'Scored count', text: 'The Activity screen now shows how many jobs were scored.'}, {kind: 'features', title: 'Scored', text: 'Activity now shows how many jobs were scored.'}];
+  const twins = [...notes, {kind: 'improvements', title: 'Scored count', text: 'The Activity screen now shows how many jobs were scored.'}, {kind: 'features', title: 'Scored', text: 'Activity now shows how many jobs were scored.'},
+    {kind: 'improvements', title: 'Shorter messages', text: 'Messages are brief.'}, {kind: 'improvements', title: 'Shorter, consistent messages', text: 'Every message looks alike.'}];
   const summary = codeSummary(twins, '0.8.0'), lines = summary.topics.flatMap(topic => topic.lines);
   assert.deepEqual(summary.highlights, []);
   assert.equal(summary.topics.reduce((sum, topic) => sum + (topic.more || 0), 0), 2);
+  assert.equal(lines.filter(line => /brief|alike/.test(line.text)).length, 1);
   assert.deepEqual(lines.filter(line => /scored/.test(line.text)).map(line => line.from.length), [2]);
 });
 
