@@ -29,6 +29,13 @@ test('older versions are compact rows, more load on demand', () => {
   assert.match(script, /Load earlier releases/);
 });
 
+// Owner, 22 Dec 2026, on the 0.9.97 draft: "Yes, build it (Recommended)".
+test('a version with a summary shows its highlights and topic names, never counts, as a card and as a row', () => {
+  assert.match(script, /entry\.summary \? \[\] : \[make\(tag, 'counts'/);
+  assert.match(script, /entry\.summary \? 'See everything new →'/);
+  assert.equal(script.match(/\.\.\.about\(entry\), seeAll\(entry\)/g).length, 2);
+});
+
 test('text is set as text, never as HTML', () => {
   assert.doesNotMatch(script, /innerHTML|insertAdjacentHTML/);
 });
