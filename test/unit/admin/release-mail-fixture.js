@@ -10,7 +10,10 @@ export function d1() {
   const statement = (text, args = []) => ({bind: (...values) => statement(text, values),
     run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
     all: async () => ({results: db.prepare(text).all(...args)}), first: async () => db.prepare(text).get(...args) ?? null});
-  return {db, prepare: text => statement(text), batch: async list => { for (const item of list) await item.run(); }};
+  return {db, prepare: text => statement(text), batch: async list => {
+    if (!list.length) throw new Error('D1_ERROR: No SQL statements detected.');   // as D1 does (23 Dec 2026: a lone summary answered 500 on the site while the tests passed)
+    for (const item of list) await item.run();
+  }};
 }
 export const meta = value => { try { return JSON.parse(value); } catch { return undefined; } };
 export const kv = () => { const m = new Map(); return {m, get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); },
