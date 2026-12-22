@@ -1,5 +1,5 @@
 // A problem the app noticed by itself (shared/problem-report.js) as an alert: one 🔴 per cause and app version on its first report, one 🟢 when it is quiet again. The site's five-minute tick runs it.
-// Reports of our own computers (shared/not-users.js) are told apart, 🟡 and once a week: they never open the cause, so the first real person with it is still told. Why (22 Dec 2026, via coordinator 27): a test on the owner's computer came red and used the message up.
+// Reports of our own computers (shared/not-users.js) are told apart, 🟡 and once a week whatever version it runs (an update is not news; the same problem of 0.9.97 and 0.9.98 came twice in 13 hours, 23 Dec 2026): they never open the cause, so the first real person with it is still told. Why (22 Dec 2026, via coordinator 27): a test on the owner's computer came red and used the message up.
 // Why (21 Dec 2026, owner: "even one failure should show as broken. THis will allow us to detect bugs much earlier."): one report is enough.
 // Invariants: a cause is told once while it is open, and an attempt told for one check is not told again for it under another code; a failed or hung flow is told by shared/flow-alert.js alone, so a problem of the
 //   same attempt sends nothing, now or later; an end too old for that alert when it arrives (an app that was offline for a day) is told by nobody else, so its problem is told here (Codex on #778); quiet = no report of the cause for 7 days while its version still reports anything (silence alone can mean nobody opens it); a closed cause opens again only on a report made after
@@ -49,21 +49,24 @@ export function judge(list, now, {causes = {}, left = {}, ours = {}}, {flowNow =
     const fresh = items.filter(item => !told.has(idOf(item)) && !leftNow[idOf(item)] && time(item) > (entry?.at || 0));
     if (!fresh.length) continue;
     const who = whoOf(fresh);
-    events.push({kind: 'down', cause, installs: who.length, times: fresh.length, who});
+    events.push({kind: 'down', cause, n: fresh.at(-1).n, installs: who.length, times: fresh.length, who});
     next[cause] = {open: true, at: now, told: [...(entry?.told || []), ...fresh.map(idOf)]};
   }
   const mine = tellOurs(list.filter(item => own.has(item.install) && !leftNow[idOf(item)]), now, ours);
   return {events: [...events, ...mine.events], state: {causes: next, left: leftNow, ours: mine.ours}};
 }
 
-/** The reports of our own computers: one event a cause in QUIET_DAYS, of its own state, so none of it counts for a real person. */
+// A cause without its version (the first field). A key kept before 23 Dec 2026 still has it.
+const FIELDS = causeOf({}).split('|').length, anyVersion = cause => cause.split('|').slice(1 - FIELDS).join('|');
+
+/** The reports of our own computers: one event a cause in QUIET_DAYS, over all versions, of its own state, so none of it counts for a real person. `key` = what is kept of it. */
 function tellOurs(list, now, told) {
-  const ours = Object.fromEntries(Object.entries(told).filter(([, at]) => at > now - QUIET_DAYS * DAY)), events = [], byCause = new Map();
-  for (const item of list.filter(item => Date.parse(item.at) > now - DAY)) byCause.set(causeOf(item), [...(byCause.get(causeOf(item)) || []), item]);
-  for (const [cause, items] of byCause) {
-    if (ours[cause]) continue;
-    events.push({kind: 'down', cause, ours: true, installs: whoOf(items).length, times: items.length, who: whoOf(items)});
-    ours[cause] = now;
+  const ours = Object.fromEntries(Object.entries(told).filter(([, at]) => at > now - QUIET_DAYS * DAY).map(([cause, at]) => [anyVersion(cause), at])), events = [], byCause = new Map();
+  for (const item of list.filter(item => Date.parse(item.at) > now - DAY)) { const key = anyVersion(causeOf(item)); byCause.set(key, [...(byCause.get(key) || []), item]); }
+  for (const [key, items] of byCause) {
+    if (ours[key]) continue;
+    events.push({kind: 'down', cause: causeOf(items.at(-1)), key, n: items.at(-1).n, ours: true, installs: whoOf(items).length, times: items.length, who: whoOf(items)});
+    ours[key] = now;
   }
   return {events, ours};
 }
@@ -87,11 +90,11 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
   for (const event of events) {
     const fields = causeFields(event.cause), down = event.kind === 'down';
     const who = await Promise.all((event.who || []).slice(0, SHOWN).map(async item => ({...await whoReported(env, item), own: own.has(item.install)})));
-    const text = (down ? problemCard : problemQuietCard)({...event, title: titleOf(fields), where: whereOf(fields), version: fields.version, who}).text;
+    const text = (down ? problemCard : problemQuietCard)({...event, title: titleOf(fields), where: whereOf({...fields, n: event.n}), version: fields.version, who}).text;
     // The log keeps 60 characters of the state and holds back a repeat: the kind first, then a short hash, because two causes can begin with the same 60 characters.
     const sent = await alertOwner(env, 'app-problem', {text, html: true, level: down ? 'problem' : 'ok', state: `${event.ours ? `ours ${day(now)}` : event.kind} ${await hash(event.cause)}`, fetcher, now}).catch(() => null);
     if (sent && (sent.sent || sent.via === 'switchboard')) { told.push(event); continue; }
-    if (event.ours) { delete state.ours[event.cause]; continue; }
+    if (event.ours) { delete state.ours[event.key]; continue; }
     const was = before.causes?.[event.cause];
     if (was) state.causes[event.cause] = was; else delete state.causes[event.cause];
   }

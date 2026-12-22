@@ -170,3 +170,35 @@ test('our own repeat a week later is told even when nothing else was told in bet
   await w.send(8 * DAY, {...circle, attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
   assert.equal(w.sends.length, 2);
 });
+
+// The owner's two cards of 22 Dec 18:40 (0.9.97) and 23 Dec 07:25 (0.9.98): "Ours is told once a week", told twice in 13 hours, because each version counted as a new cause.
+test('our own computer is told of a problem once a week, whatever version it runs; a real person is told at once, for each version', async () => {
+  const w = await world(), stood = {check: 'sent-unknown-long', flow: undefined, step: undefined, code: 'day', install: 'install-ours'};
+  await w.env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?)').bind('install-ours', new Date(T0).toISOString()).run();
+  await w.send(MIN, {...stood, version: '0.9.97'}); await w.judge(5 * MIN);
+  await w.send(13 * HOUR, {...stood, version: '0.9.98', attempt: 'bbbb2222'}); await w.judge(13 * HOUR + 5 * MIN);
+  assert.equal(w.sends.length, 1, 'an update of the app does not make it news again');
+  await w.send(14 * HOUR, {...stood, version: '0.9.98', install: 'install-aaaa', attempt: 'cccc3333'}); await w.judge(14 * HOUR + 5 * MIN);
+  assert.equal(w.sends.length, 2); assert.match(w.sends[1], /^🔴 .*\(0\.9\.98\)/, 'the real person is told at once');
+  await w.send(8 * DAY, {...stood, version: '0.9.99', attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
+  assert.equal(w.sends.length, 3); assert.match(w.sends[2], /^🟡 .*\(0\.9\.99\)/, 'ours again after a week, with the version it runs now');
+});
+
+test('what was told of our own computer before this change still counts for its week', async () => {
+  const w = await world(), at = T0 + MIN;
+  await w.env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?)').bind('install-ours', new Date(T0).toISOString()).run();
+  await w.env.WAITLIST.put('problem:alerts', JSON.stringify({causes: {}, left: {}, ours: {'0.9.97|sent-unknown-long|state||||day': at}}));
+  await w.send(HOUR, {check: 'sent-unknown-long', flow: undefined, step: undefined, code: 'day', install: 'install-ours', version: '0.9.98'}); await w.judge(HOUR + 5 * MIN);
+  assert.equal(w.sends.length, 0);
+});
+
+test('a "Was it sent?" that stands says why in plain words, with how long Gmail was not read', async () => {
+  const said = async fields => { const w = await world(); await w.send(MIN, {check: 'sent-unknown-long', flow: undefined, step: undefined, ...fields}); await w.judge(5 * MIN); return /📍 (.*)/.exec(w.sends[0])?.[1]; };
+  assert.equal(await said({code: 'gmail-old', n: 75}), 'Gmail has not been read on this computer for 3 days');
+  assert.equal(await said({code: 'gmail-old'}), 'Gmail has not been read on this computer for more than a day', 'without the hours nothing is made up');
+  assert.equal(await said({code: 'gmail-never'}), 'Gmail has never been read on this computer');
+  assert.equal(await said({code: 'gmail-off'}), 'Gmail is not connected, or its checks are off');
+  assert.equal(await said({code: 'not-settled'}), 'The answer could not be saved, twice in a row');
+  assert.equal(await said({code: 'earlier-end'}), 'The job was already closed before (rejected, withdrawn or no response)');
+  assert.equal(await said({code: 'day'}), 'This version reports it before it checks Gmail; it may be settled by now');
+});
