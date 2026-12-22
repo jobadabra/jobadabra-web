@@ -1,7 +1,7 @@
 // A big stable is told by topic (owner, 22 Dec 2026, on the 0.9.97 draft: "Yes, build it (Recommended)"): three highlights, then merged lines under topic names, the same in the mail, its plain text and the version page; no counts.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {body} from '../../../../admin/changelog-page.js';
+import {body, described} from '../../../../admin/changelog-page.js';
 import {releaseHtml, releaseText} from '../../../../shared/mail-release.js';
 
 const high = n => ({emoji: '🧭', title: `Highlight ${n}`, text: `What *highlight* ${n} gives.`, from: [`features:h${n}`]});
@@ -48,5 +48,14 @@ test('a small release may have one highlight and no topic; folded small fixes ar
   for (const source of drawn(folded(12))) inOrder(source, ['A batch says how it ended.', 'And 12 small fixes.', 'Thank you']);
   for (const source of drawn(folded(1))) assert.match(source, /And 1 small fix\./);
   for (const source of drawn(folded(3, false))) { assert.match(source, /And 3 more\./); assert.doesNotMatch(source, /small fix/); }
+  const bare = {...data, summary: {...summary, topics: [{...summary.topics[0], lines: [], more: 3, moreFixes: true}]}};
+  for (const source of drawn(bare)) { assert.match(source, /And 3 small fixes\./); assert.doesNotMatch(source, /<ul[^>]*><\/ul>/, 'a topic of left-out fixes only has no empty list'); }
   for (const source of drawn(folded(0))) assert.doesNotMatch(source, /small fix/);
+});
+
+// Review of #794: the fallback to topic names must not need a summary.
+test('the page description names the highlights, else the topics, and never fails without either', () => {
+  assert.match(described({top: [{title: 'One'}, {title: 'Two'}]}, '1.0.0'), /^One, Two and more: every change in Jobadabra 1\.0\.0\.$/);
+  assert.match(described({top: [], summary: {highlights: [], topics: [{name: 'Applying'}]}}, '1.0.0'), /^Applying and more/);
+  for (const entry of [{top: []}, {top: [], summary: {highlights: []}}]) assert.equal(described(entry, '1.0.0'), 'Every change in Jobadabra 1.0.0.');
 });

@@ -41,10 +41,16 @@ const tile = section => `<li>${section.emoji ? `<span class="rel-tile" aria-hidd
 const line = section => `<li><span class="rel-icon" aria-hidden="true">${esc(section.emoji || '•')}</span><div><b>${esc(sentence(section.title))}</b> <span>${emphasis(section.text)}</span>${steps(section)}${picture(section.image)}</div></li>`;
 
 // A big stable's topics (shared/release-summary.js holds the shape), drawn as the mail draws them: one plain line a change, no counts.
-const topic = ({emoji, name, lines, ...rest}) => `<section class="rel-group rel-topic"><h2>${emoji ? `<span aria-hidden="true">${esc(emoji)}</span> ` : ''}${esc(name)}</h2><ul>${lines.map(({text}) => `<li>${emphasis(text)}</li>`).join('')}</ul>${moreLine(rest) ? `<p class="rel-more">${moreLine(rest)}</p>` : ''}</section>`;
+const topic = ({emoji, name, lines, ...rest}) => `<section class="rel-group rel-topic"><h2>${emoji ? `<span aria-hidden="true">${esc(emoji)}</span> ` : ''}${esc(name)}</h2>${lines.length ? `<ul>${lines.map(({text}) => `<li>${emphasis(text)}</li>`).join('')}</ul>` : ''}${moreLine(rest) ? `<p class="rel-more">${moreLine(rest)}</p>` : ''}</section>`;
 
 // What leads the page. A summary made by code (the AI had no usable answer) may have topics only.
 const leading = entry => (entry.summary ? entry.summary.highlights || [] : entry.top);
+
+/** What a search engine shows under the page's title: its highlights, else its topics, else just the version. */
+export function described(entry, version) {
+  const names = leading(entry).length ? leading(entry).map(section => section.title) : (entry.summary?.topics || []).map(({name}) => name);
+  return names.length ? `${names.join(', ')} and more: every change in Jobadabra ${version}.` : `Every change in Jobadabra ${version}.`;
+}
 
 export function body(entry, newest) {
   const update = `<strong>${esc(mailText('en', 'update'))}</strong>`;
@@ -82,5 +88,5 @@ export async function versionPage(request, env, version) {
   const answer = (html, status, age) => new Response(request.method === 'HEAD' ? null : html, {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': `public, max-age=${age}`}});
   if (!entry) return answer(within(shell, {title: `No page for version ${version}`, description: 'This version has no release notes.', version, html: missing(version)}), 404, 60);
   const newest = newestFirst(all.rows.filter(row => row.channel === 'stable'))[0]?.version === version;
-  return answer(within(shell, {title: releaseTitle(entry), description: `${(leading(entry).length ? leading(entry).map(section => section.title) : entry.summary.topics.map(({name}) => name)).join(', ')} and more: every change in Jobadabra ${version}.`, version, html: body(entry, newest), index: true}), 200, 300);
+  return answer(within(shell, {title: releaseTitle(entry), description: described(entry, version), version, html: body(entry, newest), index: true}), 200, 300);
 }

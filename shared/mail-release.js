@@ -76,7 +76,7 @@ const line = section => `<tr><td width="22" valign="top" style="width:22px;paddi
 /** The last line of a topic with changes left out (`more`: how many), '' when none are. Only when every one is a fix (`moreFixes`) does it say so: a feature cut for space is never called a small fix. */
 export const moreLine = ({more, moreFixes}) => (more > 0 ? `And ${more} ${moreFixes ? `small ${more === 1 ? 'fix' : 'fixes'}` : 'more'}.` : '');
 const topicRow = topic => `<tr><td class="jp-line" style="padding:16px 0 6px;border-top:1px solid ${C.line}"><p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${topic.emoji ? `${esc(topic.emoji)} ` : ''}${esc(topic.name)}</p>`
-  + `<ul class="jp-ink" style="margin:0;padding:0 0 0 18px;font:400 14px/1.45 ${FONT};color:${C.ink}">${topic.lines.map(({text}) => `<li style="margin:0 0 7px;overflow-wrap:anywhere">${emphasis(text)}</li>`).join('')}</ul>${moreLine(topic) ? `<p class="jp-muted" style="margin:0 0 7px;padding:0 0 0 18px;font:400 13px/1.45 ${FONT};color:${C.muted}">${moreLine(topic)}</p>` : ''}</td></tr>`;
+  + `${topic.lines.length ? `<ul class="jp-ink" style="margin:0;padding:0 0 0 18px;font:400 14px/1.45 ${FONT};color:${C.ink}">${topic.lines.map(({text}) => `<li style="margin:0 0 7px;overflow-wrap:anywhere">${emphasis(text)}</li>`).join('')}</ul>` : ''}${moreLine(topic) ? `<p class="jp-muted" style="margin:0 0 7px;padding:0 0 0 18px;font:400 13px/1.45 ${FONT};color:${C.muted}">${moreLine(topic)}</p>` : ''}</td></tr>`;
 
 const TABLE = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">';
 
