@@ -143,3 +143,30 @@ test('our own computer is named as such', async () => {
   await w.send(MIN); await w.judge(5 * MIN);
   assert.match(w.sends[0], /👤 .* · 🧪 our own computer$/m);
 });
+
+// The owner's card of 22 Dec 2026 16:45: "The notices panel: somebody struggled (…) · circle", red, from a test on their own computer.
+test('a struggle says what the person did, and a try on our own computer does not use up the message a real person needs', async () => {
+  const w = await world(), circle = {signal: 'struggle', check: undefined, button: 'panel-notices', code: 'circle', n: 3, flow: undefined, step: undefined};
+  await w.env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?)').bind('install-ours', new Date(T0).toISOString()).run();
+  await w.send(MIN, {...circle, install: 'install-ours'}); await w.judge(5 * MIN);
+  assert.equal(w.sends.length, 1);
+  assert.match(w.sends[0], /^🟡 <b>Our own computer: The notices panel was opened and closed 3 times in a minute \(0\.9\.81\)<\/b>/);
+  assert.doesNotMatch(w.sends[0], /circle|struggled/);
+  await w.send(6 * MIN, {...circle, install: 'install-ours', attempt: 'cccc3333'}); await w.judge(10 * MIN);
+  assert.equal(w.sends.length, 1, 'ours is told once a week');
+  await w.send(11 * MIN, {...circle, attempt: 'bbbb2222'}); await w.judge(15 * MIN);
+  assert.equal(w.sends.length, 2, 'the real person is still heard');
+  assert.match(w.sends[1], /^🔴 <b>The notices panel was opened and closed 3 times in a minute \(0\.9\.81\)<\/b>/);
+  assert.match(w.sends[1], /📊 1 install, 1 time$/m);
+  await w.send(8 * DAY, {...circle, install: 'install-ours', attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
+  assert.equal(w.sends.filter(text => text.startsWith('🟡')).length, 2, 'ours again after a week');
+});
+
+// Found in review on #791: the switchboard holds a message whose state equals the last one, so ours, alone, was never told again.
+test('our own repeat a week later is told even when nothing else was told in between', async () => {
+  const w = await world(), circle = {signal: 'struggle', check: undefined, button: 'panel-notices', code: 'circle', n: 3, flow: undefined, step: undefined, install: 'install-ours'};
+  await w.env.STATS.prepare('INSERT INTO not_users (install, at) VALUES (?, ?)').bind('install-ours', new Date(T0).toISOString()).run();
+  await w.send(MIN, circle); await w.judge(5 * MIN);
+  await w.send(8 * DAY, {...circle, attempt: 'dddd4444'}); await w.judge(8 * DAY + 5 * MIN);
+  assert.equal(w.sends.length, 2);
+});

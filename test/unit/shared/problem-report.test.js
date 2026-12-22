@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {chip} from '../../../admin/chip.js';
 import {problemsCard} from '../../../admin/problems-card.js';
-import {BUTTONS, CHECKS, SIGNALS, causes, clean, titleOf} from '../../../shared/problem-report.js';
+import {BUTTONS, CHECKS, SIGNALS, causes, clean, titleOf, whereOf} from '../../../shared/problem-report.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:'), dir = new URL('../../../db/migrations/', import.meta.url);
@@ -48,6 +48,8 @@ test('every check, button and signal has words', () => {
   for (const check of Object.keys(CHECKS)) assert.ok(titleOf({check, signal: 'state'}));
   assert.equal(clean(problem({check: 'sent-unknown-long', code: 'day'})).check, 'sent-unknown-long', 'A159: a question that stood for a day is kept, not dropped as an unknown check');
   assert.equal(titleOf({signal: 'struggle', button: 'panel-session'}), 'The application panel: somebody struggled');
+  assert.equal(titleOf({signal: 'struggle', button: 'apply', code: 'repeat'}), 'Apply was pressed 3 times in 30 seconds');
+  assert.equal(whereOf({code: 'repeat'}), '', 'the title says it: no code under it');
   assert.equal(clean({signal: 'struggle', button: 'panel-job', code: 'circle', n: 3, at: '2026-12-22T10:00:00Z', install: 'abcdefgh1234', version: '0.9.900'}).button, 'panel-job', 'a panel opened and closed 3 times is kept with its panel');
   for (const signal of SIGNALS.slice(1)) for (const button of [...Object.keys(BUTTONS), 'other', undefined]) assert.doesNotMatch(titleOf({signal, button}), /undefined/);
 });
