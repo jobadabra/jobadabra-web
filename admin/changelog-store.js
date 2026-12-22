@@ -46,9 +46,9 @@ export async function ingest(request, env) {
     ...Object.entries(data?.channels || {}).filter(([version, channel]) => /^\d+\.\d+\.\d+$/.test(version) && channel === 'stable').map(([version]) => promote.bind(version))]);
   // Why (5 Nov 2026, owner): every stable release drafts changes since the previous stable, even when the final build has no notes of its own.
   const stable = [...entries.filter(entry => entry.channel === 'stable').map(entry => entry.version), ...hidden.filter(note).filter(entry => entry.channel === 'stable').map(entry => entry.version), ...Object.entries(data?.channels || {}).filter(([, channel]) => channel === 'stable').map(([version]) => version)];
-  await keepSummaries(env, data?.summaries);
+  const summaries = await keepSummaries(env, data?.summaries);
   for (const version of new Set(stable)) await draft(env, version).catch(error => console.error(`release mail draft ${version}: ${error.message}`));
-  return json({ok: true, stored: entries.length, hidden: hidden.length});
+  return json({ok: true, stored: entries.length, hidden: hidden.length, summaries});
 }
 
 const rowsNow = async env => (await env.STATS.prepare('SELECT version, date, channel, hidden, body FROM changelog_entries').all()).results || [];
@@ -67,12 +67,13 @@ async function windows(env, entries, hidden, channels = {}, versions = []) {
 
 // A summary that does not match its release's notes is dropped with a line in the log: the draft then groups by code.
 async function keepSummaries(env, summaries = {}) {
-  const rows = await rowsNow(env);
+  const rows = await rowsNow(env), answer = {stored: [], refused: {}};
   for (const [version, summary] of Object.entries(summaries || {}).slice(0, 5)) {
     const window = noted(rows, version), wrong = window ? summaryProblems(summary, window.sections) : ['not a stable release'];
-    if (wrong.length) console.error(`release summary ${version} refused: ${wrong.slice(0, 3).join('; ')}`);
-    else await storeSummary(env, version, summary, true);
+    if (wrong.length) { answer.refused[version] = wrong.slice(0, 3); console.error(`release summary ${version} refused: ${answer.refused[version].join('; ')}`); }
+    else { await storeSummary(env, version, summary, true); answer.stored.push(version); }
   }
+  return answer;
 }
 
 async function unsummarised(env) {

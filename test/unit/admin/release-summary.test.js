@@ -9,6 +9,7 @@ import {readSummary, storeSummary} from '../../../admin/release-summary-store.js
 import {versionPage} from '../../../admin/changelog-page.js';
 import {summarise} from '../../../jobs/release-summarise.mjs';
 import {outageEffect} from '../../../jobs/changelog-publish.mjs';
+import {putSummary} from '../../../jobs/release-summary-put.mjs';
 import {now, setup} from './release-mail-fixture.js';
 
 const notes = [
@@ -130,4 +131,16 @@ test('the alert says what the outage cost: plain entries, the grouping, or both'
   assert.match(outageEffect(2, false), /^2 plain/);
   assert.match(outageEffect(0, true), /^A release's changes were grouped by code/);
   assert.match(outageEffect(1, true), /^1 plain.*grouped by code/);
+});
+
+test('an approved text names its own topics and can be stored alone: no draft and no mail; a wrong one says why', async () => {
+  const {e: env} = setup();
+  const groups = [{kind: 'features', items: notes.filter(note => note.kind === 'features').map(note => ({lead: note.title, text: note.text}))}];
+  env.STATS.db.prepare("INSERT INTO changelog_entries (version, date, channel, hidden, body, at, plain) VALUES ('0.9.1', '2026-10-28', 'stable', 0, ?, 'x', 0)").run(JSON.stringify(groups));
+  const own = {since: null, highlights: good.highlights.map(one => ({...one, from: [noteId(notes[0])]})), topics: [{emoji: '📨', name: 'Forms and answers', lines: [{text: 'Applications can be sent from the app.', from: [noteId(notes[0])]}]}]};
+  const put = summary => putSummary({version: '0.9.1', json: JSON.stringify(summary), key: env.SELFHEAL_PUBLISH_KEY, fetcher: (url, init) => ingest(new Request(url, init), env)});
+  await assert.rejects(put({...own, topics: [{...own.topics[0], name: 'x'.repeat(41)}]}), /not stored: topic/);
+  assert.equal(await put(own), '0.9.1');
+  assert.deepEqual((await readSummary(env, '0.9.1')).topics.map(topic => topic.name), ['Forms and answers']);
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM release_mail').get().n, 0);
 });
