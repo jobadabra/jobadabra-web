@@ -7,6 +7,13 @@ on:
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
+    inputs:
+      summary_version:
+        description: 'Only store one stable release''s summary (no drafting, no mail), e.g. 0.9.97'
+        required: false
+      summary_json:
+        description: 'That summary: {since, highlights, topics}'
+        required: false
 
 permissions:
   contents: read
@@ -38,7 +45,14 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      - name: Store one release's summary
+        if: inputs.summary_version != ''
+        env:
+          SUMMARY_VERSION: ${{ inputs.summary_version }}
+          SUMMARY_JSON: ${{ inputs.summary_json }}
+        run: node jobs/release-summary-put.mjs
       - name: Draft and publish the new versions
+        if: ${{ !inputs.summary_version }}
         shell: bash   # -eo pipefail: a failing job behind `| tee` fails the step (default bash -e returns tee's status)
         run: node jobs/changelog-publish.mjs --cost "$RUNNER_TEMP/cost.json" 2>&1 | tee "$RUNNER_TEMP/changelog.log"
       - name: Report the AI cost
@@ -47,6 +61,6 @@ jobs:
           AI_COST_PUBLISH_KEY: ${{ secrets.AI_COST_PUBLISH_KEY }}
         run: if [ -s "$RUNNER_TEMP/cost.json" ]; then node desktop/e2e/ai-cost-report.mjs --job changelog-publish --provider openai --file "$RUNNER_TEMP/cost.json"; else echo "no AI call this run"; fi
       - name: Summary
-        if: always()
+        if: ${{ always() && !inputs.summary_version }}
         run: |
           { echo '### Changelog publish'; echo '```'; cat "$RUNNER_TEMP/changelog.log"; echo '```'; }
