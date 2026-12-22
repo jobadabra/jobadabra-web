@@ -224,10 +224,10 @@ export const flowBackCard = facts => card({level: 'green', headline: facts.rule 
 // A problem the app noticed by itself (shared/problem-alert.js): {title, where, version, installs, times, who: up to 2 for whoLine}. No rate: a problem has no count of good tries.
 // Why these words (21 Dec 2026, owner, asked via AskUserQuestion with the red and green samples, "May it ship with these words?"): "Yes, as written (Recommended)".
 const problemLink = {text: 'Open Problems', url: site('/admin/growth/app#problems')};
-export const problemCard = facts => card({level: 'red', headline: `${facts.title} (${facts.version})`,
+export const problemCard = facts => card({level: facts.ours ? '🟡' : 'red', headline: `${facts.ours ? 'Our own computer: ' : ''}${facts.title} (${facts.version})`,
   why: facts.where ? [{icon: '📍', text: facts.where}] : [], whyTitle: 'What the app noticed',
   facts: [`📊 ${plural(facts.installs, 'install')}, ${plural(facts.times, 'time')}`, ...whoRows(facts)],
-  verdict: {ok: false, text: 'One message for this cause until it is quiet for 7 days.'}, link: problemLink});
+  verdict: {ok: false, text: facts.ours ? 'Ours is told once a week. A real person with it is still told, in red.' : 'One message for this cause until it is quiet for 7 days.'}, link: problemLink});
 export const problemQuietCard = facts => card({level: 'green', headline: `Quiet again: ${facts.title} (${facts.version})`, verdict: {ok: true, text: `Not reported for 7 days, and ${facts.version} is still in use.`}, link: problemLink});
 
 // One person's Always on search that failed (shared/always-on-alert.js): the run row {id, error} and `who` it was for whoLine; `error` is masked already (shared/hosted.js reasonOf).

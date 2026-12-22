@@ -55,14 +55,17 @@ export const seenOf = cause => cause.split('|').slice(0, CAUSE.indexOf('step')).
 /** The fields of a cause back from its key. */
 export const causeFields = cause => Object.fromEntries(cause.split('|').map((value, i) => [CAUSE[i], value]));
 
+/** A struggle's code -> what the person did (the app's own counts: desktop/renderer/pages/panel-watch.js CIRCLE, press-watch.js REPEAT). Why (22 Dec 2026, via coordinator 27): "somebody struggled · circle" said nothing a person understands. */
+const STRUGGLED = {circle: 'was opened and closed 3 times in a minute', repeat: 'was pressed 3 times in 30 seconds'};
 /** What was seen, in plain words. */
-export function titleOf({check, signal, button, flow}) {
+export function titleOf({check, signal, button, flow, code}) {
   if (check) return CHECKS[check];
   const what = button ? BUTTONS[button] || 'Another button' : flow ? FLOWS[flow].label : 'A press';
+  if (signal === 'struggle' && Object.hasOwn(STRUGGLED, code || '')) return `${what} ${STRUGGLED[code]}`;
   return {silent: `${what}: a press got no answer`, struggle: `${what}: somebody struggled`}[signal];
 }
 /** Where and why, in plain words with the codes beside them; '' when the report named neither. */
-export const whereOf = ({step, code}) => (code ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
+export const whereOf = ({step, code}) => (code && !Object.hasOwn(STRUGGLED, code) ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
 
 /** Every problem report received since `from` (a day), oldest first. */
 export async function reports(db, from) {

@@ -1,4 +1,5 @@
 // A problem the app noticed by itself (shared/problem-report.js) as an alert: one 🔴 per cause and app version on its first report, one 🟢 when it is quiet again. The site's five-minute tick runs it.
+// Reports of our own computers (shared/not-users.js) are told apart, 🟡 and once a week: they never open the cause, so the first real person with it is still told. Why (22 Dec 2026, via coordinator 27): a test on the owner's computer came red and used the message up.
 // Why (21 Dec 2026, owner: "even one failure should show as broken. THis will allow us to detect bugs much earlier."): one report is enough.
 // Invariants: a cause is told once while it is open, and an attempt told for one check is not told again for it under another code; a failed or hung flow is told by shared/flow-alert.js alone, so a problem of the
 //   same attempt sends nothing, now or later; an end too old for that alert when it arrives (an app that was offline for a day) is told by nobody else, so its problem is told here (Codex on #778); quiet = no report of the cause for 7 days while its version still reports anything (silence alone can mean nobody opens it); a closed cause opens again only on a report made after
@@ -29,12 +30,12 @@ function whoOf(list) {
  * the flow alert tells now, `inUse` = the versions that reported anything in the last 7 days.
  * -> {events: [{kind: 'down'|'up', cause, installs, times, who}], state} with the state after every event is told.
  */
-export function judge(list, now, {causes = {}, left = {}}, {flowNow = new Set(), inUse = new Set()} = {}) {
+export function judge(list, now, {causes = {}, left = {}, ours = {}}, {flowNow = new Set(), inUse = new Set(), own = new Set()} = {}) {
   // Remembered, because a failure is the flow alert's for 24 h and its problem is read for two weeks: on the second day it would look like nobody's.
   const leftNow = Object.fromEntries([...Object.entries(left).filter(([, at]) => at > now - KEEP_CLOSED_DAYS * DAY), ...list.map(idOf).filter(id => flowNow.has(id) && !left[id]).map(id => [id, now])]);
   const next = Object.fromEntries(Object.entries(causes).filter(([, entry]) => entry.at > now - (entry.open ? KEEP_DAYS : KEEP_CLOSED_DAYS) * DAY)), events = [], byCause = new Map();
   const time = item => Math.min(Date.parse(item.at), now);   // a computer whose clock is ahead must not keep a cause open for ever
-  for (const item of list) byCause.set(causeOf(item), [...(byCause.get(causeOf(item)) || []), item]);
+  for (const item of list.filter(item => !own.has(item.install))) byCause.set(causeOf(item), [...(byCause.get(causeOf(item)) || []), item]);
   for (const [cause, entry] of Object.entries(next)) {
     const last = Math.max(entry.at, ...(byCause.get(cause) || []).map(time));
     if (!entry.open || now - last < QUIET_DAYS * DAY || !inUse.has(causeFields(cause).version)) continue;
@@ -51,7 +52,20 @@ export function judge(list, now, {causes = {}, left = {}}, {flowNow = new Set(),
     events.push({kind: 'down', cause, installs: who.length, times: fresh.length, who});
     next[cause] = {open: true, at: now, told: [...(entry?.told || []), ...fresh.map(idOf)]};
   }
-  return {events, state: {causes: next, left: leftNow}};
+  const mine = tellOurs(list.filter(item => own.has(item.install) && !leftNow[idOf(item)]), now, ours);
+  return {events: [...events, ...mine.events], state: {causes: next, left: leftNow, ours: mine.ours}};
+}
+
+/** The reports of our own computers: one event a cause in QUIET_DAYS, of its own state, so none of it counts for a real person. */
+function tellOurs(list, now, told) {
+  const ours = Object.fromEntries(Object.entries(told).filter(([, at]) => at > now - QUIET_DAYS * DAY)), events = [], byCause = new Map();
+  for (const item of list.filter(item => Date.parse(item.at) > now - DAY)) byCause.set(causeOf(item), [...(byCause.get(causeOf(item)) || []), item]);
+  for (const [cause, items] of byCause) {
+    if (ours[cause]) continue;
+    events.push({kind: 'down', cause, ours: true, installs: whoOf(items).length, times: items.length, who: whoOf(items)});
+    ours[cause] = now;
+  }
+  return {events, ours};
 }
 
 /** The versions among the open causes old enough to close that still report anything. */
@@ -68,15 +82,16 @@ export async function tick(env, now = new Date(), fetcher = fetch) {
   const list = await reports(env.STATS, from);
   if (!list.length && saved === '{}') return [];
   const flowNow = new Set(list.some(item => item.attempt) ? (await attempts(env.STATS, from, now.getTime())).filter(item => flowTells(item, now.getTime())).map(idOf) : []);
-  const {events, state} = judge(list, now.getTime(), before, {flowNow, inUse: await versionsInUse(env.STATS, before.causes || {}, now.getTime())}), told = [];
-  const own = new Set(events.length ? await notUsers(env).catch(() => []) : []);
+  const own = new Set(await notUsers(env).catch(() => []));
+  const {events, state} = judge(list, now.getTime(), before, {flowNow, own, inUse: await versionsInUse(env.STATS, before.causes || {}, now.getTime())}), told = [];
   for (const event of events) {
     const fields = causeFields(event.cause), down = event.kind === 'down';
     const who = await Promise.all((event.who || []).slice(0, SHOWN).map(async item => ({...await whoReported(env, item), own: own.has(item.install)})));
     const text = (down ? problemCard : problemQuietCard)({...event, title: titleOf(fields), where: whereOf(fields), version: fields.version, who}).text;
     // The log keeps 60 characters of the state and holds back a repeat: the kind first, then a short hash, because two causes can begin with the same 60 characters.
-    const sent = await alertOwner(env, 'app-problem', {text, html: true, level: down ? 'problem' : 'ok', state: `${event.kind} ${await hash(event.cause)}`, fetcher, now}).catch(() => null);
+    const sent = await alertOwner(env, 'app-problem', {text, html: true, level: down ? 'problem' : 'ok', state: `${event.ours ? 'ours' : event.kind} ${await hash(event.cause)}`, fetcher, now}).catch(() => null);
     if (sent && (sent.sent || sent.via === 'switchboard')) { told.push(event); continue; }
+    if (event.ours) { delete state.ours[event.cause]; continue; }
     const was = before.causes?.[event.cause];
     if (was) state.causes[event.cause] = was; else delete state.causes[event.cause];
   }
