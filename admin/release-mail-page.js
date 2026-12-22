@@ -4,7 +4,7 @@ import {isOwner, viewer} from '../shared/auth.js';
 import {esc} from '../shared/html.js';
 import {compose, send, validAddress} from '../shared/mail.js';
 import {audienceRows} from './email-audience.js';
-import {sendAll, releaseData} from './release-mail.js';
+import {sendAll, releaseData, heldFor} from './release-mail.js';
 import {highlightsOf, keyOf} from '../shared/mail-release.js';
 
 const notFound = () => new Response('Not found', {status: 404});
@@ -21,7 +21,7 @@ export async function releaseView(request, env) {
   if (!row) return new Response('No release mail draft for this version.', {status: 404});
   const data = await releaseData(env, {...JSON.parse(row.data), version}, {status: row.status});
   if (!data) return new Response('Release emails are available only for stable versions.', {status: 409});
-  const mail = compose('release', {...data, name: ''}, {stop: '#', settings: '#'}), n = await reach(env), draft = row.status === 'draft', on = env.MARKETING_MAIL === 'on';
+  const mail = compose('release', {...data, name: ''}, {stop: '#', settings: '#'}), n = await reach(env), draft = row.status === 'draft', on = env.MARKETING_MAIL === 'on', held = draft ? heldFor(data) : null;
   // Why (12 Nov 2026, owner's "not sent (unsubscribed)" read in green): a refusal is drawn red, never in the success colour.
   const note = url.searchParams.get('done') ? `<p class="notice${url.searchParams.get('bad') ? ' bad' : ''}" role="status">${esc(url.searchParams.get('done'))}</p>` : '';
   return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>Release mail ${esc(version)} · Admin</title>
@@ -47,7 +47,7 @@ export async function releaseView(request, env) {
 </style></head><body><main><div class="release-review">
 <header><a href="/admin/growth/email?tab=releases">← All email</a> <span aria-hidden="true"> · </span> <a href="/admin/growth/email?template=release">Latest stable email</a>
 <h1>What's new mail · ${esc(version)} <span class="muted">· ${esc(row.status)}</span></h1>
-<p class="muted">${draft ? 'Waiting for your approval. A test sends only to the address you enter; use Send to everyone below to publish this email.' : row.status === 'sending' ? 'Sending is in progress. Do not send this release again.' : 'This release email has already been sent.'}</p></header>${note}
+<p class="muted">${held ? `Waiting: ${esc(held)}. A test sends only to the address you enter.` : draft ? 'Waiting for your approval. A test sends only to the address you enter; use Send to everyone below to publish this email.' : row.status === 'sending' ? 'Sending is in progress. Do not send this release again.' : 'This release email has already been sent.'}</p></header>${note}
 <section class="card"><h2>Release preview</h2><p class="muted">Subject: ${esc(mail.subject)}</p>
 ${draft ? `<form method="post"><input type="hidden" name="action" value="headline"><label for="release-headline">Introduction (optional)</label><input id="release-headline" type="text" name="headline" maxlength="120" value="${esc(data.intro || '')}"><button>Save introduction</button></form><p class="muted">Save introduction changes before sending a test.</p>` : ''}
 ${draft ? topForm(data) : ''}
@@ -59,7 +59,8 @@ ${draft ? topForm(data) : ''}
 <section class="card"><h2>Send to everyone</h2>
 <p class="muted">${draft ? 'The release email stays a draft until you send it here. Everyone with a confirmed address who has not turned off What\'s new will receive it, once.' : row.status === 'sending' ? 'Sending is in progress. The final recipient count will appear when it finishes.' : `Sent to ${row.sent_count} on ${esc(String(row.sent_at || '').slice(0, 10))}.`}</p>
 ${!on ? '<p class="muted">Product news sending is switched off.</p>' : ''}
-<form method="post"><input type="hidden" name="action" value="send"><button${draft && on && n ? '' : ' disabled'}>Send to ${n} ${n === 1 ? 'person' : 'people'}</button></form></section>
+${held ? `<p class="muted">Waiting: ${esc(held)}. Nothing is mailed until then.</p>` : ''}
+<form method="post"><input type="hidden" name="action" value="send"><button${draft && on && n && !held ? '' : ' disabled'}>Send to ${n} ${n === 1 ? 'person' : 'people'}</button></form></section>
 </div></main>
 </body></html>`, {headers: HEAD});
 }
@@ -95,7 +96,7 @@ async function releasePost(request, env, url) {
     done = data.highlights.length ? `Top changes saved: ${data.highlights.map(key => key.slice(key.indexOf('|') + 1)).join(', ')}.` : 'Top changes: back to the automatic pick.';
   } else if (row && draft && action === 'send') {
     if (env.MARKETING_MAIL !== 'on') { done = 'MARKETING_MAIL is off: nothing sent.'; bad = true; }
-    else { const result = await sendAll(env, version); done = result.sent !== undefined ? `Sent to ${result.sent}; ${result.skipped} skipped (stopped or refused).` : 'Not sent.'; }
+    else { const result = await sendAll(env, version); done = result.sent !== undefined ? `Sent to ${result.sent}; ${result.skipped} skipped (stopped or refused).` : `Not sent: ${result.refused}.`; bad = result.sent === undefined; }
   }
   return new Response(null, {status: 303, headers: {Location: `/admin/growth/email?release=${encodeURIComponent(version)}&done=${encodeURIComponent(done)}${bad ? '&bad=1' : ''}`, 'Cache-Control': 'no-store'}});
 }

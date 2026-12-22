@@ -2,7 +2,7 @@
 // never twice, never to an unsubscribed or bounced address, never while MARKETING_MAIL is off or the rule is stopped (a new stable release is sent at once otherwise, owner 8 Dec 2026); every promotional template carries the unsubscribe link. Fake sender and fake D1/KV; no real address.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute, resumeSending} from '../../../admin/release-mail.js';
+import {dataFrom, draft, sendAll, audience, ingest, releaseData, releaseRoute, resumeSending, LONG_RELEASE} from '../../../admin/release-mail.js';
 import {resetRuleCache, setRule} from '../../../shared/mail-registry.js';
 import {ingest as changelogIngest} from '../../../admin/changelog-store.js';
 import {SAMPLES} from '../../../admin/email-preview.js';
@@ -528,4 +528,17 @@ test('stopping the rule mid-send pauses it: the row stays sending and goes on wh
   assert.equal(e.STATS.db.prepare('SELECT status FROM release_mail').get().status, 'sent');
   assert.equal(new Set(sent.map(m => m.to)).size, 3);
   resetRuleCache();
+});
+
+// Owner, 22 Dec 2026 ("Yes, build it (Recommended)"): a long release is told by topic and waits for its approved summary.
+test('a long stable release with no approved summary mails nobody, by itself or by hand, and the owner is told it waits', async () => {
+  const {e, sent} = setup();
+  const items = Array.from({length: LONG_RELEASE + 1}, (_, at) => ({lead: `Change ${at}`, text: 'Better.'}));
+  await e.STATS.prepare("UPDATE changelog_entries SET body = ? WHERE version = '0.8.42'").bind(JSON.stringify([{kind: 'features', items}])).run();
+  const told = [];
+  const result = await draft(e, '0.8.42', now, {fetch: async (url, init) => { told.push(String(init?.body)); return Response.json({ok: true}); }});
+  assert.deepEqual({drafted: result.drafted, held: result.held}, {drafted: true, held: true});
+  assert.equal((await sendAll(e, '0.8.42', {now})).held, true);
+  assert.equal(sent.length, 0, 'no address got the mail');
+  assert.equal((await e.STATS.prepare("SELECT status FROM release_mail WHERE version = '0.8.42'").first()).status, 'draft');
 });
