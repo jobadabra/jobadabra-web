@@ -2,7 +2,7 @@
 
 > **Verdict:** at each stable promotion the site builds the mail from that version's What's new entry and sends it at once (owner, 8 Dec 2026: "Make the What's new email to be sent automatically, without approval/review manual action"); the owner gets a Telegram card with the count. With MARKETING_MAIL off or the rule stopped it stays a draft, sent by hand from /admin/email. Sender: **Igor from Jobadabra**.
 >
-> **Long releases (owner, 22 Dec 2026, "Yes, build it (Recommended)"):** a stable that gathers more than 12 changes is told by topic and mails nobody until its summary is approved; the owner is told it waits.
+> **Long releases (owner, 22 Dec 2026, "Yes, build it (Recommended)"):** a stable that gathers more than 12 changes is told by topic and mails nobody until its summary is approved; the owner is told it waits. PRs: 1/3 the mail gate; 2/3 the stored summary and its check; 3/3 the page and mail look.
 
 ## Decisions (owner, 28 Oct 2026)
 | Question | Answer |
