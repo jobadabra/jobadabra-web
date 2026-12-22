@@ -1,6 +1,6 @@
 // A stable release told by topic: the shape the mail and the pages read, the AI's instructions, the check of its answer, and the grouping made by code when the AI has none.
 // Why (owner, 22 Dec 2026, after 0.9.97 went out as 182 single lines): "hilight the most important/big updates", "Let's group them more", and, asked about approval: "Don't wait for me. Do the grouping by yourself. Automatically."
-// A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only; `moreFixes` says so (the page says "And N small fixes.").
+// A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts every change left without a line; `moreFixes` says all of them are fixes (the page says "And N small fixes.", else "And N more.").
 import {FORBIDDEN} from './public-words.js';
 
 /** The topics, fixed: the AI sorts into them, code draws their names. `words` are only the floor for a grouping made without the AI. */
@@ -22,7 +22,7 @@ export const SUMMARY_PROMPT = `You write "What's new" for a stable release of Jo
 You get every change since the previous stable release, numbered: "<n>. [kind] lead: text". Tell a person who uses the app what matters to them.
 - highlights: the 1 to 3 biggest changes a person will notice most. Each may join several notes about one thing.
 - topics: group the rest. Topic ids: ${TOPICS.map(topic => `"${topic.id}" (${topic.name})`).join(', ')}. In each, at most ${MAX_LINES} lines, the most important first, each line joining the notes that are about one thing; at most ${MAX_TOTAL_LINES} lines in all.
-- small: in each topic, the numbers of the small changes and fixes you do not write a line for. Only the fixes among them are counted.
+- small: in each topic, the numbers of the small changes and fixes you do not write a line for. They are only counted.
 - Leave out entirely anything internal (tests, CI, tooling, refactors, costs, plans or prices).
 Never say anything the notes do not say: no new numbers, no new features. Plain words, no marketing. Every highlight and line lists in "from" the numbers of the notes it rests on.
 Answer ONLY a JSON object: {"highlights":[{"emoji":"🔎","title":"Up to 8 words","text":"One or two plain sentences.","from":[1,2]}],"topics":[{"id":"apply","lines":[{"text":"One plain sentence.","from":[3]}],"small":[4,5]}]}`;
@@ -43,6 +43,9 @@ function refusal(part, max, sections) {
   const said = from.map(n => `${sections[n - 1].title} ${sections[n - 1].text}`).join(' ');
   return numbersIn(words).every(number => said.includes(number)) ? null : `a number the notes do not say: ${words}`;
 }
+
+// The changes a topic has no line for, as its count.
+const left = notes => notes.length ? {more: notes.length, moreFixes: notes.every(note => note.kind === 'fixes')} : {};
 
 // Biggest topic first (by the notes it holds); "Also" always last.
 const ordered = sized => [...sized].sort((a, b) => (a.topic.name === 'Also') - (b.topic.name === 'Also') || b.size - a.size).map(one => one.topic);
@@ -74,8 +77,7 @@ export function summaryFrom(answer, sections, since = null) {
       lines.push({text, from: ids(line.from)});
     }
     const small = [...new Set(Array.isArray(item.small) ? item.small : [])].filter(n => Number.isInteger(n) && sections[n - 1] && !written.has(n));
-    const more = small.filter(n => sections[n - 1].kind === 'fixes').length;
-    if (lines.length || more) topics.push({size: written.size + small.length, topic: {emoji: topic.emoji, name: topic.name, lines, ...(more && {more, moreFixes: true})}});
+    if (lines.length || small.length) topics.push({size: written.size + small.length, topic: {emoji: topic.emoji, name: topic.name, lines, ...left(small.map(n => sections[n - 1]))}});
   }
   if (topics.reduce((sum, one) => sum + one.topic.lines.length, 0) > MAX_TOTAL_LINES) return {error: `more than ${MAX_TOTAL_LINES} lines`};
   return {summary: {since, highlights, topics: ordered(topics)}};
@@ -97,7 +99,7 @@ function merged(notes) {
 }
 
 /**
- * The grouping made without the AI: the same topics, biggest first; new and improved things get lines, fixes are only counted. No highlights: code cannot tell what is big,
+ * The grouping made without the AI: the same topics, biggest first; new and improved things get lines; fixes, and what has no room, are counted. No highlights: code cannot tell what is big,
  * and a wrong "top news" is what the owner complained about (22 Dec 2026).
  */
 export function codeSummary(sections, since = null) {
@@ -110,8 +112,8 @@ export function codeSummary(sections, since = null) {
   const topics = groups.map(({topic, notes}) => {
     const shown = merged(notes.filter(note => rank(note) < 2)).slice(0, Math.min(MAX_LINES, room));
     room -= shown.length;
-    const more = notes.filter(note => rank(note) === 2).length;
-    return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...(more && {more, moreFixes: true})};
+    const told = new Set(shown.flatMap(one => one.from));
+    return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...left(notes.filter(note => !told.has(noteId(note))))};
   }).filter(topic => topic.lines.length || topic.more);
   return {since, highlights: [], topics};
 }

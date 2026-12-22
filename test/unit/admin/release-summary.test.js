@@ -19,13 +19,22 @@ const notes = [
 const good = {highlights: [{emoji: '📝', title: 'Send from the app', text: 'Applications can be sent from the app.', from: [1]}],
   topics: [{id: 'apply', lines: [], small: [2]}, {id: 'find', lines: [{text: 'Searches show results sooner.', from: [3]}], small: [4]}]};
 
-test('a good answer becomes topics, biggest first, and only fixes are counted as small', () => {
+test('a good answer becomes topics, biggest first, and what has no line is counted', () => {
   const {summary} = summaryFrom(JSON.stringify(good), notes, '0.8.0');
   assert.deepEqual(summary.topics.map(topic => [topic.name, topic.lines.length, topic.more]), [['Finding jobs', 1, 1], ['Applying', 0, 1]]);
   assert.equal(summary.topics[0].moreFixes, true);
   assert.deepEqual(summary.highlights[0].from, [noteId(notes[0])]);
   assert.equal(summary.topics.every(topic => !topic.more || topic.moreFixes === true), true);
   assert.deepEqual(summaryProblems(summary, notes), []);
+});
+
+test('a new thing without a line is counted too, and then the count is not called fixes', () => {
+  const answer = structuredClone(good);
+  answer.topics[1] = {id: 'find', lines: [], small: [3, 4]};
+  assert.deepEqual(summaryFrom(answer, notes).summary.topics.map(({name, more, moreFixes}) => [name, more, moreFixes])[0], ['Finding jobs', 2, false]);
+  const many = Array.from({length: 7}, (_, at) => ({kind: 'features', title: `Search part ${at}`, text: `The job search does thing ${['red', 'blue', 'green', 'grey', 'pink', 'gold', 'teal'][at]} now.`}));
+  const [topic] = codeSummary(many).topics;
+  assert.deepEqual([topic.lines.length, topic.more, topic.moreFixes], [5, 2, false]);
 });
 
 test('an answer that invents a number, a note or a topic is refused', () => {
