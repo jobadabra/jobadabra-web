@@ -29,7 +29,9 @@ export const INSTALL_CAPS = {
   'index-day': {title: 'Employer index downloads per install today', sees: 'the app keeps the index it has until 00:00 UTC', fix: 'raise INDEX_PER_INSTALL_PER_DAY in api/employers.js'},
   'national-day': {title: 'National job search reads per install today', sees: 'Find jobs skips the national boards until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/national.js'},
   'recipe-lookups-day': {title: 'Form recipe lookups per install today', sees: 'forms fill without shared recipes until 00:00 UTC', fix: 'raise LOOKUPS_PER_INSTALL_PER_DAY in api/recipes.js'},
-  'recipe-samples-day': {title: 'Form samples sent per install today', sees: 'the app sends no more form samples until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/recipes.js'},
+  // Named for what it counts (22 Dec 2026: the owner's own install met it at ~400 with 4 samples sent): api/recipes.js controls() adds every item of a learning post, samples, outcomes, cards, submits,
+  // questions, flows, alias uses, applications, proposals and the intel rows, not form samples alone.
+  'recipe-samples-day': {title: 'Learning items sent per install today (form samples, outcomes, questions, intel)', sees: 'the app sends no more of what its fills learned until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/recipes.js'},
   'token-mints-day': {title: 'Token mints per network address today', sees: 'new installs on that address cannot connect until 00:00 UTC', fix: 'raise MINTS_PER_ADDRESS_PER_DAY in api/recipes.js'},
   'reports-install-day': {title: 'Form reports per install today', sees: 'the Report button is refused until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in shared/report-form.js'},
   'feedback-day': {title: 'Feedback per install today', sees: 'Send feedback is refused until 00:00 UTC', fix: 'raise PER_INSTALL_PER_DAY in api/feedback.js'},

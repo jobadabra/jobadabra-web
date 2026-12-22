@@ -21,8 +21,9 @@ export const CHECKS = {
   'answer-not-asked': 'An answer is wanted that the form does not ask for',
   'sent-unknown-long': '"Was it sent?" has stood for more than a day',   // A159: four jobs asked it for days; the app will report it (jobadabra #5178, desktop/lib/unknown-settle.js)
 };
-/** The buttons that start work in the app: id -> its name. */
-export const BUTTONS = {apply: 'Apply', continue: 'Continue', answer: 'Answer', use: 'Use', send: 'Send', cancel: 'Cancel', stop: 'Stop', update: 'Update'};
+/** The buttons that start work in the app: id -> its name. The four side panels stand here too (a struggle with code "circle": the same panel opened and closed 3 times in a minute; the app, desktop/renderer/pages/panel-watch.js). */
+export const BUTTONS = {apply: 'Apply', continue: 'Continue', answer: 'Answer', use: 'Use', send: 'Send', cancel: 'Cancel', stop: 'Stop', update: 'Update',
+  'panel-job': 'The job panel', 'panel-session': 'The application panel', 'panel-review': 'The review panel', 'panel-notices': 'The notices panel'};
 export const ATTEMPT = /^[a-z0-9]{8}$/;
 const whole = v => Number.isInteger(v) && v >= 0 && v < 1e6, word = v => typeof v === 'string' && ID.test(v), plain = v => typeof v === 'string' && /^[\w.+-]{1,64}$/.test(v);
 const ENVELOPE = {at: v => typeof v === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]{5,12}Z$/.test(v) && !Number.isNaN(Date.parse(v)), install: v => typeof v === 'string' && /^[\w-]{8,64}$/.test(v), version: plain, platform: plain, os: plain, source: plain};
