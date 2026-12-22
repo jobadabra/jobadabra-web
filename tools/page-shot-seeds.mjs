@@ -13,7 +13,23 @@ import {searchFinish, searchFinishRead, searchFinishWeek} from './page-shot-seed
 import {redMainRows, stateFields, stateRows} from './page-shot-seed-state.mjs'; import {addedBoards} from './page-shot-seed-added-boards.mjs'; import {notifySeeds} from './page-shot-seed-notify.mjs'; import {publishSeeds} from './page-shot-seed-publish.mjs'; import {storySeeds} from './page-shot-seed-stories.mjs';
 const form = fields => ({method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams(fields)});
 
+async function demoRelease(env) {
+  const items = [['features', [['Send from the app', 'Applications can be sent from the app.'], ['Answer in one place', 'Answer a form’s questions in one place.']]],
+    ['improvements', [['Faster job search', 'The job search shows results sooner.']]], ['fixes', [['Form field', 'A form field is filled again.']]]];
+  const groups = items.map(([kind, list]) => ({kind, items: list.map(([lead, text]) => ({lead, text}))}));
+  await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,0,?,?)').bind('0.9.99', '2026-12-22', 'stable', JSON.stringify(groups), 'x').run();
+}
+
 export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
+  // One stable release as a plain list (before) and with its stored grouping by topic (after), made-up wording.
+  'release-plain': async ({env}) => { await demoRelease(env); },
+  'release-topics': async ({env}) => {
+    await demoRelease(env);
+    const body = {since: '0.9.98', highlights: [{emoji: '📨', title: 'Send from the app', text: 'Applications can be sent from the app.', from: ['features:send from the app']}],
+      topics: [{emoji: '📝', name: 'Applying', lines: [{text: 'Answer a form’s questions in one place.', from: ['features:answer in one place']}], more: 1, moreFixes: true},
+        {emoji: '🔎', name: 'Finding jobs', lines: [{text: 'Searches show results sooner.', from: ['improvements:faster job search']}]}]};
+    await env.STATS.prepare('INSERT INTO release_summary (version, body, by_ai, at) VALUES (?, ?, 1, ?)').bind('0.9.99', JSON.stringify(body), 'x').run();
+  },
   // The public What's new list and version pages, from CHANGELOG_JSON=<a saved copy of https://www.jobadabra.top/changelog.json, public text>, else the site's starting file.
   changelog: async ({env}) => {
     for (const row of JSON.parse(await (await import('node:fs/promises')).readFile(process.env.CHANGELOG_JSON || new URL('../web/public/changelog-seed.json', import.meta.url), 'utf8'))) {
