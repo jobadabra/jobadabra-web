@@ -1,0 +1,69 @@
+// Guard: a stable release is mailed grouped by topic by itself, from checked text only, and never waits for a person or for the AI.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {codeSummary, noteId, promptOf, summaryFrom, summaryProblems} from '../../../shared/release-summary.js';
+import {draft} from '../../../admin/release-mail.js';
+import {ingest, list} from '../../../admin/changelog-store.js';
+import {readSummary} from '../../../admin/release-summary-store.js';
+import {summarise} from '../../../jobs/release-summarise.mjs';
+import {now, setup} from './release-mail-fixture.js';
+
+const notes = [
+  {kind: 'features', title: 'Send from the app', text: 'Applications can be sent from the app.'},
+  {kind: 'fixes', title: 'Form field', text: 'A form field is filled again.'},
+  {kind: 'improvements', title: 'Faster job search', text: 'The job search shows results sooner.'},
+  {kind: 'fixes', title: 'Search count', text: 'The job search count is right.'},
+];
+const good = {highlights: [{emoji: '📝', title: 'Send from the app', text: 'Applications can be sent from the app.', from: [1]}],
+  topics: [{id: 'apply', lines: [], small: [2]}, {id: 'find', lines: [{text: 'Searches show results sooner.', from: [3]}], small: [4]}]};
+
+test('a good answer becomes topics, biggest first, and only fixes are counted as small', () => {
+  const {summary} = summaryFrom(JSON.stringify(good), notes, '0.8.0');
+  assert.deepEqual(summary.topics.map(topic => [topic.name, topic.lines.length, topic.more]), [['Finding jobs', 1, 1], ['Applying', 0, 1]]);
+  assert.deepEqual(summary.highlights[0].from, [noteId(notes[0])]);
+  assert.deepEqual(summaryProblems(summary, notes), []);
+});
+
+test('an answer that invents a number, a note or a topic is refused', () => {
+  const change = edit => { const answer = structuredClone(good); edit(answer); return summaryFrom(answer, notes).error; };
+  assert.match(change(a => { a.highlights[0].text = 'Now 3 times faster.'; }), /number/);
+  assert.match(change(a => { a.highlights[0].from = [9]; }), /no real note/);
+  assert.match(change(a => { a.topics[0].id = 'misc'; }), /topic/);
+  assert.match(change(a => { a.highlights = []; }), /highlights/);
+});
+
+test('without the AI, code groups the same notes: something to show, fixes only counted', () => {
+  const summary = codeSummary(notes, '0.8.0');
+  assert.ok(summary.highlights.length >= 1 && summary.highlights.length <= 3);
+  assert.equal(summary.topics.reduce((sum, topic) => sum + (topic.more || 0), 0), 2);
+  assert.deepEqual(summaryProblems(summary, notes), []);
+});
+
+test('the job asks again once after a refused answer, then leaves the release to the site', async () => {
+  let asked = 0;
+  const broker = async () => { asked += 1; return {ok: true, message: {content: [{text: 'no'}], stop_reason: 'end_turn'}}; };
+  const made = await summarise({'0.8.42': {since: null, sections: notes}}, {broker, log: () => {}});
+  assert.deepEqual([made.summaries, made.calls, asked], [{}, 2, 2]);
+  assert.match(promptOf(notes), /^1\. \[features\] Send from the app:/);
+});
+
+test('a release with no summary from the job is mailed grouped by code, by itself', async () => {
+  const {e, sent} = setup();
+  await draft(e, '0.8.42', now);
+  assert.equal((await e.STATS.prepare("SELECT status FROM release_mail WHERE version = '0.8.42'").first()).status, 'sent', 'nobody pressed anything');
+  assert.ok((await readSummary(e, '0.8.42')).highlights.length, 'one stored copy');
+  assert.ok(sent.every(mail => mail));
+});
+
+test('the job reads the notes, then publishes its summary: stored, mailed with it and listed', async () => {
+  const {e} = setup();
+  e.SELFHEAL_PUBLISH_KEY = 'k';
+  const call = (method, body) => ingest(new Request('https://site.test/changelog/data', {method, headers: {Authorization: 'Bearer k'}, body: body && JSON.stringify(body)}), e);
+  const {windows} = await (await call('POST', {entries: [], hidden: [], versions: ['0.8.42']})).json();
+  const sections = windows['0.8.42'].sections;
+  const {summary} = summaryFrom({highlights: [{emoji: '✨', title: 'One change', text: 'Something is better.', from: [1]}], topics: []}, sections);
+  await call('PUT', {entries: [], hidden: [], channels: {'0.8.42': 'stable'}, summaries: {'0.8.42': summary}});
+  assert.equal((await readSummary(e, '0.8.42')).highlights[0].title, 'One change');
+  const feed = await (await list(new Request('https://site.test/changelog.json'), e)).json();
+  assert.equal(JSON.stringify(feed).includes('"One change"'), true);
+});

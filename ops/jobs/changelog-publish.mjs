@@ -11,6 +11,7 @@ import {plainEntry} from '../admin/changelog-plain.js';
 import {MERGE_PROMPT, MODEL_PROMPT, cleanGroups, problems, versionOf} from '../admin/changelog.js';
 import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';   // the public tree's client of workers/ai-broker (GitHub OIDC token; needs `permissions: id-token: write`)
 import {pathToFileURL} from 'node:url';
+import {summarise} from './release-summarise.mjs';
 import {PUBLIC_REPO} from '../shared/repos.js';
 
 const repo = process.env.REPO || process.env.GITHUB_REPOSITORY || PUBLIC_REPO;
@@ -169,8 +170,14 @@ async function main() {
     else if (!done.error) hidden.push({version: work.version, date: work.date, channel: work.channel});
     if (dry) console.log(JSON.stringify(done.entry || {hidden: true}, null, 2));
   }
-  if (!dry && (entries.length || hidden.length || promote.length || redraft.length)) {
-    const result = await siteCall('PUT', {entries, hidden, redraft, channels: Object.fromEntries(promote.map(item => [item.version, item.channel]))}, siteKey);
+  const unsummarised = site.summaryFor || [];   // the latest stable, when the site holds no summary of it yet
+  if (!dry && (entries.length || hidden.length || promote.length || redraft.length || unsummarised.length)) {
+    const body = {entries, hidden, redraft, channels: Object.fromEntries(promote.map(item => [item.version, item.channel]))};
+    // The grouping of each stable release goes with the publish, so the mail it starts is already told by topic. Any failure here leaves that to the site's code.
+    const asked = await siteCall('POST', {...body, versions: unsummarised}, siteKey).catch(error => { console.log(`::warning::no release summary: ${error.message}`); return {windows: {}}; });
+    const grouped = ai.down ? {summaries: {}, calls: 0} : await summarise(asked.windows, {broker: askBroker, spend});
+    calls += grouped.calls;
+    const result = await siteCall('PUT', {...body, summaries: grouped.summaries}, siteKey);
     console.log(`published: ${result.stored} entries (${entries.filter(entry => entry.plain).length} plain), ${redraft.length} written again, ${result.hidden} hidden, ${promote.length} promoted to stable; AI calls ${calls} (Codex plan)`);
   } else console.log(`nothing to publish${dry ? ' (dry run)' : ''}; AI calls ${calls} (Codex plan)`);
   if (arg('cost')) writeFileSync(arg('cost'), JSON.stringify({usd: 0, calls}));

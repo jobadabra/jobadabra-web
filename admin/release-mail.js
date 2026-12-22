@@ -1,5 +1,5 @@
 // The "What's new" mail at a stable release (spec docs/superpowers/specs/2026-10-28-release-mail-design.md). The stable promotion calls POST /release-mail/draft {version}
-// (Bearer SELFHEAL_PUBLISH_KEY): the site builds a draft from changelog entries since the previous stable through that version and keeps it in release_mail, once per version, and sends it at once when MARKETING_MAIL is on (owner, 8 Dec 2026: no review step), except a long release, which waits for its approved summary (heldFor). A draft left unsent (MARKETING_MAIL off, the rule stopped) can still be sent by hand
+// (Bearer SELFHEAL_PUBLISH_KEY): the site builds a draft from changelog entries since the previous stable through that version and keeps it in release_mail, once per version, and sends it at once when MARKETING_MAIL is on (owner, 8 Dec 2026: no review step). A draft left unsent (MARKETING_MAIL off, the rule stopped) can still be sent by hand
 // (POST /admin/mail/release?version=X, Bearer: counts and shows the draft; &headline=... edits it; &send=1 sends it). It goes to every address with a yes (a tick or the waitlist: shared/mail.js saidYes) that has not turned product news off
 // (shared/mail.js mailAllowed does the check per address), and a version is claimed for sending once, so a second click or a second promotion mails nobody twice. Guard: test/unit/admin/release-mail.test.js.
 import {equal} from '../shared/guard.js';
@@ -11,6 +11,8 @@ import {releaseMailCard, releaseMailSentCard} from '../shared/owner-cards.js';
 import {SITE} from '../shared/mail-frame.js';
 import {newestFirst} from './changelog.js';
 import {audienceRows} from './email-audience.js';
+import {codeSummary} from '../shared/release-summary.js';
+import {readSummary, storeSummary} from './release-summary-store.js';
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28,11 +30,6 @@ export function dataFrom({version, date, groups = []}) {
   const sections = items.map(item => ({kind: item.kind, title: item.lead, text: item.text, ...(item.emoji && {emoji: item.emoji}), ...(item.version && {version: item.version})}));
   return {version, month: monthOf(date), headline: items[0].text.replace(/\.$/, ''), sections, updateUrl: `${SITE}/download`};
 }
-
-// A stable that gathers more than this many changes is told by topic (owner, 22 Dec 2026, "Yes, build it (Recommended)"; 0.9.97 went out with 182 single lines).
-export const LONG_RELEASE = 12;
-/** Why this mail must wait, or null: a long release goes out only with its approved summary, never with the old top three. */
-export const heldFor = data => (data.sections.length > LONG_RELEASE && !data.summary?.approved ? 'no approved summary yet for this long release' : null);
 
 /** Selects the latest published stable changelog version using numeric version order. */
 export async function latestStableVersion(env) {
@@ -72,7 +69,8 @@ export async function releaseData(env, data, {status = 'draft'} = {}) {
   const window = await stableWindow(env, data.version);
   if (!window) return null;
   if (status === 'sending' || status === 'sent') return data;
-  return mailData(window, data);
+  const fresh = mailData(window, data), summary = await readSummary(env, data.version);
+  return summary ? {...fresh, summary} : fresh;
 }
 
 /** What the mail says for a window: its changes as they are stored now, with what the saved mail added (picks, introduction, pictures). */
@@ -85,13 +83,18 @@ export function mailData(window, data) {
 // Everyone What's new reaches (shared/mail-lists.js), once each. send() judges each address again at sending.
 export const audience = async env => (await audienceRows(env)).filter(row => row.releases).map(row => row.email);
 
-// Called by the promotion (a long release waits, see heldFor): only a stable version may draft its complete stable-to-stable window once. -> {drafted} | {exists} | {empty: nothing a user would notice}
+// Called by the promotion: only a stable version may draft its complete stable-to-stable window once. -> {drafted} | {exists} | {empty: nothing a user would notice}
 export async function draft(env, version, now = new Date(), {fetch: doFetch, send: auto = true} = {}) {
   if (!VERSION.test(version || '')) return {error: 'bad version'};
   const data = await releaseData(env, {version});
   if (!data) return {refused: 'not stable'};
   if (await env.STATS.prepare('SELECT 1 AS x FROM release_mail WHERE version = ?').bind(version).first()) return {exists: true};
   if (!data.sections.length) return {empty: true};
+  // Why (owner, 22 Dec 2026: "Don't wait for me. Do the grouping by yourself. Automatically."): a release mail never waits, so with no summary from the release job (its AI failed) code groups it, here, before the mail goes.
+  if (!data.summary) {
+    data.summary = codeSummary(data.sections, data.previousStable);
+    await storeSummary(env, version, data.summary, false, now);
+  }
   const made = await env.STATS.prepare('INSERT INTO release_mail (version, data, created_at) VALUES (?, ?, ?) ON CONFLICT(version) DO NOTHING').bind(version, JSON.stringify(data), now.toISOString()).run();
   // Why (28 Oct 2026, owner: "I should get a telegram notification when a new release whats new email draft is prepared. With a link for me to open and check the email content and then ship it"): once, when the row is new.
   // Why (28 Oct 2026, mac-27; 5 Nov 2026, nt 2/4): the switchboard sends it (Marketing & Sales channel); until that bot is connected, or if it cannot deliver, the owner-only Brain bot the Worker already has (api/brain.js) as before.
@@ -135,7 +138,6 @@ export async function sendAll(env, version, {now = new Date(), batch = BATCH} = 
     data = await releaseData(env, {...data, version});
     if (!data) return {refused: 'not stable'};
     if (!data.sections.length) return {refused: 'no changes'};
-    if (heldFor(data)) return {refused: heldFor(data), held: true};
     const claim = await env.STATS.prepare("UPDATE release_mail SET status = 'sending', data = ? WHERE version = ? AND status = 'draft'").bind(JSON.stringify(data), version).run();
     if (!claim.meta?.changes) return {refused: 'not a draft'};
   }
