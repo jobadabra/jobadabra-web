@@ -4,7 +4,8 @@
 //   failed  one try failed or hung in the last 24 h with a cause not told yet. Why (21 Dec 2026, owner, asked via AskUserQuestion about waiting for more failures: "To me, even one failure should show as broken.
 //           THis will allow us to detect bugs much earlier."): before, a version that had worked once stayed silent until 2 people or 3 tries in a row failed. The card says "1 of 5 tries failed", so one failure reads as one.
 //   gave up 2 people, or one person 3 times in a row, cancelled after more than a minute: what a stuck person does, but one cancel is no failure.
-//   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline).
+//   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline), and it still fails: not when
+//           the last 3 tries of anybody worked. Why (22 Dec 2026, via coordinator 27): "Application kit works less often: 63%, was 85%" came five days after it stopped failing.
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // It works again when the last 3 tries of anybody worked: one good try proves nothing about a cause met by one form in five. A one-time step: when somebody it failed for got through, or the last 3 did.
 // Never counted: handed over (but a background form filled up to the person's questions worked, shared/flow-report.js worked), offline, a quick cancel.
@@ -98,7 +99,8 @@ export function judge(list, now, state) {
     const key = `${flow} rate`, was = next[key], {after, before} = weeks(items, now), version = items.at(-1).version;
     if (!after) continue;   // too few attempts to say anything: an open alert stays open
     if (!was?.open) {
-      if (before && before.rate - after.rate >= DROP - 1e-9) open([key], {flow, version, rule: 'rate', before: before.rate, after: after.rate}, after.bad, () => ({usual: before.rate}));
+      const judged = items.filter(item => worked(item) || broke(item)), lastBad = judged.filter(broke).at(-1), stopped = judged.slice(-IN_A_ROW).every(worked);
+      if (before && !stopped && before.rate - after.rate >= DROP - 1e-9) open([key], {flow, version, rule: 'rate', before: before.rate, after: after.rate, lastFailed: {at: lastBad.at, version: lastBad.version}}, after.bad, () => ({usual: before.rate}));
     // Why (12 Dec 2026, Gitar on #698): closing whenever the drop was under 20 points told a recovery on a quiet weekend, on a rate that moved by one attempt, and a week later, when the bad week had
     // become the week before. It closes only when the flow is back within 10 points of the rate it had before the drop.
     } else if (was.usual - after.rate < DROP / 2) close([key], {flow, version, rule: 'rate'});
