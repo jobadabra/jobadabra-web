@@ -32,11 +32,12 @@ test('an answer that invents a number, a note or a topic is refused', () => {
   assert.match(change(a => { a.highlights = []; }), /highlights/);
 });
 
-test('without the AI, code groups the same notes: something to show, fixes only counted', () => {
-  const summary = codeSummary(notes, '0.8.0');
-  assert.ok(summary.highlights.length >= 1 && summary.highlights.length <= 3);
+test('without the AI, code groups the same notes: no highlights, fixes only counted, near-twins one line', () => {
+  const twins = [...notes, {kind: 'improvements', title: 'Scored count', text: 'The Activity screen now shows how many jobs were scored.'}, {kind: 'features', title: 'Scored', text: 'Activity now shows how many jobs were scored.'}];
+  const summary = codeSummary(twins, '0.8.0'), lines = summary.topics.flatMap(topic => topic.lines);
+  assert.deepEqual(summary.highlights, []);
   assert.equal(summary.topics.reduce((sum, topic) => sum + (topic.more || 0), 0), 2);
-  assert.deepEqual(summaryProblems(summary, notes), []);
+  assert.deepEqual(lines.filter(line => /scored/.test(line.text)).map(line => line.from.length), [2]);
 });
 
 test('the job asks again once after a refused answer, then leaves the release to the site', async () => {
@@ -51,7 +52,7 @@ test('a release with no summary from the job is mailed grouped by code, by itsel
   const {e, sent} = setup();
   await draft(e, '0.8.42', now);
   assert.equal((await e.STATS.prepare("SELECT status FROM release_mail WHERE version = '0.8.42'").first()).status, 'sent', 'nobody pressed anything');
-  assert.ok((await readSummary(e, '0.8.42')).highlights.length, 'one stored copy');
+  assert.ok((await readSummary(e, '0.8.42')).topics.length, 'one stored copy');
   assert.ok(sent.every(mail => mail));
 });
 

@@ -1,6 +1,6 @@
 // A stable release told by topic: the shape the mail and the pages read, the AI's instructions, the check of its answer, and the grouping made by code when the AI has none.
 // Why (owner, 22 Dec 2026, after 0.9.97 went out as 182 single lines): "hilight the most important/big updates", "Let's group them more", and, asked about approval: "Don't wait for me. Do the grouping by yourself. Automatically."
-// A summary: {since, highlights: [{emoji, title, text, from}] (at most 3), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only (the page says "And N small fixes.").
+// A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only (the page says "And N small fixes.").
 import {FORBIDDEN} from '../admin/changelog.js';
 
 /** The topics, fixed: the AI sorts into them, code draws their names. `words` are only the floor for a grouping made without the AI. */
@@ -81,24 +81,37 @@ export function summaryFrom(answer, sections, since = null) {
   return {summary: {since, highlights, topics: ordered(topics)}};
 }
 
-/** The grouping made without the AI: the same topics, biggest first; new and improved things get lines, fixes are only counted. */
+// Two notes that say the same thing in nearly the same words ("The Activity screen now shows how many jobs were scored" / "Activity now shows ..."): one line, resting on both.
+const FILLER = new Set('a an and are can in is it now of on screen the to you your'.split(' '));
+const wordsOf = text => new Set((clean(text).toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(word => !FILLER.has(word)));
+const same = (a, b) => { const shared = [...a].filter(word => b.has(word)).length; return shared / (a.size + b.size - shared) >= 0.8; };
+function merged(notes) {
+  const kept = [];
+  for (const note of notes) {
+    const words = wordsOf(note.text), twin = kept.find(one => same(one.words, words));
+    if (twin) twin.from.push(noteId(note)); else kept.push({note, words, from: [noteId(note)]});
+  }
+  return kept;
+}
+
+/**
+ * The grouping made without the AI: the same topics, biggest first; new and improved things get lines, fixes are only counted. No highlights: code cannot tell what is big,
+ * and a wrong "top news" is what the owner complained about (22 Dec 2026).
+ */
 export function codeSummary(sections, since = null) {
   const topicOf = section => TOPICS.find(topic => topic.words?.test(`${section.title} ${section.text}`)) || TOPICS.at(-1);
   const rank = section => ({features: 0, improvements: 1}[section.kind] ?? 2);
   const groups = TOPICS.map(topic => ({topic, notes: sections.filter(section => topicOf(section) === topic).sort((a, b) => rank(a) - rank(b))}))
     .filter(group => group.notes.length).sort((a, b) => (a.topic.id === 'also') - (b.topic.id === 'also') || b.notes.length - a.notes.length);
-  const top = groups.map(group => group.notes[0]).filter(note => rank(note) < 2).slice(0, MAX_HIGHLIGHTS);
-  if (!top.length && groups.length) top.push(groups[0].notes[0]);
-  const plain = text => clean(text).replace(/\*([^*]+)\*/g, '$1').slice(0, LIMITS.text);
+  const plain = text => clean(text).replace(/\*([^*]+)\*/g, '$1').slice(0, LIMITS.line);
   let room = MAX_TOTAL_LINES;
   const topics = groups.map(({topic, notes}) => {
-    const rest = notes.filter(note => !top.includes(note));
-    const shown = rest.filter(note => rank(note) < 2).slice(0, Math.min(MAX_LINES, room));
+    const shown = merged(notes.filter(note => rank(note) < 2)).slice(0, Math.min(MAX_LINES, room));
     room -= shown.length;
-    const more = rest.filter(note => rank(note) === 2).length;
-    return {emoji: topic.emoji, name: topic.name, lines: shown.map(note => ({text: plain(note.text).slice(0, LIMITS.line), from: [noteId(note)]})), ...(more && {more})};
+    const more = notes.filter(note => rank(note) === 2).length;
+    return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...(more && {more})};
   }).filter(topic => topic.lines.length || topic.more);
-  return {since, highlights: top.map(note => ({emoji: note.emoji || '✨', title: note.title, text: plain(note.text), from: [noteId(note)]})), topics};
+  return {since, highlights: [], topics};
 }
 
 /** A summary that arrives at the site or comes back from the database: its shape and sizes, and that every `from` is a note of this release. */
