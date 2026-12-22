@@ -177,11 +177,17 @@ async function main() {
     const asked = await siteCall('POST', {...body, versions: unsummarised}, siteKey).catch(error => { console.log(`::warning::no release summary: ${error.message}`); return {windows: {}}; });
     const grouped = ai.down ? {summaries: {}, calls: 0} : await summarise(asked.windows, {broker: askBroker, spend});
     calls += grouped.calls;
+    // The publish below still goes, so the mail does too (grouped by code); the run then ends red and a refusal is told to the owner.
+    if (grouped.error) {
+      const why = isRefusal(grouped.error) ? describe(grouped.error) : grouped.error.message;
+      failures.push(`release summary: ${why}`); console.log(`::error::release summary: ${why} (grouped by code)`);
+      ai.down ||= grouped.error;
+    }
     const result = await siteCall('PUT', {...body, summaries: grouped.summaries}, siteKey);
     console.log(`published: ${result.stored} entries (${entries.filter(entry => entry.plain).length} plain), ${redraft.length} written again, ${result.hidden} hidden, ${promote.length} promoted to stable; AI calls ${calls} (Codex plan)`);
   } else console.log(`nothing to publish${dry ? ' (dry run)' : ''}; AI calls ${calls} (Codex plan)`);
   if (arg('cost')) writeFileSync(arg('cost'), JSON.stringify({usd: 0, calls}));
-  if (ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: `${entries.filter(entry => entry.plain).length} plain What's new entries went out without the AI; the next run that can reach it writes them again.`, workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
+  if (ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: `${entries.filter(entry => entry.plain).length} plain What's new entries went out without the AI; the next run that can reach it writes them again.${grouped.error ? " A release's changes were grouped by code." : ""}`, workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
   if (failures.length) process.exit(1);
 }
 

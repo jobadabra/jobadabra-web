@@ -7,6 +7,14 @@ export async function readSummary(env, version) {
   } catch { return null; }
 }
 
+/** Who made the stored summary: 'ai', 'code', or null for none (also when it cannot be read). */
+export async function summaryBy(env, version) {
+  try {
+    const row = await env.STATS.prepare('SELECT by_ai FROM release_summary WHERE version = ?').bind(version).first();
+    return row ? (row.by_ai ? 'ai' : 'code') : null;
+  } catch { return null; }
+}
+
 /** Every stored summary by version, in one query for the list feed; empty when they cannot be read. */
 export async function readSummaries(env) {
   try {

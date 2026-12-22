@@ -5,7 +5,7 @@ import {equal} from '../shared/guard.js';
 import {CHANNELS, newestFirst, problems} from './changelog.js';
 import {shown, stored} from './changelog-page.js';
 import {dataFrom, draft, windowOf} from './release-mail.js';
-import {readSummaries, readSummary, storeSummary} from './release-summary-store.js';
+import {readSummaries, storeSummary, summaryBy} from './release-summary-store.js';
 import {summaryProblems} from '../shared/release-summary.js';
 
 const authorized = (request, env) => Boolean(env.SELFHEAL_PUBLISH_KEY && equal((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), env.SELFHEAL_PUBLISH_KEY));
@@ -77,7 +77,12 @@ async function keepSummaries(env, summaries = {}) {
 
 async function unsummarised(env) {
   const stable = newestFirst((await rowsNow(env)).filter(row => row.channel === 'stable' && /^\d+\.\d+\.\d+$/.test(row.version)))[0];
-  return stable && !(await readSummary(env, stable.version)) ? [stable.version] : [];
+  if (!stable) return [];
+  const by = await summaryBy(env, stable.version);
+  if (by) return by === 'code' ? [stable.version] : [];   // the AI's words replace code's on the page; the mail keeps what it was sent with
+  // Mailed before summaries existed: nothing is written over what people were told, unless someone sends a summary for it.
+  const mailed = await env.STATS.prepare("SELECT 1 FROM release_mail WHERE version = ? AND status != 'draft'").bind(stable.version).first().catch(() => null);
+  return mailed ? [] : [stable.version];
 }
 
 // GET /changelog.json: the shown versions, newest first (the page's one read). `top` and `counts` are the version page's own: for a stable, every change since the stable before it.

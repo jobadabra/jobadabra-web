@@ -99,7 +99,7 @@ function merged(notes) {
 }
 
 /**
- * The grouping made without the AI: the same topics, biggest first; new and improved things get lines; fixes, and what has no room, are counted. No highlights: code cannot tell what is big,
+ * The grouping made without the AI: the same topics, biggest first; a release of up to MAX_TOTAL_LINES changes names every one; a longer one gives new and improved things lines and counts the fixes and what has no room. No highlights: code cannot tell what is big,
  * and a wrong "top news" is what the owner complained about (22 Dec 2026).
  */
 export function codeSummary(sections, since = null) {
@@ -107,10 +107,11 @@ export function codeSummary(sections, since = null) {
   const rank = section => ({features: 0, improvements: 1}[section.kind] ?? 2);
   const groups = TOPICS.map(topic => ({topic, notes: sections.filter(section => topicOf(section) === topic).sort((a, b) => rank(a) - rank(b))}))
     .filter(group => group.notes.length).sort((a, b) => (a.topic.id === 'also') - (b.topic.id === 'also') || b.notes.length - a.notes.length);
-  const plain = text => clean(text).replace(/\*([^*]+)\*/g, '$1').slice(0, LIMITS.line);
+  const plain = text => clean(text).replace(/\*([^*]+)\*/g, '$1');
+  const short = sections.length <= MAX_TOTAL_LINES;   // Why (22 Dec 2026): folding a few fixes left a small release's mail naming nothing
   let room = MAX_TOTAL_LINES;
   const topics = groups.map(({topic, notes}) => {
-    const shown = merged(notes.filter(note => rank(note) < 2)).slice(0, Math.min(MAX_LINES, room));
+    const shown = short ? merged(notes) : merged(notes.filter(note => rank(note) < 2)).slice(0, Math.min(MAX_LINES, room));
     room -= shown.length;
     const told = new Set(shown.flatMap(one => one.from));
     return {emoji: topic.emoji, name: topic.name, lines: shown.map(one => ({text: plain(one.note.text), from: one.from})), ...left(notes.filter(note => !told.has(noteId(note))))};

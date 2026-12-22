@@ -203,7 +203,7 @@ test('release test sends the selected edited draft to one address, labels it as 
   assert.equal(sent[0].to, 'reviewer@example.com');
   assert.equal(sent[0].subject, "[TEST] Jobadabra 0.8.42 · What's new");
   assert.match(sent[0].html, /Test email/);
-  assert.match(sent[0].html, /Faster jobs/);
+  assert.match(sent[0].html, /Open a job and see why it fits/);   // told by topic: the change's sentence, without its lead (owner's look, #793)
   assert.match(sent[0].text, /Test email/);
   const notice = new URL(response.headers.get('Location'), 'https://www.jobadabra.top').searchParams.get('done');
   assert.match(notice, /0\.8\.42/);
@@ -310,7 +310,7 @@ test('stable mail includes all intervening beta changes, excludes both boundarie
   for (const mail of sent) {
     assert.match(mail.html, /Beta one/);
     assert.match(mail.text, /Beta two/);
-    assert.match(mail.text, /Target stable change/);
+    assert.match(mail.text, /The stable build adds this change/);   // told by topic: the sentence, without its lead ('Target stable change')
     assert.match(mail.text, /since.*0\.9\.6/i);
     assert.doesNotMatch(mail.text, /Previous stable|Old stable|Future beta/);
   }
@@ -339,10 +339,10 @@ test('sent release previews and test copies retain the sent snapshot after chang
   e.STATS.db.prepare('UPDATE changelog_entries SET body=?').run(JSON.stringify([{kind: 'fixes', items: [{lead: 'Replacement notes', text: 'Later edited words.'}]}]));
   const url = 'https://www.jobadabra.top/admin/growth/email?release=0.8.42', headers = {Authorization: 'Bearer owner-key', Origin: 'https://www.jobadabra.top'};
   const html = await (await emailView(new Request(url, {headers}), e)).text();
-  assert.match(html, /Faster jobs/); assert.doesNotMatch(html, /Replacement notes/);
+  assert.match(html, /Open a job and see why it fits/); assert.doesNotMatch(html, /Replacement notes/);
   await emailView(new Request(url, {method: 'POST', headers, body: new URLSearchParams({action: 'test', to: 'reviewer@example.com'})}), e);
   assert.equal(sent.length, 2);
-  assert.match(sent[1].html, /Faster jobs/); assert.doesNotMatch(sent[1].html, /Replacement notes/);
+  assert.match(sent[1].html, /Open a job and see why it fits/); assert.doesNotMatch(sent[1].html, /Replacement notes/);
 });
 
 

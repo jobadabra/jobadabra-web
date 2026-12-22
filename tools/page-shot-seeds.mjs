@@ -17,7 +17,7 @@ async function demoRelease(env) {
   const items = [['features', [['Send from the app', 'Applications can be sent from the app.'], ['Answer in one place', 'Answer a form’s questions in one place.']]],
     ['improvements', [['Faster job search', 'The job search shows results sooner.']]], ['fixes', [['Form field', 'A form field is filled again.']]]];
   const groups = items.map(([kind, list]) => ({kind, items: list.map(([lead, text]) => ({lead, text}))}));
-  await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,0,?,?)').bind('0.9.99', '2026-12-22', 'stable', JSON.stringify(groups), 'x').run();
+  await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,0,?,?) ON CONFLICT(version) DO NOTHING').bind('0.9.99', '2026-12-22', 'stable', JSON.stringify(groups), 'x').run();
 }
 
 export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
@@ -28,7 +28,7 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
     const body = {since: '0.9.98', highlights: [{emoji: '📨', title: 'Send from the app', text: 'Applications can be sent from the app.', from: ['features:send from the app']}],
       topics: [{emoji: '📝', name: 'Applying', lines: [{text: 'Answer a form’s questions in one place.', from: ['features:answer in one place']}], more: 1, moreFixes: true},
         {emoji: '🔎', name: 'Finding jobs', lines: [{text: 'Searches show results sooner.', from: ['improvements:faster job search']}]}]};
-    await env.STATS.prepare('INSERT INTO release_summary (version, body, by_ai, at) VALUES (?, ?, 1, ?)').bind('0.9.99', JSON.stringify(body), 'x').run();
+    await env.STATS.prepare('INSERT INTO release_summary (version, body, by_ai, at) VALUES (?, ?, 1, ?) ON CONFLICT(version) DO NOTHING').bind('0.9.99', JSON.stringify(body), 'x').run();
   },
   // The public What's new list and version pages, from CHANGELOG_JSON=<a saved copy of https://www.jobadabra.top/changelog.json, public text>, else the site's starting file.
   changelog: async ({env}) => {
