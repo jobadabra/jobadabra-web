@@ -2,6 +2,7 @@
 // Owner, 21 Dec 2026: a trial in production, for a named test install only, at most $5 (shared/ready-test.js).
 // Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
 import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
+import {notify} from '../shared/notify.js';
 import {readyToken} from './ready-morning.js';
 
 const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
@@ -45,6 +46,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     const {micro} = await testCost(env), spent = micro >= maxMicro(env);
     for (const row of results) {
       const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
+      if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
       if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
@@ -54,12 +56,33 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
   return closed;
 }
 
+const BROKE = {lost: 'its server stopped', failed: 'its server did not start', empty: 'no form was filled'}, REPORT_MS = 5000;
+/**
+ * Did this form's server end by itself? Then the run is no longer held, and the owner is told when it broke: codes and minutes only.
+ * Why (21 Dec 2026, skill catch-problems-first): a server that stopped under a person's open form was only in the runner's log. A message Telegram did not take is tried again at the next tick, until the form's day is over (`last`).
+ * -> 'told' (nothing is left to do) or ''. Never throws: a report that fails leaves the form as it was.
+ */
+async function ended(env, row, last, ms) {
+  try {
+    if (!env.READY_RUNNER) return '';
+    const reply = await answerIn(env.READY_RUNNER.fetch(new Request(`https://runner/report?batch=${row.id}`, {signal: AbortSignal.timeout(ms)})), ms), form = reply?.ok ? (await reply.json()).form : null;
+    if (!form?.ended) return '';
+    const sent = !BROKE[form.ended] || (await notify(env, {event: 'held-form-ended', text: `☁️ A form held open on our servers ended by itself: ${BROKE[form.ended]} (${form.ended}), after ${Math.round((form.endedAt - form.began) / 60_000)} minutes. Run ${row.id.slice(0, 8)}.`})).status === 200;
+    if (sent || last) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ? AND held = 1').bind(row.id).run();
+    return 'told';
+  } catch (error) { console.error(`held form not looked at: ${error.message}`); return ''; }
+}
+
 /** -> true once the form's server has closed, or holds nothing any more (410). Any other answer is a no, and so is no answer in `ms`: everyone's runs start after this on the same tick (Codex on jobadabra-web #783), and the next tick asks again. */
 async function close(env, id, ms) {
   if (!env.READY_RUNNER) return false;
   const asked = env.READY_RUNNER.fetch(new Request(`https://runner/close?batch=${id}&t=${encodeURIComponent(await readyToken(env, id))}&hold=1`, {method: 'POST', signal: AbortSignal.timeout(ms)})).catch(() => null);
-  let timer;
-  const reply = await Promise.race([asked, new Promise(done => { timer = setTimeout(() => done(null), ms); })]);
-  clearTimeout(timer);
+  const reply = await answerIn(asked, ms);
   return !!reply && (reply.ok || reply.status === 410);
+}
+
+/** The answer, or null when there is none in `ms`. */
+async function answerIn(asked, ms) {
+  let timer;
+  try { return await Promise.race([asked, new Promise(done => { timer = setTimeout(() => done(null), ms); })]); } finally { clearTimeout(timer); }
 }

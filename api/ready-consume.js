@@ -10,7 +10,7 @@ export async function consume(batch, runner, log = console, only = '') {
     const {batch: night, token, site, task, hold} = message.body || {};   // task: fill | readiness (api/ready-read.js); a message from before it carries none, and the container then runs a fill
     if (only && site !== only) { done.failed++; log.error(`ready night ${night}: refused, it names another site`); message.ack(); return; }
     try {
-      const reply = await runner(night, hold === true).fetch(new Request('http://container/run', {method: 'POST', body: JSON.stringify({token, site, ...(task ? {task} : {})}), signal: AbortSignal.timeout(START_TIMEOUT_MS)}));
+      const reply = await runner(night, hold === true).fetch(new Request('http://container/run', {method: 'POST', body: JSON.stringify({token, site, ...(task ? {task} : {}), ...(hold === true ? {hold} : {})}), signal: AbortSignal.timeout(START_TIMEOUT_MS)}));
       reply.ok ? done.ok++ : done.failed++;
     } catch (error) {
       done.failed++;

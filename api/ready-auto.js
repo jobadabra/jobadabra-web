@@ -143,6 +143,6 @@ export async function claimAttempt(env, row, job, checked) {
 // Why (13 Nov 2026, owner, "Grouped hourly (Recommended)"): an install near (80%) or at its ~500 submits is counted for the hourly card (shared/install-caps.js); the once-a-day note stays.
 // Never throws: a count must not refuse a submit.
 // `submits` = today's count after this one (from RETURNING, #625), or null when the ceiling refused it.
-async function submitsHit(env, install, submits, max, now) {
+export async function submitsHit(env, install, submits, max, now) {
   try { await installHit(env, 'cloud-submit-ceiling', install, submits, max, {now, reached: submits == null}); } catch { /* an alert never refuses a submit */ }
 }

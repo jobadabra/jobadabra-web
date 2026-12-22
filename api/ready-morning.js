@@ -16,16 +16,17 @@ async function holder(env, install, job) {
 
 // sub: live | handoff | held (the owner's key was checked by the caller). The WebSocket upgrade of "live" passes through as it came.
 // The hand-off is served from what the night kept first (api/ready-kept.js): it works after the container is gone (a deploy, its sleep) and wakes no container.
-export async function morning(request, env, install, sub) {
+// form: the run already known to hold it (api/ready-held-press.js heldFor).
+export async function morning(request, env, install, sub, form = null) {
   const job = new URL(request.url).searchParams.get('job') || '';
   if (sub === 'handoff') {
     const kept = await keptGet(env, install, 'handoff', job).catch(() => null);
     if (kept) return Response.json({ok: true, ...JSON.parse(new TextDecoder().decode(kept))}, {headers: {'cache-control': 'no-store'}});
   }
-  const found = sub === 'held' ? await env.STATS.prepare("SELECT id FROM ready_batches WHERE install = ? AND task = 'fill' AND state IN ('running', 'finished', 'capped') ORDER BY created_at DESC LIMIT 1").bind(install).first() : await holder(env, install, job);
+  const found = form || (sub === 'held' ? await env.STATS.prepare("SELECT id FROM ready_batches WHERE install = ? AND task = 'fill' AND state IN ('running', 'finished', 'capped') ORDER BY created_at DESC LIMIT 1").bind(install).first() : await holder(env, install, job));
   if (!found) return Response.json({ok: false, error: 'nothing held for this job'}, {status: 404});
   if (!env.READY_RUNNER) return unwired();
-  const address = `https://runner/${PATHS[sub]}?batch=${found.id}&t=${encodeURIComponent(await readyToken(env, found.id))}&job=${encodeURIComponent(job)}`;
+  const address = `https://runner/${PATHS[sub]}?batch=${found.id}&t=${encodeURIComponent(await readyToken(env, found.id))}&job=${encodeURIComponent(job)}${form ? '&by=person' : ''}`;   // by: whoever only has the 10-minute link looks, and never sends (early review, 21 Dec 2026)
   const reply = await env.READY_RUNNER.fetch(new Request(address, request));
   if (reply.status === 101) return reply;   // the live view's WebSocket
   // The owner was checked above: a container that refuses the night token (401: a fresh one, any image), lacks the tab (404) or holds no night (410) no longer holds the form.

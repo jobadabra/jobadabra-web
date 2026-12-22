@@ -13,6 +13,7 @@ import {ENDED, LIVE, progress, stop} from './ready-line.js';
 import {holding} from './ready-hold.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
+import {heldFor, heldRun, reservePress} from './ready-held-press.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
@@ -334,6 +335,10 @@ export async function ready(request, env, now = new Date()) {
     const install = await personOf(request, env);
     return install ? videoGet(request, env, install) : deny();
   }
+  if (sub === 'live') {   // the person's own form, held open for them: their install's key and their stored yes, never another run's
+    const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '', form = install && await heldFor(env, install, job, now);
+    if (form) return morning(request, env, install, sub, form);
+  }
   if (['live', 'handoff', 'held'].includes(sub)) { const install = await (sub === 'handoff' ? personOf : ownerOf)(request, env) || (sub === 'live' ? await viaLink(request, env, now) : null); return install ? morning(request, env, install, sub) : deny(); }   // the live view also opens with the 10-minute link   // the morning: the container's tabs (api/ready-morning.js)
   if (sub === 'link') {   // the owner's app asks for the 10-minute link to one form's live view
     const install = await ownerOf(request, env);
@@ -358,11 +363,11 @@ export async function ready(request, env, now = new Date()) {
     const done = await progress(env, night, await request.json().catch(() => null), now);
     return json(done.body, done.status);
   }
-  if (sub === 'reserve') {   // an auto night's container takes a job's one attempt before its press (api/ready-auto.js): the ceiling is counted here
-    const night = await batchOf(env, request.headers.get('authorization'), now);
+  if (sub === 'reserve') {   // a container takes a job's one attempt before its press: an auto night's (api/ready-auto.js), or the person's own on a form held open for them (api/ready-held-press.js)
+    const bearer = request.headers.get('authorization'), form = await heldRun(env, bearer, now), night = form || await batchOf(env, bearer, now);
     if (!night) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const done = await reserve(env, night, await request.json().catch(() => null), now);
+    const done = await (form ? reservePress : reserve)(env, night, await request.json().catch(() => null), now);
     return json(done.body, done.status);
   }
   if (sub === 'reads') {   // the app takes its reads (api/ready-read.js) and its auto outcomes (api/ready-auto.js): removed from the site once taken, so never a GET
