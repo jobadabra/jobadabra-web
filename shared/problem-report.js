@@ -64,8 +64,17 @@ export function titleOf({check, signal, button, flow, code}) {
   if (signal === 'struggle' && Object.hasOwn(STRUGGLED, code || '')) return `${what} ${STRUGGLED[code]}`;
   return {silent: `${what}: a press got no answer`, struggle: `${what}: somebody struggled`}[signal];
 }
+/** Why a "Was it sent?" still stands (the app's desktop/lib/unknown-settle.js), in plain words; `n` = hours since Gmail was last read. Why (23 Dec 2026, via coordinator 27): "📍 day" said nothing. */
+const STANDS = {
+  'gmail-off': () => 'Gmail is not connected, or its checks are off',
+  'gmail-old': n => `Gmail has not been read on this computer for ${n >= 48 ? `${Math.floor(n / 24)} days` : 'more than a day'}`,
+  'gmail-never': () => 'Gmail has never been read on this computer',
+  'not-settled': () => 'The answer could not be saved, twice in a row',
+  'earlier-end': () => 'The job was already closed before (rejected, withdrawn or no response)',
+  day: () => 'This version reports it before it checks Gmail; it may be settled by now',   // apps up to 0.9.98
+};
 /** Where and why, in plain words with the codes beside them; '' when the report named neither. */
-export const whereOf = ({step, code}) => (code && !Object.hasOwn(STRUGGLED, code) ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
+export const whereOf = ({step, code, check, n}) => (check === 'sent-unknown-long' && Object.hasOwn(STANDS, code || '') ? STANDS[code](n) : code && !Object.hasOwn(STRUGGLED, code) ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
 
 /** Every problem report received since `from` (a day), oldest first. */
 export async function reports(db, from) {
@@ -95,7 +104,7 @@ export async function causes(db, from) {
   const told = await db.prepare("SELECT attempt, COUNT(*) AS n FROM feedback WHERE attempt != '' GROUP BY attempt").all().then(({results}) => new Map((results || []).map(row => [row.attempt, row.n])), () => null);
   return [...byCause].map(([cause, list]) => {
     const fields = causeFields(cause), attempts = new Set(list.map(item => item.attempt).filter(Boolean));
-    return {cause, title: titleOf(fields), where: whereOf(fields), version: fields.version, installs: new Set(list.map(item => item.install)).size, times: list.length, first: list[0].at, last: list.at(-1).at,
+    return {cause, title: titleOf(fields), where: whereOf({...fields, n: list.at(-1).n}), version: fields.version, installs: new Set(list.map(item => item.install)).size, times: list.length, first: list[0].at, last: list.at(-1).at,
       seconds: Math.max(0, ...list.map(item => item.seconds || 0)), trail: usualTrail(list), people: told && [...attempts].reduce((sum, attempt) => sum + (told.get(attempt) || 0), 0)};
   }).sort((a, b) => b.installs - a.installs || b.times - a.times || b.last.localeCompare(a.last));
 }
