@@ -13,7 +13,7 @@ export const TOPICS = [
   {id: 'also', emoji: '➕', name: 'Also', words: null},
 ];
 const MAX_HIGHLIGHTS = 3, MAX_LINES = 5, MAX_TOTAL_LINES = 25;
-const LIMITS = {title: 70, text: 200, line: 160};
+const LIMITS = {title: 70, text: 200, line: 160, topic: 40};
 
 /** A note's id: its kind and lead, the same key the mail window drops repeats by, so it survives a re-read. */
 export const noteId = section => `${section.kind}:${String(section.title || '').trim().replace(/[.!?]$/, '').toLowerCase()}`;
@@ -126,7 +126,9 @@ export function summaryProblems(summary, sections) {
   if (!Array.isArray(summary?.highlights) || !summary.highlights.length || summary.highlights.length > MAX_HIGHLIGHTS || !Array.isArray(summary?.topics) || summary.topics.length > TOPICS.length) return ['shape'];
   for (const item of summary.highlights) { part(item?.title, item?.from, LIMITS.title); part(item?.text, item?.from, LIMITS.text); }
   for (const topic of summary.topics) {
-    if (!TOPICS.some(known => known.name === topic?.name && known.emoji === topic.emoji) || !Array.isArray(topic.lines) || topic.lines.length > MAX_LINES) { out.push(`topic: ${topic?.name}`); continue; }
+    // Any short public name with one emoji: a text the owner approved names its topics itself (0.9.97, 22 Dec 2026). The AI's answer stays on TOPICS (summaryFrom).
+    const name = clean(topic?.name);
+    if (!name || name.length > LIMITS.topic || FORBIDDEN.test(name) || !EMOJI.test(clean(topic.emoji)) || !Array.isArray(topic.lines) || topic.lines.length > MAX_LINES) { out.push(`topic: ${topic?.name}`); continue; }
     if (topic.more !== undefined && !(Number.isInteger(topic.more) && topic.more > 0 && topic.more <= sections.length)) out.push(`more: ${topic.name}`);
     for (const line of topic.lines) part(line?.text, line?.from, LIMITS.line);
   }
