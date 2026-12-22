@@ -12,16 +12,16 @@ const countOf = (entry, kind) => (entry.counts ? entry.counts[kind] || 0 : own(e
 // The top changes as the mail shows them: the icon in a soft square, a bold title, its text.
 function topChanges(entry) {
   const ul = make('ul', 'rel-top');
-  for (const item of entry.top || own(entry).slice(0, TOP)) {
+  for (const item of entry.summary?.highlights || entry.top || own(entry).slice(0, TOP)) {
     const li = make('li'), body = make('div');
     if (item.emoji) { const tile = make('span', 'rel-tile', item.emoji); tile.setAttribute('aria-hidden', 'true'); li.append(tile); }
-    body.append(make('h3', '', item.lead), make('p', '', item.text)); li.append(body); ul.append(li);
+    body.append(make('h3', '', item.title || item.lead), make('p', '', item.text)); li.append(body); ul.append(li);
   }
   return ul;
 }
 function seeAll(entry) {
   const n = KINDS.reduce((sum, [kind]) => sum + countOf(entry, kind), 0);
-  const link = make('a', 'see-all', n > TOP ? `See all ${n} changes →` : 'Open this version →');
+  const link = make('a', 'see-all', entry.summary ? 'See everything new →' : n > TOP ? `See all ${n} changes →` : 'Open this version →');
   link.href = `/changelog/${entry.version}`;
   return link;
 }
@@ -29,16 +29,20 @@ const chip = entry => make('span', `channel ${entry.channel}`, CHANNELS[entry.ch
 const heading = (entry, tag) => { const h = make(tag, 'rel-head'), time = make('time', '', entry.date); h.append(make('b', 'ver', `Version ${entry.version}`), chip(entry), time); return h; };
 const counts = entry => KINDS.map(([kind, label]) => [label, countOf(entry, kind)]).filter(([, n]) => n).map(([label, n]) => `${n} ${label.toLowerCase()}`).join(' · ');
 
+// A big stable is told by topic, without counts (owner, 22 Dec 2026: "Yes, build it (Recommended)"): the topics' names under its highlights; any other version keeps its counts on top.
+const about = entry => (entry.summary ? [make('p', 'counts also', `Also: ${entry.summary.topics.map(topic => topic.name).join(' · ')}`)] : []);
+const counted = (entry, tag) => (entry.summary ? [] : [make(tag, 'counts', counts(entry))]);
+
 function card(entry) {
   const box = make('article', 'release card');
-  box.id = `v${entry.version}`; box.append(heading(entry, 'h2'), make('p', 'counts', counts(entry)), topChanges(entry), seeAll(entry));
+  box.id = `v${entry.version}`; box.append(heading(entry, 'h2'), ...counted(entry, 'p'), topChanges(entry), ...about(entry), seeAll(entry));
   return box;
 }
 function row(entry) {
   const box = make('details', 'release row'), summary = make('summary');
   box.id = `v${entry.version}`;
-  summary.append(heading(entry, 'span'), make('span', 'counts', counts(entry)));
-  box.append(summary, topChanges(entry), seeAll(entry));
+  summary.append(heading(entry, 'span'), ...counted(entry, 'span'));
+  box.append(summary, topChanges(entry), ...about(entry), seeAll(entry));
   return box;
 }
 
