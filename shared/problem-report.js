@@ -19,6 +19,7 @@ export const CHECKS = {
   'send-refused': 'The form refused a Send',
   'filling-nobody': 'A job is in Filling, nothing works on it',
   'answer-not-asked': 'An answer is wanted that the form does not ask for',
+  'sent-unknown-long': '"Was it sent?" has stood for more than a day',   // A159: four jobs asked it for days; the app will report it (jobadabra #5178, desktop/lib/unknown-settle.js)
 };
 /** The buttons that start work in the app: id -> its name. */
 export const BUTTONS = {apply: 'Apply', continue: 'Continue', answer: 'Answer', use: 'Use', send: 'Send', cancel: 'Cancel', stop: 'Stop', update: 'Update'};

@@ -46,6 +46,7 @@ test('a step of another flow is dropped, a trail keeps its last ten pairs, numbe
 
 test('every check, button and signal has words', () => {
   for (const check of Object.keys(CHECKS)) assert.ok(titleOf({check, signal: 'state'}));
+  assert.equal(clean(problem({check: 'sent-unknown-long', code: 'day'})).check, 'sent-unknown-long', 'A159: a question that stood for a day is kept, not dropped as an unknown check');
   for (const signal of SIGNALS.slice(1)) for (const button of [...Object.keys(BUTTONS), 'other', undefined]) assert.doesNotMatch(titleOf({signal, button}), /undefined/);
 });
 
