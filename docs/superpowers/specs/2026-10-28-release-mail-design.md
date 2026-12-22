@@ -1,6 +1,8 @@
 # Release mail: "What's new" to our users at each stable release
 
 > **Verdict:** at each stable promotion the site builds the mail from that version's What's new entry and sends it at once (owner, 8 Dec 2026: "Make the What's new email to be sent automatically, without approval/review manual action"); the owner gets a Telegram card with the count. With MARKETING_MAIL off or the rule stopped it stays a draft, sent by hand from /admin/email. Sender: **Igor from Jobadabra**.
+>
+> **By topic (owner, 22 Dec 2026: "Don't wait for me. Do the grouping by yourself. Automatically."):** every stable release gets one stored summary (`shared/release-summary.js`): at most 3 highlights, then topics, biggest first, small fixes counted. The release job asks the AI through the broker and sends it with the publish; the site checks it, and groups by code when there is none. Nothing waits for a person. PRs: 1/2 the grouping; 2/2 the page and mail look.
 
 ## Decisions (owner, 28 Oct 2026)
 | Question | Answer |

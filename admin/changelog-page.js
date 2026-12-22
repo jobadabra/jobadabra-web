@@ -6,6 +6,7 @@ import {mailText} from '../shared/mail-copy.js';
 import {esc, SITE} from '../shared/mail-frame.js';
 import {newestFirst} from './changelog.js';
 import {mailData, windowOf} from './release-mail.js';
+import {readSummary} from './release-summary-store.js';
 
 /** /changelog/0.9.55 -> '0.9.55'; any other path -> null. */
 export const versionIn = pathname => /^\/changelog\/(\d+\.\d+\.\d+)\/?$/.exec(pathname)?.[1] || null;
@@ -88,5 +89,7 @@ export async function versionPage(request, env, version) {
   const answer = (html, status, age) => new Response(request.method === 'HEAD' ? null : html, {status, headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': `public, max-age=${age}`}});
   if (!entry) return answer(within(shell, {title: `No page for version ${version}`, description: 'This version has no release notes.', version, html: missing(version)}), 404, 60);
   const newest = newestFirst(all.rows.filter(row => row.channel === 'stable'))[0]?.version === version;
+  const summary = await readSummary(env, version);
+  if (summary) entry.summary = summary;
   return answer(within(shell, {title: releaseTitle(entry), description: described(entry, version), version, html: body(entry, newest), index: true}), 200, 300);
 }

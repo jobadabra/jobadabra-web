@@ -11,6 +11,8 @@ import {releaseMailCard, releaseMailSentCard} from '../shared/owner-cards.js';
 import {SITE} from '../shared/mail-frame.js';
 import {newestFirst} from './changelog.js';
 import {audienceRows} from './email-audience.js';
+import {codeSummary} from '../shared/release-summary.js';
+import {readSummary, storeSummary} from './release-summary-store.js';
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -67,7 +69,8 @@ export async function releaseData(env, data, {status = 'draft'} = {}) {
   const window = await stableWindow(env, data.version);
   if (!window) return null;
   if (status === 'sending' || status === 'sent') return data;
-  return mailData(window, data);
+  const fresh = mailData(window, data), summary = await readSummary(env, data.version);
+  return summary ? {...fresh, summary} : fresh;
 }
 
 /** What the mail says for a window: its changes as they are stored now, with what the saved mail added (picks, introduction, pictures). */
@@ -87,6 +90,11 @@ export async function draft(env, version, now = new Date(), {fetch: doFetch, sen
   if (!data) return {refused: 'not stable'};
   if (await env.STATS.prepare('SELECT 1 AS x FROM release_mail WHERE version = ?').bind(version).first()) return {exists: true};
   if (!data.sections.length) return {empty: true};
+  // Why (owner, 22 Dec 2026: "Don't wait for me. Do the grouping by yourself. Automatically."): a release mail never waits, so with no summary from the release job (its AI failed) code groups it, here, before the mail goes.
+  if (!data.summary) {
+    data.summary = codeSummary(data.sections, data.previousStable);
+    await storeSummary(env, version, data.summary, false, now);
+  }
   const made = await env.STATS.prepare('INSERT INTO release_mail (version, data, created_at) VALUES (?, ?, ?) ON CONFLICT(version) DO NOTHING').bind(version, JSON.stringify(data), now.toISOString()).run();
   // Why (28 Oct 2026, owner: "I should get a telegram notification when a new release whats new email draft is prepared. With a link for me to open and check the email content and then ship it"): once, when the row is new.
   // Why (28 Oct 2026, mac-27; 5 Nov 2026, nt 2/4): the switchboard sends it (Marketing & Sales channel); until that bot is connected, or if it cannot deliver, the owner-only Brain bot the Worker already has (api/brain.js) as before.
