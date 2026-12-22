@@ -206,13 +206,15 @@ const whoRows = facts => (facts.who || []).map((who, i, all) => `👤 ${whoLine(
 
 // A key flow of the app that failed for people (shared/flow-alert.js): {label, version, rule, once, installs, failed, tries, stops: [[where, n]], who: up to 2 for whoLine, before, after}.
 // `once`: a step a person does once (Connect Gmail…): yellow, never red (owner, 21 Dec 2026: "Yes, add it (Recommended)").
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const percent = share => `${Math.round(100 * share)}%`;
 const flowLink = {text: 'Open Flow health', url: site('/admin/growth/app#flow-health')};
 const people = n => plural(n, 'person', 'people');
+const failedLast = ({at, version} = {}) => (at ? ` · last failed ${new Date(at).getUTCDate()} ${MONTHS[new Date(at).getUTCMonth()]} ${new Date(at).toISOString().slice(11, 16)} UTC${plain(version) && ` on ${plain(version)}`}` : '');
 const flowHeadline = ({rule, once, label, version, installs, before, after}) => (rule === 'rate' ? `${label} works less often: ${percent(after)}, was ${percent(before)}`
   : once ? `${label} failed for ${people(installs)} in ${version}` : `${label} is broken in ${version}`);
 export const flowBrokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: flowHeadline(facts),
-  facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before · newest version ${facts.version}` : `📊 ${facts.failed} of ${plural(facts.tries, 'try', 'tries')} failed in 24 h${facts.installs > 1 ? ` · ${people(facts.installs)}` : ''}`,
+  facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before${failedLast(facts.lastFailed)}` : `📊 ${facts.failed} of ${plural(facts.tries, 'try', 'tries')} failed in 24 h${facts.installs > 1 ? ` · ${people(facts.installs)}` : ''}`,
     ...whoRows(facts)],
   why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${stopWords(where)} ×${n}`})), whyTitle: 'What went wrong',
   verdict: {ok: false, text: facts.rule === 'rate' ? 'One message until it works again.' : 'One message for each cause until it works again.'}, link: flowLink});

@@ -209,3 +209,21 @@ test('setup is told only when fewer finish than the week before: people who leav
   assert.deepEqual(judge(week(0, 4, 4), now, {}).events, []);
   assert.deepEqual(judge([...week(7, 5, 10), ...week(0, 8, 10)], now, {}).events.map(event => [event.kind, event.flow, event.rule]), [['down', 'setup', 'rate']]);
 });
+
+// The owner's alert of 22 Dec 2026 16:40, "Application kit works less often: 63%, was 85% (draft: failed ×44)": every failure was 15-17 Dec, on 0.9.57-0.9.63.
+test('a falling rate is told only while the flow still fails, and says when it last did and on which version', async () => {
+  const {judge} = await import('../../../shared/flow-alert.js');
+  const now = Date.parse('2026-12-22T16:40:00Z');
+  let n = 0;
+  const tries = (from, count, outcome, version, installs = 5) => Array.from({length: count}, (_, i) => ({install: `p${i % installs}`, flow: 'kit', version, attempt: `d${++n}`,
+    at: new Date(Date.parse(from) + i * 20 * MIN).toISOString(), outcome, step: 'draft', reason: outcome === 'ok' ? null : 'failed', seconds: 3}));
+  const before = [...tries('2026-12-09T08:00:00Z', 34, 'ok', '0.9.50'), ...tries('2026-12-12T08:00:00Z', 6, 'failed', '0.9.50')];
+  const bad = [...tries('2026-12-15T17:00:00Z', 24, 'ok', '0.9.57'), ...tries('2026-12-16T01:00:00Z', 30, 'failed', '0.9.57', 2), ...tries('2026-12-17T01:00:00Z', 14, 'failed', '0.9.63', 2)];
+  const since = [...tries('2026-12-18T08:00:00Z', 30, 'ok', '0.9.70'), ...tries('2026-12-20T08:00:00Z', 1, 'abandoned', '0.9.80'), ...tries('2026-12-21T08:00:00Z', 24, 'ok', '0.9.89')];
+  const rates = list => judge(list, now, {}).events.filter(event => event.rule === 'rate');
+  assert.deepEqual(rates([...before, ...bad, ...since]), [], 'the last 3 tries worked: it stopped failing days ago');
+  const [event] = rates([...before, ...bad, ...since, ...tries('2026-12-22T12:00:00Z', 1, 'failed', '0.9.89')]);
+  assert.deepEqual([Math.round(event.before * 100), event.lastFailed], [85, {at: '2026-12-22T12:00:00.000Z', version: '0.9.89'}], 'still falling now: told');
+  const {flowBrokenCard} = await import('../../../shared/owner-cards.js');
+  assert.match(flowBrokenCard({...event, label: 'Application kit', who: []}).text, /last failed 22 Dec 12:00 UTC on 0\.9\.89/);
+});
