@@ -74,6 +74,7 @@
 /* A topic of a big stable: plain bullets in the text colour. */
 .rel-topic ul { list-style: disc; padding-left: 20px; }
 .rel-topic li { display: list-item; overflow-wrap: anywhere; }
+.rel-more { margin: 14px 0 0 20px; color: var(--muted); font-size: .92rem; }
 .rel-page ol { margin: 8px 0 0; padding-left: 22px; }
 .rel-shot { display: block; width: 100%; height: auto; margin-top: 14px; border: 1px solid var(--line); border-radius: 12px; }
 .rel-thanks { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line); font-size: 1.05rem; }
