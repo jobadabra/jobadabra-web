@@ -37,7 +37,8 @@ test('a job already sent another way is never sent from its held form', async ()
 
 test('nothing is reserved once the day is over, the yes is taken back, the switch is off, the form is gone or the day\'s ceiling is reached', async () => {
   const db = sql => e => e.STATS.db.exec(sql);
-  const ends = {spent: [e => { e.READY_TEST_MAX_USD = '0.5'; }, 401], withdrawn: [db("UPDATE ready_consents SET withdrawn_at = 'x'"), 401], off: [e => { e.READY_HOLD = 'off'; }, 401], unnamed: [e => { e.READY_TEST_INSTALLS = ''; }, 401], closed: [db('UPDATE ready_batches SET held = 2'), 401],
+  // A held run that may no longer be used answers 409 with why (ready-held-state.js); a deleted one is nobody's token.
+  const ends = {spent: [e => { e.READY_TEST_MAX_USD = '0.5'; }, 409], withdrawn: [db("UPDATE ready_consents SET withdrawn_at = 'x'"), 409], off: [e => { e.READY_HOLD = 'off'; }, 409], unnamed: [e => { e.READY_TEST_INSTALLS = ''; }, 409], closed: [db('UPDATE ready_batches SET held = 2'), 409],
     deleted: [db("UPDATE ready_batches SET deleted_at = 'x'"), 401], cleared: [db("UPDATE ready_jobs SET cleared_at = 'x'"), 409], unfilled: [db("UPDATE ready_jobs SET state = 'wall'"), 409], ceiling: [e => { e.READY_AUTO_MAX = '1'; e.STATS.db.prepare("INSERT INTO ready_read_days (install, day, submits) VALUES (?, '2026-12-14', 1) ON CONFLICT (install, day) DO UPDATE SET submits = 1").run(ME); }, 429]};
   for (const [why, [change, status]] of Object.entries(ends)) {
     const w = await begun();
@@ -45,7 +46,7 @@ test('nothing is reserved once the day is over, the yes is taken back, the switc
     assert.deepEqual([(await press(w))[0], attempts(w).length], [status, 0], why);
   }
   const late = await begun();
-  assert.deepEqual([(await press(late, later(24 * 60 + 11)))[0], attempts(late).length], [401, 0]);
+  assert.deepEqual([(await press(late, later(24 * 60 + 11)))[0], attempts(late).length], [409, 0]);
   const other = await begun();
   assert.deepEqual(await press(other, now, 'j9'), [409, 'not held']);
   assert.deepEqual(await press(other, now, 'j1', ''), [400, 'bad job']);

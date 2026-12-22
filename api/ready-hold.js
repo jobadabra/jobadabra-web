@@ -23,8 +23,11 @@ export async function mayHold(env, row) {
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
 }
 
+/** When a held form's own day is over (ms). */
+export const heldUntil = row => Date.parse(row.expires_at) - RUN_MS + HOLD_MS;
+
 /** Whether a held form's own day still runs: 24 hours from the run's start (held.mjs), with ten minutes for its server to begin. `expires_at` is that start plus api/ready.js RUN_HOURS. */
-export const holding = (row, now) => row.held === 1 && now.getTime() < Date.parse(row.expires_at) - RUN_MS + HOLD_MS;
+export const holding = (row, now) => row.held === 1 && now.getTime() < heldUntil(row);
 
 /** At the run's own time limit: whether its server stays, as one with a filled form does until the hold's end. A run that filled nothing holds nothing and is closed as every other (Claude review on jobadabra-web #783). */
 export async function keepsForm(env, row) {
@@ -49,7 +52,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
       if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
       if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
-      await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
+      await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
       closed++;
     }
   } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
@@ -57,6 +60,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
 }
 
 const BROKE = {lost: 'its server stopped', failed: 'its server did not start', empty: 'no form was filled'}, REPORT_MS = 5000;
+const ENDED_AS = {time: 'hold_over', lost: 'server_stopped', failed: 'server_stopped'};   // what the app is told (api/ready-held-state.js)
 /**
  * Did this form's server end by itself? Then the run is no longer held, and the owner is told when it broke: codes and minutes only.
  * Why (21 Dec 2026, skill catch-problems-first): a server that stopped under a person's open form was only in the runner's log. A message Telegram did not take is tried again at the next tick, until the form's day is over (`last`).
@@ -67,6 +71,7 @@ async function ended(env, row, last, ms) {
     if (!env.READY_RUNNER) return '';
     const reply = await answerIn(env.READY_RUNNER.fetch(new Request(`https://runner/report?batch=${row.id}`, {signal: AbortSignal.timeout(ms)})), ms), form = reply?.ok ? (await reply.json()).form : null;
     if (!form?.ended) return '';
+    await env.STATS.prepare('UPDATE ready_batches SET held_ended = ? WHERE id = ?').bind(ENDED_AS[form.ended] || 'not_held', row.id).run();   // kept even when the note below does not go out
     const sent = !BROKE[form.ended] || (await notify(env, {event: 'held-form-ended', text: `☁️ A form held open on our servers ended by itself: ${BROKE[form.ended]} (${form.ended}), after ${Math.round((form.endedAt - form.began) / 60_000)} minutes. Run ${row.id.slice(0, 8)}.`})).status === 200;
     if (sent || last) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ? AND held = 1').bind(row.id).run();
     return 'told';

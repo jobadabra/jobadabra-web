@@ -14,6 +14,7 @@ import {holding} from './ready-hold.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
+import {formOf, heldRunOf, report as pressReport, whyNot} from './ready-held-state.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
@@ -304,16 +305,30 @@ export async function sweep(env, now = new Date()) {
     AND NOT (cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed') AND batch IN (SELECT id FROM ready_batches WHERE task = 'auto'))`).bind(old).run();
   out.purged = (await env.STATS.prepare('DELETE FROM ready_batches WHERE created_at < ? AND id NOT IN (SELECT batch FROM ready_jobs)').bind(old).run()).meta?.changes || 0;
   await env.STATS.prepare('DELETE FROM ready_read_days WHERE day < ?').bind(old.slice(0, 10)).run().catch(() => {});   // the day counters of 3/4 go with the counts
+  await env.STATS.prepare('DELETE FROM ready_held_press WHERE at < ?').bind(new Date(now.getTime() - COUNTS_KEEP_DAYS * 24 * HOUR).toISOString()).run().catch(() => {});
   return out;
 }
 
-// /api/ready/<form/…|caught|hold|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<form/…|form|press|caught|hold|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
   if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
   if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
   if (sub === 'hold') { const install = await installOf(request, env); return listed(env, install) ? heldReport(env, install) : notFound(); }   // the held-form trial: a named test install reads its own form's record
+  if (sub === 'form') {   // the app asks what became of a form held for its person: 200 whatever the answer, so only a connection problem is tried again (api/ready-held-state.js)
+    const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '';
+    if (!install) return deny();
+    if (request.method !== 'GET') return json({ok: false, error: 'Use GET'}, 405);
+    return /^[\w.:-]{1,64}$/.test(job) ? json({ok: true, ...(await formOf(env, install, job, now))}) : bad('bad job');
+  }
+  if (sub === 'press') {   // the held form's server says what happened to the press, or that a check appeared
+    const row = await heldRunOf(env, request.headers.get('authorization'));
+    if (!row) return deny();
+    if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
+    const done = await pressReport(env, row, await request.json().catch(() => null), now);
+    return json(done.body, done.status);
+  }
   if (sub === 'consent') return consent(request, env, now, {refusedNow});   // the person's yes to their application data here (api/ready-consent.js)
   if (sub === 'runs') {   // the app, when the computer wakes: what the server did meanwhile (api/ready-scheduled.js)
     const install = await installOf(request, env);
@@ -364,7 +379,9 @@ export async function ready(request, env, now = new Date()) {
     return json(done.body, done.status);
   }
   if (sub === 'reserve') {   // a container takes a job's one attempt before its press: an auto night's (api/ready-auto.js), or the person's own on a form held open for them (api/ready-held-press.js)
-    const bearer = request.headers.get('authorization'), form = await heldRun(env, bearer, now), night = form || await batchOf(env, bearer, now);
+    const bearer = request.headers.get('authorization'), form = await heldRun(env, bearer, now), over = form ? null : await heldRunOf(env, bearer);
+    if (over) return json({ok: false, error: await whyNot(env, over, now) || 'not_held'}, 409);   // a held form that may no longer be used says why, never a bare 401
+    const night = form || await batchOf(env, bearer, now);
     if (!night) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
     const done = await (form ? reservePress : reserve)(env, night, await request.json().catch(() => null), now);
