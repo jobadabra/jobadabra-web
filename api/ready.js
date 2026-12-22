@@ -319,6 +319,7 @@ export async function ready(request, env, now = new Date()) {
   if (sub === 'form') {   // the app asks what became of a form held for its person: 200 whatever the answer, so only a connection problem is tried again (api/ready-held-state.js)
     const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '';
     if (!install) return deny();
+    if (request.method !== 'GET') return json({ok: false, error: 'Use GET'}, 405);
     return /^[\w.:-]{1,64}$/.test(job) ? json({ok: true, ...(await formOf(env, install, job, now))}) : bad('bad job');
   }
   if (sub === 'press') {   // the held form's server says what happened to the press, or that a check appeared
