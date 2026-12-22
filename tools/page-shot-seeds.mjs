@@ -32,6 +32,11 @@ export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
     await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').bind('0.9.6', '2026-11-03', 'stable', 1, '[]', 'x').run();
     await env.STATS.prepare('INSERT INTO changelog_entries (version,date,channel,hidden,body,at) VALUES (?,?,?,?,?,?)').bind('0.9.9', '2026-11-05', 'stable', 0, JSON.stringify(groups), 'x').run();
   },
+  'release-mail-long': async context => {   // a long release, held for its approved summary
+    await seeds['release-mail'](context);
+    const items = Array.from({length: 13}, (_, at) => ({lead: `Faster search, part ${at + 1}`, text: 'Your jobs show sooner.'}));
+    await context.env.STATS.prepare("UPDATE changelog_entries SET body = ? WHERE version = '0.9.9'").bind(JSON.stringify([{kind: 'features', items}])).run();
+  },
   'release-mail-pending': async context => {
     if (!await context.env.STATS.prepare("SELECT 1 AS x FROM release_mail WHERE version='0.9.9'").first()) await seeds['release-mail'](context);
     await context.env.STATS.prepare("DELETE FROM release_mail WHERE version='0.9.9'").run();
