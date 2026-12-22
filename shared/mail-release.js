@@ -73,8 +73,10 @@ const line = section => `<tr><td width="22" valign="top" style="width:22px;paddi
 
 // A big stable's changes, merged by topic (shared/release-summary.js holds the shape): the topic's emoji and name, then one plain bullet a line.
 // Why (owner, 22 Dec 2026, on the 0.9.97 draft: "Yes, build it (Recommended)"): 182 notes in one mail are read by nobody; three highlights and about 20 merged lines are. No counts.
-const topicRow = topic => `<tr><td class="jp-line" style="padding:16px 0 6px;border-top:1px solid ${C.line}"><p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${esc(topic.emoji)} ${esc(topic.name)}</p>`
-  + `<ul class="jp-ink" style="margin:0;padding:0 0 0 18px;font:400 14px/1.45 ${FONT};color:${C.ink}">${topic.lines.map(({text}) => `<li style="margin:0 0 7px;overflow-wrap:anywhere">${emphasis(text)}</li>`).join('')}</ul></td></tr>`;
+/** The last line of a topic with changes left out (`more`: how many), '' when none are. Only when every one is a fix (`moreFixes`) does it say so: a feature cut for space is never called a small fix. */
+export const moreLine = ({more, moreFixes}) => (more > 0 ? `And ${more} ${moreFixes ? `small ${more === 1 ? 'fix' : 'fixes'}` : 'more'}.` : '');
+const topicRow = topic => `<tr><td class="jp-line" style="padding:16px 0 6px;border-top:1px solid ${C.line}"><p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${topic.emoji ? `${esc(topic.emoji)} ` : ''}${esc(topic.name)}</p>`
+  + `<ul class="jp-ink" style="margin:0;padding:0 0 0 18px;font:400 14px/1.45 ${FONT};color:${C.ink}">${topic.lines.map(({text}) => `<li style="margin:0 0 7px;overflow-wrap:anywhere">${emphasis(text)}</li>`).join('')}</ul>${moreLine(topic) ? `<p class="jp-muted" style="margin:0 0 7px;padding:0 0 0 18px;font:400 13px/1.45 ${FONT};color:${C.muted}">${moreLine(topic)}</p>` : ''}</td></tr>`;
 
 const TABLE = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">';
 
@@ -83,7 +85,7 @@ const TABLE = '<table role="presentation" width="100%" cellpadding="0" cellspaci
  * Why (owner, 6 Nov 2026: "having consistent header", "be consistent between dark/light"): the header and the colours stay the frame's, like every mail; a label per group, not per change.
  */
 export function releaseHtml({sections = [], highlights = [], summary = null, appVersion, locale = 'en', test = false, version, hero, ...data} = {}) {
-  const top = summary ? summary.highlights : highlightsOf(sections, highlights);
+  const top = summary ? summary.highlights || [] : highlightsOf(sections, highlights);
   const groups = summary ? summary.topics.map(topicRow).join('') : groupsOf(sections, top).map(([key, list]) => `<tr><td class="jp-line" style="padding:18px 0 4px;border-top:1px solid ${C.line}">`
     + `<p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${esc(mailText(locale, key))}</p>${TABLE}${list.map(line).join('')}</table></td></tr>`).join('');
   return (test ? `<p class="jp-sig" style="margin:0 0 6px;font:600 12px/1.4 ${FONT};color:${C.signal}">${mailText(locale, 'releaseTest', {version: esc(version)})}</p>` : '')
@@ -98,10 +100,10 @@ export function releaseHtml({sections = [], highlights = [], summary = null, app
 
 /** The same mail for clients that display plain text: greeting, top changes, the action, the grouped rest, the thank-you. */
 export function releaseText({version, sections = [], highlights = [], summary = null, test = false, appVersion, locale = 'en', ...data} = {}) {
-  const action = openAction(appVersion, locale), top = summary ? summary.highlights : highlightsOf(sections, highlights);
+  const action = openAction(appVersion, locale), top = summary ? summary.highlights || [] : highlightsOf(sections, highlights);
   const stepLines = section => (section.steps || []).map((step, index) => `${index + 1}. ${plain(step)}`);
   const topText = top.map(section => [`${section.emoji ? `${section.emoji} ` : ''}${section.title}`, plain(section.text), ...stepLines(section)].join('\n'));
-  const restText = summary ? summary.topics.map(topic => [topic.name, ...topic.lines.map(({text}) => `- ${plain(text)}`)].join('\n')) : groupsOf(sections, top).map(([key, list]) => [mailText(locale, key), ...list.map(section => [`- ${sentence(section.title)} ${plain(section.text)}`, ...stepLines(section)].join('\n'))].join('\n'));
+  const restText = summary ? summary.topics.map(topic => [topic.name, ...topic.lines.map(({text}) => `- ${plain(text)}`), ...(moreLine(topic) ? [moreLine(topic)] : [])].join('\n')) : groupsOf(sections, top).map(([key, list]) => [mailText(locale, key), ...list.map(section => [`- ${sentence(section.title)} ${plain(section.text)}`, ...stepLines(section)].join('\n'))].join('\n'));
   return [...(test ? [mailText(locale, 'releaseTest', {version}), ''] : []), greeting({...data, summary, locale}), '', ...(data.intro ? [data.intro, ''] : []), ...topText.flatMap(part => [part, '']),
     ...(summary ? [] : [mailText(locale, 'releaseUpdate', {update: mailText(locale, 'update')})]), `${action.label}: ${action.url}`, '', ...restText.flatMap(part => [part, '']), mailText(locale, 'releaseThanks'), ...(version ? ['', `${summary ? EVERYTHING : mailText(locale, 'releaseOnSite')}: ${pageOf(version)}`] : [])].join('\n');
 }
