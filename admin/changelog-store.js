@@ -35,15 +35,21 @@ export async function ingest(request, env) {
   const bad = [...entries, ...redraft].map(entry => ({version: entry?.version, problems: problems(entry)})).filter(item => item.problems.length);
   if (bad.length) return json({ok: false, rejected: bad}, 422);
   if (request.method === 'POST') return json({windows: await windows(env, entries, hidden, data?.channels, data?.versions)});
+  // Why (23 Dec 2026): a bare 500 told the run by hand nothing. It gets a fixed word; the database's own text stays in this log (the run logs are public).
+  try { return await publish(env, data, entries, hidden, redraft); } catch (error) { console.error(`changelog publish: ${error.message}`); return json({ok: false, error: 'database'}, 500); }
+}
+
+async function publish(env, data, entries, hidden, redraft) {
   const at = new Date().toISOString();
   const write = env.STATS.prepare('INSERT INTO changelog_entries (version, date, channel, hidden, body, at, plain) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(version) DO NOTHING');
   const promote = env.STATS.prepare(`UPDATE changelog_entries SET channel = 'stable' WHERE version = ? AND channel = 'beta'`);
   const note = item => /^\d+\.\d+\.\d+$/.test(item?.version || '') && /^\d{4}-\d{2}-\d{2}$/.test(item?.date || '') && CHANNELS.includes(item?.channel);
   const rewrite = env.STATS.prepare('UPDATE changelog_entries SET body = ?, plain = 0, at = ? WHERE version = ? AND plain = 1 AND hidden = 0');
-  await env.STATS.batch([...entries.map(entry => write.bind(entry.version, entry.date, entry.channel, 0, JSON.stringify(entry.groups), at, entry.plain ? 1 : 0)),
+  const writes = [...entries.map(entry => write.bind(entry.version, entry.date, entry.channel, 0, JSON.stringify(entry.groups), at, entry.plain ? 1 : 0)),
     ...redraft.map(entry => rewrite.bind(JSON.stringify(entry.groups), at, entry.version)),
     ...hidden.filter(note).map(item => write.bind(item.version, item.date, item.channel, 1, '[]', at, 0)),
-    ...Object.entries(data?.channels || {}).filter(([version, channel]) => /^\d+\.\d+\.\d+$/.test(version) && channel === 'stable').map(([version]) => promote.bind(version))]);
+    ...Object.entries(data?.channels || {}).filter(([version, channel]) => /^\d+\.\d+\.\d+$/.test(version) && channel === 'stable').map(([version]) => promote.bind(version))];
+  if (writes.length) await env.STATS.batch(writes);   // D1 refuses an empty list: a lone summary writes no entry
   // Why (5 Nov 2026, owner): every stable release drafts changes since the previous stable, even when the final build has no notes of its own.
   const stable = [...entries.filter(entry => entry.channel === 'stable').map(entry => entry.version), ...hidden.filter(note).filter(entry => entry.channel === 'stable').map(entry => entry.version), ...Object.entries(data?.channels || {}).filter(([, channel]) => channel === 'stable').map(([version]) => version)];
   const summaries = await keepSummaries(env, data?.summaries);
@@ -71,7 +77,8 @@ async function keepSummaries(env, summaries = {}) {
   for (const [version, summary] of Object.entries(summaries || {}).slice(0, 5)) {
     const window = noted(rows, version), wrong = window ? summaryProblems(summary, window.sections) : ['not a stable release'];
     if (wrong.length) { answer.refused[version] = wrong.slice(0, 3); console.error(`release summary ${version} refused: ${answer.refused[version].join('; ')}`); }
-    else { await storeSummary(env, version, summary, true); answer.stored.push(version); }
+    else if (await storeSummary(env, version, summary, true)) answer.stored.push(version);
+    else answer.refused[version] = ['already stored: the AI\'s or an approved text is there'];
   }
   return answer;
 }

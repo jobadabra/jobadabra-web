@@ -141,6 +141,16 @@ test('an approved text names its own topics and can be stored alone: no draft an
   const put = summary => putSummary({version: '0.9.1', json: JSON.stringify(summary), key: env.SELFHEAL_PUBLISH_KEY, fetcher: (url, init) => ingest(new Request(url, init), env)});
   await assert.rejects(put({...own, topics: [{...own.topics[0], name: 'x'.repeat(41)}]}), /not stored: topic/);
   assert.equal(await put(own), '0.9.1');
+  await assert.rejects(put(own), /not stored: already stored/);
   assert.deepEqual((await readSummary(env, '0.9.1')).topics.map(topic => topic.name), ['Forms and answers']);
   assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM release_mail').get().n, 0);
+});
+
+test('a store the database refuses answers a fixed word, never the database\'s own text', async () => {
+  const {e: env} = setup();
+  env.STATS.prepare = () => { throw new Error('D1_ERROR: secret detail'); };
+  const ask = () => ingest(new Request('https://x/changelog/data', {method: 'PUT', headers: {authorization: `Bearer ${env.SELFHEAL_PUBLISH_KEY}`}, body: JSON.stringify({summaries: {'0.9.1': {}}})}), env);
+  const reply = await ask();
+  assert.deepEqual([reply.status, await reply.json()], [500, {ok: false, error: 'database'}]);
+  await assert.rejects(putSummary({version: '0.9.1', json: '{}', key: env.SELFHEAL_PUBLISH_KEY, fetcher: ask}), /the site answered 500 \(database\)/);
 });

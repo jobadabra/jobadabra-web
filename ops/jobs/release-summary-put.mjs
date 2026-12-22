@@ -11,7 +11,10 @@ export async function putSummary({version, json, key, url = SITE, fetcher = fetc
   let summary;
   try { summary = JSON.parse(json); } catch { throw new Error('summary_json is not JSON'); }
   const answer = await fetcher(url, {method: 'PUT', headers: {authorization: `Bearer ${key}`, 'content-type': 'application/json'}, body: JSON.stringify({summaries: {[version]: summary}}), signal: AbortSignal.timeout(30000)});
-  if (!answer.ok) throw new Error(`the site answered ${answer.status}`);
+  if (!answer.ok) {
+    const kind = (await answer.json().catch(() => null))?.error;   // a fixed word from the site, never its own error text
+    throw new Error(`the site answered ${answer.status}${/^[a-z_ ]{1,30}$/i.test(kind || '') ? ` (${kind})` : ''}`);
+  }
   const done = (await answer.json()).summaries;
   if (!done?.stored?.includes(version)) throw new Error(`not stored: ${(done?.refused?.[version] || ['the site did not say why']).join('; ')}`);
   return version;
