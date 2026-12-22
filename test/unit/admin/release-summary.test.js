@@ -1,10 +1,12 @@
 // Guard: a stable release is mailed grouped by topic by itself, from checked text only, and never waits for a person or for the AI.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {codeSummary, noteId, promptOf, summaryFrom, summaryProblems} from '../../../shared/release-summary.js';
 import {draft} from '../../../admin/release-mail.js';
 import {ingest, list} from '../../../admin/changelog-store.js';
-import {readSummary} from '../../../admin/release-summary-store.js';
+import {readSummary, storeSummary} from '../../../admin/release-summary-store.js';
+import {versionPage} from '../../../admin/changelog-page.js';
 import {summarise} from '../../../jobs/release-summarise.mjs';
 import {now, setup} from './release-mail-fixture.js';
 
@@ -71,4 +73,13 @@ test('the job reads the notes, then publishes its summary: stored, mailed with i
   assert.equal((await readSummary(e, '0.8.42')).highlights[0].title, 'One change');
   const feed = await (await list(new Request('https://site.test/changelog.json'), e)).json();
   assert.equal(JSON.stringify(feed).includes('"One change"'), true);
+});
+
+test('the version page tells the stored summary', async () => {
+  const {e} = setup();
+  const shell = readFileSync(new URL('../../../web/public/changelog.html', import.meta.url), 'utf8');
+  e.ASSETS = {fetch: async () => new Response(shell, {headers: {'Content-Type': 'text/html'}})};
+  await storeSummary(e, '0.8.42', {since: '0.8.0', highlights: [{emoji: '✨', title: 'One big change', text: 'Something is better.', from: ['features:calendar']}], topics: []}, true, now);
+  const page = await (await versionPage(new Request('https://site.test/changelog/0.8.42'), e, '0.8.42')).text();
+  assert.match(page, /One big change/);
 });

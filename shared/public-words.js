@@ -1,0 +1,4 @@
+// Words and shapes no public release text may hold, for the admin and website code that writes or checks it.
+// Public means NOTHING internal: no tests, test accounts, outages, costs, CI, session names, and no Pro plan or price before Pro launches (owner, 16 Oct 2026: "say it quietly").
+// The words are a safety FLOOR in front of the owner's yes, never what decides meaning (the AI writes). CI checks an entry (jobs/changelog-publish.mjs) and the site checks it again on PUT (admin/changelog-store.js): nothing unchecked is shown. Guard: test/unit/admin/changelog/changelog.test.js.
+export const FORBIDDEN = /\$\s?\d|\b(?:usd|chf|eur)\b|\bpro\b|pricing|\bprice|\bcosts?\b|\bbilling\b|test[- ]account|outage|\bCI\b|\bsessions?\b|incident|red main|\bPRs?\b|pull request|\bworktree|\bflaky\b|\bAI limit|free ai|\bbudget|workers ai|\bkey\b|\btoken\b|\bsecret/i;

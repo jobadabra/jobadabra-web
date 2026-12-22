@@ -1,7 +1,7 @@
 // A stable release told by topic: the shape the mail and the pages read, the AI's instructions, the check of its answer, and the grouping made by code when the AI has none.
 // Why (owner, 22 Dec 2026, after 0.9.97 went out as 182 single lines): "hilight the most important/big updates", "Let's group them more", and, asked about approval: "Don't wait for me. Do the grouping by yourself. Automatically."
 // A summary: {since, highlights: [{emoji, title, text, from}] (the AI's 1 to 3; none when made by code), topics: [{emoji, name, lines: [{text, from}], more?}]}. `from` are note ids and is never shown; `more` counts the small fixes left unlisted, fixes only; `moreFixes` says so (the page says "And N small fixes.").
-import {FORBIDDEN} from '../admin/changelog.js';
+import {FORBIDDEN} from './public-words.js';
 
 /** The topics, fixed: the AI sorts into them, code draws their names. `words` are only the floor for a grouping made without the AI. */
 export const TOPICS = [

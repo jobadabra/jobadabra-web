@@ -41,17 +41,20 @@ export function shown({rows, saved}, version) {
 const tile = section => `<li>${section.emoji ? `<span class="rel-tile" aria-hidden="true">${esc(section.emoji)}</span>` : ''}<div><h2>${esc(section.title)}</h2><p>${emphasis(section.text)}</p>${steps(section)}${picture(section.image)}</div></li>`;
 const line = section => `<li><span class="rel-icon" aria-hidden="true">${esc(section.emoji || '•')}</span><div><b>${esc(sentence(section.title))}</b> <span>${emphasis(section.text)}</span>${steps(section)}${picture(section.image)}</div></li>`;
 
-function body(entry, newest) {
+// A big stable's topics (shared/release-summary.js holds the shape), drawn as the mail draws them: one plain line a change, no counts.
+const topic = ({emoji, name, lines}) => `<section class="rel-group rel-topic"><h2><span aria-hidden="true">${esc(emoji)}</span> ${esc(name)}</h2><ul>${lines.map(({text}) => `<li>${emphasis(text)}</li>`).join('')}</ul></section>`;
+
+export function body(entry, newest) {
   const update = `<strong>${esc(mailText('en', 'update'))}</strong>`;
   return `<article class="rel-page">
     <a class="rel-back" href="/changelog">← All versions</a>
     <header><p class="rel-head"><span class="channel ${esc(entry.channel)}">${esc(LABELS[entry.channel] || entry.channel)}</span><time datetime="${esc(entry.date)}">${esc(entry.date)}</time></p>
       <h1>${esc(releaseTitle(entry))}</h1></header>
     <p class="rel-hello">${esc(greeting(entry))}</p>${entry.intro ? `<p class="rel-hello">${esc(entry.intro)}</p>` : ''}${picture(entry.hero)}
-    <ul class="rel-top">${entry.top.map(tile).join('')}</ul>
+    <ul class="rel-top">${(entry.summary?.highlights || entry.top).map(tile).join('')}</ul>
     <div class="rel-get"><a class="btn btn-primary" href="/open?view=jobs">${esc(mailText('en', 'openJobadabra'))}</a>
-      <p>${newest ? mailText('en', 'releaseUpdate', {update}) : `Open Jobadabra and choose ${update} to get the newest version.`}</p></div>
-    ${groupsOf(entry.sections, entry.top).map(([key, list]) => `<section class="rel-group"><h2>${esc(mailText('en', key))}</h2><ul>${list.map(line).join('')}</ul></section>`).join('')}
+      ${entry.summary ? '' : `<p>${newest ? mailText('en', 'releaseUpdate', {update}) : `Open Jobadabra and choose ${update} to get the newest version.`}</p>`}</div>
+    ${entry.summary ? entry.summary.topics.map(topic).join('') : groupsOf(entry.sections, entry.top).map(([key, list]) => `<section class="rel-group"><h2>${esc(mailText('en', key))}</h2><ul>${list.map(line).join('')}</ul></section>`).join('')}
     <p class="rel-thanks">${esc(mailText('en', 'releaseThanks'))}</p>
   </article>`;
 }
@@ -79,5 +82,5 @@ export async function versionPage(request, env, version) {
   const newest = newestFirst(all.rows.filter(row => row.channel === 'stable'))[0]?.version === version;
   const summary = await readSummary(env, version);
   if (summary) entry.summary = summary;
-  return answer(within(shell, {title: releaseTitle(entry), description: `${entry.top.map(section => section.title).join(', ')} and more: every change in Jobadabra ${version}.`, version, html: body(entry, newest), index: true}), 200, 300);
+  return answer(within(shell, {title: releaseTitle(entry), description: `${(entry.summary?.highlights?.length ? entry.summary.highlights : entry.top).map(section => section.title).join(', ')} and more: every change in Jobadabra ${version}.`, version, html: body(entry, newest), index: true}), 200, 300);
 }

@@ -21,6 +21,7 @@ const kindOf = section => (GROUPS.some(([kind]) => kind === section.kind) ? sect
 const picture = image => (image?.url ? `<p style="margin:12px 0 0"><img class="jp-line" src="${esc(image.url)}" alt="${esc(image.alt || '')}" width="100%" style="display:block;width:100%;height:auto;border:1px solid ${C.line};border-radius:8px"></p>` : '');
 const steps = (list, size) => (list?.length ? `<ol style="margin:6px 0 0;padding-left:22px;font:400 ${size}px/1.5 ${FONT}">${list.map(step => `<li style="margin:0 0 3px;padding-left:3px">${emphasis(step)}</li>`).join('')}</ol>` : '');
 const TOP = 3;
+const EVERYTHING = 'See everything new →';   // a summary is stored in English, like the notes it is made of
 
 /** The key a tick stores for a change: its kind and title (two kinds may share a title: admin/release-mail.js keeps one change per kind and title). */
 export const keyOf = section => `${kindOf(section)}|${section.title}`;
@@ -57,7 +58,7 @@ const pageOf = version => `${SITE}/changelog/${version}`;
 export const releaseTitle = ({version, locale} = {}) => mailText(locale, 'releaseTitle', {version});
 
 // The greeting; the owner's saved introduction, if any, is its own paragraph under it.
-export const greeting = ({previousStable, locale} = {}) => `${mailText(locale, 'releaseHello')} ${previousStable ? mailText(locale, 'releaseIntroSince', {version: previousStable}) : mailText(locale, 'releaseIntro')}`;
+export const greeting = ({previousStable, summary, locale} = {}) => `${mailText(locale, 'releaseHello')} ${summary ? `Here’s what changed since version ${summary.since}.` : previousStable ? mailText(locale, 'releaseIntroSince', {version: previousStable}) : mailText(locale, 'releaseIntro')}`;
 
 // A top change: its emoji in a soft square, a bold title, its text in full.
 // A change without an emoji (an old saved mail) gets no empty square.
@@ -70,32 +71,37 @@ const card = section => `<table role="presentation" width="100%" cellpadding="0"
 const line = section => `<tr><td width="22" valign="top" style="width:22px;padding:0 8px 10px 0;font-size:15px;line-height:1.45">${esc(section.emoji || '•')}</td>`
   + `<td valign="top" style="padding:0 0 10px;font:400 13px/1.45 ${FONT};overflow-wrap:anywhere"><strong class="jp-ink" style="font-weight:600;color:${C.ink}">${esc(sentence(section.title))}</strong> <span class="jp-muted" style="color:${C.muted}">${emphasis(section.text)}</span>${steps(section.steps, 13)}${picture(section.image)}</td></tr>`;
 
+// A big stable's changes, merged by topic (shared/release-summary.js holds the shape): the topic's emoji and name, then one plain bullet a line.
+// Why (owner, 22 Dec 2026, on the 0.9.97 draft: "Yes, build it (Recommended)"): 182 notes in one mail are read by nobody; three highlights and about 20 merged lines are. No counts.
+const topicRow = topic => `<tr><td class="jp-line" style="padding:16px 0 6px;border-top:1px solid ${C.line}"><p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${esc(topic.emoji)} ${esc(topic.name)}</p>`
+  + `<ul class="jp-ink" style="margin:0;padding:0 0 0 18px;font:400 14px/1.45 ${FONT};color:${C.ink}">${topic.lines.map(({text}) => `<li style="margin:0 0 7px;overflow-wrap:anywhere">${emphasis(text)}</li>`).join('')}</ul></td></tr>`;
+
 const TABLE = '<table role="presentation" width="100%" cellpadding="0" cellspacing="0">';
 
 /**
  * Design A (owner, 12 Nov 2026, on "hard to read" and "not welcoming"): greeting, the top three as cards, the button, the rest grouped and calmer, a thank-you.
  * Why (owner, 6 Nov 2026: "having consistent header", "be consistent between dark/light"): the header and the colours stay the frame's, like every mail; a label per group, not per change.
  */
-export function releaseHtml({sections = [], highlights = [], appVersion, locale = 'en', test = false, version, hero, ...data} = {}) {
-  const top = highlightsOf(sections, highlights);
-  const groups = groupsOf(sections, top).map(([key, list]) => `<tr><td class="jp-line" style="padding:18px 0 4px;border-top:1px solid ${C.line}">`
+export function releaseHtml({sections = [], highlights = [], summary = null, appVersion, locale = 'en', test = false, version, hero, ...data} = {}) {
+  const top = summary ? summary.highlights : highlightsOf(sections, highlights);
+  const groups = summary ? summary.topics.map(topicRow).join('') : groupsOf(sections, top).map(([key, list]) => `<tr><td class="jp-line" style="padding:18px 0 4px;border-top:1px solid ${C.line}">`
     + `<p class="jp-muted" style="margin:0 0 8px;font:600 12px/1.4 ${FONT};letter-spacing:.06em;text-transform:uppercase;color:${C.muted}">${esc(mailText(locale, key))}</p>${TABLE}${list.map(line).join('')}</table></td></tr>`).join('');
   return (test ? `<p class="jp-sig" style="margin:0 0 6px;font:600 12px/1.4 ${FONT};color:${C.signal}">${mailText(locale, 'releaseTest', {version: esc(version)})}</p>` : '')
-    + `<p class="jp-ink" style="margin:0 0 20px;font:400 15px/1.55 ${FONT}">${esc(greeting({...data, locale}))}</p>`
+    + `<p class="jp-ink" style="margin:0 0 20px;font:400 15px/1.55 ${FONT}">${esc(greeting({...data, summary, locale}))}</p>`
     + (data.intro ? `<p class="jp-ink" style="margin:-8px 0 20px;font:400 15px/1.55 ${FONT}">${esc(data.intro)}</p>` : '') + picture(hero)
     + top.map(card).join('')
     + `${TABLE}<tr><td style="padding:0 0 22px">${button(openAction(appVersion, locale)).replace('margin:18px 0 0', 'margin:2px 0 0')}`
-    + `<p class="jp-muted" style="margin:8px 0 0;font:400 13px/1.5 ${FONT};color:${C.muted}">${mailText(locale, 'releaseUpdate', {update: `<strong style="font-weight:600">${esc(mailText(locale, 'update'))}</strong>`})}</p></td></tr>`
+    + (summary ? '' : `<p class="jp-muted" style="margin:8px 0 0;font:400 13px/1.5 ${FONT};color:${C.muted}">${mailText(locale, 'releaseUpdate', {update: `<strong style="font-weight:600">${esc(mailText(locale, 'update'))}</strong>`})}</p>`) + '</td></tr>'
     + groups + `<tr><td class="jp-line" style="padding:16px 0 0;border-top:1px solid ${C.line}"><p class="jp-ink" style="margin:0;font:400 15px/1.55 ${FONT}">${esc(mailText(locale, 'releaseThanks'))}</p>`
-    + (version ? `<p style="margin:10px 0 0;font:400 14px/1.5 ${FONT}"><a class="jp-ink" href="${esc(pageOf(version))}" style="color:${C.ink};text-decoration:underline">${esc(mailText(locale, 'releaseOnSite'))}</a></p>` : '') + '</td></tr></table>';
+    + (version ? `<p style="margin:10px 0 0;font:400 14px/1.5 ${FONT}"><a class="jp-ink" href="${esc(pageOf(version))}" style="color:${C.ink};text-decoration:underline">${esc(summary ? EVERYTHING : mailText(locale, 'releaseOnSite'))}</a></p>` : '') + '</td></tr></table>';
 }
 
 /** The same mail for clients that display plain text: greeting, top changes, the action, the grouped rest, the thank-you. */
-export function releaseText({version, sections = [], highlights = [], test = false, appVersion, locale = 'en', ...data} = {}) {
-  const action = openAction(appVersion, locale), top = highlightsOf(sections, highlights);
+export function releaseText({version, sections = [], highlights = [], summary = null, test = false, appVersion, locale = 'en', ...data} = {}) {
+  const action = openAction(appVersion, locale), top = summary ? summary.highlights : highlightsOf(sections, highlights);
   const stepLines = section => (section.steps || []).map((step, index) => `${index + 1}. ${plain(step)}`);
   const topText = top.map(section => [`${section.emoji ? `${section.emoji} ` : ''}${section.title}`, plain(section.text), ...stepLines(section)].join('\n'));
-  const restText = groupsOf(sections, top).map(([key, list]) => [mailText(locale, key), ...list.map(section => [`- ${sentence(section.title)} ${plain(section.text)}`, ...stepLines(section)].join('\n'))].join('\n'));
-  return [...(test ? [mailText(locale, 'releaseTest', {version}), ''] : []), greeting({...data, locale}), '', ...(data.intro ? [data.intro, ''] : []), ...topText.flatMap(part => [part, '']),
-    mailText(locale, 'releaseUpdate', {update: mailText(locale, 'update')}), `${action.label}: ${action.url}`, '', ...restText.flatMap(part => [part, '']), mailText(locale, 'releaseThanks'), ...(version ? ['', `${mailText(locale, 'releaseOnSite')}: ${pageOf(version)}`] : [])].join('\n');
+  const restText = summary ? summary.topics.map(topic => [topic.name, ...topic.lines.map(({text}) => `- ${plain(text)}`)].join('\n')) : groupsOf(sections, top).map(([key, list]) => [mailText(locale, key), ...list.map(section => [`- ${sentence(section.title)} ${plain(section.text)}`, ...stepLines(section)].join('\n'))].join('\n'));
+  return [...(test ? [mailText(locale, 'releaseTest', {version}), ''] : []), greeting({...data, summary, locale}), '', ...(data.intro ? [data.intro, ''] : []), ...topText.flatMap(part => [part, '']),
+    ...(summary ? [] : [mailText(locale, 'releaseUpdate', {update: mailText(locale, 'update')})]), `${action.label}: ${action.url}`, '', ...restText.flatMap(part => [part, '']), mailText(locale, 'releaseThanks'), ...(version ? ['', `${summary ? EVERYTHING : mailText(locale, 'releaseOnSite')}: ${pageOf(version)}`] : [])].join('\n');
 }
