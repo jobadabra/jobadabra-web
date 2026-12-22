@@ -1,0 +1,39 @@
+name: CI · Release summary by hand
+# Stores one stable release's "What's new" summary (a text the owner approved) for a release whose mail already went out: jobs/release-summary-put.mjs. No AI, no drafting, no mail.
+# By hand only: `gh workflow run release-summary.yml -f summary_version=0.9.97 -F summary_json=@summary.json`. Kept out of changelog-publish.yml, which takes no inputs on purpose.
+on:
+  workflow_dispatch:
+    inputs:
+      summary_version:
+        description: 'The stable release, e.g. 0.9.97'
+        required: true
+      summary_json:
+        description: 'Its summary: {since, highlights, topics}'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: changelog-publish   # never beside a publish: both write the page's data
+  cancel-in-progress: false
+
+jobs:
+  store:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .private
+      - name: Lay the public repo's tree under this one
+        run: .private/tools/tree.sh --full
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Store the summary
+        env:
+          SELFHEAL_PUBLISH_KEY: ${{ secrets.SELFHEAL_PUBLISH_KEY }}
+          SUMMARY_VERSION: ${{ inputs.summary_version }}
+          SUMMARY_JSON: ${{ inputs.summary_json }}
+        run: node jobs/release-summary-put.mjs

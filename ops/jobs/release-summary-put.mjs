@@ -1,4 +1,4 @@
-// Stores one stable release's summary on the site, by hand (changelog-publish.yml, input summary_version): a text the owner approved, for a release whose mail already went out. No AI, no drafting, no mail.
+// Stores one stable release's summary on the site, by hand (.github/workflows/release-summary.yml): a text the owner approved, for a release whose mail already went out. No AI, no drafting, no mail.
 // The site checks it against that release's own changes and keeps the AI's or an approved one over a grouping made by code; it never replaces one already approved or made by the AI.
 import {pathToFileURL} from 'node:url';
 
