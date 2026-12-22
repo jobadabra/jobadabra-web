@@ -119,6 +119,10 @@ export async function draftOrPlain(work, {subjects, ai = {down: null}, spend = {
   catch (error) { if (staysDown(error)) ai.down = error; return fallback(error); }
 }
 
+/** What the owner is told the outage cost: the entries and the grouping that went out without the AI. */
+export const outageEffect = (plain, byCode) => [plain && `${plain} plain What's new entries went out without the AI; the next run that can reach it writes them again.`,
+  byCode && "A release's changes were grouped by code; the next run that can reach it writes the page's words again."].filter(Boolean).join(' ') || "Nothing was written by the AI in this run.";
+
 const rootOf = () => { const sha = out('git', 'rev-list', '--max-parents=0', 'HEAD').split('\n').pop(); return {sha, date: out('git', 'log', '-1', '--format=%as', sha)}; };
 const subjectsOf = ({tag, prev}, paths = PATHSPEC) => out('git', 'log', '--no-merges', '--format=%s', `${prev}..${tag}`, '--', ...paths).split('\n').filter(Boolean);
 const siteCall = async (method, body, key) => {
@@ -170,6 +174,7 @@ async function main() {
     else if (!done.error) hidden.push({version: work.version, date: work.date, channel: work.channel});
     if (dry) console.log(JSON.stringify(done.entry || {hidden: true}, null, 2));
   }
+  let byCode = false;   // a release's changes were grouped by code because the AI could not be reached
   const unsummarised = site.summaryFor || [];   // the latest stable, when the site holds no summary of it yet
   if (!dry && (entries.length || hidden.length || promote.length || redraft.length || unsummarised.length)) {
     const body = {entries, hidden, redraft, channels: Object.fromEntries(promote.map(item => [item.version, item.channel]))};
@@ -182,12 +187,13 @@ async function main() {
       const why = isRefusal(grouped.error) ? describe(grouped.error) : grouped.error.message;
       failures.push(`release summary: ${why}`); console.log(`::error::release summary: ${why} (grouped by code)`);
       ai.down ||= grouped.error;
+      byCode = true;
     }
     const result = await siteCall('PUT', {...body, summaries: grouped.summaries}, siteKey);
     console.log(`published: ${result.stored} entries (${entries.filter(entry => entry.plain).length} plain), ${redraft.length} written again, ${result.hidden} hidden, ${promote.length} promoted to stable; AI calls ${calls} (Codex plan)`);
   } else console.log(`nothing to publish${dry ? ' (dry run)' : ''}; AI calls ${calls} (Codex plan)`);
   if (arg('cost')) writeFileSync(arg('cost'), JSON.stringify({usd: 0, calls}));
-  if (ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: `${entries.filter(entry => entry.plain).length} plain What's new entries went out without the AI; the next run that can reach it writes them again.${grouped.error ? " A release's changes were grouped by code." : ""}`, workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
+  if (ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: outageEffect(entries.filter(entry => entry.plain).length, byCode), workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
   if (failures.length) process.exit(1);
 }
 

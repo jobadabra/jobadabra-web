@@ -8,6 +8,7 @@ import {ingest, list} from '../../../admin/changelog-store.js';
 import {readSummary, storeSummary} from '../../../admin/release-summary-store.js';
 import {versionPage} from '../../../admin/changelog-page.js';
 import {summarise} from '../../../jobs/release-summarise.mjs';
+import {outageEffect} from '../../../jobs/changelog-publish.mjs';
 import {now, setup} from './release-mail-fixture.js';
 
 const notes = [
@@ -123,4 +124,10 @@ test('the version page tells the stored summary', async () => {
   await storeSummary(e, '0.8.42', {since: '0.8.0', highlights: [{emoji: '✨', title: 'One big change', text: 'Something is better.', from: ['features:calendar']}], topics: []}, true, now);
   const page = await (await versionPage(new Request('https://site.test/changelog/0.8.42'), e, '0.8.42')).text();
   assert.match(page, /One big change/);
+});
+
+test('the alert says what the outage cost: plain entries, the grouping, or both', () => {
+  assert.match(outageEffect(2, false), /^2 plain/);
+  assert.match(outageEffect(0, true), /^A release's changes were grouped by code/);
+  assert.match(outageEffect(1, true), /^1 plain.*grouped by code/);
 });
