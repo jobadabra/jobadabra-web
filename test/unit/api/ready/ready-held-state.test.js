@@ -1,10 +1,10 @@
 // Guard: privacy — the app is never told "not sent" about a press the site cannot account for, and only fixed words are kept.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readyToken} from '../../../../api/ready.js';
+import {ready, readyToken} from '../../../../api/ready.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {withdraw} from '../../../../api/ready-consent.js';
-import {ME, OTHER, begun, call, later, now} from './held-trial.js';
+import {ME, OTHER, SITE, begun, call, later, now} from './held-trial.js';
 
 const UUID = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
 const bearer = async w => ({authorization: `Bearer ${await readyToken(w.e, w.e.STATS.db.prepare('SELECT id FROM ready_batches').get().id)}`});
@@ -59,4 +59,14 @@ test('an attempt taken and never accounted for asks the person, never "not sent"
   await endHolds(w.e, later(25 * 60), true);
   const got = await form(w);
   assert.deepEqual([got.press.state, got.press.reason, got.press.confirmed], ['sent', 'no_answer', false]);
+});
+
+test('a held form\'s server may ask the AI after its run ended, never after the hold, and never past the run\'s cap', async () => {
+  const w = await begun(), headers = await bearer(w), row = () => w.e.STATS.db.prepare('SELECT * FROM ready_batches').get();
+  const ask = async at => (await ready(new Request(`${SITE}/api/ready/ai`, {method: 'POST', headers, body: '{}'}), w.e, at)).status;
+  assert.notEqual(row().state, 'running', 'the run has ended');
+  assert.equal(await ask(later(5 * 60)), 400, 'let in: an empty call is then refused as a bad call');
+  assert.equal(await ask(later(25 * 60)), 401);
+  w.e.STATS.db.exec("UPDATE ready_batches SET state = 'capped'");
+  assert.equal(await ask(later(5 * 60)), 402);
 });
