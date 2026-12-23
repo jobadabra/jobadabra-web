@@ -75,4 +75,4 @@ Counts and codes only: old turns refused, locks that ran out, "Was it sent?" ask
 - **Left for 4/4:** after "No" on a held form, the new Send goes from the computer, not from that held form.
 
 ## Progress
-- [x] 1/4 web: the lock, one permit to send, Stop per run and turn · [ ] 2/4 · [ ] 3/4 · [ ] 4/4
+- [x] 1/4 web: the lock, one permit to send, Stop per run and turn · [x] 2/4 app: asks before every Send (jobadabra #5335) · [x] 3/4 app + server filler: takes the job before it opens a form, a Stop names its run (jobadabra #5340) · [ ] 4/4
