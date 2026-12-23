@@ -91,8 +91,9 @@ test('a run stored before the lock does not press while it holds', async () => {
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n, 0);
 });
 
-test('the owner\'s plain night still goes: it has no run and never presses', async () => {
+test('the owner\'s automatic plain night is stopped too', async () => {
   const e = site(), night = fill(MORNING, 1); delete night.run;
   const got = await ready(new Request('https://x/api/ready/batch', {method: 'POST', headers: {...await keyOf(OWNER), 'x-ready-owner': 'owner-secret'}, body: JSON.stringify(night)}), e, now);
-  assert.equal(got.status, 200);
+  assert.deepEqual([got.status, (await got.json()).code], [403, 'named-only']);
+  assert.equal(stored(e), 0);
 });

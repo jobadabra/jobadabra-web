@@ -29,7 +29,7 @@ const INSTALL = 'install-ready-1';
 const keyOf = async install => `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`;
 async function setup({address: given = 'me@example.com', confirmed = true} = {}) {
   const sent = [], store = new Map();
-  const e = {MAIL: 'on', STATS: d1(), STATS_SALT: 'salt', READY_TO_SEND: 'on', READY_OWNER: INSTALL, HOSTED_STATE: {delete: async () => {}}, WAITLIST: {get: async k => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); }},
+  const e = {MAIL: 'on', STATS: d1(), STATS_SALT: 'salt', READY_TO_SEND: 'on', READY_UNNAMED: 'on', READY_OWNER: INSTALL, HOSTED_STATE: {delete: async () => {}}, WAITLIST: {get: async k => store.get(k) ?? null, put: async (k, v) => { store.set(k, v); }},
     EMAIL: {send: async m => { sent.push(m); return {messageId: `m${sent.length}`}; }}};
   if (given) {
     const put = await address(new Request('https://x/api', {method: 'PUT', headers: {'x-api-key': await keyOf(INSTALL)}, body: JSON.stringify({email: given})}), e, now);
