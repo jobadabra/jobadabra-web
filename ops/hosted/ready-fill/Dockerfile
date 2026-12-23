@@ -1,6 +1,6 @@
 # The Ready to send image (private spec jobadabra-lab:docs/specs/2026-10-17-ready-to-send.md): Chromium, the extension as the app ships it, and the night's runner. No secret, no user data baked in: the token and the batch arrive at run time.
 # Cloudflare Container, standard-1; the Worker POSTs /run {site, token}. Build from the repo root: docker build -f hosted/ready-fill/Dockerfile .
-FROM mcr.microsoft.com/playwright:v1.55.1-noble
+FROM mcr.microsoft.com/playwright:v1.49.1-noble
 WORKDIR /night
 # The egress floor (egress-floor.mjs) makes its ephemeral CA and leaf certificates with the openssl binary: installed here, so no npm dependency is needed for it.
 RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
