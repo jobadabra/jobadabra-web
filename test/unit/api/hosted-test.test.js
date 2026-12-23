@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {digestOf, tokenFor} from '../../../shared/guard.js';
-import {result, schedule, startRun} from '../../../shared/hosted.js';
+import {INACTIVE_DAYS, result, schedule, startRun} from '../../../shared/hosted.js';
 import {addrOf} from '../../../shared/mail.js';
 import {aiAnswers, test as hostedTest, COOLDOWN_MS} from '../../../api/hosted-test.js';
 import {config} from '../../../api/hosted-state.js';
@@ -226,7 +226,7 @@ test('the same guards as the tick: a spent trial, a pause, the Free AI stop and 
   paused.STATS.db.prepare("UPDATE hosted_schedules SET state = 'paused', pause_reason = 'inactive'").run();
   const pausedReply = await call(paused, 'POST', later(5));
   assert.equal(pausedReply.status, 409);
-  assert.match(JSON.stringify(await pausedReply.json()), /3 days/);
+  assert.match(JSON.stringify(await pausedReply.json()), new RegExp(`${INACTIVE_DAYS} days`));
   const stopped = env(); await turnOn(stopped);
   stopped.WAITLIST.m.set('freeai:usd:2026-11-05', String(10_000_000));
   assert.equal((await call(stopped, 'POST', later(5))).status, 503);

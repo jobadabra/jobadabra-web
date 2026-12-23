@@ -8,12 +8,13 @@ import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from 
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
 import {digest} from './hosted-notify.js';
+import {wasHere} from './hosted-away.js';
 import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
 
 export const hostedOn = env => env.HOSTED_ALWAYS_ON === 'on';
 export const INACTIVE_DAYS = PAUSE_AFTER_DAYS;   // one number with the desktop app's words ("Open Jobadabra at least every 3 days"), kept in the public repo
-export const RUN_TOKEN_MINUTES = 30, INBOX_MAX = 200;
+export const RUN_TOKEN_MINUTES = 30, INBOX_MAX = 200, INBOX_KEEP = 1000;   // INBOX_MAX: jobs of one run, and of one answer to the app (it asks again for the rest)
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
 const iso = ms => new Date(ms).toISOString();
@@ -147,8 +148,10 @@ export async function result(request, env, now = new Date()) {
     await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
   }
   if (!failed) await chargeCompute(env, run, now);   // the run's compute comes out of the trial budget (a run that failed before the crawl costs the person nothing)
-  // The inbox keeps the newest INBOX_MAX per account.
-  await env.STATS.prepare('DELETE FROM hosted_inbox WHERE account = ? AND id NOT IN (SELECT id FROM hosted_inbox WHERE account = ? ORDER BY id DESC LIMIT ?)').bind(run.account, run.account, INBOX_MAX).run();
+  // The inbox keeps INBOX_KEEP per account: first what came since the app was last here (the rest it has already), then the best scores; a job not scored yet counts as a middling one.
+  // Why (23 Dec 2026): it kept the newest 200, and a daily search brings about 23, so after some 9 days away the older jobs were gone, good ones too.
+  await env.STATS.prepare(`DELETE FROM hosted_inbox WHERE account = ?1 AND id NOT IN (SELECT id FROM hosted_inbox WHERE account = ?1
+    ORDER BY at > COALESCE((SELECT last_seen_at FROM hosted_schedules WHERE account = ?1), '') DESC, COALESCE(json_extract(payload, '$.fit'), 50) DESC, id DESC LIMIT ?2)`).bind(run.account, INBOX_KEEP).run();
   // A test run (slot test-…) leaves the schedule's own time alone: pressing Test never moves tomorrow's run.
   if (!String(run.slot).startsWith('test-')) {
     const next = iso(now.getTime() + await scheduleHours(env, run.account, now) * HOUR);
@@ -166,9 +169,7 @@ export async function inbox(request, env, now = new Date()) {
   const account = await accountOf(env, install);
   if (!account) return Response.json({ok: true, matches: []});
   // Opening the app wakes a schedule the 3-day pause stopped (the pause mail says "Open the app to resume"); a trial-over or guard pause stays.
-  await env.STATS.prepare(`UPDATE hosted_schedules SET last_seen_at = ?,
-    state = CASE WHEN state = 'paused' AND pause_reason = 'inactive' THEN 'on' ELSE state END,
-    pause_reason = CASE WHEN state = 'paused' AND pause_reason = 'inactive' THEN NULL ELSE pause_reason END WHERE account = ?`).bind(now.toISOString(), account.id).run();
+  await wasHere(env, account.id, now);
   const after = Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get('after'))) || 0);
   const {results} = await env.STATS.prepare('SELECT id, job, payload, at FROM hosted_inbox WHERE account = ? AND id > ? ORDER BY id LIMIT ?').bind(account.id, after, INBOX_MAX).all();
   return Response.json({ok: true, matches: results.map(r => ({id: r.id, job: r.job, at: r.at, ...JSON.parse(r.payload)}))});

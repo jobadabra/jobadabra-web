@@ -19,6 +19,7 @@ export const MAILS = [
   {id: 'feedback-update', owner: 'account', name: 'About your feedback', when: 'a report the person sent changes'},
   {id: 'always-on-test', owner: 'account', name: 'Always on test', when: 'the person presses Test'},
   {id: 'digest', owner: 'yours', name: 'New matches from our servers', when: 'a search on our servers finds new jobs, at most once every 4 hours'},
+  {id: 'always-on-ask', owner: 'yours', name: 'Always on, still right?', when: 'the app was not opened for 12 days, 2 days before searches on our servers pause'},
   {id: 'always-on-paused', owner: 'yours', name: 'Always on paused', when: 'searches on our servers pause'},
   {id: 'message', owner: 'yours', name: 'Messages from the app', when: 'the app or their GitHub sends one (all kinds below, and any an older app sends without a kind)'},
   // The app's own mails, told apart by `mail` on POST /api/notify/email (spec #447 §1; PR 3). Virtual: they go as the `message` template, so its stop holds them too.

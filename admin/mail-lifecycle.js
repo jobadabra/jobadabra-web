@@ -6,6 +6,9 @@ import {addrOf, send} from '../shared/mail.js';
 import {audienceRows} from './email-audience.js';
 import {OWN_AI_BONUS, stand} from '../shared/trial.js';
 import {OFFERS} from '../shared/pro-packages.js';
+import {asksFirst, askedSince, keepLink, pausesAt, WARN_BEFORE} from '../shared/hosted-away.js';
+import {INACTIVE_DAYS} from '../shared/hosted.js';
+import {read} from '../shared/hosted-storage.js';
 
 export const PRICING_URL = 'https://www.jobadabra.top/pricing';
 const DAY = 24 * 60 * 60 * 1000;
@@ -32,9 +35,29 @@ async function trialOf(env, account, now) {
   return stand({applied, first: first || account.trial_started_at || account.created_at, now, bonus: ownAi ? OWN_AI_BONUS : 0});   // 30 free applications once any of its installs is on its own AI (shared/trial.js)
 }
 
-// -> {left: n, ending: n, paused: n} mails sent today.
-export async function run(env, now = new Date()) {
-  const done = {left: 0, ending: 0, paused: 0};
+// The search of an account as its owner set it (roles and places), or null.
+async function searchOf(env, account) {
+  const config = env.HOSTED_STATE ? await read(env, account, 'config.json').catch(() => null) : null;
+  try { return config ? JSON.parse(new TextDecoder().decode(config)).search : null; } catch { return null; }
+}
+
+// Always on while the app stays closed, for every plan (owner, 23 Dec 2026; shared/hosted-away.js): the question before the pause, and the word at the pause. Each once per absence.
+async function away(env, now, days) {
+  const done = {asked: 0, paused: 0};
+  const rows = async (where, ...args) => (await env.STATS.prepare(`SELECT h.account, a.email, h.install, h.last_seen_at FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE ${where} LIMIT ?`)
+    .bind(...args, MAX_PER_RUN).all().catch(() => ({results: []}))).results || [];
+  const mail = async (template, row, data) => !await sentSince(env, row.email, template, row.last_seen_at)
+    && (await send(env, template, row.email, {...data, keepUrl: await keepLink(env, row.account)}, {now, install: row.install})).ok;
+  if (asksFirst(days)) for (const row of await rows("h.state = 'on' AND h.freq_hours > 0 AND h.last_seen_at <= ?", askedSince(now, days))) {
+    if (await mail('always-on-ask', row, {days, away: days - WARN_BEFORE, pausesAt: pausesAt(row.last_seen_at, days), search: await searchOf(env, row.account)})) done.asked++;
+  }
+  for (const row of await rows("h.state = 'paused' AND h.pause_reason = 'inactive'")) if (await mail('always-on-paused', row, {reason: 'inactive'})) done.paused++;
+  return done;
+}
+
+// -> {left: n, ending: n, asked: n, paused: n} mails sent today. `days`: how long the search goes on without the app.
+export async function run(env, now = new Date(), {days = INACTIVE_DAYS} = {}) {
+  const done = {left: 0, ending: 0, asked: 0, paused: 0};
   const reminders = env.TRIAL_REMINDERS === 'on';   // owner, 17 Oct 2026: the trial reminders push Pro, so they are off by default
   if (!env.STATS || !env.WAITLIST) return done;
   const accounts = (await env.STATS.prepare("SELECT id, email, created_at, trial_started_at FROM pro_accounts WHERE plan = 'trial' AND status = 'active' AND service_mail_off_at IS NULL ORDER BY created_at LIMIT ?").bind(MAX_PER_RUN).all()).results || [];
@@ -48,14 +71,15 @@ export async function run(env, now = new Date()) {
       if ((await send(env, 'trial-ending', account.email, {days: trial.daysLeft, pricingUrl: PRICING_URL}, {now})).ok) done.ending++;
     }
   }
-  // Hosted Always on paused (src/hosted tables, migration 0083_hosted): once per pause, never more than once a month.
-  const paused = (await env.STATS.prepare("SELECT a.email, h.pause_reason, h.install FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE h.state = 'paused' AND h.pause_reason IN ('trial-over', 'inactive') AND a.plan = 'trial' LIMIT ?")
+  // Hosted Always on paused because the trial ended (src/hosted tables, migration 0083_hosted): once per pause, never more than once a month.
+  const paused = (await env.STATS.prepare("SELECT a.email, h.pause_reason, h.install FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE h.state = 'paused' AND h.pause_reason = 'trial-over' AND a.plan = 'trial' LIMIT ?")
     .bind(MAX_PER_RUN).all().catch(() => ({results: []}))).results || [];
   for (const row of paused) {
     if (await sentSince(env, row.email, 'always-on-paused', new Date(now.getTime() - 30 * DAY).toISOString())) continue;
     if ((await send(env, 'always-on-paused', row.email, {reason: row.pause_reason, pricingUrl: PRICING_URL, pro: env.MARKETING_MAIL === 'on'}, {now, install: row.install})).ok) done.paused++;
   }
-  return done;
+  const gone = await away(env, now, days);
+  return {...done, asked: gone.asked, paused: done.paused + gone.paused};
 }
 
 // The Pro-launch mail to every Tips and tricks tick and waitlist signup (shared/mail-lists.js) that has not had it (owner sends it by hand: POST /admin/mail/launch). env.MAIL_LAUNCH = "on" and env.MARKETING_MAIL = "on" are the flags; without ?send=1 it only counts.
