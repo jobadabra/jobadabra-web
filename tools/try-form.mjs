@@ -32,7 +32,7 @@ function pdf(lines) {
   return Buffer.from(text).toString('base64');
 }
 const CV = pdf([PERSON.name, PERSON.email, PERSON.phone, 'Registered nurse, 2020-2026', 'BSc Nursing, 2019']);
-const job = {id: 'j1', url: URL_, title: 'Nurse', company: 'Acme', fit: 80, kit: {answers: []}, letter: 'Dear team, I am a registered nurse and would like to join you. Alex Example', cv: CV, letterPdf: ''};
+const job = {id: 'j1', url: URL_, title: 'Nurse', company: 'Acme', fit: 80, kit: {answers: []}, letter: 'Dear team, I am a registered nurse and would like to join you. Alex Example', cv: CV, letterPdf: pdf(['Dear team, I am a registered nurse and would like to join you.', PERSON.name])};
 
 fs.mkdirSync(out, {recursive: true});
 const results = [], steps = [];
