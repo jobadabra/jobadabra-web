@@ -235,7 +235,8 @@ async function result(request, env, now) {
 // POST (a night token): one model call for the night's AI answers (api/ready-ai.js); its cost counts toward the night's cap.
 async function aiCall(request, env, now) {
   if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-  const row = await batchOf(env, request.headers.get('authorization'), now);
+  // A held form's server may still ask after its run ended (part 4: the page after the person's press is read by the AI), inside the same run's cost cap and only while the form may be used (ready-held-press.js heldRun).
+  const bearer = request.headers.get('authorization'), row = await batchOf(env, bearer, now) || await heldRun(env, bearer, now);
   if (!row) return deny();
   const byok = (await readBlob(env, row.install, row.id).catch(() => null))?.ai?.key || '';
   const stopped = () => env.STATS.prepare('UPDATE ready_batches SET ai_stopped = 1 WHERE id = ?').bind(row.id).run();
