@@ -4,6 +4,7 @@
 import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
 import {notify} from '../shared/notify.js';
 import {readyToken} from './ready-morning.js';
+import {serverGone} from './ready-turn.js';
 
 const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
 
@@ -53,6 +54,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
       if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
+      await serverGone(env, row.id);
       closed++;
     }
   } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
@@ -73,6 +75,7 @@ async function ended(env, row, last, ms) {
     if (!form?.ended) return '';
     await env.STATS.prepare('UPDATE ready_batches SET held_ended = ? WHERE id = ?').bind(ENDED_AS[form.ended] || 'not_held', row.id).run();   // kept even when the note below does not go out
     const sent = !BROKE[form.ended] || (await notify(env, {event: 'held-form-ended', text: `☁️ A form held open on our servers ended by itself: ${BROKE[form.ended]} (${form.ended}), after ${Math.round((form.endedAt - form.began) / 60_000)} minutes. Run ${row.id.slice(0, 8)}.`})).status === 200;
+    await serverGone(env, row.id);   // the form is gone: the person's computer may take the job
     if (sent || last) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ? AND held = 1').bind(row.id).run();
     return 'told';
   } catch (error) { console.error(`held form not looked at: ${error.message}`); return ''; }

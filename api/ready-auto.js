@@ -12,6 +12,7 @@ import {notify} from '../shared/notify.js';
 import {installHit} from '../shared/install-caps.js';
 import {autoOn, cloudOn} from './ready-consent.js';
 import {dataRefusal} from './ready-scheduled.js';
+import {confirmed, takenFrom} from './ready-turn.js';
 
 export const OWN_SUBMITS = 500;   // the abuse-only ceiling per install and UTC day (owner, 10 Nov 2026: "~500/day + alert")
 export const AUTO_OUTCOMES = ['submitted', 'not_submitted', 'unknown', 'failed'];   // what an auto night may report: pressed with a receipt, not pressed (why), pressed without a receipt, could not run
@@ -66,7 +67,7 @@ export async function reserve(env, row, given, now = new Date()) {
   const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env, row.install) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
   if (off) return {status: off.status, body: {ok: false, error: 'off'}};
   const attempt = crypto.randomUUID();
-  const taken = await env.STATS.prepare(`UPDATE ready_jobs SET attempt = ?, at = ? WHERE batch = ? AND job = ? AND attempt IS NULL AND session IS NOT NULL AND cleared_at IS NULL AND state IN ${LIVE}`).bind(attempt, at, row.id, job).run();
+  const taken = await env.STATS.prepare(`UPDATE ready_jobs SET attempt = ?, at = ? WHERE batch = ? AND job = ? AND attempt IS NULL AND session IS NOT NULL AND cleared_at IS NULL AND state IN ${LIVE} AND NOT ${takenFrom('?', '?', '?')}`).bind(attempt, at, row.id, job, row.install, job, row.id).run();   // the computer may have taken the job since (api/ready-lock.js)
   if (!taken.meta?.changes) return {status: 409, body: {ok: false, error: 'already'}};
   const end = (wall, status, error) => env.STATS.prepare("UPDATE ready_jobs SET state = 'not_submitted', wall = ?, at = ?, step = NULL, step_n = NULL WHERE batch = ? AND job = ?").bind(wall, at, row.id, job).run()
     .then(() => markAttempt(env, row, job, 'not_submitted'))
@@ -88,8 +89,15 @@ export async function reserve(env, row, given, now = new Date()) {
   }
 }
 
-/** How the job's one press ended, beside its lock: kept after the outcome is deleted, so the app can always learn a job was applied to (api/ready-scheduled.js `runs`). The first word stands. Never throws. */
-export const markAttempt = (env, row, job, state) => env.STATS.prepare('UPDATE ready_attempts SET state = ? WHERE state IS NULL AND attempt = (SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?)').bind(state, row.id, job).run().catch(() => {});
+/** How the job's one press ended, beside its lock: kept after the outcome is deleted, so the app can always learn a job was applied to (api/ready-scheduled.js `runs`). The first word stands, unless this one confirms it was sent. Never throws. */
+export async function markAttempt(env, row, job, state, now = new Date()) {
+  try {
+    const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
+    if (!mine) return;
+    if (state === 'submitted') await confirmed(env, row.install, job, mine, now);
+    else await env.STATS.prepare('UPDATE ready_attempts SET state = ? WHERE state IS NULL AND install = ? AND job = ? AND attempt = ?').bind(state, row.install, job, mine).run();
+  } catch { /* the outcome itself is kept and told (keepSubmit) */ }
+}
 
 /** Pure: an auto night's result body, checked. -> {state, why, outcome} (outcome: what is sealed for the app: the attempt and the page's own proof, no field value) or null. */
 export function checkSubmit(given) {
