@@ -39,6 +39,12 @@ async function pause(env, schedule, reason, now) {
   return reason;
 }
 
+// A "trial over" pause ends by itself when the account is Pro (bought, or a promo code): nothing else wakes it. Every other pause, and a switch off, stays.
+async function resume(env, now) {
+  const {results} = await env.STATS.prepare("SELECT s.account, s.install, a.plan, a.status AS payment FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.state = 'paused' AND s.pause_reason = 'trial-over'").all();
+  for (const row of results) if (await proNow(env, row, now)) await env.STATS.prepare("UPDATE hosted_schedules SET state = 'on', pause_reason = NULL WHERE account = ?").bind(row.account).run();
+}
+
 // -> {enqueued, paused: {reason: n}, held} (held: due but kept for the next tick by a global cap).
 export async function tick(env, now = new Date()) {
   const out = {enqueued: 0, paused: {}, held: 0};
@@ -48,6 +54,7 @@ export async function tick(env, now = new Date()) {
   // It keeps what the runner Worker saw (api/hosted-consume.js), else says that nothing came. A site without the reason column still fails the run.
   const expire = also => env.STATS.prepare(`UPDATE hosted_runs SET status = 'failed', finished_at = ?${also} WHERE finished_at IS NULL AND expires_at < ?`).bind(stamp, stamp).run();
   await expire(", error = COALESCE(error, 'No result came back in time, and the cloud server did not say why')").catch(() => expire(''));
+  await resume(env, now);
   // freq_hours 0 is "Only when I ask" (shared/hosted.js schedule): on, with no scheduled search.
   const {results: due} = await env.STATS.prepare(`SELECT s.account, s.install, s.freq_hours, s.next_run_at, s.last_seen_at, a.plan, a.status AS payment FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account
     WHERE s.state = 'on' AND s.freq_hours > 0 AND s.next_run_at <= ? ORDER BY s.next_run_at LIMIT ?`).bind(stamp, BATCH).all();
