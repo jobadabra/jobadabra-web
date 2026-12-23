@@ -40,7 +40,7 @@ function runStats(t, runs = [], batches = [], jobs = []) {
   for (const file of ['0083_hosted.sql', '0089_ready.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   for (const [id, status, started, expires, finished, error = null] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished, error);
   for (const [id, state, expires, finished] of batches) db.prepare('INSERT INTO ready_batches (id, install, night, created_at, state, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'install', id, '2026-11-13T15:00:00.000Z', state, expires, finished);
-  for (const [batch, job, state, at] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at) VALUES (?, ?, ?, ?)').run(batch, job, state, at);
+  for (const [batch, job, state, at, wall = null] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at, wall) VALUES (?, ?, ?, ?, ?)').run(batch, job, state, at, wall);
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), first: async () => db.prepare(sql).get(...args), all: async () => ({results: db.prepare(sql).all(...args)})});
   return {prepare: sql => statement(sql)};
 }
@@ -120,6 +120,19 @@ test('Apply CPU needs a hurt batch of its own; the AI broker keeps CPU-only aler
   assert.equal(c.sent.length, 1);
   assert.doesNotMatch(c.sent[0], /night-failed/);
   for (const id of ['night-limit', 'night-dead']) assert.ok(c.sent[0].includes(id), c.sent[0]);
+});
+
+test('a form that ran out of time on a busy Apply runner is told, though its night ended as finished', async t => {
+  // 23 Dec 2026: 5 minutes at 99-100% CPU, the form failed with "timeout", the night was "finished" and no card came. A form that failed for the page's own reason is not the server's.
+  APPS.push({id: 'apply', name: 'apply-runner-browser', configuration: {memory_mib: 4096}});
+  t.after(() => APPS.pop());
+  const at = '2026-11-13T18:15:00.000Z', night = id => [id, 'finished', '2026-11-13T20:00:00.000Z', at], c = cloud({containers: [box('apply', 1 * GIB, 1)]});
+  const e = env({STATS: runStats(t, [], ['night-slow', 'night-silent', 'night-page', 'night-old'].map(night), [['night-slow', 'a', 'failed', at, 'timeout'], ['night-slow', 'b', 'failed', at, 'timeout'], ['night-silent', 'a', 'failed', at, 'no-record'],
+    ['night-page', 'a', 'failed', at, 'unreachable'], ['night-old', 'a', 'failed', '2026-11-13T16:00:00.000Z', 'timeout']])});
+  assert.ok((await cloudHealth(e, {now: DAY, fetcher: c.fetcher})).told.includes('health-cpu:apply-runner-browser'));   // the day's share of failed fills is a card of its own
+  const card = c.sent.find(text => text.includes('CPU'));
+  for (const word of ['night-slow (failed: timeout)', 'night-silent (failed: no-record)']) assert.equal(card.split(word).length, 2, card);
+  assert.doesNotMatch(card, /night-page|night-old/);
 });
 
 test('the AI broker\'s size in the check is the size its code starts it with', () => {

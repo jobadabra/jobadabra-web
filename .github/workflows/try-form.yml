@@ -1,5 +1,5 @@
 name: Try one form (fill only)
-# One fill-only run of one public form in the Ready to send image, by hand (tools/try-form.mjs). Fill only, a made-up applicant, no production change, AI through the broker.
+# One fill-only run of one public form in the Ready to send image, by hand (tools/try-form.mjs). Fill only, a made-up applicant, no production change, AI through the broker. The container gets the work the shipped server size does, so its time is the real server's (A269).
 # Owner, 23 Dec 2026 (relayed by the coordinator): "Trigger it manually, as many times as you need."
 on:
   workflow_dispatch:
@@ -13,6 +13,10 @@ on:
         type: string
         required: false
         default: main
+      vcpu:
+        description: 'Try another server size, in Cloudflare vCPU. Empty: the size that is shipped'
+        type: string
+        required: false
 permissions:
   contents: read
   id-token: write   # the broker's per-run token
@@ -40,6 +44,8 @@ jobs:
         run: docker build -q -f hosted/ready-fill/Dockerfile -t ready-fill:try .
       - name: Fill the form (nothing is sent)
         run: node tools/try-form.mjs ready-fill:try try-form-out
+        env:
+          TRY_VCPU: ${{ inputs.vcpu }}
       - uses: actions/upload-artifact@v6
         if: always()
         with:

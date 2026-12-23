@@ -3,6 +3,7 @@
 // Usage: node tools/try-form.mjs <image tag> <out dir>. The address comes from the dispatch event; none given: a made-up form of this script's own.
 // Not private: the repo is public, so the run's inputs show the address and the 1-day artifact (which can name the page) can be downloaded. Use public postings only, with the made-up person.
 // The AI is CI's broker (never a paid key). Not proven by it: the address Cloudflare's containers browse from.
+// Why (23 Dec 2026, A269): with the whole CI machine it filled in 32-45 s a kind of form the real server never finished, so the container gets the work the shipped size does (TRY_VCPU: another size to try).
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -10,8 +11,12 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';
+import {readConfig} from './runner-config.mjs';
 
 const [image = 'ready-fill:local', out = 'try-form-out'] = process.argv.slice(2);
+const CI_CORES_PER_VCPU = 0.4;   // measured 23 Dec 2026 on one public form: 0.2 of a CI core ends as the real 0.5 vCPU did (time limit, nothing filled, 260 s; real: 291 s), 0.25 already fills it
+const SHIPPED = readConfig(fs.readFileSync('workers/ready-runner/wrangler.jsonc', 'utf8')).containers.find(each => each.class_name === 'Browser').instance_type;
+const vcpu = Number(process.env.TRY_VCPU) || SHIPPED.vcpu, cores = Math.min(os.cpus().length, vcpu * CI_CORES_PER_VCPU);
 const PORT = 8799, TLS_PORT = 8798, BOX_PORT = 8780, WAIT_MS = 8 * 60 * 1000, name = `try-form-${process.pid}`;
 const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
 const address = String(event.inputs?.url || '').trim();
@@ -65,11 +70,11 @@ const site = http.createServer(handle), pages = https.createServer({key: fs.read
 const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8'}).trim();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const began = Date.now();
-let state = {state: 'not started'};
+let state = {state: 'not started'}, cpuSeconds = null;
 await new Promise(resolve => site.listen(PORT, '0.0.0.0', resolve));
 await new Promise(resolve => pages.listen(TLS_PORT, '0.0.0.0', resolve));
 try {
-  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-e', 'JP_NIGHT_DEBUG=1', '-p', `${BOX_PORT}:8080`, image);
+  docker('run', '-d', '--name', name, '--cpus', String(cores), '--memory', `${SHIPPED.memory_mib}m`, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-e', 'JP_NIGHT_DEBUG=1', '-p', `${BOX_PORT}:8080`, image);
   const base = `http://127.0.0.1:${BOX_PORT}`;
   let up = false;
   for (const end = Date.now() + 60000; !up && Date.now() < end; await pause(500)) up = await fetch(`${base}/health`).then(r => r.ok, () => false);
@@ -77,7 +82,8 @@ try {
   const run = await fetch(`${base}/run`, {method: 'POST', body: JSON.stringify({site: `http://host.docker.internal:${PORT}`, token: 'check'})});
   if (run.status !== 202) throw new Error(`/run answered ${run.status}`);
   state = {state: 'running'};
-  for (const end = Date.now() + WAIT_MS; state.state === 'running' && Date.now() < end; await pause(2000)) state = await (await fetch(`${base}/state?t=check`)).json();
+  for (const end = Date.now() + WAIT_MS; state.state === 'running' && Date.now() < end; await pause(2000)) state = await fetch(`${base}/state?t=check`).then(r => r.json()).catch(() => state);   // a server at its limit may drop one question
+  cpuSeconds = Math.round(Number(/usage_usec (\d+)/.exec(docker('exec', name, 'cat', '/sys/fs/cgroup/cpu.stat'))?.[1]) / 1e6);
   // The whole log with the fill's own events goes to the artifact only (kept a day), never to the public run log: it can name the page.
   fs.writeFileSync(path.join(out, 'container.log'), execFileSync('docker', ['logs', name], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}));
 } finally {
@@ -85,7 +91,7 @@ try {
   site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
 }
 const got = results[0] || {};
-const summary = {night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
+const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
   seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)],
   submitted: address ? 'not measured: a real site\'s Submit would not reach this script (the fill task presses none)' : submitted};
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));
