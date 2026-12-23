@@ -69,7 +69,10 @@ async function permit(env, install, job, {turn, attempt, person}, now) {
   return sent?.attempt === attempt && !sent.ended ? reply(200, {attempt, until: lock.until}) : reply(409, {error: 'already', sent: {state: sent?.state || 'unknown', ended: sent?.ended || ''}});
 }
 
-/** How a Send ended (`ended`, with its attempt), or that the person sent it in their own browser (`chrome`). No turn is asked: what happened, happened. A confirmation settles any word before it; nothing unsettles a confirmation or the person's answer. */
+/**
+ * How a Send ended (`ended`, with its attempt), or that the person sent it in their own browser (`chrome`). No turn is asked: what happened, happened. A confirmation settles any word before it, and nothing unsettles one.
+ * A new Send (another attempt) replaces only one known not to have gone out: the person's "No", or a page that took nothing. The same attempt never unsettles their answer, and nothing but a confirmation follows their "Yes".
+ */
 async function told(env, install, job, {attempt, ended, chrome}, now) {
   const word = chrome === true ? 'confirmed' : ended, at = now.toISOString(), id = chrome === true ? `chrome-${job}` : String(attempt || '');
   if (!ENDED.includes(word) || (chrome !== true && !ATTEMPT.test(id))) return reply(400, {error: 'bad report'});
@@ -80,6 +83,8 @@ async function told(env, install, job, {attempt, ended, chrome}, now) {
     return reply(200, {});
   }
   if (sent) await confirmed(env, install, job, id, now);
+  // Sent again after one known not to have gone out (their "No", a page that took nothing): the new Send is the one that counts.
+  else if (before.attempt !== id) await env.STATS.prepare("UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted')").bind(id, at, stateOf(word), word, install, job, before.attempt).run();
   else await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(stateOf(word), word, install, job, id).run();
   return reply(200, {});
 }

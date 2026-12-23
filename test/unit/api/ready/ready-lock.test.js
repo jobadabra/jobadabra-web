@@ -143,6 +143,22 @@ test('sent in their own Chrome: kept without a turn, and nobody else sends', asy
   assert.deepEqual([sent, (await lock(w, {do: 'send', turn, attempt: A, person: true})).error], [{state: 'submitted', ended: 'confirmed'}, 'already']);
 });
 
+test('sent again in their own Chrome after "not sent": the new Send counts, and nobody else sends', async () => {
+  for (const [first, end] of [[{do: 'told', attempt: A, ended: 'no_word'}, {do: 'answer', sent: false}], [{do: 'told', attempt: A, ended: 'not_taken'}, null]]) {
+    const w = site();
+    await lock(w, first);
+    if (end) await lock(w, end);
+    assert.equal((await lock(w, {do: 'told', attempt: B, ended: 'no_word'})).status, 200);
+    assert.deepEqual([attempts(w).length, attempts(w)[0].attempt, attempts(w)[0].ended], [1, B, 'no_word']);
+    const {turn} = await lock(w, {do: 'take'});
+    assert.equal((await lock(w, {do: 'send', turn, attempt: C, person: true})).error, 'already');
+  }
+  const open = site();   // an earlier Send nobody has answered for stays the one that is asked about
+  await lock(open, {do: 'told', attempt: A, ended: 'no_word'});
+  await lock(open, {do: 'told', attempt: B, ended: 'not_taken'});
+  assert.deepEqual([attempts(open)[0].attempt, attempts(open)[0].ended], [A, 'no_word']);
+});
+
 test('two real Sends reach the owner at once, whichever way they went; the same one told twice does not', async () => {
   const mine = async w => { const {turn} = await lock(w, {do: 'take'}); await lock(w, {do: 'send', turn, attempt: A}); return turn; }, sure = (w, attempt) => lock(w, {do: 'told', attempt, ended: 'confirmed'}), chrome = w => lock(w, {do: 'told', chrome: true});
   const once = site();
