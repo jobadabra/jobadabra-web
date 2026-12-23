@@ -42,7 +42,7 @@ const handle = (request, response) => {
   request.on('end', async () => {
     const raw = Buffer.concat(chunks), route = request.url.split('?')[0], reply = (code, body) => { response.writeHead(code, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };
     if (route === '/form') { if (request.method !== 'GET') submitted = true; response.writeHead(200, {'content-type': 'text/html'}); return response.end(FIXTURE); }
-    if (route === '/api/ready/batch') return reply(200, {ok: true, line: true, task: 'fill', night: new Date().toISOString().slice(0, 10), contact: PERSON, facts: FACTS, jobs: results.length ? [] : [job]});
+    if (route === '/api/ready/batch') return reply(200, {ok: true, line: true, task: 'fill', night: new Date().toISOString().slice(0, 10), contact: {...PERSON, acceptConsents: true}, facts: FACTS, jobs: results.length ? [] : [job]});
     if (route === '/api/ready/ai') {
       asked++;
       const got = await askBroker(JSON.parse(raw.toString())).catch(error => ({ok: false, status: 'error', detail: error.message}));
