@@ -5,15 +5,17 @@
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
 import path from 'node:path';
 import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';
 
 const [image = 'ready-fill:local', out = 'try-form-out'] = process.argv.slice(2);
-const PORT = 8799, BOX_PORT = 8780, WAIT_MS = 8 * 60 * 1000, name = `try-form-${process.pid}`;
+const PORT = 8799, TLS_PORT = 8798, BOX_PORT = 8780, WAIT_MS = 8 * 60 * 1000, name = `try-form-${process.pid}`;
 const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
 const address = String(event.inputs?.url || '').trim();
 const FIXTURE = '<h1>Apply: Nurse at Acme</h1><form method="post"><label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label><label>Why this role? <textarea name="why"></textarea></label><button>Submit application</button></form>';
-const URL_ = address || `http://host.docker.internal:${PORT}/form`;
+const URL_ = address || `https://host.docker.internal:${TLS_PORT}/form`;
 if (address && !/^https:\/\//.test(address)) throw new Error('the address must be https');
 
 // Everyone and everything here is made up.
@@ -35,7 +37,7 @@ const job = {id: 'j1', url: URL_, title: 'Nurse', company: 'Acme', fit: 80, kit:
 fs.mkdirSync(out, {recursive: true});
 const results = [], steps = [];
 let asked = 0, failedAsks = 0, submitted = false;
-const site = http.createServer((request, response) => {
+const handle = (request, response) => {
   const chunks = []; request.on('data', chunk => chunks.push(chunk));
   request.on('end', async () => {
     const raw = Buffer.concat(chunks), route = request.url.split('?')[0], reply = (code, body) => { response.writeHead(code, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };
@@ -53,14 +55,20 @@ const site = http.createServer((request, response) => {
     if (route === '/api/ready/result') results.push(JSON.parse(raw.toString()));
     reply(200, {ok: true});
   });
-});
+};
+// The made-up form over https (the extension works on https pages only), with a certificate made for this run that the container's Node is told to trust (as image-check.mjs does).
+const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'try-form-tls-')), keyFile = path.join(certDir, 'key.pem'), certFile = path.join(certDir, 'cert.pem');
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certFile, '-days', '1', '-subj', '/CN=host.docker.internal', '-addext', 'subjectAltName=DNS:host.docker.internal'], {stdio: 'ignore'});
+fs.chmodSync(certFile, 0o644);
+const site = http.createServer(handle), pages = https.createServer({key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile)}, handle);
 const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8'}).trim();
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const began = Date.now();
 let state = {state: 'not started'};
 await new Promise(resolve => site.listen(PORT, '0.0.0.0', resolve));
+await new Promise(resolve => pages.listen(TLS_PORT, '0.0.0.0', resolve));
 try {
-  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-p', `${BOX_PORT}:8080`, image);
+  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-p', `${BOX_PORT}:8080`, image);
   const base = `http://127.0.0.1:${BOX_PORT}`;
   let up = false;
   for (const end = Date.now() + 60000; !up && Date.now() < end; await pause(500)) up = await fetch(`${base}/health`).then(r => r.ok, () => false);
@@ -73,7 +81,7 @@ try {
   console.log(docker('logs', '--tail', '40', name));
 } finally {
   try { docker('rm', '-f', name); } catch { /* never started */ }
-  site.close();
+  site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
 }
 const got = results[0] || {};
 const summary = {night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
