@@ -13,7 +13,7 @@ import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
 
 export const hostedOn = env => env.HOSTED_ALWAYS_ON === 'on';
-export const INACTIVE_DAYS = PAUSE_AFTER_DAYS;   // one number with the desktop app's words ("Open Jobadabra at least every 3 days"), kept in the public repo
+export const INACTIVE_DAYS = PAUSE_AFTER_DAYS;   // one number with the desktop app's words ("Open Jobadabra at least every N days"), kept in the public repo
 export const RUN_TOKEN_MINUTES = 30, INBOX_MAX = 200, INBOX_KEEP = 1000;   // INBOX_MAX: jobs of one run, and of one answer to the app (it asks again for the rest)
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MINUTE = 60 * 1000, HOUR = 60 * MINUTE;
@@ -161,14 +161,14 @@ export async function result(request, env, now = new Date()) {
   return Response.json({ok: true, stored: matches.length, mailed: mailed.sent});
 }
 
-// GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the 3-day pause clock and resumes a pause that clock caused).
+// GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the pause clock, INACTIVE_DAYS and resumes a pause that clock caused).
 export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
   const account = await accountOf(env, install);
   if (!account) return Response.json({ok: true, matches: []});
-  // Opening the app wakes a schedule the 3-day pause stopped (the pause mail says "Open the app to resume"); a trial-over or guard pause stays.
+  // Opening the app wakes a schedule that absence paused (the pause mail says so); a trial-over or guard pause stays.
   await wasHere(env, account.id, now);
   const after = Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get('after'))) || 0);
   const {results} = await env.STATS.prepare('SELECT id, job, payload, at FROM hosted_inbox WHERE account = ? AND id > ? ORDER BY id LIMIT ?').bind(account.id, after, INBOX_MAX).all();

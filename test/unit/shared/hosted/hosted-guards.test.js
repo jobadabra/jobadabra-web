@@ -70,12 +70,12 @@ test('the searches run until the days the desktop app tells the person, and paus
   }
 });
 
-test('four days without app contact pauses; opening the app two days ago keeps searches running', async () => {
+test('a day too long without app contact pauses; opening the app two days ago keeps searches running', async () => {
   const e = env();
   await on(e, 'install-aaaa1', 'a@example.com');
   await on(e, 'install-bbbb2', 'b@example.com');
-  await inbox(new Request('https://x/api/hosted/inbox', {headers: {'x-api-key': await keyOf('install-bbbb2')}}), e, later(48));
-  const out = await tick(e, later(96));
+  await inbox(new Request('https://x/api/hosted/inbox', {headers: {'x-api-key': await keyOf('install-bbbb2')}}), e, later((PAUSE_AFTER_DAYS - 1) * 24));
+  const out = await tick(e, later((PAUSE_AFTER_DAYS + 1) * 24));
   assert.deepEqual([out.enqueued, out.paused], [1, {inactive: 1}]);
   assert.deepEqual(rows(e, 'SELECT install, state, pause_reason FROM hosted_schedules ORDER BY install'), [
     {install: 'install-aaaa1', state: 'paused', pause_reason: 'inactive'},

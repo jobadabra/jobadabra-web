@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {digestOf, tokenFor} from '../../shared/guard.js';
+import {INACTIVE_DAYS} from '../../shared/hosted.js';
 import {tick} from '../../api/hosted-tick.js';
 import {run as lifecycle} from '../../admin/mail-lifecycle.js';
 import {pullInbox, schedule, turnOff, turnOn} from '../../desktop/lib/hosted-search.js';
@@ -174,17 +175,18 @@ async function main() {
     assert.deepEqual(trip.hits, [], 'still nothing reached Notion or Telegram');
     log(`6 trial-over paused, notice "${notice.subject}"`);
 
-    // 7. 3 days without the app: the schedule pauses, the notice says to open the app, and opening it resumes (the card's Resume does the same).
+    // 7. INACTIVE_DAYS without the app: the schedule pauses, the notice carries a button and says the app starts it too, and opening it resumes (the card's Resume does the same).
     const third = await app(cloud, 'e2e-install-0003');
     await turnOn(third.storage, {email: 'kim@example.com', marketing: false}, third.options);
     const kim = rows(cloud, "SELECT id FROM pro_accounts WHERE email = 'kim@example.com'")[0];
-    cloud.env.STATS.db.prepare("UPDATE hosted_schedules SET last_seen_at = ? WHERE account = ?").run(new Date(Date.now() - 4 * 864e5).toISOString(), kim.id);
+    cloud.env.STATS.db.prepare("UPDATE hosted_schedules SET last_seen_at = ? WHERE account = ?").run(new Date(Date.now() - (INACTIVE_DAYS + 1) * 864e5).toISOString(), kim.id);
     due(cloud, kim.id);
     assert.deepEqual((await tick(cloud.env, new Date())).paused, {inactive: 1});
     const sentBefore = cloud.sent.length;
     await lifecycle(cloud.env, new Date());
     const idle = cloud.sent.slice(sentBefore).find(message => message.to === 'kim@example.com');
-    assert.match(`${idle?.subject} ${idle?.text}`, /open the app to resume/i);
+    assert.match(`${idle?.subject} ${idle?.text}`, /press the button or open the app to start again/i);
+    assert.match(`${idle?.text}`, /\/keep-searching\?a=/, 'the mail carries the button that starts the search again');
     assert.equal((await schedule(third.storage, third.options)).state, 'paused');
     await pullInbox(third.storage, third.engine, third.options);   // the app opens: its start-up inbox pull
     assert.equal((await schedule(third.storage, third.options)).state, 'on', 'opening the app (the inbox pull) resumed it');
