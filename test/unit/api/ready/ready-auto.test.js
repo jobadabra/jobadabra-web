@@ -45,7 +45,7 @@ const credit = e => {
   e.STATS.db.prepare("INSERT INTO install_credit (install, credit_micro, credit_added_micro, updated_at) VALUES ('member-1', 5000000, 5000000, 'x')").run();
   return e;
 };
-const pro = (extra = {}) => credit(always({READY_AUTO: 'on', PRO_PLAN: 'promo', WAITLIST: kv(), ...extra}));
+const pro = (extra = {}) => credit(always({READY_AUTO: 'on', READY_UNNAMED: 'on', PRO_PLAN: 'promo', WAITLIST: kv(), ...extra}));
 const itemOf = job => ({job: job.id, url: job.url, session: `s-${job.id}`, state: 'cloud', manualOverride: false, mode: 'auto', chosenAt: '2026-11-01T10:00:00.000Z', autoConfirmedAt: '2026-11-09T20:00:00.000Z',
   queuedAt: Date.parse('2026-11-09T20:01:00Z'), waitMin: 0, allowIneligible: false});
 const autoBatch = (n = 2, night = '2026-11-09', base = 0, change = job => job) => ({task: 'auto', night, jobs: forms(n, base).map(job => change({...job, stage: 'Kit ready', kit: {eligible: true}, item: itemOf(job)}))});
@@ -60,7 +60,7 @@ const stateOf = (e, job) => ({...e.STATS.db.prepare('SELECT state, wall, attempt
 
 test('the kill switch and Pro: READY_AUTO off answers 404; a Free install is refused with the words; a Pro install queues and starts its night', async () => {
   assert.equal((await call(credit(always({PRO_PLAN: 'promo', WAITLIST: kv()})), 'POST', 'batch', autoBatch(), await member())).status, 404, 'off by default');
-  const free = always({READY_AUTO: 'on', WAITLIST: kv()});
+  const free = always({READY_AUTO: 'on', READY_UNNAMED: 'on', WAITLIST: kv()});
   const refused = await call(free, 'POST', 'batch', autoBatch(), await member());
   assert.equal(refused.status, 402);
   assert.match((await refused.json()).error, /part of Pro/);

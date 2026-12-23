@@ -5,18 +5,19 @@
 import {installOf} from '../shared/hosted.js';
 import {listed} from '../shared/ready-test.js';
 import {erase} from './ready-erase.js';
+import {filledOnce, namedOnly} from './ready-named.js';
 
 /** The version of the words the app shows (desktop/i18n/catalogs/pages/cloud-consent.js). Raise it when what leaves the computer, how long it is kept or who reads it changes: everyone is then asked again. */
 export const CONSENT_VERSION = 1;
 // The owner's own install (READY_OWNER), only when it is a whole install id: empty or malformed opens nobody. Why (23 Dec 2026, owner: "Only me first (Recommended)"): runs on our servers are tried on the owner's
 // real jobs before anyone else is offered them. Everything else is asked of this install as of any: the stored yes, Pro with credit, the run and day limits, the one attempt.
-const ownInstall = (env, install) => typeof install === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(install) && install === env.READY_OWNER;
+export const isOwnInstall = (env, install) => typeof install === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(install) && install === env.READY_OWNER;
 /** Is the switch on for this install for everyone's runs: READY_CLOUD (wrangler.toml), or a test install named in the secret list (shared/ready-test.js). The owner's own plain night goes by this one, as before. */
 export const switchedOn = (env, install) => env.READY_CLOUD === 'on' || listed(env, install);
 /** Scheduled runs on our servers for THIS install: the switch, or the owner's own install. Asked without an install it is the switch alone. */
-export const cloudOn = (env, install) => switchedOn(env, install) || ownInstall(env, install);
+export const cloudOn = (env, install) => switchedOn(env, install) || isOwnInstall(env, install);
 /** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), a test install named in the secret list, or the owner's own. */
-export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install) || ownInstall(env, install);
+export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install) || isOwnInstall(env, install);
 
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
 const rowOf = (env, install) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM ready_consents WHERE install = ?').bind(install).first();
@@ -44,7 +45,8 @@ export async function consent(request, env, now = new Date(), {refusedNow = null
   } else if (request.method !== 'GET') return json({ok: false, error: 'Use GET, PUT or DELETE'}, 405);
   const row = await rowOf(env, install).catch(() => null);
   const yes = await agreed(env, install), tells = request.method === 'GET' && yes && refusedNow;
-  return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: yes, agreedAt: row && !row.withdrawn_at ? row.agreed_at : null, ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
+  return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: yes, agreedAt: row && !row.withdrawn_at ? row.agreed_at : null,
+    only: namedOnly(env, install), one: isOwnInstall(env, install), ...(isOwnInstall(env, install) ? {filled: await filledOnce(env, install)} : {}), ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */
