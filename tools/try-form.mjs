@@ -68,7 +68,7 @@ let state = {state: 'not started'};
 await new Promise(resolve => site.listen(PORT, '0.0.0.0', resolve));
 await new Promise(resolve => pages.listen(TLS_PORT, '0.0.0.0', resolve));
 try {
-  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-p', `${BOX_PORT}:8080`, image);
+  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-e', 'JP_NIGHT_DEBUG=1', '-p', `${BOX_PORT}:8080`, image);
   const base = `http://127.0.0.1:${BOX_PORT}`;
   let up = false;
   for (const end = Date.now() + 60000; !up && Date.now() < end; await pause(500)) up = await fetch(`${base}/health`).then(r => r.ok, () => false);
@@ -77,8 +77,8 @@ try {
   if (run.status !== 202) throw new Error(`/run answered ${run.status}`);
   state = {state: 'running'};
   for (const end = Date.now() + WAIT_MS; state.state === 'running' && Date.now() < end; await pause(2000)) state = await (await fetch(`${base}/state?t=check`)).json();
-  // The log holds counts and words only (main.mjs), no address and no field value.
-  console.log(docker('logs', '--tail', '40', name));
+  // The whole log with the fill's own events goes to the artifact only (kept a day), never to the public run log: it can name the page.
+  fs.writeFileSync(path.join(out, 'container.log'), execFileSync('docker', ['logs', name], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}));
 } finally {
   try { docker('rm', '-f', name); } catch { /* never started */ }
   site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
