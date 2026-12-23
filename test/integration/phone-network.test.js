@@ -15,6 +15,7 @@ import {startFloor} from '../../hosted/ready-fill/egress-floor.mjs';
 import {isPublicAddress, refusal} from '../../hosted/ready-fill/phone/allowed.mjs';
 import {PhoneNetwork, phoneAgents} from '../../hosted/ready-fill/phone/phone-dial.mjs';
 import {phoneEnd} from '../../hosted/ready-fill/phone/phone-end.mjs';
+import {GRACE_MS, takesPhone, wayOut} from '../../hosted/ready-fill/phone/way-out.mjs';
 
 const TEST_MS = 120000, HOST = 'employer.phone.example', BIG = 'x'.repeat(3_000_000);
 const PAGE = `<!doctype html><script>fetch('/big').then(r => r.text()).then(t => fetch('/big-was?n=' + t.length));
@@ -94,4 +95,24 @@ test('the browser\'s traffic all leaves through the phone, a submission is still
     agents.http.destroy(); agents.https.destroy();
     await floor.close();
   }
+});
+
+test('a kept form goes out through the phone only while the person watches, and for a while after their signal drops', () => {
+  let time = 1000;
+  const way = wayOut({now: () => time}), phone = () => Object.assign(new EventEmitter(), {readyState: 1, send: () => {}, close() {}});
+  assert.equal(way.agents(), null, 'no phone yet: the server\'s own network, as every night');
+  const first = phone(); way.attach(first);
+  assert.ok(way.agents(), 'watching: the phone');
+  first.readyState = 3; first.emit('close');
+  time += GRACE_MS - 1; assert.ok(way.agents(), 'its signal just dropped: still not the server\'s address');
+  time += 2; assert.equal(way.agents(), null, 'gone: the server\'s own network again');
+  first.emit('error', new Error('broken'));   // a late error of a dead connection is nobody's crash
+  way.close();
+
+  const at = query => new URL(`http://c/net${query}`), kept = {way: {}, night: {held: new Map([['j1', {}]])}};
+  assert.equal(takesPhone(at('?by=person'), kept), true);
+  assert.equal(takesPhone(at(''), kept), false, 'a watcher with a link is not the person');
+  assert.equal(takesPhone(at('?by=person'), {...kept, night: {held: new Map()}}), false, 'no kept form');
+  assert.equal(takesPhone(at('?by=person'), {...kept, way: null}), false, 'a night that is not kept');
+  assert.equal(takesPhone(new URL('http://c/ws?by=person'), kept), false);
 });

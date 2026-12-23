@@ -15,7 +15,7 @@ export class Browser extends Container {
 export class Held extends heldForm(DurableObject) {}
 const heldOf = (env, night) => env.HELD.get(env.HELD.idFromName(night));
 
-const TO_CONTAINER = {live: 'ws', handoff: 'handoff', held: 'state', close: 'close'};   // what the site Worker asks -> the container's path
+const TO_CONTAINER = {live: 'ws', net: 'net', handoff: 'handoff', held: 'state', close: 'close'};   // what the site Worker asks -> the container's path
 
 export default {
   async queue(batch, env) { await consume(batch, (night, hold) => hold ? heldOf(env, night) : getContainer(env.READY, night), console, env.ONLY_SITE); },
