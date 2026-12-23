@@ -25,5 +25,13 @@ export async function read(env, account, name) {
   const object = await env.HOSTED_STATE.get(keyOf(account, name));
   return object ? open(env, account, new Uint8Array(await object.arrayBuffer())) : null;
 }
+/** The person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js); named here because every way out deletes it: Always on off (shared/hosted.js) and "Delete everything" (api/hosted-state.js, api/ready-erase.js). */
+export const PHONE_TELEGRAM = 'phone-telegram.json';
+/** Delete one account object, there or not. -> 1 when there was one. Throws when the store refused, so nobody is told "deleted" too early. */
+export async function drop(env, account, name) {
+  const key = keyOf(account, name), there = await env.HOSTED_STATE?.head?.(key);
+  await env.HOSTED_STATE?.delete?.(key);
+  return there ? 1 : 0;
+}
 /** Encrypt and store account bytes using the existing hosted key format. */
 export const write = async (env, account, name, bytes) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes));

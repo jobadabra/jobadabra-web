@@ -130,6 +130,7 @@ export const messages = {
   },
   "phoneSubject": "Eine Bewerbung wartet auf Sie",
   "phoneIntro": {"one": "Sie ist ausgefüllt und bleibt nach dieser E-Mail noch etwa {count} Stunde auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden.", "other": "Sie ist ausgefüllt und bleibt nach dieser E-Mail noch etwa {count} Stunden auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden."},
+  "phoneChat": {"one": "Sie ist ausgefüllt und bleibt nach dieser Nachricht noch etwa {count} Stunde auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden.", "other": "Sie ist ausgefüllt und bleibt nach dieser Nachricht noch etwa {count} Stunden auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden."},
   "phoneNote": "Die Schaltfläche funktioniert auf dem ersten Handy, das sie öffnet. Nichts wird gesendet, bis Sie auf Senden drücken.",
   "phoneButton": "Formular öffnen",
   "matchesPart": "Neue Treffer",

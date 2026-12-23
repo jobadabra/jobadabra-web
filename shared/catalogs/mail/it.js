@@ -141,6 +141,7 @@ export const messages = {
   },
   "phoneSubject": "Una candidatura ti aspetta",
   "phoneIntro": {"one": "È compilata e resta aperta sui nostri server per circa {count} ora dopo questa e-mail. Controllala sul telefono e premi Invia.", "other": "È compilata e resta aperta sui nostri server per circa {count} ore dopo questa e-mail. Controllala sul telefono e premi Invia.", "many": "È compilata e resta aperta sui nostri server per circa {count} ore dopo questa e-mail. Controllala sul telefono e premi Invia."},
+  "phoneChat": {"one": "È compilata e resta aperta sui nostri server per circa {count} ora dopo questo messaggio. Controllala sul telefono e premi Invia.", "other": "È compilata e resta aperta sui nostri server per circa {count} ore dopo questo messaggio. Controllala sul telefono e premi Invia.", "many": "È compilata e resta aperta sui nostri server per circa {count} ore dopo questo messaggio. Controllala sul telefono e premi Invia."},
   "phoneNote": "Il pulsante funziona sul primo telefono che lo apre. Non viene inviato nulla finché non premi Invia.",
   "phoneButton": "Apri il modulo",
   "matchesPart": "Nuove offerte",

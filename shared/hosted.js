@@ -9,6 +9,7 @@ export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
 import {digest} from './hosted-notify.js';
 import {wasHere} from './hosted-away.js';
+import {PHONE_TELEGRAM, drop} from './hosted-storage.js';
 import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
 
@@ -68,7 +69,10 @@ export async function schedule(request, env, now = new Date()) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }
   if (!body.on) {   // off: the row stays as 'off' (deleting the data is PR 3's export/delete)
-    if (account) await env.STATS.prepare("UPDATE hosted_schedules SET state = 'off', pause_reason = NULL WHERE account = ?").bind(account.id).run();
+    if (account) {
+      await env.STATS.prepare("UPDATE hosted_schedules SET state = 'off', pause_reason = NULL WHERE account = ?").bind(account.id).run();
+      await drop(env, account.id, PHONE_TELEGRAM);   // the consent words: the person's Telegram key is deleted when Always on goes off, also when the app could not ask for the rest
+    }
     return Response.json({ok: true, state: 'off'});
   }
   if (!account) {

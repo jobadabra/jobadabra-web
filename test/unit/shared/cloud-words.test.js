@@ -25,3 +25,20 @@ test('a page that lost its marks fails loudly, and no words claim what is not so
   assert.throws(() => withCloudWords('/privacy', '<p>rewritten</p>'), /no mark privacyCv/);
   assert.doesNotMatch(Object.values(WORDS).join(' '), /only you can read|end-to-end encrypted|everything is encrypted/i);
 });
+
+test('the Telegram words are on /privacy only while that switch is on, and neither switch drops the other\'s words', async () => {
+  const text = async env => (await visit('/privacy', env)).text(), only = /The link goes only to your own e-mail address\./, chat = /and, if you say yes to it in the app, to your own Telegram chat\./;
+  const phone = {READY_PHONE: 'on', READY_PHONE_TELEGRAM: 'on'};
+  for (const env of [{}, {READY_PHONE: 'on'}, {READY_PHONE_TELEGRAM: 'on'}]) assert.equal(await text(env), page('privacy'), JSON.stringify(env));
+  assert.match(page('privacy'), only);
+  assert.doesNotMatch(page('privacy'), chat);
+  for (const env of [phone, {...phone, READY_CLOUD: 'on'}]) {
+    const now = await text(env);
+    for (const words of [chat, /keeps your bot's key and your chat number, encrypted/, /turn this off, turn off Always on, disconnect Telegram or delete everything/, /Telegram, which can read it/, /a live picture of the page/, /sent only when you press Send/]) assert.match(now, words);
+    assert.doesNotMatch(now, only);
+  }
+  const mailed = await text({READY_CLOUD: 'on', READY_PHONE: 'on'});
+  assert.match(mailed, only);
+  assert.doesNotMatch(mailed, chat);
+  assert.doesNotMatch(await text({READY_CLOUD: 'on'}), /from your phone/);
+});
