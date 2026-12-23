@@ -13,7 +13,7 @@ const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, im
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql',
-    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql']) db.exec(sql(file));
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0133_notify.sql', '0162_notify_text.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   db.exec('CREATE TABLE IF NOT EXISTS install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER NOT NULL DEFAULT 0, credit_added_micro INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');
@@ -253,4 +253,31 @@ test('the app hears how each form ended: when, how many required fields are empt
   await answer(other, 'POST', 'result', {job: 'j1', state: 'not_submitted', wall: 'bot_check', ms: 1000}, await bearerOf(other, made.batch), ended);
   const [sent] = (await answer(other, 'GET', 'runs')).runs[0].jobs;
   assert.deepEqual([sent.at, sent.left, sent.human], [ended.toISOString(), null, null], 'an Apply for me run measures neither: null, not zero');
+});
+
+test('the switches off: the owner\'s own install is offered runs on our servers and still needs its yes; its plain night is as before; another install is offered nothing', async () => {
+  const owner = 'abcdef01-2222-3333-4444-555555555555', e = await pro({READY_CLOUD: 'off', READY_AUTO: 'off', READY_OWNER: owner}, {yes: false, installs: [owner, 'member-1']});
+  const mine = {...await keyOf(owner), 'x-ready-owner': 'owner-secret'};
+  assert.equal((await answer(e, 'GET', 'consent', undefined, mine)).open, true);
+  assert.equal((await answer(e, 'GET', 'consent')).open, false);
+  for (const body of [fill(MORNING), auto(MORNING, 1, 's1')]) {
+    const refused = await answer(e, 'POST', 'batch', body, mine);
+    assert.deepEqual([refused.status, refused.code], [403, 'consent']);
+    assert.notEqual((await answer(e, 'POST', 'batch', body)).status, 200, 'another install');
+  }
+  const night = fill(MORNING); delete night.run;
+  assert.equal((await answer(e, 'POST', 'batch', night, mine)).status, 200);
+});
+
+test('a fill that reports nothing filled tells the owner once a night, through the result route; one that filled fields tells nothing', async () => {
+  const e = await pro(), told = () => e.STATS.db.prepare("SELECT COUNT(*) AS n FROM notify_log WHERE event = 'ready-fill-empty'").get().n;
+  assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 3))).status, 200);
+  await tick(e, now);
+  const night = await bearerOf(e, e.STATS.db.prepare('SELECT id FROM ready_batches').get().id);
+  const say = async (job, state, filled) => assert.equal((await answer(e, 'POST', 'result', {job, state, filled, left: 0, wall: 'no-record', ms: 1000}, night)).status, 200);
+  await say('j0', 'failed', 4);
+  assert.equal(told(), 0, 'fields were filled');
+  await say('j1', 'failed', 0);
+  await say('j2', 'no-form', 0);
+  assert.equal(told(), 1);
 });

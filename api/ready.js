@@ -20,8 +20,9 @@ import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './
 import {mailNight} from './ready-mail.js';
 import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
 import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
-import {agreed, cloudOn, consent} from './ready-consent.js';
+import {agreed, cloudOn, consent, switchedOn} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
+import {tellEmptyFill} from './ready-empty.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {workTable} from './ready-work.js';
@@ -131,7 +132,7 @@ async function batch(request, env, now) {
   const autoNo = task === 'auto' ? await autoRefusal(env, install) || await dataRefusal(env, install) : null;   // a Pro account, READY_AUTO on: the owner's install too, it gets no other way in
   if (autoNo) return json({ok: false, error: autoNo.error, ...(autoNo.code ? {code: autoNo.code} : {})}, autoNo.status);
   // Why (13 Dec 2026, Gitar on #720): once the switch is on, the stored yes is asked of every batch that carries application data, the owner's plain night too. While it is off nobody can be asked, and only the owner's own night exists.
-  const fillNo = task === 'fill' && !run && cloudOn(env, install) ? await dataRefusal(env, install) : null;
+  const fillNo = task === 'fill' && !run && switchedOn(env, install) ? await dataRefusal(env, install) : null;
   if (fillNo) return json({ok: false, error: fillNo.error, code: fillNo.code}, fillNo.status);
   const jobs = Array.isArray(given?.jobs) ? given.jobs : [];
   const good = job => typeof job?.id === 'string' && /^[\w.:-]{1,64}$/.test(job.id) && /^https:\/\/[^\s/]+/.test(String(job.url)) && String(job.url).length <= 2000;
@@ -208,6 +209,8 @@ async function result(request, env, now) {
     const known = await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first();
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
+  // A fill that filled nothing: the owner is told (api/ready-empty.js).
+  if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);
   // A read within the person's AI credit (no own Claude key): its container seconds come out of the credit meter, and today's budget can end the night (api/ready-read-access.js).
   let spent = false;
   if (auto || row.run) await chargeContainer(env, row.install, (num(given.ms) || 0) / 1000 * MICRO_PER_SECOND, now);   // a Pro night: its container seconds come out of its credit, like a read

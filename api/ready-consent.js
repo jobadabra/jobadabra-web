@@ -8,10 +8,15 @@ import {erase} from './ready-erase.js';
 
 /** The version of the words the app shows (desktop/i18n/catalogs/pages/cloud-consent.js). Raise it when what leaves the computer, how long it is kept or who reads it changes: everyone is then asked again. */
 export const CONSENT_VERSION = 1;
-/** Scheduled runs on our servers for THIS install: the switch for everyone (wrangler.toml), or a test install named in the secret list (shared/ready-test.js). Asked without an install it is the switch alone. */
-export const cloudOn = (env, install) => env.READY_CLOUD === 'on' || listed(env, install);
-/** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), or a test install named in the secret list (shared/ready-test.js). */
-export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install);
+// The owner's own install (READY_OWNER), only when it is a whole install id: empty or malformed opens nobody. Why (23 Dec 2026, owner: "Only me first (Recommended)"): runs on our servers are tried on the owner's
+// real jobs before anyone else is offered them. Everything else is asked of this install as of any: the stored yes, Pro with credit, the run and day limits, the one attempt.
+const ownInstall = (env, install) => typeof install === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(install) && install === env.READY_OWNER;
+/** Is the switch on for this install for everyone's runs: READY_CLOUD (wrangler.toml), or a test install named in the secret list (shared/ready-test.js). The owner's own plain night goes by this one, as before. */
+export const switchedOn = (env, install) => env.READY_CLOUD === 'on' || listed(env, install);
+/** Scheduled runs on our servers for THIS install: the switch, or the owner's own install. Asked without an install it is the switch alone. */
+export const cloudOn = (env, install) => switchedOn(env, install) || ownInstall(env, install);
+/** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), a test install named in the secret list, or the owner's own. */
+export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install) || ownInstall(env, install);
 
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
 const rowOf = (env, install) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM ready_consents WHERE install = ?').bind(install).first();
