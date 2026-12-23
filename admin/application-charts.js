@@ -61,10 +61,11 @@ ${why.length ? `<div class="ap-two"><div style="grid-column:1 / -1"><h3>Why the 
   return figure({lead, chart, table: table(modes)});
 }
 
-/** The card. `data`: funnelAnswers' answer (shared/application-funnel.js); without a PostHog key or any answer it says so. */
-export function applicationsCard(data) {
+/** The card. `data`: funnelAnswers' answer (shared/application-funnel.js); without a PostHog key or any answer it says so. `top`: admin/reliability-card.js's graph. */
+export function applicationsCard(data, top = '') {
   const modes = data?.rows ? funnelOf(data.rows.rows || []) : [];
   const empty = data?.noKey ? 'PostHog is not connected.' : data?.rows ? 'No applications reported yet: they come with the first app version that sends them.' : 'PostHog did not answer yet.';
-  return `<section class="card" id="applications" style="margin-bottom:12px"><h2>📮 Applications: from started to sent</h2><small class="muted">the last 30 days. Ready = nothing left but Submit${data?.problem ? ` · ⚠️ ${esc(data.problem)}, these are the last numbers` : ''}</small>
+  const heading = top ? `${top}<h3 style="margin:26px 0 2px;font-size:13.5px">From started to sent</h3>` : '<h2>📮 Applications: from started to sent</h2>';
+  return `<section class="card" id="applications" style="margin-bottom:12px">${heading}<small class="muted">the last 30 days. Ready = nothing left but Submit${data?.problem ? ` · ⚠️ ${esc(data.problem)}, these are the last numbers` : ''}</small>
 ${modes.some(mode => mode.started) ? graphs(modes) : `<p class="muted">${empty}</p>`}</section>`;
 }
