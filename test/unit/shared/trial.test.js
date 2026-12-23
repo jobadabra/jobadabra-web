@@ -95,3 +95,25 @@ test('the flag adds to the report bonus and never lowers it; a flag from a wrong
   assert.equal((await ask(e, 'own_ai=1', 'nope')).status, 401);
   assert.equal([...e.WAITLIST.m.keys()].filter(key => key.startsWith('trial:ownai:')).length, 1, 'only the real install was marked');
 });
+
+// Why (23 Dec 2026, the owner's own Telegram): a Pro by promo code got "Your free trial is over: Always on paused new searches", and the Mac's engine skipped the interview prep it was asked for.
+test('an install with a live promo code is never over and is told nothing; when the code ends it is, once a day', async () => {
+  const STATS = d1();
+  for (const file of ['0107_promo_codes.sql', '0108_promo_code_enc.sql', '0112_promo_credit.sql']) STATS.db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  const e = env({PRO_PLAN: 'promo', STATS}), query = 'applied=31&first=2026-01-01T00:00:00Z&claim=1';
+  await STATS.prepare('INSERT INTO pro_promo_codes (id, label, code_hash, last4, cap, ends_at, created_at) VALUES (?, ?, ?, ?, 5, ?, ?)').bind('c1', 'friends', 'h', 'abcd', new Date(at.getTime() + 86400000).toISOString(), at.toISOString()).run();
+  await STATS.prepare('INSERT INTO pro_promo_uses (code, install, at, last_seen) VALUES (?, ?, ?, ?)').bind('c1', 'install-0001', at.toISOString(), at.toISOString()).run();
+  const has = await (await ask(e, query)).json();
+  assert.deepEqual([has.pro, has.ended, has.notify], [true, false, false]);
+  const gone = new Date(at.getTime() + 2 * 86400000);
+  const first = await (await ask(e, query, undefined, gone)).json(), again = await (await ask(e, query, undefined, gone)).json();
+  assert.deepEqual([first.ended, first.notify, again.notify], [true, true, false]);
+});
+
+test('a trial account (Always on switched on, nothing paid) is not Pro once paying is on', async () => {
+  const e = env({PRO_PLAN: 'live', STATS: d1()});
+  const account = await createAccount(e, 'a@example.com', at, {plan: 'trial'});
+  await link(e, account, 'install-0001', at);
+  const body = await (await ask(e, 'applied=31&first=2026-01-01T00:00:00Z')).json();
+  assert.deepEqual([body.pro, body.ended], [false, true]);
+});

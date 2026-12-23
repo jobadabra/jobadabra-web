@@ -4,6 +4,7 @@
 import {installOfTrialKey} from './trial-key.js';
 import {verifyLicense} from './license.js';
 import {accountOf, planOn} from './pro.js';
+import {proNow} from './pro-now.js';
 
 export const FREE_APPLICATIONS = 20, FREE_DAYS = 60;
 // Owner, 10 Nov 2026 (asked via AskUserQuestion, relayed by the coordinator): a trial that uses the person's own AI "has a bit more headroom": 30 free applications instead of 20 ("Keep 30": once granted, an install keeps it after switching
@@ -36,7 +37,7 @@ export async function status(request, env, now = new Date()) {
     if (first !== seenFirst) await kv.put(keys.first, first);
   }
   const account = planOn(env) ? await accountOf(env, access.install) : null;
-  const pro = account?.status === 'active';
+  const pro = await proNow(env, {plan: account?.plan, payment: account?.status, install: access.install}, now);   // paid, or a live promo code
   const license = !pro && await verifyLicense(request.headers.get('x-jp-license'), env.LICENSE_PUBLIC_KEY);   // founder / friend / pass key: no wall
   // Why (fb 2/7, 5 Nov 2026): the bonus is the sum of the thank-yous already told to this install; it lives in its own table (trial_bonus), so deleting a card never takes it back and nothing else can drift from it. A read that fails (CI only warns on a failed migration, so the table may not exist yet) gives no bonus: the trial still answers, and a missing bonus can only make the wall earlier, never open it.
   const bonus = Number((await env.STATS?.prepare("SELECT COALESCE(SUM(apps), 0) AS total FROM trial_bonus WHERE install = ?").bind(access.install).first().catch(() => null))?.total) || 0;

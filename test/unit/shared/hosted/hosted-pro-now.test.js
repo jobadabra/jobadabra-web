@@ -79,6 +79,41 @@ test('a promo code is never paused as "trial-over", pays nothing from the Free A
   assert.equal(await runAt(e, 7), 4, 'a second run the same day');
 });
 
+const paused = (e, reason, state = 'paused') => e.STATS.db.prepare('UPDATE hosted_schedules SET state = ?, pause_reason = ?, next_run_at = ?').run(state, reason, t0.toISOString());
+
+test('a schedule paused as "trial over" runs again by itself once the account is Pro (a code, or paid)', async () => {
+  for (const becomePro of [e => code(e, later(1000).toISOString()), buy]) {
+    const e = env();
+    await on(e);
+    paused(e, 'trial-over');
+    assert.equal((await tick(e, later(1))).enqueued, 0, 'still a trial: stays paused');
+    becomePro(e);
+    assert.equal((await tick(e, later(2))).enqueued, 1);
+    assert.deepEqual([row(e).state, row(e).pause_reason], ['on', null]);
+  }
+});
+
+test('a pause by the 3-day clock, the month guard, or a switch off is not undone by a code', async () => {
+  for (const [state, reason] of [['paused', 'inactive'], ['paused', 'guard'], ['off', null]]) {
+    const e = env();
+    await on(e);
+    code(e, later(1000).toISOString());
+    paused(e, reason, state);
+    assert.equal((await tick(e, later(1))).enqueued, 0);
+    assert.deepEqual([row(e).state, row(e).pause_reason], [state, reason]);
+  }
+});
+
+test('when the code ends and the trial money is spent, it pauses once', async () => {
+  const e = env();
+  code(e, later(48).toISOString());
+  await on(e);
+  await e.WAITLIST.put(`freeai:life:${await digestOf(INSTALL)}`, String(5e6));
+  assert.equal(await runAt(e, 2), 4);
+  assert.deepEqual((await tick(e, later(50))).paused, {'trial-over': 1});
+  assert.deepEqual((await tick(e, later(51))).paused, {});
+});
+
 test('the Test button follows the same rule: a promo code is not refused as "trial over"', async () => {
   const e = env();
   code(e, later(1000).toISOString());
