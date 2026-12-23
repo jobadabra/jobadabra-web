@@ -10,7 +10,7 @@ const ME = '11111111-2222-4333-8444-555555555555', OTHER = '99999999-2222-4333-8
 const root = new URL('../../', import.meta.url);
 function site() {
   const db = new DatabaseSync(':memory:');
-  for (const name of ['0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0107_promo_codes.sql', '0112_promo_credit.sql']) db.exec(readFileSync(new URL(`db/migrations/${name}`, root), 'utf8'));
+  for (const name of ['0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0107_promo_codes.sql', '0112_promo_credit.sql']) db.exec(readFileSync(new URL(`db/migrations/${name}`, root), 'utf8'));
   return db;
 }
 const rows = (db, install) => ['ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices'].map(table => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE install = ?`).get(install).n);

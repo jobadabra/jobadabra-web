@@ -10,7 +10,9 @@ import {relay} from './ready-ai.js';
 import {makeLink, viaLink} from './ready-link.js';
 import {fillAgain} from './ready-again.js';
 import {ENDED, LIVE, progress, stop} from './ready-line.js';
-import {holding} from './ready-hold.js';
+import {heldUntil, holding} from './ready-hold.js';
+import {lock} from './ready-lock.js';
+import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
@@ -94,6 +96,7 @@ async function clear(env, install, id, jobs, now) {
   await dropKept(env, install, id, jobs, now).catch(() => {});   // the kept video and hand-off (api/ready-kept.js) go with the data
   const marks = jobs ? jobs.map(() => '?').join(',') : '';
   const changed = await env.STATS.prepare(`UPDATE ready_jobs SET cleared_at = ? WHERE batch = ? AND cleared_at IS NULL${jobs ? ` AND job IN (${marks})` : ''}`).bind(stamp(now), id, ...(jobs || [])).run();
+  if (jobs) for (const job of jobs) await serverDone(env, {id, install}, job); else await serverGone(env, id);
   const open_ = await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL').bind(id).first();
   if (!open_.n) { await env.STATS.prepare("UPDATE ready_batches SET state = 'deleted', deleted_at = ? WHERE id = ? AND deleted_at IS NULL").bind(stamp(now), id).run(); await closeNight(env, id); }   // nothing left to hold: the container closes its tabs
   return changed.meta?.changes || 0;
@@ -198,7 +201,7 @@ async function result(request, env, now) {
   const checked = reading ? checkRead(given) : auto ? checkSubmit(given) : null;   // the batch's task decides what it may report, whatever the body says (api/ready-read.js, api/ready-auto.js)
   if (!given || (cloud ? !checked : !OUTCOMES.includes(given.state))) return bad('bad outcome');
   if (((reading && checked.read) || auto) && !env.READY_KEK) return notSetUp();
-  if (auto) { await claimAttempt(env, row, String(given.job), checked); await markAttempt(env, row, String(given.job), checked.state); }
+  if (auto) { await claimAttempt(env, row, String(given.job), checked); await markAttempt(env, row, String(given.job), checked.state, now); }
   const live = reading && checked.read && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();   // Why (Gitar on #504): a repeated result for a form already read must not overwrite or delete its stored read
   const liveAuto = auto && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();
   let kept = live ? checked : null;   // sealed BEFORE the row takes the outcome, so a take can never find a "read" row without its object (code review of 2/4)
@@ -214,6 +217,7 @@ async function result(request, env, now) {
     const known = await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first();
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
+  if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(row)).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
   // A fill that filled nothing: the owner is told (api/ready-empty.js).
   if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);
   // A read within the person's AI credit (no own Claude key): its container seconds come out of the credit meter, and today's budget can end the night (api/ready-read-access.js).
@@ -314,11 +318,12 @@ export async function sweep(env, now = new Date()) {
     AND NOT (cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed') AND batch IN (SELECT id FROM ready_batches WHERE task = 'auto'))`).bind(old).run();
   out.purged = (await env.STATS.prepare('DELETE FROM ready_batches WHERE created_at < ? AND id NOT IN (SELECT batch FROM ready_jobs)').bind(old).run()).meta?.changes || 0;
   await env.STATS.prepare('DELETE FROM ready_read_days WHERE day < ?').bind(old.slice(0, 10)).run().catch(() => {});   // the day counters of 3/4 go with the counts
+  await sweepLocks(env, old).catch(error => console.error(`old locks not deleted: ${error.message}`));
   await env.STATS.prepare('DELETE FROM ready_held_press WHERE at < ?').bind(new Date(now.getTime() - COUNTS_KEEP_DAYS * 24 * HOUR).toISOString()).run().catch(() => {});
   return out;
 }
 
-// /api/ready/<form/…|form|press|caught|hold|consent|runs|takeback|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
+// /api/ready/<form/…|form|press|caught|hold|consent|runs|takeback|lock|batch|result|ai|video|live|handoff|held|link|again|progress|stop|run|done|submitted|state|report|reads|data>
 export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
@@ -350,6 +355,13 @@ export async function ready(request, env, now = new Date()) {
     if (!install) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
     const done = await takeBack(env, install, await request.json().catch(() => null), now);
+    return json(done.body, done.status);
+  }
+  if (sub === 'lock') {   // the computer takes, renews or gives back a job, asks before a Send and says how it ended (api/ready-lock.js)
+    const install = await installOf(request, env);
+    if (!install) return deny();
+    if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
+    const done = await lock(env, install, await request.json().catch(() => null), now);
     return json(done.body, done.status);
   }
   if (sub === 'batch') return batch(request, env, now);
@@ -408,9 +420,11 @@ export async function ready(request, env, now = new Date()) {
     const reader = await readerOf(request, env, ownerOf), install = reader?.install;
     if (!install) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const job = String((await request.json().catch(() => null))?.job || '');
+    const given = await request.json().catch(() => null), job = String(given?.job || ''), of = {task: given?.task, run: runOf(given?.run), turn: given?.turn};
     if (job && !/^[\w.:-]{1,64}$/.test(job)) return bad('bad job');
-    const done = await stop(env, install, job, now, reader.owner ? null : ['readiness', 'auto', ...(await agreed(env, install) ? ['fill'] : [])]);
+    if (of.run === null || (of.run && !['fill', 'auto'].includes(of.task))) return bad('bad run');   // a Stop that names a run it got wrong stops nothing, never everything
+    if (of.turn !== undefined && !(job && Number.isInteger(of.turn) && of.turn > 0)) return bad('bad turn');
+    const done = await stop(env, install, job, now, reader.owner ? null : ['readiness', 'auto', ...(await agreed(env, install) ? ['fill'] : [])], of);
     return json(done.body, done.status);
   }
   if (sub === 'run') {   // the owner starts his queued night now (a manual test; the cron would start it at its fill time); an Always on install starts its readiness or auto night

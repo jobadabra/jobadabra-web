@@ -5,6 +5,7 @@ import {equal, tokenFor} from '../shared/guard.js';
 import {holds, maxMicro, testCost} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {holding, heldUntil} from './ready-hold.js';
+import {confirmed, takenFrom} from './ready-turn.js';
 
 export const STATES = ['idle', 'asking', 'sent', 'refused'];
 export const REASONS = ['', 'not_a_button', 'no_submit', 'not_pressed', 'other_page', 'other_host', 'send_not_allowed_here', 'blocked_status', 'attempt_already_reserved', 'ceiling', 'reserve_failed', 'not_taken', 'answered', 'no_answer', 'moved_on', 'form_open'];   // the last two: what the page was after a send it did not confirm (part 4, 2/6); an app that does not know them asks "was it sent?"
@@ -39,6 +40,11 @@ export async function report(env, row, given, now = new Date()) {
   await env.STATS.prepare(`INSERT INTO ready_held_press (install, job, batch, state, reason, confirmed, check_seen, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (install, job) DO UPDATE SET batch = excluded.batch, state = excluded.state, reason = excluded.reason, confirmed = excluded.confirmed, check_seen = excluded.check_seen, at = excluded.at`)
     .bind(row.install, job, row.id, press.state, press.reason, press.confirmed, given.check === undefined ? next.check_seen : Number(given.check), now.toISOString()).run();
+  // The page confirmed it: the job's one attempt says so too, whatever was answered before (api/ready-lock.js).
+  if (press.state === 'sent' && press.confirmed) {
+    const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
+    if (mine) await confirmed(env, row.install, job, mine, now);
+  }
   return {status: 200, body: {ok: true}};
 }
 
@@ -46,7 +52,7 @@ export async function report(env, row, given, now = new Date()) {
 export async function formOf(env, install, job, now = new Date()) {
   const row = await env.STATS.prepare('SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND j.job = ? AND b.held IN (1, 2) ORDER BY b.created_at DESC LIMIT 1').bind(install, job).first();
   let ended = row ? await whyNot(env, row, now) : await agreed(env, install) ? 'not_held' : 'consent_withdrawn';
-  if (!ended && !await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial')").bind(row.id, job).first()) ended = 'not_held';
+  if (!ended && !await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial') AND NOT " + takenFrom('?', '?', '?')).bind(row.id, job, install, job, row.id).first()) ended = 'not_held';   // or the person's computer took the job (api/ready-lock.js)
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
   const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: null, check: !!said?.check_seen};

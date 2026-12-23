@@ -10,7 +10,7 @@ import {dropKept} from '../../../../api/ready-kept.js';
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql']) db.exec(sql(file));
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
@@ -34,7 +34,7 @@ async function night(e = env()) {
 }
 
 test('off, or any install but the owner, reaches nothing: a class check over every route', async () => {
-  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held', 'consent', 'runs', 'takeback', 'caught', 'hold', 'form', 'press'];
+  const subs = ['batch', 'result', 'ai', 'video', 'handoff', 'done', 'submitted', 'state', 'report', 'data', 'again', 'progress', 'stop', 'run', 'reads', 'reserve', 'link', 'live', 'held', 'consent', 'runs', 'takeback', 'lock', 'caught', 'hold', 'form', 'press'];
   const routed = [...readFileSync(new URL('../../../../api/ready.js', import.meta.url), 'utf8').matchAll(/sub === '(\w+)'/g)].map(match => match[1]);
   for (const sub of routed) assert.ok(subs.includes(sub), `the route ${sub} is in this class check`);
   const off = env({READY_TO_SEND: 'off'});
@@ -45,7 +45,7 @@ test('off, or any install but the owner, reaches nothing: a class check over eve
     const response = await call(e, method, sub, method === 'POST' ? {job: 'j1'} : undefined, stranger);
     // The readiness routes are open to any install with its own key (api/ready-read-access.js), and it only ever reaches its own: batch/run/reads/stop answer it as they answer anyone (never the owner's data; test/unit/api/ready/ready-read.test.js).
     // caught (api/ready-form.js) and hold (its held form): not there for anyone but a named test install.
-    const own = ['batch', 'run', 'reads', 'stop', 'consent', 'runs', 'takeback', 'form'].includes(sub);   // form: what became of the asker's own held form, nobody else's (ready-held-state.test.js)
+    const own = ['batch', 'run', 'reads', 'stop', 'consent', 'runs', 'takeback', 'lock', 'form'].includes(sub);   // lock: only the asker's own jobs (ready-lock.test.js); form: what became of the asker's own held form, nobody else's (ready-held-state.test.js)
     assert.ok(own ? [200, 400, 401, 404, 405].includes(response.status) : ['caught', 'hold'].includes(sub) ? response.status === 404 : [401, 405].includes(response.status), `${method} ${sub} -> ${response.status}`);
   }
   assert.equal((await call(env({READY_OWNER: ''}), 'GET', 'state', undefined, await owner())).status, 404);   // no owner set: closed

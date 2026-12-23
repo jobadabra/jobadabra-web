@@ -1,0 +1,111 @@
+// One owner per application and one Send: who works on a job now, the person's computer or our server, and the site's one permit to send it (spec docs/superpowers/specs/2026-12-23-one-owner-per-application-design.md, 1/4).
+// Owner, 23 Dec 2026: "Yes, both rules": after "Was it sent?" answered No, only the person's own Send may send again; with Always on and no answer from the site, Send waits.
+// Design: a take adds 1 to the job's turn in one statement, so an older turn's renewal, Send and Stop find another number. Our server takes a job when it starts to fill it (api/ready-turn.js `serverStep`), not when it is handed over: a form still waiting in line is
+//   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
+// Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
+import {LIVE, endRows} from './ready-line.js';
+import {giveBack} from './ready-scheduled.js';
+import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
+
+export const ENDED = ['confirmed', 'moved_on', 'form_open', 'no_word', 'not_taken'];   // how a Send ended, as its owner tells it: only `not_taken` (the page named what is missing) lets the same attempt go again
+export const ANSWERS = ['person_sent', 'person_not_sent'];   // the person's answer to "Was it sent?"
+const STATE = {confirmed: 'submitted', person_sent: 'submitted', not_taken: null, person_not_sent: 'not_submitted'};   // ready_attempts.state, in the words apps already read; any other is `unknown`
+const MAX_ROWS = 5000;   // jobs one install may have here: far above a real person's, a line for a loop
+const JOB = /^[\w.:-]{1,64}$/, ATTEMPT = /^[0-9a-f-]{36}$/;
+const SENDING = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND j.job = ? AND j.attempt IS NOT NULL AND j.cleared_at IS NULL AND j.state IN ${LIVE})`;
+const HELD_BY_COMPUTER = "EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?)";
+
+const reply = (status, body) => ({status, body: {ok: status === 200, ...body}});
+const attemptOf = (env, install, job) => env.STATS.prepare('SELECT session, attempt, batch, state, ended FROM ready_attempts WHERE install = ? AND job = ?').bind(install, job).first();
+async function oldTurn(env, now) { await count(env, 'old_turn', now); return reply(409, {error: 'old_turn'}); }
+
+/** The computer takes a job. Its own lock may be taken again (it started anew): the older turn is then refused. -> {turn, until, sent} or 409 `server` (it is filling, or holds the form open) | `sending` (its press is on its way). */
+async function take(env, install, job, now) {
+  const at = now.toISOString(), before = await lockOf(env, install, job);
+  if (!before && (await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_locks WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
+  const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING}
+    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job).first();
+  if (!got) {
+    const held = await lockOf(env, install, job);
+    return held?.owner === 'server' && held.until > at ? reply(409, {error: 'server', until: held.until}) : reply(409, {error: 'sending'});
+  }
+  if (before?.until && before.until <= at) await count(env, 'ran_out', now);
+  await dropServerRows(env, install, job, now);
+  const sent = await attemptOf(env, install, job);
+  return reply(200, {turn: got.turn, until: got.until, sent: sent ? {state: sent.state || 'unknown', ended: sent.ended || ''} : null});
+}
+
+// The server's forms of this job that have not finished: the computer does it now. A run not started yet gives its place of the day back, as a take-back does.
+async function dropServerRows(env, install, job, now) {
+  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.task != 'readiness' AND j.job = ? AND j.cleared_at IS NULL AND j.attempt IS NULL AND j.state IN ${LIVE}`).bind(install, job).all();
+  for (const night of results) {
+    await endRows(env, night, [job], now, 'elsewhere');
+    if (night.run && night.state === 'queued') await giveBack(env, install, 1, new Date(night.created_at));
+  }
+}
+
+/** Renew (`give` false) or give back. An expired lock nobody took is still its owner's. */
+async function keep(env, install, job, turn, give, now) {
+  const end = give ? '' : until(now);
+  const done = await env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(end, now.toISOString(), install, job, turn).run();
+  return done.meta?.changes ? reply(200, {turn, until: end}) : oldTurn(env, now);
+}
+
+/**
+ * The computer asks before every Send: its turn and the job's one attempt, in one statement. `attempt` is made by the app, once per open form, so asking again after an answer that got lost finds its own.
+ * `person`: the person's own press, the only one that may follow an attempt known not to have gone out (their "No", a press our server never made, or a page that named what is missing on our server's form). -> {attempt} or 409 `old_turn` | `already`.
+ */
+async function permit(env, install, job, {turn, attempt, person}, now) {
+  if (!ATTEMPT.test(String(attempt || ''))) return reply(400, {error: 'bad attempt'});
+  const at = now.toISOString(), mine = [install, job, turn];
+  await env.STATS.batch([
+    env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'computer', ?, ?, '', ? WHERE ${HELD_BY_COMPUTER} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(install, job, attempt, at, ...mine, install, job),
+    env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
+    ...(person === true ? [env.STATS.prepare(`UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, ended = NULL, state = NULL WHERE install = ? AND job = ? AND attempt != ? AND ${HELD_BY_COMPUTER} AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent')
+      AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted' OR EXISTS (SELECT 1 FROM ready_held_press p WHERE p.install = ready_attempts.install AND p.job = ready_attempts.job AND p.batch = ready_attempts.batch AND p.state = 'idle' AND p.reason = 'not_taken'))`).bind(attempt, at, install, job, attempt, ...mine)] : []),
+    env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(until(now), at, ...mine)]);
+  const lock = await lockOf(env, install, job), sent = await attemptOf(env, install, job);
+  if (lock?.owner !== 'computer' || lock.turn !== turn) return oldTurn(env, now);
+  return sent?.attempt === attempt && !sent.ended ? reply(200, {attempt, until: lock.until}) : reply(409, {error: 'already', sent: {state: sent?.state || 'unknown', ended: sent?.ended || ''}});
+}
+
+/** How a Send ended (`ended`, with its attempt), or that the person sent it in their own browser (`chrome`). No turn is asked: what happened, happened. A confirmation settles any word before it; nothing unsettles a confirmation or the person's answer. */
+async function told(env, install, job, {attempt, ended, chrome}, now) {
+  const word = chrome === true ? 'confirmed' : ended, at = now.toISOString(), id = chrome === true ? `chrome-${job}` : String(attempt || '');
+  if (!ENDED.includes(word) || (chrome !== true && !ATTEMPT.test(id))) return reply(400, {error: 'bad report'});
+  const before = await attemptOf(env, install, job), sent = word === 'confirmed';
+  if (!before) {
+    if ((await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_attempts WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
+    await env.STATS.prepare('INSERT INTO ready_attempts (install, session, job, attempt, batch, at, state, ended) VALUES (?, ?, ?, ?, \'\', ?, ?, ?) ON CONFLICT DO NOTHING').bind(install, chrome === true ? 'chrome' : 'computer', job, id, at, stateOf(word), word).run();
+    return reply(200, {});
+  }
+  if (sent) await confirmed(env, install, job, id, now);
+  else await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(stateOf(word), word, install, job, id).run();
+  return reply(200, {});
+}
+const stateOf = word => (word in STATE ? STATE[word] : 'unknown');
+
+/** The person's answer to "Was it sent?". It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
+async function answered(env, install, job, sent, now) {
+  if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
+  const word = sent ? ANSWERS[0] : ANSWERS[1];
+  const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
+  if (done.meta?.changes) { await count(env, 'asked', now); return reply(200, {}); }
+  const now_ = await attemptOf(env, install, job);
+  return now_ && (now_.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: now_ ? 'settled' : 'no send'});
+}
+
+/** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */
+export async function lock(env, install, given, now = new Date()) {
+  const job = String(given?.job || ''), turn = given?.turn;
+  if (!JOB.test(job)) return reply(400, {error: 'bad job'});
+  if (['renew', 'give', 'send'].includes(given.do) && !(Number.isInteger(turn) && turn > 0)) return reply(400, {error: 'bad turn'});
+  switch (given.do) {
+    case 'take': return take(env, install, job, now);
+    case 'renew': case 'give': return keep(env, install, job, turn, given.do === 'give', now);
+    case 'send': return permit(env, install, job, given, now);
+    case 'told': return told(env, install, job, given, now);
+    case 'answer': return answered(env, install, job, given.sent, now);
+    default: return reply(400, {error: 'bad do'});
+  }
+}
