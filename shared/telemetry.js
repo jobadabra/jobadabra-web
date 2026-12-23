@@ -8,7 +8,7 @@ import {attempts, summarize} from './flow-report.js';
 import {causes, titleOf, whereOf} from './problem-report.js';
 import {unreleased} from './not-users.js';
 
-export const KINDS = ['crash', 'run_failed', 'run_warning', 'form_issue', 'stuck', 'health', 'setup', 'control', 'advice', 'tab', 'search', 'flow', 'problem'];
+export const KINDS = ['crash', 'run_failed', 'run_warning', 'form_issue', 'stuck', 'health', 'setup', 'control', 'advice', 'tab', 'search', 'flow', 'problem', 'application', 'learning'];
 export const MAX_EVENTS = 50, MAX_BYTES = 8000, PER_INSTALL_PER_DAY = 1000, KEEP_DAYS = 90;
 export const day = date => date.toISOString().slice(0, 10);
 export const text = (value, max = 300) => String(value ?? '').slice(0, max);
@@ -39,6 +39,8 @@ export function describe(item) {
     case 'search': return {key: `search|${item.family}`, summary: `Search (${text(item.family, 20)}): ${item.in_places ?? '?'} in places, first in ${item.first_s ?? '–'} s`};
     case 'flow': return {key: `flow|${item.flow}|${item.act}|${item.outcome || ''}|${item.step || ''}|${item.reason || ''}`, summary: `Flow ${text(item.flow, 20)}: ${item.act === 'start' ? 'started' : [item.outcome, item.step, item.reason].filter(Boolean).join(', ')}`};   // a cleaned report (shared/flow-report.js): fixed words only
     case 'problem': return {key: `problem|${item.check || item.signal}|${item.button || ''}|${item.step || ''}|${item.code || ''}`, summary: `Problem: ${[titleOf(item), whereOf(item)].filter(Boolean).join(', ')}`};   // a cleaned report (shared/problem-report.js): fixed words only
+    case 'application': return {key: 'application', summary: 'Application counts'};   // counts, never a problem (shared/learned-report.js)
+    case 'learning': return {key: 'learning', summary: 'Profile counts'};
     default: return {key: 'health', summary: 'health'};
   }
 }
@@ -57,7 +59,7 @@ export async function problems(db, days, now = new Date(), limit = 50) {
   const from = day(new Date(now.getTime() - (days - 1) * 86400000));
   const rows = (await db.prepare(`SELECT fingerprint, kind, MAX(summary) AS summary, COUNT(*) AS n, COUNT(DISTINCT install) AS users,
       GROUP_CONCAT(DISTINCT version) AS versions, MIN(day) AS first, MAX(at) AS last, MAX(data) AS sample
-    FROM telemetry WHERE day >= ? AND kind NOT IN ('health', 'setup', 'search', 'advice', 'flow', 'problem') AND NOT (kind = 'tab' AND json_extract(data, '$.outcome') = 'taken') GROUP BY fingerprint ORDER BY users DESC, n DESC LIMIT ?`).bind(from, limit).all()).results || [];
+    FROM telemetry WHERE day >= ? AND kind NOT IN ('health', 'setup', 'search', 'advice', 'flow', 'problem', 'application', 'learning') AND NOT (kind = 'tab' AND json_extract(data, '$.outcome') = 'taken') GROUP BY fingerprint ORDER BY users DESC, n DESC LIMIT ?`).bind(from, limit).all()).results || [];
   const installs = (await db.prepare(`SELECT version, platform, COUNT(DISTINCT install) AS n FROM telemetry_users WHERE day >= ?
     GROUP BY version, platform ORDER BY n DESC`).bind(from).all()).results || [];
   // Machines, not (version, platform) rows: one install that updated twice reports under three versions but is one machine.

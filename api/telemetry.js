@@ -4,10 +4,11 @@ import {isOwner} from '../shared/auth.js';
 import {clean as cleanSearch} from '../shared/search-report.js';
 import {clean as cleanFlow} from '../shared/flow-report.js';
 import {clean as cleanProblem} from '../shared/problem-report.js';
+import {cleanApplication, cleanLearning} from '../shared/learned-report.js';
 import {KINDS, KEEP_DAYS, MAX_BYTES, MAX_EVENTS, PER_INSTALL_PER_DAY, day, text, scrub, describe, hash} from '../shared/telemetry.js';
 import {installHit} from '../shared/install-caps.js';
 
-const CLEAN = {flow: cleanFlow, problem: cleanProblem};   // these reports are cut to their listed fields before anything reads them
+const CLEAN = {flow: cleanFlow, problem: cleanProblem, application: cleanApplication, learning: cleanLearning};   // these reports are cut to their listed fields before anything reads them
 // POST /report/telemetry {events: [...]}: checked, limited per install per day, stored.
 export async function collect(request, env, now = new Date()) {
   if (request.method !== 'POST') return new Response('Method not allowed', {status: 405});

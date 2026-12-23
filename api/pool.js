@@ -2,6 +2,7 @@
 // employer career pages an app uses, tagged with coarse fixed-list roles and regions; GET /api/contributions (Bearer
 // INDEX_PUBLISH_KEY, the central scout only) gives the aggregate. Nothing here can identify a person: the install id is
 // hashed, and a feed's tags are only ever published from many installs (the scout's threshold).
+import {hashed} from '../shared/install-hash.js';
 import {hostOf, pruneAsks} from '../shared/added-boards.js';
 import {MAX_CANDIDATES, candidateStatements, cleanCandidates, pruneCandidates} from '../shared/discovery-candidates.js';
 import {familyOfInstall} from '../shared/engines.js';
@@ -104,10 +105,7 @@ const CHANGED_CONTRIBUTION = `day IS NOT excluded.day OR company IS NOT excluded
   OR (excluded.site IS NOT NULL AND site IS NOT excluded.site) OR failed IS NOT excluded.failed
   OR (excluded.local IS NOT NULL AND (local IS NOT excluded.local OR fit70 IS NOT excluded.fit70 OR seconds IS NOT excluded.seconds)) OR (excluded.out_json IS NOT NULL AND out_json IS NOT excluded.out_json) OR ai_family IS NOT excluded.ai_family`;
 
-export async function hashed(env, install) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${env.STATS_SALT || ''}|pool|${install}`));
-  return [...new Uint8Array(digest).slice(0, 8)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
+export {hashed};
 
 const pick = (list, allowed) => [...new Set((Array.isArray(list) ? list : []).filter(item => allowed.includes(item)))].sort();
 

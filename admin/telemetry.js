@@ -12,6 +12,7 @@ import {flowCard} from '../shared/flow-report.js';
 import {funnelAnswers} from '../shared/application-funnel.js';
 import {APPLICATIONS_STYLE, applicationsCard} from './application-charts.js';
 import {reliabilityData} from '../shared/reliability.js';
+import {learnedData} from '../shared/learned.js';
 import {RELIABILITY_STYLE, fieldsCard, reliabilityBlock} from './reliability-card.js';
 import {LEARNED_STYLE, learnedCard} from './learned-card.js';
 import {VIZ_STYLE, VIZ_TOOLTIP} from './viz.js';
@@ -131,12 +132,13 @@ export async function view(request, env, now = new Date()) {
   const days = [1, 7, 30].includes(Number(new URL(request.url).searchParams.get('days'))) ? Number(new URL(request.url).searchParams.get('days')) : 7;
   try {
     const applications = funnelAnswers(env, now), reliability = reliabilityData(env, now).catch(error => { console.log(`reliability: ${error.message}`); return null; });
+    const counted = learnedData(env, now).catch(error => { console.log(`learned: ${error.message}`); return null; });
     const [data, feedback, setup, byChannel] = await Promise.all([problems(env.STATS, days, now), feedbackList(env.STATS, Math.max(days, 30), now).catch(() => []),
       funnel(env.STATS, Math.max(days, 30), now).catch(() => null), channels(env.STATS, Math.max(days, 30), now).catch(() => [])]);
     const caused = await withStates(env, env.STATS, data.noticed, now);   // each cause's issue, fix and quiet count; a part that cannot be read leaves the rows as they are
     Object.assign(data, {noticed: caused.rows, missed: caused.missed});
     const guardData = await flags(env.STATS, 7, now).catch(() => null), learned = await knowledgeReport(env.STATS, 7, now).catch(() => null), trends = await appTrends(env.STATS, now).catch(() => null), out = await notUsers(env).catch(() => null);
-    return new Response(page({...data, applications: await applications, reliability: await reliability, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
+    return new Response(page({...data, applications: await applications, reliability: await reliability, learned: await counted, out, canEdit: who.role === 'superadmin', feedback, funnel: setup, channels: byChannel, guard: guardData, knowledge: learned, trends}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'}});
   } catch (error) {  // e.g. the table isn't there yet: say what to do, not a blank error
     return new Response(`App reports can't be read yet: ${esc(error.message)}. Apply the database migrations: cd site && npx wrangler@4 d1 migrations apply www-stats --remote`,
       {status: 503, headers: {'Content-Type': 'text/plain; charset=utf-8'}});
