@@ -28,9 +28,9 @@ const server = http.createServer(async (request, response) => {
       const run = parseRun(given, TASKS);
       if (run.error) return json(response, 400, {ok: false, error: run.error});
       if (night || ['running', 'starting'].includes(status.state)) return json(response, 409, {ok: false, error: 'already running'});
+      way = run.hold ? wayOut({log}) : null;   // only a form kept for its person can be watched from a phone
       // Claimed before the floor's start is awaited (review on #758): a second /run meanwhile is refused above, so two floors can never start and one leak.
       status = {state: 'starting', jobs: 0, filled: 0};
-      way = run.hold ? wayOut({log}) : null;   // only a form kept for its person can be watched from a phone
       try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log, agents: way?.agents}); }
       catch (error) { status = {state: 'idle', jobs: 0, filled: 0}; log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
       token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0};   // the floor's numbers come with the night's end (status.floor)
