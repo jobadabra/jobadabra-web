@@ -14,8 +14,10 @@ const clock = iso => String(iso || '').slice(11, 16);
 export function sentryCard(item, kind, {version = '', fix = null} = {}) {
   const crash = item.level === 'fatal';
   const word = ({new: ['New error', 'New crash'], regressed: ['Error came back', 'Crash came back'], spike: ['Error spike', 'Crash spike']}[kind] || ['Issue', 'Crash'])[crash ? 1 : 0];
-  return card({level: crash ? 'red' : 'orange', headline: `${word}: ${String(item.title).slice(0, 90)}`,
-    why: item.culprit ? [{icon: '📍', text: String(item.culprit).slice(0, 110)}] : [], whyTitle: '',
+  // The app's `NoAnswer (Notion)` only (another silent service is not Notion). The words are the owner's (23 Dec 2026).
+  const silent = /NoAnswer \(Notion\)/.test(String(item.title));
+  return card({level: crash ? 'red' : 'orange', headline: silent ? 'Notion did not answer in time' : `${word}: ${String(item.title).slice(0, 90)}`,
+    why: silent ? [{icon: '📍', text: 'One read, no answer. What stayed empty is not known.'}] : item.culprit ? [{icon: '📍', text: String(item.culprit).slice(0, 110)}] : [], whyTitle: '',
     facts: [`👥 ${plural(Number(item.userCount) || 0, 'user')} · 🔁 ${plural(Number(item.count) || 0, 'event')}${version ? ` · v${version}` : ''}`, `🕐 First seen ${String(item.firstSeen || '').slice(0, 16).replace('T', ' ')} UTC · ${item.shortId}`],
     // The one link is the thing to act on: the fixer's pull request when it has one, else the issue.
     verdict: fix ? {ok: true, text: `Fixer: ${fix.text}`} : null, link: fix?.url ? {text: 'Open the fixer\'s pull request', url: fix.url} : {text: `Open ${item.shortId} in Sentry`, url: item.permalink}});

@@ -13,6 +13,7 @@ const SAMPLES = {
   'sentry new': cards.sentryCard(item, 'new', {version: '0.9.17'}),
   'sentry crash with a fix': cards.sentryCard({...item, level: 'fatal'}, 'regressed', {fix: {text: 'fix to review', url: 'https://github.com/x/y/pull/9'}}),
   'sentry spike': cards.sentryCard(item, 'spike'),
+  'sentry silent store': cards.sentryCard({...item, title: 'run_failed: NoAnswer (Notion)', culprit: ''}, 'new'),
   'sentry more': cards.sentryMoreCard(6),
   'probe down and up': cards.probeCard([{label: 'Worker health', state: 'down', redSince: '2026-11-09T09:10:00Z', streak: 3, reason: 'HTTP 503 from /health'}, {label: 'Employer index', state: 'up', redSince: '2026-11-09T08:40:00Z'}]),
   'adoption week': cards.adoptionWeekCard({installs: 48, before: 41, judged: true, rows: [{label: 'Always on', share: 35, points: 13}, {label: 'Gmail', share: 27, points: -2}], best: {label: 'Always on', points: 13}, worst: {label: 'Gmail', points: -2}, rises: [{label: 'Always on', points: 13}]}, {minInstalls: 10, dropPoints: 10}),
@@ -121,4 +122,13 @@ test('a report heavy in < & > keeps its words: the cut counts escaped characters
   assert.ok(out.length <= 4096 && balanced(out) && !/\+\d+ more<\/blockquote>/.test(out));
   const worst = send('<'.repeat(8000));
   assert.ok(worst.out.length <= 4096 && balanced(worst.out) && worst.cut, `${worst.out.length} characters`);
+});
+
+// The owner's words (23 Dec 2026, asked via coordinator 27): one unanswered Notion read is said as that, never as "New error: NoAnswer".
+test('a silent Notion read has its own words; another silent service and other errors keep theirs', () => {
+  const silent = cards.sentryCard({...item, title: 'run_failed: NoAnswer (Notion)'}, 'new').text;
+  assert.ok(silent.includes('Notion did not answer in time') && silent.includes('One read, no answer. What stayed empty is not known.'), silent);
+  assert.ok(silent.includes('14 events') && !silent.includes('NoAnswer'), silent);
+  for (const title of ['run_failed: NoAnswer (Gmail)', 'run_failed: NoAnswer']) assert.ok(!cards.sentryCard({...item, title}, 'new').text.includes('Notion'), title);
+  assert.ok(cards.sentryCard(item, 'new').text.includes('New error: TypeError'));
 });
