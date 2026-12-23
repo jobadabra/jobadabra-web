@@ -19,7 +19,7 @@ const URL_ = address || `https://host.docker.internal:${TLS_PORT}/form`;
 if (address && !/^https:\/\//.test(address)) throw new Error('the address must be https');
 
 // Everyone and everything here is made up.
-const PERSON = {name: 'Alex Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00'};
+const PERSON = {name: 'Alex Example', first_name: 'Alex', last_name: 'Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00'};
 const FACTS = {profile: `${PERSON.name}, registered nurse, 6 years in acute care. Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. Swiss citizen, no visa needed. German C2, English C1. Notice period: 1 month.`,
   standard: 'Gender: prefer not to say. Heard about the job: company website. Salary expectation: open to discussion.', search: 'Nurse roles in Switzerland', cvFacts: 'Registered nurse 2020-2026, BSc Nursing 2019.', knowledge: ''};
 function pdf(lines) {
