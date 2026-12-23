@@ -6,3 +6,10 @@ const swap = (from, to) => { if (!text.includes(from)) throw new Error('stand-in
 swap('asked.push(route);', "asked.push(route); if (process.env.JP_NIGHT_DEBUG && route === '/extension/log') { try { for (const e of JSON.parse(body).entries || []) console.log('decide', String(e.text).slice(0, 120), JSON.stringify(e.fields || {}).slice(0, 12000)); } catch { console.log('decide: unreadable'); } }");
 swap("response.writeHead(200, HEADERS); response.end(JSON.stringify(found));", "if (process.env.JP_NIGHT_DEBUG && route === '/extension/page-kind') console.log('page-kind', JSON.stringify(found).slice(0, 600)); response.writeHead(200, HEADERS); response.end(JSON.stringify(found));");
 fs.writeFileSync(file, text);
+// Temporary (the phone a page rewrites): keep the phone box's own markup and what was typed in the handoff artifact (made-up person).
+const live = 'desktop/ready-fill/live.mjs';
+let code = fs.readFileSync(live, 'utf8');
+const at = "ours: ours(e), declares:";
+if (!code.includes(at)) throw new Error('live.mjs changed: ' + at);
+code = code.replace(at, "attrs: e.type === 'tel' ? {max: e.getAttribute('maxlength'), ph: e.placeholder, typed: e.dataset.jobadabraTyped, box: (e.parentElement?.parentElement?.outerHTML || '').slice(0, 3000)} : undefined, " + at);
+fs.writeFileSync(live, code);
