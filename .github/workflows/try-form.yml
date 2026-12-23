@@ -37,6 +37,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
+      - name: Keep the fill's decisions with the result
+        run: node .private/tools/try-form-debug.mjs
       - name: Build the runner's image
         run: docker build -q -f hosted/ready-fill/Dockerfile -t ready-fill:try .
       - name: Fill the form (nothing is sent)
