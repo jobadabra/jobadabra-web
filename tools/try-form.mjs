@@ -1,0 +1,92 @@
+// By hand: one fill-only run of one public form in the image the Ready to send runner ships, with a made-up applicant, against a stand-in site on this machine (workflow try-form.yml).
+// Owner, 23 Dec 2026 (relayed by the coordinator): "Trigger it manually, as many times as you need. Till we have it properly tested and fixed." Fill only: the night's task is always "fill" with no hold, so Submit is never pressed.
+// Usage: node tools/try-form.mjs <image tag> <out dir>. The address comes from the dispatch event (never printed: run logs are public); none given: a made-up form of this script's own.
+// The AI is CI's broker (never a paid key). Not proven by it: the address Cloudflare's containers browse from.
+import {execFileSync} from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';
+
+const [image = 'ready-fill:local', out = 'try-form-out'] = process.argv.slice(2);
+const PORT = 8799, TLS_PORT = 8798, BOX_PORT = 8780, WAIT_MS = 8 * 60 * 1000, name = `try-form-${process.pid}`;
+const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
+const address = String(event.inputs?.url || '').trim();
+const FIXTURE = '<h1>Apply: Nurse at Acme</h1><form method="post"><label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label><label>Why this role? <textarea name="why"></textarea></label><button>Submit application</button></form>';
+const URL_ = address || `https://host.docker.internal:${TLS_PORT}/form`;
+if (address && !/^https:\/\//.test(address)) throw new Error('the address must be https');
+
+// Everyone and everything here is made up.
+const PERSON = {name: 'Alex Example', first_name: 'Alex', last_name: 'Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00'};
+const FACTS = {profile: `${PERSON.name}, registered nurse, 6 years in acute care. Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. Swiss citizen, no visa needed. German C2, English C1. Notice period: 1 month.`,
+  standard: 'Gender: prefer not to say. Heard about the job: company website. Salary expectation: open to discussion.', search: 'Nurse roles in Switzerland', cvFacts: 'Registered nurse 2020-2026, BSc Nursing 2019.', knowledge: ''};
+function pdf(lines) {
+  const stream = `BT /F1 12 Tf 50 780 Td 16 TL ${lines.map(line => `(${line.replace(/[()\\]/g, '')}) Tj T*`).join(' ')} ET`;
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${stream.length}>>stream\n${stream}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
+  let text = '%PDF-1.4\n'; const at = [];
+  objects.forEach((body, i) => { at.push(text.length); text += `${i + 1} 0 obj${body}endobj\n`; });
+  const table = text.length;
+  text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map(each => `${String(each).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`;
+  return Buffer.from(text).toString('base64');
+}
+const CV = pdf([PERSON.name, PERSON.email, PERSON.phone, 'Registered nurse, 2020-2026', 'BSc Nursing, 2019']);
+const job = {id: 'j1', url: URL_, title: 'Nurse', company: 'Acme', fit: 80, kit: {answers: []}, letter: 'Dear team, I am a registered nurse and would like to join you. Alex Example', cv: CV, letterPdf: pdf(['Dear team, I am a registered nurse and would like to join you.', PERSON.name])};
+
+fs.mkdirSync(out, {recursive: true});
+const results = [], steps = [];
+let asked = 0, failedAsks = 0, submitted = false;
+const handle = (request, response) => {
+  const chunks = []; request.on('data', chunk => chunks.push(chunk));
+  request.on('end', async () => {
+    const raw = Buffer.concat(chunks), route = request.url.split('?')[0], reply = (code, body) => { response.writeHead(code, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };
+    if (route === '/form') { if (request.method !== 'GET') submitted = true; response.writeHead(200, {'content-type': 'text/html'}); return response.end(FIXTURE); }
+    if (route === '/api/ready/batch') return reply(200, {ok: true, line: true, task: 'fill', night: new Date().toISOString().slice(0, 10), contact: {...PERSON, acceptConsents: true}, facts: FACTS, jobs: results.length ? [] : [job]});
+    if (route === '/api/ready/ai') {
+      asked++;
+      const got = await askBroker(JSON.parse(raw.toString())).catch(error => ({ok: false, status: 'error', detail: error.message}));
+      if (got.ok) return reply(200, got.message);
+      failedAsks++; console.log(`AI not answered: ${got.status} ${String(got.detail || '').slice(0, 160)}`); return reply(502, {ok: false});
+    }
+    if (route === '/api/ready/video') { fs.writeFileSync(path.join(out, 'fill.webm'), raw); return reply(200, {ok: true}); }
+    if (route === '/api/ready/handoff') { fs.writeFileSync(path.join(out, 'handoff.json'), raw); return reply(200, {ok: true}); }
+    if (route === '/api/ready/progress') steps.push(JSON.parse(raw.toString() || '{}').step);
+    if (route === '/api/ready/result') results.push(JSON.parse(raw.toString()));
+    reply(200, {ok: true});
+  });
+};
+// The made-up form over https (the extension works on https pages only), with a certificate made for this run that the container's Node is told to trust (as image-check.mjs does).
+const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'try-form-tls-')), keyFile = path.join(certDir, 'key.pem'), certFile = path.join(certDir, 'cert.pem');
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', keyFile, '-out', certFile, '-days', '1', '-subj', '/CN=host.docker.internal', '-addext', 'subjectAltName=DNS:host.docker.internal'], {stdio: 'ignore'});
+fs.chmodSync(certFile, 0o644);
+const site = http.createServer(handle), pages = https.createServer({key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile)}, handle);
+const docker = (...args) => execFileSync('docker', args, {encoding: 'utf8'}).trim();
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const began = Date.now();
+let state = {state: 'not started'};
+await new Promise(resolve => site.listen(PORT, '0.0.0.0', resolve));
+await new Promise(resolve => pages.listen(TLS_PORT, '0.0.0.0', resolve));
+try {
+  docker('run', '-d', '--name', name, '--add-host=host.docker.internal:host-gateway', '-v', `${certFile}:/check/page-cert.pem:ro`, '-e', 'NODE_EXTRA_CA_CERTS=/check/page-cert.pem', '-e', 'JP_NIGHT_DEBUG=1', '-p', `${BOX_PORT}:8080`, image);
+  const base = `http://127.0.0.1:${BOX_PORT}`;
+  let up = false;
+  for (const end = Date.now() + 60000; !up && Date.now() < end; await pause(500)) up = await fetch(`${base}/health`).then(r => r.ok, () => false);
+  if (!up) throw new Error('the container did not answer /health within 60 s');
+  const run = await fetch(`${base}/run`, {method: 'POST', body: JSON.stringify({site: `http://host.docker.internal:${PORT}`, token: 'check'})});
+  if (run.status !== 202) throw new Error(`/run answered ${run.status}`);
+  state = {state: 'running'};
+  for (const end = Date.now() + WAIT_MS; state.state === 'running' && Date.now() < end; await pause(2000)) state = await (await fetch(`${base}/state?t=check`)).json();
+  // The whole log with the fill's own events goes to the artifact only (kept a day), never to the public run log: it can name the page.
+  fs.writeFileSync(path.join(out, 'container.log'), execFileSync('docker', ['logs', name], {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}));
+} finally {
+  try { docker('rm', '-f', name); } catch { /* never started */ }
+  site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
+}
+const got = results[0] || {};
+const summary = {night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
+  seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)], submitted};
+fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));
+console.log(JSON.stringify(summary));
+if (submitted) { console.error('try-form: the form was SENT'); process.exit(1); }
+if (!address && !(got.filled > 0)) { console.error('try-form: the made-up form was not filled'); process.exit(1); }
