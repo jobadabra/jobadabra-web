@@ -9,6 +9,7 @@ import {mailText} from '../shared/mail-copy.js';
 import {SITE, esc} from '../shared/mail-frame.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {accountOf} from '../shared/pro.js';
+import {holds} from '../shared/ready-test.js';
 import {deliver} from './mail-held.js';
 import {heldFor} from './ready-held-press.js';
 import {formOf} from './ready-held-state.js';
@@ -18,6 +19,8 @@ import {morning} from './ready-morning.js';
 export const PHONE_ROW = 'app-needs-you', MAX_LINKS = 3, LINK_GAP_MS = 2 * 60_000, COOKIE = 'jp_form';
 const PATH = '/api/ready/phone', SECRET = /^[A-Za-z0-9_-]{43}$/;
 export const phoneOn = env => env.READY_PHONE === 'on';
+/** What the app says beside this mail's switch (api/mail-choices.js): `phone`: a form kept open on our server is mailed to this person at once; `confirm`: only once their address is confirmed. Nothing where the phone is off. */
+export const phoneFor = (env, install, account) => (phoneOn(env) && holds(env, {task: 'fill', run: 'any', install}) ? {phone: true, ...(account?.email && !account.email_confirmed_at ? {confirm: true} : {})} : {});
 
 const json = (data, status = 200, headers = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', ...headers}});
 const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
