@@ -6,7 +6,7 @@
 // (Truto docs, session-tokens/create: "confined to a fixed allowlist of nine routes"), so the mail passes this Worker in transit (owner, 11 Dec 2026, asked
 // via AskUserQuestion: "Worker relays (Recommended)"). Reads go through Truto's Proxy API (Gmail's own answers), not its Unified one: Unified is a Pro
 // add-on ($499/month after the trial), Proxy is on every plan (Truto billing page, 11 Dec 2026; probed on the owner's mailbox the same day).
-// It keeps NOTHING: no store, no log of mail, no webhook. Guarded by test/unit/api/gmail-truto.test.js.
+// It keeps NOTHING: no store, no log of mail. ("Your mailbox changed", with a connection id and a number, is api/gmail-push.js.) Guarded by test/unit/api/gmail-truto.test.js.
 import {cardPage} from '../shared/card-page.js';
 import {STATE, toApp} from '../shared/oauth-handoff.js';
 
@@ -22,7 +22,7 @@ const NOT_SET_UP = 'Connect Gmail isn\'t set up on this server yet.';   // its a
 
 export const TRUTO_WAIT_MS = 10000;   // a stalled Truto answers the app within 10 s (a 502), never holds the request open
 
-async function askTruto(env, path, body, fetcher, method = 'POST') {
+export async function askTruto(env, path, body, fetcher, method = 'POST') {
   try {
     const response = await fetcher(`${TRUTO}${path}`, {method, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(TRUTO_WAIT_MS),
       headers: {Authorization: `Bearer ${env.TRUTO_API_TOKEN}`, 'Content-Type': 'application/json'}});
@@ -79,11 +79,11 @@ export async function session(request, env, fetcher = fetch) {
 // address. Nothing that writes, nothing else.
 export const READS = /^(messages|messages\/[A-Za-z0-9_-]{1,64}|messages\/[A-Za-z0-9_-]{1,64}\/attachments\/[A-Za-z0-9_-]{1,1024}|profile)$/;
 const PARAMS = new Set(['q', 'limit', 'next_cursor', 'format']);
-const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;
+export const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;
 export const OWNER_KEEP_MS = 15 * 60 * 1000;   // an account's checked tenant is kept this long in this Worker's memory: one Truto check per mail check, not per email
 const owners = new Map();
 
-async function ownedBy(env, account, tenant, fetcher, now) {
+export async function ownedBy(env, account, tenant, fetcher, now) {
   const kept = owners.get(account);
   if (kept && kept.until > now) return kept.tenant === tenant;
   const truto = await askTruto(env, `/integrated-account/${account}`, undefined, fetcher, 'GET');
