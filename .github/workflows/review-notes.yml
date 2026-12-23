@@ -1,0 +1,48 @@
+name: CI · Review notes
+# The low Claude review notes left on this repo's merged pull requests, fixed by ONE Claude run in ONE pull request (owner, 23 Dec 2026: "add that small-notes schedule to jobadabra-web").
+# This repo's caller of the org's one copy (jobadabra/jobadabra .github/workflows/review-notes-shared.yml, the same shape as claude-review.yml): the schedule, where counting starts, and the paths only this repo has to wall off.
+# At 10 notes, or once a day with at least one; never a second PR while one is open; the owner merges by hand. The owner's Claude plan only, never an API key; both plans at their limit = tried again next time.
+# A failed run reaches the owner through the shared alert for scheduled jobs (shared/job-alert.js, from the hourly schedules snapshot). Dry run: dispatch with dry=true (counts and lists, no AI).
+on:
+  schedule:
+    - cron: '11 2-22/4 * * *'   # 90 minutes after the public repo's own run, so the two do not spend the plan at once
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Only count and list the notes: no AI, no pull request'
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: review-notes
+  cancel-in-progress: false
+
+jobs:
+  notes:
+    permissions:   # the most any step may have; each job of the shared file takes less
+      contents: write
+      pull-requests: write
+      actions: read
+    uses: jobadabra/jobadabra/.github/workflows/review-notes-shared.yml@main
+    with:
+      dry: ${{ inputs.dry == true }}
+      since_pr: '772'   # the first PR merged on 21 Dec 2026; its older notes were held to the old rule (fixed before the merge)
+      # Beside the shared walls (workflows, agent rules, review tools, guards, dependencies, secrets): deploy and the servers, the database, what sends an application or holds a sign-in, money, who may open /admin, the
+      # legal texts, and the tests of those. One regular expression a line. Guard: test/python/test_site_review_notes_walls.py.
+      walls: |
+        ^workers/
+        (^|/)(wrangler\.[a-z]+|Dockerfile)$
+        ^tools/(tree|lay-private|compat-app-core|repos|site-|staging-|runner-|worker-server|wait-container)
+        ^ops/(db|hosted)/
+        ^ops/jobs/hosted-e2e/
+        ^api/(ready|hosted|linkedin|gmail|pro-|payments/)
+        ^shared/(ready|hosted|always-on|pro[-.]|promo|trial|license|credit|install-credit|auth\.|guard\.|github-oidc|oauth)
+        ^admin/(access|pro-|promo|monetization)
+        ^website/public/(privacy|terms|ready-)
+        ^test/.*(ready|hosted|linkedin|gmail|payment|stripe|license|credit|promo|trial|auth|guard)
+    secrets:   # the three it needs, not `inherit`: this repo also holds the deploy and bot secrets
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      CLAUDE_CODE_OAUTH_TOKEN_2: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN_2 }}
+      CI_APP_PRIVATE_KEY: ${{ secrets.CI_APP_PRIVATE_KEY }}
