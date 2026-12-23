@@ -7,4 +7,4 @@ Counts and fixed words only, in the words of the /privacy paragraph the owner ap
 - [ ] 2/3 The app sends them, only once the /privacy words are live and only with Technical reports on.
 - [ ] 3/3 The alert: 10 forms in a row with AI answers and nothing learned; the number set again after the first week.
 
-Limit: reports are kept 90 days, so the "1st application" is the first one an install reported within those days.
+Reports are kept 90 days, so the 1st/10th/30th line counts only installs with nothing older than their first count report (`curveLeftOut` says how many are not). The card says it once cp's card is in main (same PR as 1/3).

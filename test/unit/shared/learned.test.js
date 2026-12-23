@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
+import {hashed} from '../../../api/pool.js';
 import {collect} from '../../../api/telemetry.js';
 import {learnedData} from '../../../shared/learned.js';
 import {problems} from '../../../shared/telemetry.js';
 
 function env() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0002_telemetry.sql', '0062_telemetry_country.sql', '0167_not_users.sql', '0168_telemetry_users.sql', '0169_telemetry_users_alpha.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0002_telemetry.sql', '0062_telemetry_country.sql', '0167_not_users.sql', '0168_telemetry_users.sql', '0169_telemetry_users_alpha.sql', '0026_fill_cards.sql', '0052_fill_cards_source.sql', '0068_fill_cards_install.sql', '0071_fill_cards_gaps.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => db.prepare(sql).run(...args),
     all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args)});
   return {db, STATS: {prepare: sql => statement(sql)}};
@@ -65,4 +66,24 @@ test('our own builds and computers marked "not a user" are left out, and no coun
   e.db.prepare("INSERT INTO not_users (install, at) VALUES ('install-mine', '2026-12-23')").run();
   assert.deepEqual((await learnedData(e, NOW)).installs, []);
   assert.deepEqual((await problems(e.STATS, 7, NOW)).rows, []);
+});
+
+test('the 1st/10th/30th line leaves out an install that had forms before the reports we hold, and says how many', async () => {
+  const e = env();
+  const about = {profile: 1, needed: 0};
+  // New: a health report and then its first form, both of a version that sends counts.
+  await send(e, [{kind: 'health', install: 'install-new1', version: '0.9.3'}], '2026-12-20T09:00:00Z');
+  await send(e, [form('install-new1', jobs(1), about)], '2026-12-21T09:00:00Z');
+  // Used an older version first.
+  await send(e, [{kind: 'health', install: 'install-old1', version: '0.8.1'}], '2026-12-01T09:00:00Z');
+  await send(e, [form('install-old1', jobs(2), about)], '2026-12-21T09:00:00Z');
+  // Has a fill record from before its first count report.
+  await send(e, [form('install-old2', jobs(3), about)], '2026-12-21T09:00:00Z');
+  e.db.prepare("INSERT INTO fill_cards (id, day, board, install, source) VALUES ('card-0001', '2026-11-01', 'x', ?, 'user')").run(await hashed({}, 'install-old2'));
+  // Its earliest report is at the edge of the days kept: older ones may be gone.
+  await send(e, [form('install-old3', jobs(4), about)], '2026-09-28T09:00:00Z');
+  const data = await learnedData(e, NOW);
+  assert.deepEqual(data.curve[0], {at: 1, part: 1, whole: 1, installs: 1});
+  assert.equal(data.curveLeftOut, 3);
+  assert.equal(data.installs.length, 4);   // each still has its own row and strength
 });
