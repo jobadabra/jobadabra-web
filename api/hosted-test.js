@@ -10,6 +10,7 @@
 // It counts like a normal run: the trial budget, the month's compute guard, the day caps and the Free AI stop all apply, plus TESTS_PER_DAY presses a day, one run at a time and COOLDOWN_MS apart.
 // The schedule's own next run is never moved by a test (shared/hosted.js result()).
 import {accountOf} from '../shared/pro.js';
+import {proNow} from '../shared/pro-now.js';
 import {freeAi} from '../shared/free-ai.js';
 import {digestOf} from '../shared/guard.js';
 import {hostedOn, INACTIVE_DAYS, installOf, runToken, startRun} from '../shared/hosted.js';
@@ -89,9 +90,9 @@ export async function test(request, env, now = new Date()) {
   await installHit(env, 'hosted-tests-day', account.id, (tests.n || 0) + 1, TESTS_PER_DAY, {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
   if (full) return say(429, 'You have tested a few times today. Try again tomorrow.', {reason: 'daily'});
   if (await monthSpent(env, account.id, stamp) >= MONTH_COMPUTE_MICRO) return say(409, PAUSED.guard, {reason: 'guard'});
-  const trial = !(account.plan === 'pro' && account.status === 'active');
+  const trial = !(await proNow(env, {plan: account.plan, payment: account.status, install: schedule.install}, now));
   if (trial && await trialSpent(env, schedule.install)) return say(402, PAUSED['trial-over'], {reason: 'trial-over'});
-  const today = await runsToday(env, stamp.slice(0, 10)), caps = dayCaps(env);
+  const today = await runsToday(env, stamp.slice(0, 10), now), caps = dayCaps(env);
   if (!env.HOSTED_QUEUE || today.all >= caps.all || (trial && (today.trial >= caps.trial || await freeStopped(env, stamp)))) return say(503, 'Always on is busy right now. Try again later.', {reason: 'busy'});
   const run = await startRun(env, {account: account.id}, now, `test-${stamp.slice(0, 16)}`, true);
   if (!run) { const again = await openRun(env, account.id, stamp); if (again) await checks(env, account.id, again.id, now); return again ? Response.json({ok: true, run: again.id, joined: true}) : say(429, 'A test ran a moment ago. Try again in a few minutes.', {reason: 'cooldown'}); }

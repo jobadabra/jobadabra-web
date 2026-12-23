@@ -44,11 +44,12 @@ export const endOfDay = date => `${date}T23:59:59.999Z`;
 const live = (code, now) => !code.revoked_at && Date.parse(code.ends_at) > now.getTime();
 
 // Does this install have Pro by a code that is still good? Keeps "last used" fresh (at most one write an hour).
-export async function promoActive(env, install, now = new Date()) {
+// `used: false`: our own servers asking (shared/pro-now.js), not the person using their code.
+export async function promoActive(env, install, now = new Date(), {used = true} = {}) {
   if (!env.STATS || !install) return false;
   const row = await env.STATS.prepare('SELECT c.revoked_at, c.ends_at, u.last_seen FROM pro_promo_uses u JOIN pro_promo_codes c ON c.id = u.code WHERE u.install = ?').bind(install).first().catch(() => null);
   if (!row || !live(row, now)) return false;
-  if (now.getTime() - Date.parse(row.last_seen) > 3600_000) await env.STATS.prepare('UPDATE pro_promo_uses SET last_seen = ? WHERE install = ?').bind(now.toISOString(), install).run().catch(() => {});
+  if (used && now.getTime() - Date.parse(row.last_seen) > 3600_000) await env.STATS.prepare('UPDATE pro_promo_uses SET last_seen = ? WHERE install = ?').bind(now.toISOString(), install).run().catch(() => {});
   return true;
 }
 
