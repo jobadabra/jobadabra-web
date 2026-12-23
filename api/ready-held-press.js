@@ -32,7 +32,7 @@ export async function heldRun(env, bearer, now = new Date()) {
 /** The held run with this person's form, for the live view. -> {id} or null. */
 export async function heldFor(env, install, job, now = new Date()) {
   if (env.READY_HOLD !== 'on') return null;   // the switch off: the live view is what it was before held forms
-  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial')
+  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${takenFrom('b.install', 'j.job', 'b.id')}
     ORDER BY b.created_at DESC`).bind(install, job).all();
   for (const row of results) if (await open(env, row, now)) return {id: row.id};   // the newest that is still open: a newer one may have ended first
   return null;

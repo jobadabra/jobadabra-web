@@ -5,6 +5,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {ready, readyToken, sweep} from '../../../../api/ready.js';
 import {tick} from '../../../../api/ready-tick.js';
+import {heldFor} from '../../../../api/ready-held-press.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {seal} from '../../../../shared/notify-vault.js';
 import {ME, OTHER, SITE, auto, begun, fill, job, keyOf, later, now, trial} from './held-trial.js';
@@ -163,8 +164,10 @@ test('a form held open for the person is the server\'s for its day; a computer t
   const w = await begun(), id = w.e.STATS.db.prepare('SELECT id FROM ready_batches').get().id, form = async at => (await (await ready(new Request(`${SITE}/api/ready/form?job=j1`, {headers: await keyOf(ME)}), w.e, at)).json()).form.held;
   await server(w, id, 'progress', {job: 'j1', step: 'form'});
   assert.equal(await form(later(60)), true, 'a form held before the lock existed is still held');
+  assert.equal((await heldFor(w.e, ME, 'j1', later(60)))?.id, id);
   assert.equal((await lock(w, {do: 'take'}, later(60))).status, 200);
   assert.deepEqual([await form(later(60)), (await server(w, id, 'reserve', {job: 'j1', attempt: A}, later(60))).status, attempts(w)], [false, 409, []]);
+  assert.equal(await heldFor(w.e, ME, 'j1', later(60)), null, 'nor opens live, on the computer or the phone');
   const held = trial(ME), made = await app(held, 'batch', fill());
   await tick(held.e, now);
   await server(held, made.batch, 'progress', {job: 'j1', step: 'form'});
