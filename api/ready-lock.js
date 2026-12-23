@@ -80,6 +80,8 @@ async function told(env, install, job, {attempt, ended, chrome}, now) {
     return reply(200, {});
   }
   if (sent) await confirmed(env, install, job, id, now);
+  // Sent again after one known not to have gone out (their "No", a page that took nothing): the new Send is the one that counts.
+  else if (before.attempt !== id) await env.STATS.prepare("UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted')").bind(id, at, stateOf(word), word, install, job, before.attempt).run();
   else await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(stateOf(word), word, install, job, id).run();
   return reply(200, {});
 }
