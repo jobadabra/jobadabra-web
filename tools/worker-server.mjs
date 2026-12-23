@@ -94,7 +94,7 @@ export async function eachPage(pages, work) {
 
 // playwright-core: PLAYWRIGHT_CORE (a path), else the tree's own e2e kit, else the public checkout's (the overlay has no node_modules). null when none.
 // The browser: CHROME, else the Mac's or the CI runner's Google Chrome, else playwright's own download.
-export async function launchChromium(root) {
+export async function launchChromium(root, options = {}) {
   const homes = [root, process.env.JOBADABRA_PUBLIC, path.join(process.env.HOME || '', 'jobadabra')].filter(Boolean).map(dir => path.join(dir, 'desktop/e2e'));
   let chromium = null;
   for (const from of [process.env.PLAYWRIGHT_CORE && path.dirname(process.env.PLAYWRIGHT_CORE), ...homes].filter(Boolean)) {
@@ -102,5 +102,5 @@ export async function launchChromium(root) {
   }
   if (!chromium) return null;
   const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome'].find(file => file && fs.existsSync(file));
-  return chromium.launch(chrome ? {executablePath: chrome} : {});
+  return chromium.launch({...(chrome ? {executablePath: chrome} : {}), ...options});
 }

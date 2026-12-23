@@ -83,9 +83,10 @@ function leafFor(ca, host, kept) {
 
 /**
  * Start the floor. `own`: hosts the night may always write to (our site, the stand-in); `log(what, fields)`; `upstream` options for tests (a CA to trust upstream).
+ * `agents` ({http, https}, node agents): the way out for every host that is not the night's own, e.g. the person's phone (poc/phone-network). A way out that fails is a 502, never the server's own network.
  * -> {port, spki, args: the Chromium flags, allowOnce(page, ms), stats: {refused, passed, once, crossHost: {count, hosts}}, close()}. Throws when it cannot listen: the night must not start then.
  */
-export async function startFloor({own = [], log = () => {}, upstream = {}} = {}) {
+export async function startFloor({own = [], log = () => {}, upstream = {}, agents = null} = {}) {
   const ca = makeCa(), leaves = new Map();
   const state = {own: new Set(own.map(host => String(host).toLowerCase())), once: new Map()};
   const stats = {refused: 0, passed: 0, once: 0, unopened: 0, crossHost: {count: 0, hosts: []}};   // unopened: permits asked with no page address (each one refuses its press)   // crossHost.hosts: destination hosts only (at most 20), never a path or a body
@@ -111,6 +112,7 @@ export async function startFloor({own = [], log = () => {}, upstream = {}} = {})
     const headers = {...request.headers};
     delete headers['proxy-connection'];
     const out = (secure ? https : http).request({host: name, port: Number(String(host).split(':')[1]) || (secure ? 443 : 80), method: request.method, path, headers,
+      ...(agents && !state.own.has(name) ? {agent: secure ? agents.https : agents.http} : {}),
       ...(secure ? {servername: name, rejectUnauthorized: true, ...upstream} : {})}, answer => { response.writeHead(answer.statusCode, answer.headers); answer.pipe(response); });
     out.on('error', () => { if (!response.headersSent) response.writeHead(502, {connection: 'close'}); response.end(); });
     request.pipe(out);
