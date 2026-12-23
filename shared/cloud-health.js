@@ -149,8 +149,7 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
     // A failure share is not a budget: the card is its own (no bar), and the cap only keeps the lines and the once-a-day flags.
     if (fills.n >= 4 && fills.bad) await check(cap('health-runs:apply', 'Forms filled on our servers', 'cloud-runs', 50, 100, '', ''), share(fills), fills.bad === fills.n, null,
       level => fillsFailedCard({...fills, red: level === 'reached', link: LINK}).text);
-  });
-  await half('silent', async () => {
+    // Our own site not answering is our fault, told on its own card, once a day.
     const day = now.toISOString().slice(0, 10);
     const forms = Number((await env.STATS.prepare("SELECT COUNT(*) AS n FROM ready_jobs WHERE at >= ? AND wall = 'site_silent'").bind(day).first())?.n) || 0;
     if (forms >= 2) await check(cap('health-runs:site-silent', 'Our site did not answer', 'cloud-runs', 2, Infinity, '', ''), forms, false, null, () => siteSilentCard({forms, link: LINK}).text);
