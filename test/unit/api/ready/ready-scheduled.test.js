@@ -254,3 +254,17 @@ test('the app hears how each form ended: when, how many required fields are empt
   const [sent] = (await answer(other, 'GET', 'runs')).runs[0].jobs;
   assert.deepEqual([sent.at, sent.left, sent.human], [ended.toISOString(), null, null], 'an Apply for me run measures neither: null, not zero');
 });
+
+test('the switches off: the owner\'s own install is offered runs on our servers and still needs its yes; its plain night is as before; another install is offered nothing', async () => {
+  const owner = 'abcdef01-2222-3333-4444-555555555555', e = await pro({READY_CLOUD: 'off', READY_AUTO: 'off', READY_OWNER: owner}, {yes: false, installs: [owner, 'member-1']});
+  const mine = {...await keyOf(owner), 'x-ready-owner': 'owner-secret'};
+  assert.equal((await answer(e, 'GET', 'consent', undefined, mine)).open, true);
+  assert.equal((await answer(e, 'GET', 'consent')).open, false);
+  for (const body of [fill(MORNING), auto(MORNING, 1, 's1')]) {
+    const refused = await answer(e, 'POST', 'batch', body, mine);
+    assert.deepEqual([refused.status, refused.code], [403, 'consent']);
+    assert.notEqual((await answer(e, 'POST', 'batch', body)).status, 200, 'another install');
+  }
+  const night = fill(MORNING); delete night.run;
+  assert.equal((await answer(e, 'POST', 'batch', night, mine)).status, 200);
+});
