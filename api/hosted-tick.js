@@ -1,5 +1,6 @@
 // Hosted Always on, the cron side (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §1, §5): every 5 minutes (the one existing cron) the Worker scans due schedules, applies the guards, and puts one
 // message per run on the Queue (env.HOSTED_QUEUE); the runner Worker (workers/hosted-runner) starts the container. The Worker only enqueues. Guard: test/unit/shared/hosted/hosted-guards.test.js.
+import {hoursNow, proNow} from '../shared/pro-now.js';
 import {digestOf} from '../shared/guard.js';
 import {hostedOn, INACTIVE_DAYS, startRun} from '../shared/hosted.js';
 import {monthStopUsd, trialUsd} from '../shared/free-ai.js';
@@ -17,9 +18,11 @@ export async function freeStopped(env, stamp) {
 /** Whether this install's lifetime trial budget ($2 by default) is spent. */
 export async function trialSpent(env, install) { return await count(env.WAITLIST, `freeai:life:${await digestOf(install)}`) >= trialUsd(env) * 1e6; }
 /** Runs started today, all and trial ones: against HOSTED_MAX_RUNS_DAY and HOSTED_TRIAL_MAX_RUNS_DAY. */
-export async function runsToday(env, day) {
-  const row = await env.STATS.prepare('SELECT COUNT(*) AS n, SUM(CASE WHEN a.plan = ? THEN 1 ELSE 0 END) AS trial FROM hosted_runs r JOIN pro_accounts a ON a.id = r.account WHERE r.started_at >= ?').bind('trial', `${day}T00:00:00`).first();
-  return {all: row.n || 0, trial: row.trial || 0};
+export async function runsToday(env, day, now = new Date()) {
+  const {results} = await env.STATS.prepare('SELECT a.plan, a.status AS payment, s.install, COUNT(*) AS n FROM hosted_runs r JOIN pro_accounts a ON a.id = r.account LEFT JOIN hosted_schedules s ON s.account = r.account WHERE r.started_at >= ? GROUP BY r.account').bind(`${day}T00:00:00`).all();
+  let all = 0, trial = 0;
+  for (const row of results) { all += row.n; if (!(await proNow(env, row, now))) trial += row.n; }
+  return {all, trial};
 }
 /** This month's compute debited to an account, micro-USD: at MONTH_COMPUTE_MICRO the account is paused as 'guard'. */
 export async function monthSpent(env, account, day) {
@@ -48,11 +51,11 @@ export async function tick(env, now = new Date()) {
   // freq_hours 0 is "Only when I ask" (shared/hosted.js schedule): on, with no scheduled search.
   const {results: due} = await env.STATS.prepare(`SELECT s.account, s.install, s.freq_hours, s.next_run_at, s.last_seen_at, a.plan, a.status AS payment FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account
     WHERE s.state = 'on' AND s.freq_hours > 0 AND s.next_run_at <= ? ORDER BY s.next_run_at LIMIT ?`).bind(stamp, BATCH).all();
-  const today = await runsToday(env, day);
+  const today = await runsToday(env, day, now);
   let allToday = today.all, trialToday = today.trial;
   const freeIsStopped = await freeStopped(env, stamp);
   for (const schedule of due) {
-    const trial = !(schedule.plan === 'pro' && schedule.payment === 'active');
+    const trial = !(await proNow(env, schedule, now));
     const note = async reason => { out.paused[reason] = (out.paused[reason] || 0) + 1; await pause(env, schedule, reason, now); };
     if (now.getTime() - Date.parse(schedule.last_seen_at) > INACTIVE_DAYS * DAY) { await note('inactive'); continue; }
     if (trial && await trialSpent(env, schedule.install)) { await note('trial-over'); continue; }
@@ -62,7 +65,7 @@ export async function tick(env, now = new Date()) {
     const run = await startRun(env, schedule, now, undefined, true);
     if (!run && await openRun(env, schedule.account, stamp)) continue;   // a run is open (the person's Test): its schedule is not moved, the next tick asks again
     // Whether or not the slot was new, the schedule moves on; a slot that already has a run is never started twice.
-    await env.STATS.prepare('UPDATE hosted_schedules SET next_run_at = ? WHERE account = ?').bind(new Date(now.getTime() + schedule.freq_hours * HOUR).toISOString(), schedule.account).run();
+    await env.STATS.prepare('UPDATE hosted_schedules SET next_run_at = ? WHERE account = ?').bind(new Date(now.getTime() + hoursNow(!trial, schedule.freq_hours) * HOUR).toISOString(), schedule.account).run();
     if (!run) continue;
     await env.HOSTED_QUEUE.send({run: run.id, token: run.token, site: env.HOSTED_SITE || SITE, account: await digestOf(schedule.account)});
     out.enqueued++; allToday++; if (trial) trialToday++;
