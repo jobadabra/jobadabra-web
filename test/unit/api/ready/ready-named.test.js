@@ -97,3 +97,8 @@ test('the owner\'s automatic plain night is stopped too', async () => {
   assert.deepEqual([got.status, (await got.json()).code], [403, 'named-only']);
   assert.equal(stored(e), 0);
 });
+
+test('with the lock open the named rules apply to nobody', async () => {
+  const e = site({READY_UNNAMED: 'on'});
+  assert.notEqual((await answer(e, 'POST', 'batch', {...fill(MORNING, 1), named: true}, OTHER)).code, 'named-only');
+});

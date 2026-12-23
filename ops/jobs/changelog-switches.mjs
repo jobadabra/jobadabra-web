@@ -19,7 +19,7 @@ export const SWITCHES = {
     announce: {emoji: '📝', lead: 'Continue a form later', text: 'A form our servers filled stays open for a day, so you can finish it when you are back.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
-export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON']);
+export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED']);
 
 /** [vars] of a wrangler.toml -> {NAME: 'value'}. Pure. */
 export function valuesIn(toml) {
