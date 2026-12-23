@@ -11,5 +11,5 @@ const live = 'desktop/ready-fill/live.mjs';
 let code = fs.readFileSync(live, 'utf8');
 const at = "ours: ours(e), declares:";
 if (!code.includes(at)) throw new Error('live.mjs changed: ' + at);
-code = code.replace(at, "attrs: e.type === 'tel' ? {max: e.getAttribute('maxlength'), ph: e.placeholder, typed: e.dataset.jobadabraTyped, box: (e.parentElement?.parentElement?.outerHTML || '').slice(0, 3000)} : undefined, " + at);
+code = code.replace(at, "attrs: e.type === 'tel' ? {max: e.getAttribute('maxlength'), ph: e.placeholder, typed: e.dataset.jobadabraTyped, box: (e.parentElement?.parentElement?.parentElement?.parentElement?.outerHTML || '').slice(0, 3000), tries: ['+41 44 000 00 00', '+41440000000', '44 000 00 00', '440000000', '044 000 00 00'].map(v => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, ''); e.dispatchEvent(new Event('input', {bubbles: true})); set.call(e, v); e.dispatchEvent(new Event('input', {bubbles: true})); return [v, e.value]; })} : undefined, " + at);
 fs.writeFileSync(live, code);
