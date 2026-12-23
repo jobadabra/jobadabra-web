@@ -17,6 +17,8 @@ export const SWITCHES = {
     announce: {emoji: '📨', lead: 'Apply for me with your computer off', text: 'If you turned on Apply for me and Always on, scheduled applications can also go out while your computer is off.'}},
   READY_HOLD: {named: true, covers: 'a form kept open on Jobadabra\'s own servers (the cloud) for the person to continue or send later', floor: SERVERS,
     announce: {emoji: '📝', lead: 'Continue a form later', text: 'A form our servers filled stays open for a day, so you can finish it when you are back.'}},
+  READY_PHONE: {named: true, covers: 'opening, checking or sending from a phone a form that is kept open on Jobadabra\'s own servers (the cloud), and the e-mail with its link', floor: SERVERS,
+    announce: {emoji: '📱', lead: 'Finish a form from your phone', text: 'When a form waits for you, we e-mail you a link. Check the answers on your phone and press Send.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
 export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED']);
