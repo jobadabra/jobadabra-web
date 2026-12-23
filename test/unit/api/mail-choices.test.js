@@ -118,3 +118,18 @@ test('an Always on repo\'s key may read the choices, never write them: a leaked 
   assert.equal((await withRepoKey('POST', {mail: 'app-matches', on: true})).status, 403);
   assert.equal((await call(choices, e, 'GET')).rows.find(row => row.id === 'app-matches').choice, 'off');
 });
+
+test('the app is told about the phone only where a form can really be opened there, and to ask for the confirmation only while the address is not confirmed', async () => {
+  const install = '11111111-2222-4333-8444-555555555555';
+  const asked = async (vars, confirmed) => {
+    const {e} = await setup();
+    const put = await call(address, e, 'PUT', {email: 'phone@example.com'}, install);
+    assert.equal(put.ok, true);
+    e.STATS.db.prepare('UPDATE pro_accounts SET email_confirmed_at = ?').run(confirmed ? '2026-11-05T00:00:00Z' : null);
+    return (await call(choices, Object.assign(e, vars), 'GET', undefined, install)).rows.filter(row => row.phone || row.confirm).map(row => [row.id, !!row.phone, !!row.confirm]);
+  };
+  const on = {READY_PHONE: 'on', READY_HOLD: 'on', READY_TEST_INSTALLS: install};
+  assert.deepEqual(await asked(on, false), [['app-needs-you', true, true]]);
+  assert.deepEqual(await asked(on, true), [['app-needs-you', true, false]]);
+  for (const off of [{READY_PHONE: 'off'}, {READY_HOLD: 'off'}, {READY_TEST_INSTALLS: ''}]) assert.deepEqual(await asked({...on, ...off}, false), [], JSON.stringify(off));
+});
