@@ -6,7 +6,7 @@
 // Invariants: never more than HOLD_MS; the record holds times, counts and one word for the end, never an answer, an address or the night's token. Guard: test/unit/api/ready/ready-held.test.js.
 
 /** The size a held form runs in: the nights' vCPU (wrangler.jsonc: the form is filled here too), on 4 GiB (three filled tabs took about 1.3 GB). A day of holding costs no more than on 0.5 vCPU: memory is paid by its size, CPU only while it works, and an open page used 0.1 vCPU (21 Dec 2026). shared/cloud-health.js SIZE_FROM_CODE carries the memory. */
-export const INSTANCE = {vcpu: 2, memoryMib: 4096, diskMb: 8000};
+export const INSTANCE = {vcpu: 4, memoryMib: 4096, diskMb: 8000};
 export const HOLD_MS = 24 * 3600_000, CHECK_MS = 10 * 60_000, IDLE_MS = 3600_000, READY_MS = 60_000;
 const PORT = 8080, POLL_MS = 500, RECORD = 'form';
 const gone = why => Response.json({ok: false, error: `gone: ${why}`}, {status: 410});
