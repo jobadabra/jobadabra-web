@@ -21,7 +21,7 @@ const ACCOUNT = {
 };
 // Why (7 Nov 2026, preserving hr-32): the Pro-list audience still gets the same truthful news explanation, selected from bundled locale copy.
 const NEWS = 'footerNews';
-const HOSTED = ['digest', 'always-on-paused'];   // written by our servers for hosted Always on: its footer links what we store
+const HOSTED = ['digest', 'always-on-ask', 'always-on-paused'];   // written by our servers for hosted Always on: its footer links what we store
 
 /**
  * The footer of `template`: {why, stop, settings, trust, download}. `stop`: a stop link (and the List-Unsubscribe headers); `settings`: the e-mail settings link;

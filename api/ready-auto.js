@@ -3,6 +3,7 @@
 // "~500/day + alert (Recommended)": an abuse ceiling only, about 500 cloud submits per install a day, the owner told once when one is hit. No normal daily limit (owner, 29 Oct 2026: "remove all checks").
 // Invariants: each job of an `auto` batch carries the Mac's own queued item (its stamp); the site checks it and never makes, copies or fills in one, nor reads a setting. The press itself is the container's gate
 // (desktop/ready-fill/submit-gate.js); the site only reserves each job's ONE attempt and counts it toward the ceiling, in one statement. An outcome is sealed and deleted once the app takes it. Guard: test/unit/api/ready/ready-auto.test.js.
+import {namedPress} from './ready-named.js';
 import {open, seal} from './hosted-state.js';
 import {keptKey} from './ready-kept.js';
 import {LIVE} from './ready-line.js';
@@ -61,6 +62,7 @@ export async function reserve(env, row, given, now = new Date()) {
   if (row.task !== 'auto') return {status: 400, body: {ok: false, error: 'not an auto night'}};
   if (!/^[\w.:-]{1,64}$/.test(job)) return {status: 400, body: {ok: false, error: 'bad job'}};
   if (row.state !== 'running') return {status: 409, body: {ok: false, error: 'stopped'}};   // Why (code review of cs 2/4): a capped night answered ok and counted the slot
+  if (!await namedPress(env, row)) return {status: 404, body: {ok: false, error: 'off'}};   // api/ready-named.js
   const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env, row.install) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
   if (off) return {status: off.status, body: {ok: false, error: 'off'}};
   const attempt = crypto.randomUUID();

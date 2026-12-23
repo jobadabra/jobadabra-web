@@ -33,6 +33,7 @@ const SAMPLES = {
   'feedback-update': {kind: 'fixed', on: '2026-10-28', excerpt: 'Setup stops at Connect LinkedIn…', message: 'Thank you: this is fixed in 0.9.12.'},
   'trial-left': {left: 4},
   'trial-ending': {days: 2, pricingUrl: 'https://www.jobadabra.top/pricing'},
+  'always-on-ask': {days: 14, away: 12, pausesAt: '2027-01-02T10:00:00Z', keepUrl: 'https://www.jobadabra.top/keep-searching?example'},
   'always-on-paused': {reason: 'trial-over', pricingUrl: 'https://www.jobadabra.top/pricing', pro: false},
   'always-on-test': {},
   'pro-launch': {price: '29', launch: '19', pricingUrl: 'https://www.jobadabra.top/pricing'},
@@ -71,7 +72,7 @@ test('every template goes through the frame: logo, title, footer with stop + set
     assert.ok(html.includes(`href="${stop}"`) && text.includes(`Stop these emails: ${stop.replaceAll('&amp;', '&')}`) && sent[0].headers['List-Unsubscribe'], `${name}: a stop link, in both versions and the header`);
     if (owner === 'yours') {
       assert.ok(foot.includes('You chose these in the app: Settings → Notifications.<br>') && !foot.includes('Email settings'), `${name}: where to change it, no settings page`);
-      assert.equal(foot.includes('How we keep your data'), ['digest', 'always-on-paused'].includes(name), `${name}: only hosted Always on links what we store`);
+      assert.equal(foot.includes('How we keep your data'), ['digest', 'always-on-ask', 'always-on-paused'].includes(name), `${name}: only hosted Always on links what we store`);
     } else assert.ok(html.includes(`href="${settings}"`) && html.includes('Email settings') && text.includes(settings.replaceAll('&amp;', '&')), `${name}: news has the stop and the settings page`);
   }
 });

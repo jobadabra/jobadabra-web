@@ -40,16 +40,16 @@ test('"N applications left" goes once to an account with 5 or fewer left; nobody
   await trial(e, 'low@example.com', {applied: 16});
   await trial(e, 'plenty@example.com', {applied: 3});
   await trial(e, 'done@example.com', {applied: 20});
-  assert.deepEqual(await run(e, now), {left: 1, ending: 0, paused: 0});
+  assert.deepEqual(await run(e, now), {left: 1, ending: 0, asked: 0, paused: 0});
   assert.deepEqual(sent.map(m => [m.to, m.subject]), [['low@example.com', '4 free applications left']]);
-  assert.deepEqual(await run(e, new Date(now.getTime() + 86400000)), {left: 0, ending: 0, paused: 0}, 'once only');
+  assert.deepEqual(await run(e, new Date(now.getTime() + 86400000)), {left: 0, ending: 0, asked: 0, paused: 0}, 'once only');
 });
 
 test('a trial on its own AI has 30: "N applications left" counts down from 30 and its mail names 30, in the person\'s numbers', async () => {
   const {e, sent} = setup();
   await trial(e, 'own@example.com', {applied: 22, ownAi: true});   // 8 left of 30: no mail yet
   await trial(e, 'own-low@example.com', {applied: 27, ownAi: true});   // 3 left of 30
-  assert.deepEqual(await run(e, now), {left: 1, ending: 0, paused: 0});
+  assert.deepEqual(await run(e, now), {left: 1, ending: 0, asked: 0, paused: 0});
   assert.deepEqual(sent.map(m => [m.to, m.subject]), [['own-low@example.com', '3 free applications left']]);
   assert.match(sent[0].text, /\(30 applications or 60 days/);
 });
@@ -72,20 +72,20 @@ test('a Pro account, an unsubscribed account and an account with the mail off ge
   e.STATS.db.prepare("UPDATE pro_accounts SET plan = 'pro' WHERE id = ?").run(pro);
   const off = await trial(e, 'off@example.com', {applied: 18});
   e.STATS.db.prepare('UPDATE pro_accounts SET service_mail_off_at = ? WHERE id = ?').run('2026-10-01', off);
-  assert.deepEqual(await run(e, now), {left: 0, ending: 0, paused: 0});
+  assert.deepEqual(await run(e, now), {left: 0, ending: 0, asked: 0, paused: 0});
   assert.equal(sent.length, 0);
 });
 
-test('"Always on paused" goes to a trial account whose hosted schedule paused, functional wording, the Pro line only with the marketing flag, once a month', async () => {
+test('"Always on paused" goes to an account whose hosted schedule paused, functional wording, the Pro line only with the marketing flag; a trial that ended is told once a month, an absence once', async () => {
   const {e, sent} = setup({MARKETING_MAIL: 'on'});
   const over = await trial(e, 'over@example.com'), idle = await trial(e, 'idle@example.com'), running = await trial(e, 'running@example.com');
-  const put = e.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, state, pause_reason, next_run_at, last_seen_at, created_at) VALUES (?, 'i', ?, ?, 'x', 'x', 'x')");
+  const put = e.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, state, pause_reason, next_run_at, last_seen_at, created_at) VALUES (?, 'i', ?, ?, 'x', '2026-10-10T10:00:00Z', 'x')");
   put.run(over, 'paused', 'trial-over'); put.run(idle, 'paused', 'inactive'); put.run(running, 'on', null);
   assert.equal((await run(e, now)).paused, 2);
   assert.match(sent.find(m => m.to === 'over@example.com').text, /Get Pro to keep it running: https:\/\/www\.jobadabra\.top\/pricing/);
   assert.ok(!/Pro/.test(sent.find(m => m.to === 'idle@example.com').text), 'an inactivity pause is not an upsell');
   assert.equal((await run(e, new Date(now.getTime() + 5 * 86400000))).paused, 0);
-  assert.equal((await run(e, new Date(now.getTime() + 31 * 86400000))).paused, 2);
+  assert.equal((await run(e, new Date(now.getTime() + 31 * 86400000))).paused, 1);
 });
 
 test('the Pro-launch mail: off without its flag; counts without send=1; goes to a confirmed Tips and tricks tick and to the waitlist, once', async () => {
@@ -137,7 +137,7 @@ test('with the owner\'s flags off (the default) the trial reminders do not go ou
   await trial(e, 'ending@example.com', {applied: 20, days: 58});
   const over = await trial(e, 'over@example.com');
   e.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, state, pause_reason, next_run_at, last_seen_at, created_at) VALUES (?, 'i', 'paused', 'trial-over', 'x', 'x', 'x')").run(over);
-  assert.deepEqual(await run(e, now), {left: 0, ending: 0, paused: 1});
+  assert.deepEqual(await run(e, now), {left: 0, ending: 0, asked: 0, paused: 1});
   assert.equal(sent.length, 1);
   assert.equal(sent[0].subject, 'Always on paused: your free trial has ended');
   assert.ok(!/Pro|pricing|\$/.test(sent[0].text), 'no Pro push while the flag is off');

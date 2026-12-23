@@ -29,7 +29,7 @@ export const call = async (e, method, path, body, {install = ME, headers} = {}) 
 /** Both installs are Pro with credit and said yes; both switches are off, as after the merge. */
 export function site(list, extra = {}) {
   const queue = [], kv = new Map();
-  const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', READY_KEK: 'kek-for-tests', READY_TO_SEND: 'on', READY_OWNER: 'owner-install-1', READY_CLOUD: 'off', PRO_PLAN: 'promo', HOSTED_ALWAYS_ON: 'on', READY_TEST_INSTALLS: list, queue,
+  const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', READY_KEK: 'kek-for-tests', READY_TO_SEND: 'on', READY_UNNAMED: 'on', READY_OWNER: 'owner-install-1', READY_CLOUD: 'off', PRO_PLAN: 'promo', HOSTED_ALWAYS_ON: 'on', READY_TEST_INSTALLS: list, queue,
     WAITLIST: {get: async key => kv.get(key) ?? null, put: async (key, value) => { kv.set(key, value); }, delete: async key => { kv.delete(key); }}, READY_QUEUE: {send: async message => { queue.push(message); }}, READY_RUNNER: {fetch: async () => new Response('{}')}, ...extra};
   for (const install of [ME, OTHER]) {
     e.STATS.db.prepare('INSERT INTO install_credit VALUES (?, 5000000, 5000000, ?)').run(install, 'x');
