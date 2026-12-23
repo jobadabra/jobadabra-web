@@ -28,10 +28,14 @@ export const sentryMoreCard = (held, base = SITE) => card({level: 'grey', headli
 
 /** Fills on our servers that failed in the last day: {bad, n, slow, silent, latest (the newest ending's state), red, link}. The words are the owner's (23 Dec 2026). */
 export function fillsFailedCard({bad, n, slow = 0, silent = 0, latest = '', red = false, link}) {
-  const why = [slow && `${slow} ran out of time`, silent && `${silent} came back with no result`].filter(Boolean).join(', ');
+  const other = bad - slow - silent;   // the reasons add up to the headline's number
+  const why = [slow && `${slow} ran out of time`, silent && `${silent} came back with no result`, other > 0 && `${other} failed for another reason`].filter(Boolean).join(', ');
   return card({level: red ? 'red' : 'orange', headline: `Forms filled on our servers: ${bad} of the last ${n} failed`,
     facts: [why && `${why}.`, latest && (latest === 'failed' ? 'The latest one failed too.' : 'The latest one worked.')].filter(Boolean), link});
 }
+
+/** Forms not started because our own site did not answer. The words are the owner's (23 Dec 2026). */
+export const siteSilentCard = ({forms, link}) => card({level: 'orange', headline: `Our site did not answer: ${forms} forms not started today`, facts: ['Nothing was opened. They can be tried again.'], link});
 
 /** Probe changes not told yet: rows = [{label, state: 'down'|'up', redSince, streak, reason}]. */
 export function probeCard(rows, base = SITE) {

@@ -8,7 +8,7 @@
 // Invariants: never rejects, so the tick cannot fail on it; a card holds app/Worker names, run IDs and counts only, never a person.
 import {checkCap} from './cap-check.js';
 import {send} from './cap-alerts.js';
-import {fillsFailedCard} from './owner-cards.js';
+import {fillsFailedCard, siteSilentCard} from './owner-cards.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
@@ -149,6 +149,11 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
     // A failure share is not a budget: the card is its own (no bar), and the cap only keeps the lines and the once-a-day flags.
     if (fills.n >= 4 && fills.bad) await check(cap('health-runs:apply', 'Forms filled on our servers', 'cloud-runs', 50, 100, '', ''), share(fills), fills.bad === fills.n, null,
       level => fillsFailedCard({...fills, red: level === 'reached', link: LINK}).text);
+  });
+  await half('silent', async () => {
+    const day = now.toISOString().slice(0, 10);
+    const forms = Number((await env.STATS.prepare("SELECT COUNT(*) AS n FROM ready_jobs WHERE at >= ? AND wall = 'site_silent'").bind(day).first())?.n) || 0;
+    if (forms >= 2) await check(cap('health-runs:site-silent', 'Our site did not answer', 'cloud-runs', 2, Infinity, '', ''), forms, false, null, () => siteSilentCard({forms, link: LINK}).text);
   });
   return {told, skipped};
 }

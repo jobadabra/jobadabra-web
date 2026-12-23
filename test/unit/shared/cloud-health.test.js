@@ -31,7 +31,7 @@ function cloud({containers = [], hour = [], week = [], down = false, refused = f
 }
 const box = (id, memory, cpu = 0.2, disk = 0.2) => ({dimensions: {applicationId: id}, max: {memory, diskUsagePercentage: disk}, quantiles: {cpuUtilizationP95: cpu}});
 const calls = (scriptName, ok, bad, status = 'success') => [{dimensions: {scriptName, status: 'success', httpResponseStatus: 200}, sum: {requests: ok}}, {dimensions: {scriptName, status, httpResponseStatus: status === 'success' ? 503 : 0}, sum: {requests: bad}}];
-const stats = (runs = {n: 0, bad: 0}, fills = {n: 0, bad: 0}) => ({prepare: sql => ({bind: () => ({first: async () => (/hosted_runs/.test(sql) ? runs : fills)})})});
+const stats = (runs = {n: 0, bad: 0}, fills = {n: 0, bad: 0}) => ({prepare: sql => ({bind: () => ({first: async () => (/hosted_runs/.test(sql) ? runs : sql.includes("wall = 'site_silent'") ? {n: 0} : fills)})})});
 const env = extra => ({WAITLIST: kv(), BRAIN_BOT_TOKEN: 't', BRAIN_CHAT_ID: 'c', CF_ACCOUNT_ID: 'acct', CF_HEALTH_TOKEN: 'tok', STATS: stats(), ...extra});
 
 function runStats(t, runs = [], batches = [], jobs = []) {
@@ -287,6 +287,17 @@ test('failed fills on our servers: their own card, with the stored reasons and t
   assert.doesNotMatch(card, /used|left|not prepared/);
   const [worse] = await told([...rows.slice(0, 2), ['night', 'h', 'failed', at('08'), 'error'], ['night', 'i', 'failed', at('09'), 'timeout']]);
   assert.match(worse, /^🔴 <b>Forms filled on our servers: 4 of the last 4 failed<\/b>/);
-  assert.match(worse, /^2 ran out of time, 1 came back with no result\.$/m);
+  assert.match(worse, /^2 ran out of time, 1 came back with no result, 1 failed for another reason\.$/m);
   assert.match(worse, /^The latest one failed too\.$/m);
+});
+
+// The owner's words (23 Dec 2026, "Yes, use both"): our own site not answering is our fault, told apart from failed forms.
+test('our site did not answer for 2 forms or more today: its own card, once a day', async t => {
+  const night = [['night', 'finished', expiry, expiry]], silent = (job, at) => ['night', job, 'failed', at, 'site_silent'], today = '2026-11-13T17:00:00.000Z', yesterday = '2026-11-12T23:00:00.000Z';
+  const run = async (jobs, times = 1) => { const c = cloud(), e = env({STATS: runStats(t, [], night, jobs)}); for (let i = 0; i < times; i++) await cloudHealth(e, {now: DAY, fetcher: c.fetcher}); return c.sent; };
+  assert.deepEqual(await run([silent('a', today), silent('old', yesterday)]), []);
+  const [card, ...more] = await run([silent('a', today), silent('b', today), silent('old', yesterday)], 2);
+  assert.equal(more.length, 0);
+  assert.match(card, /^🟠 <b>Our site did not answer: 2 forms not started today<\/b>/);
+  assert.match(card, /^Nothing was opened\. They can be tried again\.$/m);
 });
