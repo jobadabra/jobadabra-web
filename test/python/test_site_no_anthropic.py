@@ -18,8 +18,10 @@ ALLOWED = {
     ('.github/workflows/random-draw.yml', 'ANTHROPIC_BASE_URL'): 'points that SDK at http://127.0.0.1:8787/api/ai, the local Free AI relay',
     # Why (owner, 14 Dec 2026, asked whether Claude should review this repo's PRs: "Yes, in its own PR (Recommended)"): the reviewer runs on his Claude plan, not on a paid API key.
     ('.github/workflows/claude-review.yml', 'CLAUDE_CODE_OAUTH_TOKEN'): "the PR reviewer, on the owner's Claude plan; off until CLAUDE_REVIEW_ENABLED is true",
+    # Why (owner, 23 Dec 2026: "add that small-notes schedule to jobadabra-web"): the low review notes are fixed on the same Claude plan, one run a day, never a paid API key.
+    ('.github/workflows/review-notes.yml', 'CLAUDE_CODE_OAUTH_TOKEN'): "the collected low review notes, on the owner's Claude plan",
 }
-MAX_ENTRIES = 3   # lower this when an entry goes; never raise it
+MAX_ENTRIES = 4   # lower this when an entry goes; raised only on the owner's word (3 to 4: 23 Dec 2026, the line above)
 
 # Allowed by name anywhere, not on the shrinking list. Why (1 Nov 2026, coordinator 31 Oct 2026 in the public repo's tests/test_ci_no_anthropic.py; ai-cost-billed.yml moved here, rs 6a/6):
 # the Admin key only READS what Anthropic billed; it makes no model call and spends nothing. This guard bans keys that buy model calls.

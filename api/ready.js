@@ -372,9 +372,11 @@ export async function ready(request, env, now = new Date()) {
     const install = await personOf(request, env);
     return install ? videoGet(request, env, install) : deny();
   }
-  if (sub === 'live') {   // the person's own form, held open for them: their install's key and their stored yes, never another run's
+  if (sub === 'live' || sub === 'net') {   // the person's own form, held open for them: their install's key and their stored yes, never another run's
+    if (sub === 'net' && env.READY_PHONE_NET !== 'on') return notFound();   // the phone's mobile network as that form's way out: off until the owner turns it on
     const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '', form = install && await heldFor(env, install, job, now);
     if (form) return morning(request, env, install, sub, form);
+    if (sub === 'net') return deny();   // no link and no night's container: only the person, for a form that is kept
   }
   if (['live', 'handoff', 'held'].includes(sub)) { const install = await (sub === 'handoff' ? personOf : ownerOf)(request, env) || (sub === 'live' ? await viaLink(request, env, now) : null); return install ? morning(request, env, install, sub) : deny(); }   // the live view also opens with the 10-minute link   // the morning: the container's tabs (api/ready-morning.js)
   if (sub === 'link') {   // the owner's app asks for the 10-minute link to one form's live view

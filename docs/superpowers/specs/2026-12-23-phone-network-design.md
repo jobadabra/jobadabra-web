@@ -18,12 +18,13 @@ site <-- TCP, mobile data only -- phone app <== one WebSocket, many connections 
 
 ## PRs
 1. jobadabra-web: the wire format, the phone's end, the server's end, the floor's `agents`.
-2. jobadabra-web: pairing, the relay through the Worker, the Apply runner, kill switch, limits and alerts.
-3. jobadabra: the phone app (it takes over `frames.mjs`, `allowed.mjs`, `phone-end.mjs`; the site then reads them from there), privacy and Safety words.
-4. jobadabra: the desktop's "Connect your phone" and what it shows when the phone is away.
+2. jobadabra-web: the relay through the Worker to a kept form, only while its person watches (owner, 23 Dec 2026: "While you watch"), switched off by `READY_PHONE_NET`.
+3. jobadabra: the phone app in `phone/` (owner, 23 Dec 2026), iPhone first; it resolves and checks an address before it connects, and takes over `frames.mjs`, `allowed.mjs`, `phone-end.mjs`; the site then reads them from there), privacy and Safety words.
+The phone page of jobadabra-web #818 (`api/ready-phone.js`: an e-mailed link, then a cookie for that one form) is the likely sign-in for the app; `net` should accept it in PR 3, which may make PR 4 unnecessary.
+4. jobadabra: the desktop's "Connect your phone" (pairing), with its site route, and what it shows when the phone is away.
 
 ## Progress
 - [ ] 1/4 the phone network, switched off
-- [ ] 2/4 pairing, relay and runner
+- [ ] 2/4 the relay to a kept form, switched off
 - [ ] 3/4 the phone app
 - [ ] 4/4 the desktop

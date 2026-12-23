@@ -129,3 +129,15 @@ test('a message Telegram did not take is tried again; a form that broke just bef
   assert.equal((await telegram(late, () => tick(late.e, later(25 * 60)), () => false)).length, 1);
   assert.equal(late.held(), 0, 'its day is over: not asked for ever');
 });
+
+test('the phone\'s network reaches a kept form only for its own person, and only once READY_PHONE_NET is on', async () => {
+  const w = await begun(), net = async (install = ME, headers) => (await call(w.e, 'GET', 'net?job=j1', undefined, {install, headers})).status;
+  assert.equal(await net(), 404, 'switched off');
+  w.e.READY_PHONE_NET = 'on';
+  assert.equal(await net(), 200);
+  assert.deepEqual([w.calls.at(-1).pathname, w.calls.at(-1).searchParams.get('by')], ['/net', 'person']);
+  assert.equal(await net(OTHER), 401, 'another person');
+  assert.equal(await net(ME, {}), 401, 'nobody');
+  w.e.READY_HOLD = 'off';
+  assert.equal(await net(), 401, 'no kept form');
+});

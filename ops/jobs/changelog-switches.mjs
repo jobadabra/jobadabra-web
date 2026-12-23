@@ -21,6 +21,8 @@ export const SWITCHES = {
     announce: {emoji: '📱', lead: 'Finish a form from your phone', text: 'When a form waits for you, we e-mail you a link. Check the answers on your phone and press Send.'}},
   GMAIL_PUSH: {covers: 'seeing a new Gmail reply within about a minute, without waiting for the next Gmail check', floor: /\bgmail push\b|\bpush(es)?\b.*\b(gmail|mail)\b/i,
     announce: {emoji: '📬', lead: 'Replies show up sooner', text: 'With Gmail connected and the app open, a new reply shows up shortly after it arrives.'}},
+  READY_PHONE_NET: {named: true, covers: 'a form kept open on Jobadabra\'s own servers (the cloud) reaching the employer through the person\'s own phone and its mobile data', floor: SERVERS,
+    announce: {emoji: '📶', lead: 'Send through your phone\'s network', text: 'While you watch a waiting form on your phone, it can reach the employer through your own mobile network.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
 export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED']);

@@ -31,6 +31,7 @@ export class PhoneNetwork {
   attach(ws) {
     this.#ws?.close(4000, 'replaced'); this.#cut();
     this.#ws = ws;
+    ws.on('error', () => {});   // a broken connection closes; without a listener `ws` would throw and take the night's process with it
     ws.on('message', (data, binary) => { if (binary && ws === this.#ws) this.#receive(data); });
     ws.on('close', () => { if (ws === this.#ws) { this.#ws = null; this.#cut(); } });
   }
