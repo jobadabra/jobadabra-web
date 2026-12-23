@@ -71,6 +71,18 @@ test('at the pause every plan hears it once, with a button; the next absence is 
   assert.equal((await run(e, after(31), {days: 14})).paused, 1);
 });
 
+test('a search that paused long ago is not mailed now, and those already told do not keep a new pause from being said', async () => {
+  const {e, sent} = setup();
+  await person(e, 'long-ago', {state: 'paused', reason: 'inactive'});
+  assert.equal((await run(e, after(22), {days: 14})).paused, 0, 'eight days after the pause');
+  const many = e.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, pause_reason, last_seen_at, created_at) VALUES (?, 'i', 24, 'x', 'paused', 'inactive', ?, 'x')");
+  const told = e.STATS.db.prepare('INSERT INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?1, ?1, ?2, ?3, ?4, ?5)');
+  for (let i = 0; i < 500; i++) { told.run(`old-${i}`, `old-${i}@example.com`, 'pro', 'active', 'x'); many.run(`old-${i}`, after(5).toISOString()); }
+  told.run('new', 'new@example.com', 'pro', 'active', 'x'); many.run('new', after(6).toISOString());
+  await run(e, after(20), {days: 14});
+  assert.ok(sent.some(mail => mail.to === 'new@example.com'), 'the newest pause is said first');
+});
+
 test('the button starts the days again and wakes a pause made by absence; opening the link changes nothing', async () => {
   const {e} = setup();
   const anna = await person(e, 'anna', {state: 'paused', reason: 'inactive'}), before = row(e, anna);

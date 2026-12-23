@@ -35,6 +35,7 @@ async function trialOf(env, account, now) {
   return stand({applied, first: first || account.trial_started_at || account.created_at, now, bonus: ownAi ? OWN_AI_BONUS : 0});   // 30 free applications once any of its installs is on its own AI (shared/trial.js)
 }
 
+const TOLD_WITHIN = 7;   // days after the pause in which its mail may still go out
 // The search of an account as its owner set it (roles and places), or null.
 async function searchOf(env, account) {
   const config = env.HOSTED_STATE ? await read(env, account, 'config.json').catch(() => null) : null;
@@ -44,14 +45,16 @@ async function searchOf(env, account) {
 // Always on while the app stays closed, for every plan (owner, 23 Dec 2026; shared/hosted-away.js): the question before the pause, and the word at the pause. Each once per absence.
 async function away(env, now, days) {
   const done = {asked: 0, paused: 0};
-  const rows = async (where, ...args) => (await env.STATS.prepare(`SELECT h.account, a.email, h.install, h.last_seen_at FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE ${where} LIMIT ?`)
+  const rows = async (where, ...args) => (await env.STATS.prepare(`SELECT h.account, a.email, h.install, h.last_seen_at FROM hosted_schedules h JOIN pro_accounts a ON a.id = h.account WHERE ${where} ORDER BY h.last_seen_at DESC LIMIT ?`)
     .bind(...args, MAX_PER_RUN).all().catch(() => ({results: []}))).results || [];
   const mail = async (template, row, data) => !await sentSince(env, row.email, template, row.last_seen_at)
     && (await send(env, template, row.email, {...data, keepUrl: await keepLink(env, row.account)}, {now, install: row.install})).ok;
   if (asksFirst(days)) for (const row of await rows("h.state = 'on' AND h.freq_hours > 0 AND h.last_seen_at <= ?", askedSince(now, days))) {
     if (await mail('always-on-ask', row, {days, away: days - WARN_BEFORE, pausesAt: pausesAt(row.last_seen_at, days), search: await searchOf(env, row.account)})) done.asked++;
   }
-  for (const row of await rows("h.state = 'paused' AND h.pause_reason = 'inactive'")) if (await mail('always-on-paused', row, {reason: 'inactive'})) done.paused++;
+  // Only a pause of the last week: a search that stopped long ago is no news, and those already told must not fill the MAX_PER_RUN rows and keep a new pause from being said.
+  const recent = new Date(now.getTime() - (days + TOLD_WITHIN) * DAY).toISOString();
+  for (const row of await rows("h.state = 'paused' AND h.pause_reason = 'inactive' AND h.last_seen_at >= ?", recent)) if (await mail('always-on-paused', row, {reason: 'inactive'})) done.paused++;
   return done;
 }
 
