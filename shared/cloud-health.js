@@ -88,12 +88,15 @@ async function hurtRuns(env, kind, now) {
        WHERE (finished_at >= ? AND finished_at <= ?) OR (state = 'running' AND expires_at >= ? AND expires_at < ?)`;
   const args = [since, at, since, at];
   const {results} = await env.STATS.prepare(query).bind(...args).all();
-  return results.flatMap(row => {
+  // Why (23 Dec 2026, A269): a form that ran out of time leaves its night "finished", so three nights at 100% CPU told nobody. Only the two endings a slow server gives; the page's own reasons are not its harm.
+  const forms = kind === 'Find jobs runner' ? [] : (await env.STATS.prepare(`SELECT batch AS id, MIN(wall) AS wall FROM ready_jobs WHERE state = 'failed' AND wall IN ('timeout', 'no-record') AND at >= ? AND at <= ? GROUP BY batch`).bind(since, at).all()).results;
+  const hurt = results.flatMap(row => {
     const reason = row.status === 'failed' && recent(row.finished_at) ? 'failed'
       : row.status === 'running' && !row.finished_at && recent(row.expires_at) && row.expires_at < at ? 'died'
       : row.expires_at && recent(row.finished_at) && new Date(row.finished_at) - new Date(row.expires_at) >= -60000 ? 'time limit' : null;
     return reason ? [{id: row.id, text: `${row.id} (${reason}${row.error ? `: ${String(row.error).slice(0, 100)}` : ''})`}] : [];
   });
+  return [...hurt, ...forms.filter(form => !hurt.some(run => run.id === form.id)).map(form => ({id: form.id, text: `${form.id} (failed: ${form.wall})`}))];
 }
 
 /**

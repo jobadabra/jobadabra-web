@@ -39,7 +39,7 @@ flowchart LR
   www -->|READY_QUEUE| q2[["queue apply-runs"]]
   q2 --> ar["Worker apply-runner"]
   www -->|"READY_RUNNER (morning tabs)"| ar
-  ar --> ac["container apply-runner-browser<br/>standard-1, 4 GiB, max 100<br/>a browser: Ready to send, Full automation"]
+  ar --> ac["container apply-runner-browser<br/>2 vCPU, 6 GiB, max 100<br/>a browser: Ready to send, Full automation"]
   fjc -. "state, results" .-> www
   ac -. "fills, proofs" .-> www
   www <-->|"AI_BROKER / SITE"| brk["Worker jobadabra-ai-broker"]

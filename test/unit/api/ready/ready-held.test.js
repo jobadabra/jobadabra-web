@@ -191,4 +191,5 @@ test('the config: a policy whose deploys leave running servers alone, on staging
   assert.ok(config.migrations.some(step => step.new_sqlite_classes.includes('Held')) && config.durable_objects.bindings.some(each => each.name === 'HELD' && each.class_name === 'Held'));
   assert.equal(HOLD_MICRO, HOLD_MS / 1000 * MICRO_PER_SECOND);
   assert.equal(INSTANCE.memoryMib, 4096);
+  assert.equal(INSTANCE.vcpu, config.containers.find(each => each.class_name === 'Browser').instance_type.vcpu, 'a held form is filled in its own server: as fast as a night\'s');
 });
