@@ -38,4 +38,13 @@ export const notifySeeds = {
     await send('chrome-store-failed', 160);
     await send('main-red', 6, {fallback: true});
   },
+  // Admin → Operations → Gmail push: set up, on for the owner, four made-up mailboxes, one in each state.
+  'gmail-push': async ({env}) => {
+    const ago = hours => new Date(Date.now() - hours * 3600000).toISOString(), day = ago(0).slice(0, 10);
+    Object.assign(env, {GMAIL_PUSH: 'owner', READY_OWNER: '11111111-2222-4333-8444-555555555555'});
+    await env.STATS.prepare("INSERT INTO gmail_push_setup (name, secret, at) VALUES ('model', NULL, ?), ('webhook', 'demo', ?)").bind(ago(30), ago(29.9)).run();
+    for (const [n, install, watched, pushed, failed, reads] of [[1, env.READY_OWNER, ago(9), ago(0.2), null, 14], [2, 'demo-install-2', ago(5), ago(20), null, 3], [3, 'demo-install-3', ago(26), ago(27), 'watch 500', 0], [4, 'demo-install-4', null, null, null, 0]]) {
+      await env.STATS.prepare('INSERT INTO gmail_push (account, install, watched_at, pushed_at, failed, day, reads, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(`demo-account-${n}`, install, watched, pushed, failed, day, reads, ago(n / 10)).run();
+    }
+  },
 };

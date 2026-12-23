@@ -36,7 +36,7 @@ const telegram = () => {
 
 test('Operations is one menu group with Scheduled and Notifications; the Schedules group and the Testing → Scheduled tab are gone', () => {
   assert.ok(GROUPS.some(([name, icon]) => name === 'Operations' && icon === '⚙️') && !GROUPS.some(([name]) => name === 'Schedules'));
-  assert.deepEqual(PAGES.filter(item => item.group === 'Operations').map(item => item.path), ['/admin/operations/scheduled', '/admin/operations/notifications']);
+  assert.deepEqual(PAGES.filter(item => item.group === 'Operations').map(item => item.path), ['/admin/operations/scheduled', '/admin/operations/notifications', '/admin/operations/gmail-push']);
   const html = nav('/admin/operations/notifications');
   assert.match(html, /⚙️ Operations/);
   assert.match(html, /href="\/admin\/operations\/scheduled">⏰ Scheduled/);
