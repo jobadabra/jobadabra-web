@@ -8,8 +8,8 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {launchChromium} from '../../tools/worker-server.mjs';
 import {test} from 'node:test';
-import {chromium} from '../../desktop/e2e/lib/visit-page.mjs';
 import {decide, scopeOf, startFloor} from '../../hosted/ready-fill/egress-floor.mjs';
 
 const TEST_MS = 120000;
@@ -63,14 +63,15 @@ test('the floor\'s rule: reads pass, own hosts pass, a form submit or an /apply 
   assert.equal(scopeOf('about:blank'), null, 'no address, nothing opened');
 });
 
-test('through the floor no submission reaches the employer: a beacon on pagehide, a form submit, a keepalive POST (positive control: without the floor they do)', {timeout: TEST_MS}, async () => {
+test('through the floor no submission reaches the employer: a beacon on pagehide, a form submit, a keepalive POST (positive control: without the floor they do)', {timeout: TEST_MS}, async t => {
   const employer = await standIn();
   const map = `MAP ${HOST} 127.0.0.1:${employer.port}`;
   const floor = await startFloor({own: ['127.0.0.1'], upstream: {ca: employer.ca, lookup: (host, options, done) => done(null, options?.all ? [{address: '127.0.0.1', family: 4}] : '127.0.0.1', 4), port: employer.port}});
   const url = `https://${HOST}/jobs/1`;
   try {
     // Positive control: the same page, no floor (it trusts the stand-in's certificate directly).
-    const plain = await chromium.launch({headless: true, args: ['--headless=new', `--host-resolver-rules=${map}`, '--ignore-certificate-errors']});
+    const plain = await launchChromium(process.cwd(), {args: [`--host-resolver-rules=${map}`, '--ignore-certificate-errors']});
+    if (!plain) return t.skip('playwright-core not installed');
     const page = await plain.newPage();
     await page.goto(url);
     await page.evaluate(() => window.keepalive());
@@ -81,7 +82,7 @@ test('through the floor no submission reaches the employer: a beacon on pagehide
     employer.received.length = 0;
 
     // Through the floor: 20 pages, each sends a keepalive POST and a beacon on its way out; one submits its form; each uploads a CV and reads a page.
-    const browser = await chromium.launch({headless: true, args: ['--headless=new', ...floor.args]});
+    const browser = await launchChromium(process.cwd(), {args: floor.args});
     for (let n = 0; n < 20; n++) {
       const tab = await browser.newPage();
       await tab.goto(url);
