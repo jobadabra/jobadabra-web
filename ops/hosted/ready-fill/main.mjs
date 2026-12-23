@@ -10,10 +10,11 @@ import {parseRun} from './run-request.mjs';
 import {onStop} from './stop.mjs';
 import {startFloor, withFloor} from './egress-floor.mjs';
 import {heldPages} from './held-pages.mjs';
+import {takesPhone, wayOut} from './phone/way-out.mjs';
 
-let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0}, floor = null;
+let night = null, token = '', status = {state: 'idle', jobs: 0, filled: 0}, floor = null, way = null;
 // The egress floor (egress-floor.mjs) under every night's browser: started before the night, never a night without it (fail closed), closed with the night.
-const endFloor = async () => { const was = floor; floor = null; await was?.close().catch(() => {}); };
+const endFloor = async () => { const was = floor; floor = null; way?.close(); way = null; await was?.close().catch(() => {}); };
 const log = (what, data = {}) => console.log(JSON.stringify({what, ...data}));   // counts and words only
 const json = (response, code, data) => { response.writeHead(code, {'content-type': 'application/json'}); response.end(JSON.stringify(data)); };
 const allowed = url => !!token && url.searchParams.get('t') === token;
@@ -27,9 +28,10 @@ const server = http.createServer(async (request, response) => {
       const run = parseRun(given, TASKS);
       if (run.error) return json(response, 400, {ok: false, error: run.error});
       if (night || ['running', 'starting'].includes(status.state)) return json(response, 409, {ok: false, error: 'already running'});
+      way = run.hold ? wayOut({log}) : null;   // only a form kept for its person can be watched from a phone
       // Claimed before the floor's start is awaited (review on #758): a second /run meanwhile is refused above, so two floors can never start and one leak.
       status = {state: 'starting', jobs: 0, filled: 0};
-      try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log}); }
+      try { floor = await startFloor({own: [new URL(run.site).hostname, '127.0.0.1', 'localhost'], log, agents: way?.agents}); }
       catch (error) { status = {state: 'idle', jobs: 0, filled: 0}; log('egress floor did not start', {error: String(error.message || error).slice(0, 120)}); return json(response, 503, {ok: false, error: 'the egress floor did not start: no night runs without it'}); }
       token = run.token; status = {state: 'running', task: run.task, jobs: 0, filled: 0};   // the floor's numbers come with the night's end (status.floor)
       runNight({chromium, site: run.site, token, task: run.task, hold: run.hold, egress: floor, extraArgs: [...floor.args, ...(process.env.NIGHT_BROWSER_ARGS || '').split(/\s+/).filter(Boolean)], log: (what, data) => { log(what, data); if (what === 'job') { status.jobs++; if (['prepared', 'partial'].includes(data.state)) status.filled++; } }})
@@ -47,7 +49,9 @@ const server = http.createServer(async (request, response) => {
 });
 const sockets = new WebSocketServer({noServer: true});
 server.on('upgrade', (request, socket, head) => {
-  const url = new URL(request.url, 'http://x'), page = allowed(url) && night?.held.get(url.searchParams.get('job'));
+  const url = new URL(request.url, 'http://x');
+  if (allowed(url) && takesPhone(url, {way, night})) { sockets.handleUpgrade(request, socket, head, ws => way.attach(ws)); return; }
+  const page = allowed(url) && url.pathname === '/ws' && night?.held.get(url.searchParams.get('job'));
   if (!page) { socket.destroy(); return; }
   sockets.handleUpgrade(request, socket, head, ws => attach(ws, page, url.searchParams.get('by') === 'person' ? night.press?.view(page) : undefined).catch(() => ws.close()));
 });

@@ -8,6 +8,8 @@ COPY hosted/ready-fill/package.json ./
 RUN npm install --no-audit --no-fund --omit=dev
 COPY desktop/ready-fill/*.mjs ./
 COPY hosted/ready-fill/*.mjs ./
+# The phone's way out for a kept form (docs/superpowers/specs/2026-12-23-phone-network-design.md).
+COPY hosted/ready-fill/phone/*.mjs ./phone/
 COPY extension ./extension
 COPY app-core/src ./app-core/src
 # The app's files the night imports, at /desktop/... so `../../desktop/lib/x.js` resolves from /night as it does in the repo; desktop/package.json says they are ES modules.

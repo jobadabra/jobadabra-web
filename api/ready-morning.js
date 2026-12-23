@@ -5,7 +5,7 @@ import {tokenFor} from '../shared/guard.js';
 import {keptGet} from './ready-kept.js';
 
 export const readyToken = async (env, id) => `RR1.${id}.${await tokenFor(id, env, 'ready-run')}`;
-const PATHS = {live: 'live', handoff: 'handoff', held: 'held'};   // what the owner asks -> what the runner Worker exposes
+const PATHS = {live: 'live', net: 'net', handoff: 'handoff', held: 'held'};   // what the owner asks -> what the runner Worker exposes
 const unwired = () => Response.json({ok: false, error: 'not wired: the runner Worker is not deployed'}, {status: 503});
 
 // -> the batch (id) that holds this owner's job and whose container may still hold its tab.
