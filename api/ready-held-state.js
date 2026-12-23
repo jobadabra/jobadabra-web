@@ -7,7 +7,7 @@ import {agreed} from './ready-consent.js';
 import {holding, heldUntil} from './ready-hold.js';
 
 export const STATES = ['idle', 'asking', 'sent', 'refused'];
-export const REASONS = ['', 'not_a_button', 'no_submit', 'not_pressed', 'other_page', 'other_host', 'send_not_allowed_here', 'blocked_status', 'attempt_already_reserved', 'ceiling', 'reserve_failed', 'not_taken', 'answered', 'no_answer'];
+export const REASONS = ['', 'not_a_button', 'no_submit', 'not_pressed', 'other_page', 'other_host', 'send_not_allowed_here', 'blocked_status', 'attempt_already_reserved', 'ceiling', 'reserve_failed', 'not_taken', 'answered', 'no_answer', 'moved_on', 'form_open'];   // the last two: what the page was after a send it did not confirm (part 4, 2/6); an app that does not know them asks "was it sent?"
 const JOB = /^[\w.:-]{1,64}$/;
 
 /** The run of a held form's server token, open or not: a report may come after its day. -> the row or null. */

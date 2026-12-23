@@ -24,6 +24,12 @@ test('what the server reports is read back with the view closed; a check alone k
   assert.equal((await press(w, {check: true})).status, 200);
   const got = await form(w);
   assert.deepEqual([got.press.state, got.press.reason, got.press.confirmed, got.form.check], ['sent', 'answered', true, true]);
+  for (const reason of ['moved_on', 'form_open']) {
+    assert.equal((await press(w, {state: 'sent', reason})).status, 200);
+    assert.equal((await press(w, {check: false})).status, 200);
+    const now = await form(w);
+    assert.deepEqual([now.press.state, now.press.reason, now.press.confirmed, now.form.check], ['sent', reason, false, false], 'never told as confirmed; a solved check is gone');
+  }
   for (const body of [{state: 'done'}, {state: 'idle', reason: 'a long sentence about someone'}, {check: 'yes'}]) assert.equal((await press(w, body)).status, 400, JSON.stringify(body));
   assert.equal((await call(w.e, 'POST', 'press', {job: 'j1', check: true}, {headers: {authorization: 'Bearer RR1.x.y'}})).status, 401);
 });
