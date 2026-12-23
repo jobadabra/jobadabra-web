@@ -30,6 +30,10 @@ class ChangelogWorkflowTests(unittest.TestCase):
         self.assertNotIn('backfill', CODE.lower())
         self.assertNotIn('inputs:', CODE)
 
+    def test_it_reads_the_whole_history_of_the_switches(self):
+        # changelog-switches.mjs refuses a shallow copy: every publish would then be red (23 Dec 2026)
+        self.assertRegex(CODE, r'path: \.private\n\s+fetch-depth: 0')
+
     def test_one_run_at_a_time_and_a_run_that_fails_says_why_in_its_log(self):
         self.assertIn('group: changelog-publish', CODE)
         self.assertIn('tee', CODE)

@@ -3,6 +3,7 @@
 // so CI drafts a version once. GET /changelog.json (public, cached 5 minutes) is what the page reads; with no row yet it falls back to public/changelog-seed.json. No commit, no PR. Guard: test/unit/admin/changelog/changelog-store.test.js.
 import {equal} from '../shared/guard.js';
 import {CHANNELS, newestFirst, problems} from './changelog.js';
+import {remove} from './changelog-remove.js';
 import {shown, stored} from './changelog-page.js';
 import {dataFrom, draft, windowOf} from './release-mail.js';
 import {readSummaries, storeSummary, summaryBy} from './release-summary-store.js';
@@ -16,6 +17,7 @@ const json = (body, status = 200, headers = {}) => new Response(JSON.stringify(b
 // PUT {entries: [{version, date, channel, groups}], hidden: [{version, date, channel}], channels: {version: channel}}
 //   entries: a drafted version (checked, stored once: a stored body is never replaced); hidden: a version with nothing to say; channels: a stored version became stable (beta -> stable only).
 //   plain: true on an entry = written without the AI (it could not draft, 24 Oct 2026); redraft: [entry] replaces the body of a stored PLAIN version with the AI's, once (plain -> 0); a body that is not plain is never replaced.
+// DELETE {version, line}: one wrong line leaves a stored beta, by hand (changelog-remove.js).
 // GET: {have: {version: channel}} for every stored version, hidden ones too; plain: [versions] still waiting for the AI's words.
 export async function ingest(request, env) {
   if (!authorized(request, env)) return new Response('Not found', {status: 404});
@@ -23,6 +25,7 @@ export async function ingest(request, env) {
     const {results = []} = await env.STATS.prepare('SELECT version, channel, plain FROM changelog_entries').all();
     return json({have: Object.fromEntries(results.map(row => [row.version, row.channel])), plain: results.filter(row => row.plain).map(row => row.version), summaryFor: await unsummarised(env)});
   }
+  if (request.method === 'DELETE') return remove(request, env);
   if (!['PUT', 'POST'].includes(request.method)) return new Response('Not found', {status: 404});
   const text = await request.text();
   if (text.length > 200000) return new Response('Too large', {status: 413});

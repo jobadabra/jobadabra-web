@@ -33,6 +33,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: .private
+          fetch-depth: 0   # when each feature switch went on (jobs/changelog-switches.mjs): with one commit of history an old feature would look new
       - name: Lay the public repo's tree under this one
         run: .private/tools/tree.sh --full
       - uses: actions/setup-node@v5

@@ -4,6 +4,12 @@ import {pathToFileURL} from 'node:url';
 
 const SITE = 'https://www.jobpilotto.top/changelog/data';
 
+/** The error of a refused call: the status and the site's fixed word, never its own error text (the run logs are public). */
+export async function siteError(answer) {
+  const kind = (await answer.json().catch(() => null))?.error;
+  return new Error(`the site answered ${answer.status}${/^[a-z_ ]{1,30}$/i.test(kind || '') ? ` (${kind})` : ''}`);
+}
+
 /** Sends one summary and nothing else. Throws with the site's reason when it was not stored. */
 export async function putSummary({version, json, key, url = SITE, fetcher = fetch}) {
   if (!/^\d+\.\d+\.\d+$/.test(version || '')) throw new Error('summary_version is not a version');
@@ -11,10 +17,7 @@ export async function putSummary({version, json, key, url = SITE, fetcher = fetc
   let summary;
   try { summary = JSON.parse(json); } catch { throw new Error('summary_json is not JSON'); }
   const answer = await fetcher(url, {method: 'PUT', headers: {authorization: `Bearer ${key}`, 'content-type': 'application/json'}, body: JSON.stringify({summaries: {[version]: summary}}), signal: AbortSignal.timeout(30000)});
-  if (!answer.ok) {
-    const kind = (await answer.json().catch(() => null))?.error;   // a fixed word from the site, never its own error text
-    throw new Error(`the site answered ${answer.status}${/^[a-z_ ]{1,30}$/i.test(kind || '') ? ` (${kind})` : ''}`);
-  }
+  if (!answer.ok) throw await siteError(answer);
   const done = (await answer.json()).summaries;
   if (!done?.stored?.includes(version)) throw new Error(`not stored: ${(done?.refused?.[version] || ['the site did not say why']).join('; ')}`);
   return version;
