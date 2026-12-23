@@ -29,7 +29,7 @@ jobs:
     with:
       dry: ${{ inputs.dry == true }}
       since_pr: '772'   # the first PR merged on 21 Dec 2026; its older notes were held to the old rule (fixed before the merge)
-      # Beside the shared walls (workflows, agent rules, review tools, guards, dependencies, secrets): deploy and the servers, the database, what sends an application or holds a sign-in, money, who may open /admin, the
+      # Beside the shared walls (workflows, agent rules, review tools, guards, dependencies, secrets): deploy and the servers, the database, what sends an application or holds a sign-in, money, mail to people, who may open /admin, the
       # legal texts, and the tests of those. One regular expression a line. Guard: test/python/test_site_review_notes_walls.py.
       walls: |
         ^workers/
@@ -37,8 +37,8 @@ jobs:
         ^tools/(tree|lay-private|compat-app-core|repos|site-|staging-|runner-|worker-server|wait-container)
         ^ops/(db|hosted)/
         ^ops/jobs/hosted-e2e/
-        ^api/(ready|hosted|linkedin|gmail|pro-|payments/)
-        ^shared/(ready|hosted|always-on|pro[-.]|promo|trial|license|credit|install-credit|auth\.|guard\.|github-oidc|oauth)
+        ^api/(ready|hosted|linkedin|gmail|pro-|payments/|account-|install|mail-)
+        ^shared/(ready|hosted|always-on|pro[-.]|promo|trial|license|credit|auth\.|guard\.|github-oidc|oauth|notify-vault|notify-send|mail-hold|install-)
         ^admin/(access|pro-|promo|monetization)
         ^website/public/(privacy|terms|ready-)
         ^test/.*(ready|hosted|linkedin|gmail|payment|stripe|license|credit|promo|trial|auth|guard)

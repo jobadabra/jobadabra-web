@@ -22,7 +22,7 @@ class ReviewNotesWalls(unittest.TestCase):
     def test_what_sends_pays_deploys_or_binds_is_walled(self):
         for path in ('api/ready.js', 'api/ready-lock.js', 'api/hosted-tick.js', 'api/linkedin.js', 'api/gmail-truto.js', 'api/payments/stripe.js', 'api/pro-pay.js', 'shared/hosted.js', 'shared/pro.js', 'shared/license.js',
                      'shared/auth.js', 'shared/guard.js', 'ops/db/migrations/0001_stats.sql', 'ops/hosted/ready-fill/main.mjs', 'ops/hosted/Dockerfile', 'workers/www/index.js', 'workers/www/wrangler.toml',
-                     'workers/ready-runner/worker.js', 'website/public/privacy.html', 'website/public/terms.html', 'admin/access.js', 'tools/tree.sh'):
+                     'workers/ready-runner/worker.js', 'website/public/privacy.html', 'website/public/terms.html', 'admin/access.js', 'tools/tree.sh', 'shared/notify-vault.js', 'api/account-email.js', 'api/mail-settings.js'):
             self.assertTrue((ROOT / path).exists(), f'{path} moved: wall its new place')
             self.assertTrue(walled(path), path)
 
