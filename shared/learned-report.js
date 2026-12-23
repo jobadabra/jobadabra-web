@@ -20,6 +20,7 @@ function counts(group, keys) {
 const envelope = item => Object.fromEntries(ENVELOPE.filter(key => typeof item[key] === 'string').map(key => [key, item[key].slice(0, 64)]));
 const given = out => Object.fromEntries(Object.entries(out).filter(([, value]) => value !== undefined));
 
+/** One application form's report as it may be stored: the envelope and the listed counts and words. null without a random job number. */
 export function cleanApplication(item) {
   if (!JOB.test(String(item.job || ''))) return null;
   const problems = Array.isArray(item.problems) ? PROBLEMS.filter(word => item.problems.includes(word)) : undefined;
@@ -28,6 +29,7 @@ export function cleanApplication(item) {
     held: counts(item.held, HELD), from: counts(item.from, FROM), about: counts(item.about, ABOUT), learned: counts(item.learned, LEARNED)});
 }
 
+/** The daily snapshot as it may be stored: how many records of each kind and how many open questions. null when neither is a number. */
 export function cleanLearning(item) {
   const held = counts(item.held, RECORDS), open = whole(item.open) ? item.open : undefined;
   return held || open !== undefined ? given({...envelope(item), held, open}) : null;

@@ -1,4 +1,4 @@
-// What "What we learned" on /admin/growth/app draws (admin/learned-card.js), from the count reports of shared/learned-report.js kept with the technical reports (90 days).
+// What "What we learned" on /admin/growth/app draws, from the count reports of shared/learned-report.js kept with the technical reports (90 days).
 // An install counts on the 1st/10th/30th line only when nothing shows it had forms before the reports held (a long-time user's form is never its "1st"). telemetry_users leaves out our own builds and computers marked "not a user". Unknown is null, never 0.
 import {hashed} from '../api/pool.js';
 import {LEARNED, RECORDS} from './learned-report.js';
@@ -70,7 +70,7 @@ async function fromTheStart(env, installs, sends, now) {
   return installs.filter((_, i) => whole[i]);
 }
 
-/** data.learned: {curve, curveLeftOut, installs (most forms first, never the install number), unknownForms}. */
+/** data.learned: {curve, curveLeftOut, installs (most forms first, never the install number)}. */
 export async function learnedData(env, now = new Date()) {
   const rows = (await env.STATS.prepare("SELECT install, kind, day, version, data FROM telemetry_users WHERE kind IN ('application', 'learning') ORDER BY day, at").all()).results || [];
   const installs = byInstall(rows);
@@ -81,5 +81,5 @@ export async function learnedData(env, now = new Date()) {
     return {at, ...share(reached), installs: reached.length};
   });
   const views = installs.map(one => installView(one, now)).sort((a, b) => b.forms - a.forms);
-  return {curve, curveLeftOut: installs.filter(one => one.forms.length).length - started.length, installs: views.map((view, i) => ({label: `Install ${i + 1}`, ...view})), unknownForms: 0};   // every report carries an install number
+  return {curve, curveLeftOut: installs.filter(one => one.forms.length).length - started.length, installs: views.map((view, i) => ({label: `Install ${i + 1}`, ...view}))};
 }
