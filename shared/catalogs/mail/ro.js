@@ -139,6 +139,10 @@ export const messages = {
     "few": "Dintre ele, {count} au nevoie de un răspuns de la tine.",
     "other": "Dintre ele, {count} au nevoie de un răspuns de la tine."
   },
+  "phoneSubject": "O candidatură te așteaptă",
+  "phoneIntro": {"one": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} oră după acest e-mail. Verific-o pe telefon și apasă Trimite.", "few": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} ore după acest e-mail. Verific-o pe telefon și apasă Trimite.", "other": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} de ore după acest e-mail. Verific-o pe telefon și apasă Trimite."},
+  "phoneNote": "Butonul funcționează pe primul telefon care îl deschide. Nu se trimite nimic până nu apeși Trimite.",
+  "phoneButton": "Deschide formularul",
   "matchesPart": "Potriviri noi",
   "readyPart": "Formulare completate, gata de verificat",
   "dailyTodo": "De făcut azi",

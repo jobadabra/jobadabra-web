@@ -128,6 +128,10 @@ export const messages = {
     "one": "Of these, {count} needs an answer from you.",
     "other": "Of these, {count} need an answer from you."
   },
+  "phoneSubject": "An application waits for you",
+  "phoneIntro": {"one": "It is filled in and stays open on our servers for about {count} hour after this e-mail. Check it on your phone and press Send.", "other": "It is filled in and stays open on our servers for about {count} hours after this e-mail. Check it on your phone and press Send."},
+  "phoneNote": "The button works on the first phone that opens it. Nothing is sent until you press Send.",
+  "phoneButton": "Open the form",
   "matchesPart": "New matches",
   "readyPart": "Forms filled, ready to check",
   "dailyTodo": "To do today",
