@@ -210,7 +210,7 @@ async function result(request, env, now) {
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
   // A fill that filled nothing: the owner is told (api/ready-empty.js).
-  if (!cloud && ['failed', 'no-form'].includes(state)) await tellEmptyFill(env, row, state, given);
+  if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);
   // A read within the person's AI credit (no own Claude key): its container seconds come out of the credit meter, and today's budget can end the night (api/ready-read-access.js).
   let spent = false;
   if (auto || row.run) await chargeContainer(env, row.install, (num(given.ms) || 0) / 1000 * MICRO_PER_SECOND, now);   // a Pro night: its container seconds come out of its credit, like a read
