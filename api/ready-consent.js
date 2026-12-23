@@ -30,6 +30,7 @@ export async function agreed(env, install) {
 
 /**
  * `refusedNow(env, install, now)` (api/ready-scheduled.js): why a scheduled run would not be taken now, '' = it would; told in a GET after a yes, so the app never promises a run that is refused when the computer is already off.
+ * `auto`: whether Full automation from the cloud is on for this install (autoOn), so a quit never promises a send that is refused. Told only: it opens nothing.
  * GET (what the app needs to ask or not), PUT {version} (Agree), DELETE (take it back: everything of these runs is deleted at once), each with the install's own key.
  */
 export async function consent(request, env, now = new Date(), {refusedNow = null} = {}) {
@@ -46,7 +47,7 @@ export async function consent(request, env, now = new Date(), {refusedNow = null
   const row = await rowOf(env, install).catch(() => null);
   const yes = await agreed(env, install), tells = request.method === 'GET' && yes && refusedNow;
   return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: yes, agreedAt: row && !row.withdrawn_at ? row.agreed_at : null,
-    only: namedOnly(env, install), one: isOwnInstall(env, install), ...(isOwnInstall(env, install) ? {filled: await filledOnce(env, install)} : {}), ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
+    only: namedOnly(env, install), one: isOwnInstall(env, install), auto: autoOn(env, install), ...(isOwnInstall(env, install) ? {filled: await filledOnce(env, install)} : {}), ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */
