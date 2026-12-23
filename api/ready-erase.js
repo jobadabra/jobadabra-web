@@ -19,7 +19,7 @@ export async function erase(env, install, now = new Date()) {
     jobs += (await env.STATS.prepare('UPDATE ready_jobs SET cleared_at = ? WHERE batch = ? AND cleared_at IS NULL').bind(at, row.id).run()).meta?.changes || 0;
     await env.STATS.prepare("UPDATE ready_batches SET state = 'deleted', deleted_at = ? WHERE id = ?").bind(at, row.id).run();
   }
-  for (const table of ['ready_held_press', 'ready_phone']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
+  for (const table of ['ready_held_press', 'ready_phone', 'ready_locks']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
   const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key));
   for (const row of results) if (row.state !== 'queued') await closeNight(env, row.id);   // a night not started has no container: closing would wake one
   return {objects, jobs};

@@ -8,11 +8,15 @@ import {holds, maxMicro, testCost} from '../shared/ready-test.js';
 import {ownSubmits, submitsHit} from './ready-auto.js';
 import {CONSENT_VERSION, agreed} from './ready-consent.js';
 import {holding} from './ready-hold.js';
+import {count, takenFrom} from './ready-turn.js';
 
 const no = (status, error) => ({status, body: {ok: false, error}});
-/** SQL: is this job (batch, job, consent version) still a filled form that is held, with the person's yes standing? */
+const TAKEN = takenFrom('?', '?', '?');
+/** SQL (batch, job): was this form's Send already told as made? Then even its own attempt opens no second one; `idle` after `not_taken` (the page named what is missing) and a Send still being asked for do. */
+const SENT = "EXISTS (SELECT 1 FROM ready_held_press WHERE batch = ? AND job = ? AND state = 'sent')";
+/** SQL: is this job (batch, job, consent version) still a filled form that is held, not taken by the person's computer, with the person's yes standing? */
 const HELD = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch JOIN ready_consents c ON c.install = b.install WHERE b.id = ? AND j.job = ? AND c.version = ? AND c.withdrawn_at IS NULL
-  AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial'))`;
+  AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${takenFrom('b.install', 'j.job', 'b.id')})`;
 /** May this run's form be used by its person now? Asked at each use, not only on the tick that closes it (api/ready-hold.js): its day, its switch, the test runs' money and the yes. */
 const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(row, now) && holds(env, row)
   && (await testCost(env)).micro < maxMicro(env) && await agreed(env, row.install);
@@ -28,7 +32,7 @@ export async function heldRun(env, bearer, now = new Date()) {
 /** The held run with this person's form, for the live view. -> {id} or null. */
 export async function heldFor(env, install, job, now = new Date()) {
   if (env.READY_HOLD !== 'on') return null;   // the switch off: the live view is what it was before held forms
-  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial')
+  const {results} = await env.STATS.prepare(`SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.held = 1 AND j.job = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${takenFrom('b.install', 'j.job', 'b.id')}
     ORDER BY b.created_at DESC`).bind(install, job).all();
   for (const row of results) if (await open(env, row, now)) return {id: row.id};   // the newest that is still open: a newer one may have ended first
   return null;
@@ -51,9 +55,10 @@ export async function reservePress(env, row, given, now = new Date()) {
       env.STATS.prepare(`INSERT INTO ready_read_days (install, day, submits) SELECT ?, ?, 1 WHERE ${mine} AND EXISTS (SELECT 1 FROM ready_jobs WHERE batch = ? AND job = ? AND attempt IS NOT ?)
         ON CONFLICT (install, day) DO UPDATE SET submits = submits + 1`).bind(row.install, day, row.install, job, attempt, row.id, job, attempt),
       env.STATS.prepare(`UPDATE ready_jobs SET attempt = ? WHERE batch = ? AND job = ? AND ${mine}`).bind(attempt, row.id, job, row.install, job, attempt)]);
-    const got = await env.STATS.prepare(`SELECT (SELECT attempt FROM ready_attempts WHERE install = ? AND job = ?) AS attempt, ${HELD} AS held, (SELECT submits FROM ready_read_days WHERE install = ? AND day = ?) AS submits`)
-      .bind(row.install, job, row.id, job, CONSENT_VERSION, row.install, day).first();
-    if (got.attempt && got.attempt !== attempt) return no(409, 'already');
+    const got = await env.STATS.prepare(`SELECT (SELECT attempt FROM ready_attempts WHERE install = ? AND job = ?) AS attempt, ${HELD} AS held, ${SENT} AS sent, ${TAKEN} AS taken, (SELECT submits FROM ready_read_days WHERE install = ? AND day = ?) AS submits`)
+      .bind(row.install, job, row.id, job, CONSENT_VERSION, row.id, job, row.install, job, row.id, row.install, day).first();
+    if (got.taken) await count(env, 'old_turn', now);
+    if (got.attempt && (got.attempt !== attempt || got.sent)) return no(409, 'already');
     if (!got.held) return no(409, 'not held');
     await submitsHit(env, row.install, got.attempt ? got.submits : null, max, now);
     return got.attempt ? {status: 200, body: {ok: true, attempt}} : no(429, 'ceiling');
