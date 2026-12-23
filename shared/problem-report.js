@@ -16,6 +16,7 @@ export const CHECKS = {
   'counter-rows': 'A tab counts other than its rows',
   'cancelled-returns': 'A cancelled application came back',
   'kept-missing': 'A filled form was not kept',
+  'review-unread': 'An answer on a filled form could not be read',
   'send-refused': 'The form refused a Send',
   'filling-nobody': 'A job is in Filling, nothing works on it',
   'answer-not-asked': 'An answer is wanted that the form does not ask for',

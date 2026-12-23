@@ -44,6 +44,13 @@ test('a step of another flow is dropped, a trail keeps its last ten pairs, numbe
   assert.deepEqual([got.step, got.seconds, got.n, got.trail.length, got.trail[0][1]], [undefined, undefined, undefined, 10, 4]);
 });
 
+// The app's review of a filled form (lib/review-answers.js): a required answer it cannot read is reported with the field's shape.
+test('an unread answer on a filled form is kept, under the owner\'s words', () => {
+  const unread = problem({check: 'review-unread', code: 'menu-input'});
+  assert.deepEqual(clean(unread), unread);
+  assert.equal(titleOf(unread), 'An answer on a filled form could not be read');
+});
+
 test('every check, button and signal has words', () => {
   for (const check of Object.keys(CHECKS)) assert.ok(titleOf({check, signal: 'state'}));
   assert.equal(clean(problem({check: 'sent-unknown-long', code: 'day'})).check, 'sent-unknown-long', 'A159: a question that stood for a day is kept, not dropped as an unknown check');
