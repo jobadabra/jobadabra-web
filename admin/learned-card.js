@@ -42,11 +42,11 @@ function heldBars(periods) {
 function inside(one) {
   const periods = one.periods || [], held = one.held, growth = one.growth || {}, waste = one.waste || {};
   const asked = periods.map(each => ({label: short(each.from), parts: [each.part || 0, (each.whole || 0) - (each.part || 0)], tip: `${short(each.from)} · ${each.part} of ${each.whole} answered from the profile`}));
-  const now = held ? `Now: ${known(held.confirmed)} confirmed · ${known(held.fresh)} new · ${known(held.guess)} guesses · ${known(held.contradiction)} contradictions. ` : '';
+  const now = held ? `Now: ${known(held.confirmed)} confirmed · ${known(held.fresh)} new · ${known(held.guess)} guess${held.guess === 1 ? '' : 'es'} · ${known(held.contradiction)} contradiction${held.contradiction === 1 ? '' : 's'}. ` : '';
   return `<div class="ln-in"><h3>Questions about the person, every two weeks</h3>${periods.length ? stackedColumns(asked, [['good', 'Answered from the profile'], ['warn', 'Asked the person']], {aria: 'Answered from the profile or asked'}) : '<p class="ln-early">No data yet.</p>'}
 <h3>Records the profile holds</h3>${periods.some(each => each.held !== null && each.held !== undefined) ? heldBars(periods) : ''}
 <p class="ln-early ln-now">${now}Last two weeks: ${known(growth.gained)} new topics, ${known(growth.widened)} widened, ${known(growth.matched)} heard again.</p>
-<h3>Waste: questions that should not have been needed</h3><div class="ln-w"><span><b>${known(waste.again)}</b>asked again after an answer</span><span><b>${known(waste.had)}</b>asked although a saved text had it</span><span><b>${known(waste.corrected)}</b>answers the person corrected</span></div></div>`;
+<h3>Waste in the last two weeks: questions that should not have been needed</h3><div class="ln-w"><span><b>${known(waste.again)}</b>asked again after an answer</span><span><b>${known(waste.had)}</b>asked although a saved text had it</span><span><b>${known(waste.corrected)}</b>answers the person corrected</span></div></div>`;
 }
 
 function row(one, open, now) {
@@ -65,15 +65,16 @@ function sentence(curve) {
   return `<p class="ln-say">${start}${last === first ? '' : `; at the ${nth(last.at)}, ${last.part} of ${last.whole}`}.</p>`;
 }
 
-/** The whole card. `learned`: {curve, installs, unknownForms} from shared/learned.js; undefined or with no install = "No data yet", null = the database did not answer. */
+/** The whole card. `learned`: {curve, curveLeftOut, installs} from shared/learned.js; undefined or with no install = "No data yet", null = the database did not answer. */
 export function learnedCard(learned, now = new Date()) {
   if (learned === null) return card('<p class="muted">The counts could not be read.</p>');
-  const {curve = [], installs = [], unknownForms = 0} = learned || {};
+  const {curve = [], installs = [], curveLeftOut = 0} = learned || {};
   if (!installs.length) return card(`<p class="muted">No data yet. ${FOOT}</p>`);
   const points = curve.map(({at, part, whole, installs: from}) => ({label: at === 1 ? '1st application' : nth(at), part, whole, note: `${from} install${from === 1 ? '' : 's'}`, few: false, tip: `${nth(at)} application · ${part} of ${whole}`}));
   const heads = ['Installation', 'Strength, last 10 forms', 'Trend', 'Forms filled', 'Records held', 'Asked again', 'Last active'];
+  const left = curveLeftOut ? `<p class="muted ln-now">${curveLeftOut} installation${curveLeftOut === 1 ? ' is' : 's are'} left out of this line: we do not hold ${curveLeftOut === 1 ? 'its' : 'their'} first forms.</p>` : '';
   return card(`${sentence(curve)}
-${points.some(each => each.whole) ? `<div class="vz">${ratioLine(points, {aria: 'Share of questions answered from the profile, by application number'})}</div>` : ''}
+${points.some(each => each.whole) ? `<div class="vz">${ratioLine(points, {aria: 'Share of questions answered from the profile, by application number'})}</div>` : ''}${left}
 <div class="vz ln-scroll"><div class="ln-t"><div class="ln-r ln-h">${heads.map(each => `<span>${each}</span>`).join('')}</div>${installs.map(one => row(one, installs.length === 1, now)).join('')}</div></div>
-<p class="muted ln-foot">${FOOT}${unknownForms ? ` ${unknownForms} form${unknownForms === 1 ? '' : 's'} without an installation ${unknownForms === 1 ? 'is' : 'are'} not shown.` : ''}</p>`);
+<p class="muted ln-foot">${FOOT}</p>`);
 }
