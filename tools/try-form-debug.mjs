@@ -11,5 +11,11 @@ const live = 'desktop/ready-fill/live.mjs';
 let code = fs.readFileSync(live, 'utf8');
 const at = "ours: ours(e), declares:";
 if (!code.includes(at)) throw new Error('live.mjs changed: ' + at);
-code = code.replace(at, "attrs: e.type === 'tel' ? {max: e.getAttribute('maxlength'), ph: e.placeholder, typed: e.dataset.jobadabraTyped, box: (e.parentElement?.parentElement?.parentElement?.parentElement?.outerHTML || '').slice(0, 3000), tries: ['+41 44 000 00 00', '+41440000000', '44 000 00 00', '440000000', '044 000 00 00'].map(v => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, ''); e.dispatchEvent(new Event('input', {bubbles: true})); set.call(e, v); e.dispatchEvent(new Event('input', {bubbles: true})); return [v, e.value]; })} : undefined, " + at);
+code = code.replace(at, "attrs: e.type === 'tel' ? {max: e.getAttribute('maxlength'), ph: e.placeholder, typed: e.dataset.jobadabraTyped, hist: e.dataset.jpHist, box: (e.parentElement?.parentElement?.parentElement?.parentElement?.outerHTML || '').slice(0, 3000), tries: ['+41 44 000 00 00', '+41440000000', '44 000 00 00', '440000000', '044 000 00 00'].map(v => { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(e, ''); e.dispatchEvent(new Event('input', {bubbles: true})); set.call(e, v); e.dispatchEvent(new Event('input', {bubbles: true})); return [v, e.value]; })} : undefined, " + at);
 fs.writeFileSync(live, code);
+// Temporary: every value the phone box takes during the fill, with the time and the country button's words then (made-up person).
+const reader = 'extension/page/typed-check.js';
+fs.appendFileSync(reader, `
+;setInterval(() => { for (const e of document.querySelectorAll('input[type=tel]')) { const now = e.value + ' [' + (e.parentElement?.closest('[role=group]')?.querySelector('button')?.textContent || '').trim() + ']';
+  if (e.__jpLast !== now) { e.__jpLast = now; e.dataset.jpHist = ((e.dataset.jpHist || '') + ' | ' + Math.round(performance.now()) + 'ms ' + now).slice(-1500); } } }, 50);
+`);
