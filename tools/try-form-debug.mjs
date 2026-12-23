@@ -16,6 +16,6 @@ fs.writeFileSync(live, code);
 // Temporary: every value the phone box takes during the fill, with the time and the country button's words then (made-up person).
 const reader = 'extension/page/typed-check.js';
 fs.appendFileSync(reader, `
-;setInterval(() => { for (const e of document.querySelectorAll('input[type=tel]')) { const now = e.value + ' [' + (e.parentElement?.closest('[role=group]')?.querySelector('button')?.textContent || '').trim() + ']';
+;setInterval(() => { for (const e of document.querySelectorAll('input[type=tel]')) { const a = document.activeElement, c = document.getElementById(e.id + '-country'); const now = e.value + ' [country=' + (c?.textContent || '').trim().slice(0, 30) + (c?.getAttribute('aria-expanded') === 'true' ? ' OPEN' : '') + ' focus=' + (a?.id || a?.getAttribute?.('placeholder') || a?.tagName) + ']';
   if (e.__jpLast !== now) { e.__jpLast = now; e.dataset.jpHist = ((e.dataset.jpHist || '') + ' | ' + Math.round(performance.now()) + 'ms ' + now).slice(-1500); } } }, 50);
 `);
