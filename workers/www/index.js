@@ -156,7 +156,8 @@ import {runnerCheck} from '../../shared/cap-alerts.js';
 import {cloudHealth} from '../../shared/cloud-health.js';
 import {test as hostedTest} from '../../api/hosted-test.js';
 import {ready, sweep as readySweep} from '../../api/ready.js';
-import {cloudPage} from '../../shared/cloud-words.js';
+import * as phoneTelegram from '../../shared/phone-telegram.js';
+import {cloudPage, wordsFollow} from '../../shared/cloud-words.js';
 import {tick as readyTick} from '../../api/ready-tick.js';
 import {checkout as proCheckout, webhook as proWebhook} from '../../api/pro-pay.js';
 import {isReleasesPath, releases} from '../../api/releases.js';
@@ -378,6 +379,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/state') return hostedState.state(request, env);   // the container's state, encrypted in R2 (api/hosted-state.js)
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
+  if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
   if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
   if (pathname === '/api/hosted/gmail/run') return hostedGmail.forRun(request, env);   // the cloud run: the switch and the handled ids; its decisions in (run token)
   if (pathname === '/api/hosted/gmail/decisions') return hostedGmail.decisions(request, env);   // the Mac takes the cloud's decisions (install key)
@@ -415,7 +417,7 @@ async function route(request, env, ctx) {
   if (pathname === linkedinImport.CALLBACK) return linkedinImport.callback(request, env);
   if (pathname === '/api/linkedin-import/revoke') return linkedinImport.revoke(request, env);
   if (/^\/(old\/)?(media|images\/app|stories)\//.test(pathname)) return mediaRange(request, env);   // videos need 206 for Safari (worker/range.js)
-  if (env.READY_CLOUD === 'on' && ['/privacy', '/faq'].includes(pathname)) return cloudPage(request, env, await env.ASSETS.fetch(new Request(request.url, {method: request.method})));   // their words about the CV follow the switch (shared/cloud-words.js); no If-None-Match passed on, so a cached old page is never confirmed
+  if (wordsFollow(env) && ['/privacy', '/faq'].includes(pathname)) return cloudPage(request, env, await env.ASSETS.fetch(new Request(request.url, {method: request.method})));   // their words about the CV follow the switch (shared/cloud-words.js); no If-None-Match passed on, so a cached old page is never confirmed
   return env.ASSETS.fetch(request);
 }
 

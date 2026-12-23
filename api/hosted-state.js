@@ -2,7 +2,7 @@
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
-import {keyOf, read, write} from '../shared/hosted-storage.js';
+import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
@@ -76,6 +76,7 @@ export async function config(request, env, now = new Date()) {
 export async function wipe(env, account) {
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
+  objects += await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');

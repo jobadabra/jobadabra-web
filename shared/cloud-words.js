@@ -1,7 +1,8 @@
-// What /privacy and /faq say once scheduled runs on our servers are on (READY_CLOUD): the page files hold today's words between <!--cloud:name--> marks, and the Worker puts these in their place while the switch is on.
+// What /privacy and /faq say once scheduled runs on our servers are on (READY_CLOUD): the page files hold today's words between <!--cloud:name--> marks, and the Worker puts these in their place while the switch is on. READY_PHONE_TELEGRAM does the same for the one sentence saying where a form's link goes.
 // Why (owner, 13 Dec 2026: "let's update the privacy page to match the new reality"; the coordinator: not live before the feature is): words and feature change with one switch, in both directions, never with a merge.
 // Every sentence is checked against the code: api/ready-consent.js, ready-erase.js, ready-kept.js, ready-scheduled.js. Guard: test/unit/shared/cloud-words.test.js.
 export const WORDS = {
+  privacyPhone: "The link goes only to your own e-mail address and, if you say yes to it in the app, to your own Telegram chat. For Telegram, our server keeps your bot's key and your chat number, encrypted, and uses them only to send this message. They are deleted when you turn this off, turn off Always on, disconnect Telegram or delete everything; they are never written to a log. The message passes through Telegram, which can read it.",
   privacyCv: 'For the job search, your CV file is not sent to our servers. To fill application forms while your computer is off, it is, and only after you agree in the app: see "Applications while your computer is off" below.',
   privacyApply: `<p><b>Applications while your computer is off</b> (optional, part of Always on): before anything is sent, the app asks for your agreement, and we keep its date and the version of the words you agreed to. Without it, none of the data below leaves your computer.</p>
     <ul>
@@ -16,13 +17,22 @@ export const WORDS = {
   faqCv: 'Your CV file is stored on your computer. If you use Always on and agree to let our servers fill application forms while your computer is off, we also keep the CV, letters and answers for those forms, encrypted, for 24 hours at most.',
 };
 const PAGES = {'/privacy': ['privacyCv', 'privacyApply'], '/faq': ['faqCv']};
+// What today's page says of a form opened from a phone, for the page whose paragraph the switch above replaces: with both features on, neither may drop the other's words (the two sentences are the page's own).
+const PHONE = ['<p>If you open a form from your phone, a live picture of the page, your answers and what you type travel between our server and your phone over an encrypted connection.', 'A form kept open for you is sent only when you press Send.</p>'];
+const MAIL_ONLY = 'The link goes only to your own e-mail address.';
+const telegram = env => env.READY_PHONE === 'on' && env.READY_PHONE_TELEGRAM === 'on';   // shared/phone-telegram.js telegramOn
+/** Some words of a page follow a switch that is on. */
+export const wordsFollow = env => env.READY_CLOUD === 'on' || telegram(env);
 
 /** The page's HTML with the new words in their marks. Throws when a mark is missing: a page that silently kept the old promise would be untrue. Pure. */
-export function withCloudWords(pathname, html) {
-  for (const name of PAGES[pathname] || []) {
+export function withCloudWords(pathname, html, env = {READY_CLOUD: 'on'}) {
+  const cloud = env.READY_CLOUD === 'on', link = telegram(env) ? WORDS.privacyPhone : MAIL_ONLY;
+  const words = {...WORDS, privacyPhone: link, privacyApply: WORDS.privacyApply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
+  const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && telegram(env) ? ['privacyPhone'] : [];
+  for (const name of names) {
     const from = html.indexOf(`<!--cloud:${name}-->`), end = `<!--/cloud:${name}-->`, to = html.indexOf(end);
     if (from < 0 || to < from) throw new Error(`cloud words: no mark ${name} on ${pathname}`);
-    html = html.slice(0, from) + WORDS[name] + html.slice(to + end.length);
+    html = html.slice(0, from) + words[name] + html.slice(to + end.length);
   }
   return html;
 }
@@ -30,8 +40,8 @@ export function withCloudWords(pathname, html) {
 /** The page as the visitor should read it now: unchanged while the switch is off, for any other page, and for an answer without a body. */
 export async function cloudPage(request, env, response) {
   const {pathname} = new URL(request.url);
-  if (env.READY_CLOUD !== 'on' || !PAGES[pathname] || request.method !== 'GET' || response.status !== 200) return response;
+  if (!wordsFollow(env) || !PAGES[pathname] || request.method !== 'GET' || response.status !== 200) return response;
   const headers = new Headers(response.headers);
   for (const name of ['etag', 'last-modified', 'content-length']) headers.delete(name);   // they describe the file, not these words
-  return new Response(withCloudWords(pathname, await response.text()), {status: 200, headers});
+  return new Response(withCloudWords(pathname, await response.text(), env), {status: 200, headers});
 }

@@ -2,12 +2,13 @@
 // Owner, 23 Dec 2026: "Yes, with the 3 changes" (the screens), "it should be instant, as the form can expire" (one mail per form, beside the daily one), 24 hours. READY_PHONE = the switch, off by default.
 // Design: the link carries a secret after "#", so no server log, referrer or mail scanner's plain read ever holds it. It lasts as long as the form and works on the FIRST phone that presses "Open the form"; that phone then
 //   holds a cookie for this one form. A new link ends the old one and its phone. Only hashes are stored. The form itself is the live view the app uses (api/ready-morning.js), the Send the same one attempt (api/ready-held-press.js).
-// Invariants: every call asks again that the form is still held for its person (heldFor: the switch, the day, the yes, the money limit); a link goes only to the account's own CONFIRMED address; nothing here presses or reserves;
+// Invariants: every call asks again that the form is still held for its person (heldFor: the switch, the day, the yes, the money limit); a link goes only to the account's own CONFIRMED address and, after it, to the person's own private Telegram chat when they said yes to that (shared/phone-telegram.js); nothing here presses or reserves;
 //   no secret, address or answer in a log. Guard: test/unit/api/ready/ready-phone.test.js.
 import {addrOf} from '../shared/mail.js';
 import {mailText} from '../shared/mail-copy.js';
 import {SITE, esc} from '../shared/mail-frame.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
+import {tellChat, telegramOn} from '../shared/phone-telegram.js';
 import {accountOf} from '../shared/pro.js';
 import {holds} from '../shared/ready-test.js';
 import {deliver} from './mail-held.js';
@@ -19,8 +20,8 @@ import {morning} from './ready-morning.js';
 export const PHONE_ROW = 'app-needs-you', MAX_LINKS = 3, LINK_GAP_MS = 2 * 60_000, COOKIE = 'jp_form';
 const PATH = '/api/ready/phone', SECRET = /^[A-Za-z0-9_-]{43}$/;
 export const phoneOn = env => env.READY_PHONE === 'on';
-/** What the app says beside this mail's switch (api/mail-choices.js): `phone`: a form kept open on our server is mailed to this person at once; `confirm`: only once their address is confirmed. Nothing where the phone is off. */
-export const phoneFor = (env, install, account) => (phoneOn(env) && holds(env, {task: 'fill', run: 'any', install}) ? {phone: true, ...(account?.email && !account.email_confirmed_at ? {confirm: true} : {})} : {});
+/** What the app says beside this mail's switch (api/mail-choices.js): `phone`: a form kept open on our server is mailed to this person at once; `confirm`: only once their address is confirmed; `telegram`: they may ask for the link in Telegram too. Nothing where the phone is off. */
+export const phoneFor = (env, install, account) => (phoneOn(env) && holds(env, {task: 'fill', run: 'any', install}) ? {phone: true, ...(account?.email && !account.email_confirmed_at ? {confirm: true} : {}), ...(telegramOn(env) ? {telegram: true} : {})} : {});
 
 const json = (data, status = 200, headers = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', ...headers}});
 const secret = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -30,13 +31,17 @@ const batchRow = (env, id) => env.STATS.prepare('SELECT * FROM ready_batches WHE
 /** Is this very run still held for its person? */
 const stillHeld = async (env, row, now) => !!row && (await heldFor(env, row.install, row.job, now))?.id === row.batch;
 
+// The e-mail, then the same link in Telegram. Only the e-mail's answer counts: Telegram is an extra that may fail quietly.
 async function sendLink(env, account, {batch, job}, link, now) {
   const locale = await recipientNotificationLanguage(env, await addrOf(account.email));
   // The time in words a mail can keep: the site does not know the person's time zone, so it says how long, never a clock that may be wrong.
   const hours = Math.max(1, Math.floor((heldUntil(batch) - now.getTime()) / 3600_000));
   const lines = [mailText(locale, 'phoneIntro', {count: hours}), mailText(locale, 'phoneNote')];
-  return deliver(env, account, {subject: mailText(locale, 'phoneSubject'), html: lines.map(line => `<p>${esc(line)}</p>`).join(''), text: lines.join('\n\n'),
-    buttons: [{text: mailText(locale, 'phoneButton'), url: `${SITE}/ready-form#${link}`}]}, now, {row: PHONE_ROW, install: batch.install, locale});
+  const url = `${SITE}/ready-form#${link}`, button = {text: mailText(locale, 'phoneButton'), url};
+  const sent = await deliver(env, account, {subject: mailText(locale, 'phoneSubject'), html: lines.map(line => `<p>${esc(line)}</p>`).join(''), text: lines.join('\n\n'),
+    buttons: [button]}, now, {row: PHONE_ROW, install: batch.install, locale});
+  if (sent.ok) await tellChat(env, account.id, {text: [mailText(locale, 'phoneSubject'), mailText(locale, 'phoneChat', {count: hours}), lines[1]].join('\n\n'), button});
+  return sent;
 }
 
 /**

@@ -1,6 +1,8 @@
 // Deleting what the cloud browser holds of a person: at once for one install (`erase`), and by age for everyone (`sweepKept`), so "24 hours at most" holds on every path.
 // Why (13 Dec 2026): the 24-hour clean-up went batch by batch and trusted each step: a batch it could not decrypt, a file put just after its row was cleared, or an install that never came back kept its file for good.
 // `sweepKept` looks at the stored files themselves, whatever their rows say. Guard: test/unit/api/ready/ready-erase.test.js.
+import {PHONE_TELEGRAM, drop as dropOf} from '../shared/hosted-storage.js';
+import {readAccount} from '../shared/pro.js';
 import {closeNight} from './ready-morning.js';
 import {KINDS, listed} from './ready-kept.js';
 
@@ -20,7 +22,8 @@ export async function erase(env, install, now = new Date()) {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'deleted', deleted_at = ? WHERE id = ?").bind(at, row.id).run();
   }
   for (const table of ['ready_held_press', 'ready_phone', 'ready_locks']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
-  const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key));
+  const account = await readAccount(env, install);
+  const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key)) + (account ? await dropOf(env, account.id, PHONE_TELEGRAM) : 0);   // no kept form, so no Telegram key for its link either
   for (const row of results) if (row.state !== 'queued') await closeNight(env, row.id);   // a night not started has no container: closing would wake one
   return {objects, jobs};
 }

@@ -141,6 +141,7 @@ export const messages = {
   },
   "phoneSubject": "O candidatură te așteaptă",
   "phoneIntro": {"one": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} oră după acest e-mail. Verific-o pe telefon și apasă Trimite.", "few": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} ore după acest e-mail. Verific-o pe telefon și apasă Trimite.", "other": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} de ore după acest e-mail. Verific-o pe telefon și apasă Trimite."},
+  "phoneChat": {"one": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} oră după acest mesaj. Verific-o pe telefon și apasă Trimite.", "few": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} ore după acest mesaj. Verific-o pe telefon și apasă Trimite.", "other": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} de ore după acest mesaj. Verific-o pe telefon și apasă Trimite."},
   "phoneNote": "Butonul funcționează pe primul telefon care îl deschide. Nu se trimite nimic până nu apeși Trimite.",
   "phoneButton": "Deschide formularul",
   "matchesPart": "Potriviri noi",
