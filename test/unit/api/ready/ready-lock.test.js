@@ -215,11 +215,12 @@ test('nothing without the install\'s own key, no odd input, and nobody else\'s j
 test('a turn never comes back, also after Delete everything; old locks go after 30 days, the Sends stay', async () => {
   const w = site(), first = await lock(w, {do: 'take'});
   await lock(w, {do: 'send', turn: first.turn, attempt: A});
-  await ready(new Request(`${SITE}/api/ready/data`, {method: 'DELETE', headers: await keyOf(ME)}), w.e, later(1));
-  w.e.STATS.db.exec('DELETE FROM ready_locks');
+  await lock(w, {do: 'take'}, now, OTHER);
+  assert.equal((await ready(new Request(`${SITE}/api/ready/data`, {method: 'DELETE', headers: await keyOf(ME)}), w.e, later(1))).status, 200);
+  assert.deepEqual(w.e.STATS.db.prepare('SELECT install FROM ready_locks').all().map(each => each.install), [OTHER], 'theirs is gone, nobody else\'s');
   const next = await lock(w, {do: 'take'}, later(1));
   assert.ok(next.turn > first.turn);
   assert.equal(next.sent.state, 'unknown', 'a job once sent is still known');
   await sweep(w.e, later(31 * 24 * 60));
-  assert.deepEqual([row(w), attempts(w).length], [undefined, 1]);
+  assert.deepEqual([w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_locks').get().n, attempts(w).length], [0, 1]);
 });

@@ -26,6 +26,7 @@ test('an empty fill is told once a night, in words and counts only, and a store 
   await tellEmptyFill(env, row, 'failed', {wall: 'no-record <https://boards.example.com>', ms: 327619}, tell);
   empty = 2; await tellEmptyFill(env, row, 'no-form', {wall: '', ms: 1}, tell);
   await tellEmptyFill({STATS: null}, row, 'failed', {}, tell);
+  empty = 1; await tellEmptyFill(env, row, 'failed', {wall: 'site_silent', ms: 30000}, tell);   // our site's silence, not an empty form
   await tellEmptyFill(env, row, 'failed', {}, async () => { throw new Error('no bot'); });
   assert.deepEqual(sent.map(each => each.event), ['ready-fill-empty']);
   assert.ok(sent[0].text.includes('failed, no-record httpsboardsexamplecom, 328 s'), sent[0].text);
