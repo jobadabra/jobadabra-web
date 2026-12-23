@@ -11,6 +11,7 @@ import {plainEntry} from '../admin/changelog-plain.js';
 import {MERGE_PROMPT, MODEL_PROMPT, cleanGroups, problems, versionOf} from '../admin/changelog.js';
 import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';   // the public tree's client of workers/ai-broker (GitHub OIDC token; needs `permissions: id-token: write`)
 import {pathToFileURL} from 'node:url';
+import {announced, leaveOut, openTitles, siteSwitches} from './changelog-switches.mjs';
 import {summarise} from './release-summarise.mjs';
 import {PUBLIC_REPO} from '../shared/repos.js';
 
@@ -35,7 +36,7 @@ export function plan(releases, have = {}, root = '') {
   published.forEach((item, at) => {
     const version = order(item.tagName).join('.'), channel = item.isPrerelease ? 'beta' : 'stable';
     if (at === 0 && !root) return;
-    if (!(version in have)) draft.push({tag: item.tagName, prev: at ? published[at - 1].tagName : root, first: at === 0, version, date: item.publishedAt.slice(0, 10), channel});
+    if (!(version in have)) draft.push({tag: item.tagName, prev: at ? published[at - 1].tagName : root, first: at === 0, version, date: item.publishedAt.slice(0, 10), channel, from: at ? published[at - 1].publishedAt : '', to: item.publishedAt});
     else if (have[version] === 'beta' && channel === 'stable') promote.push({version, channel});
   });
   return {draft, promote};
@@ -51,6 +52,13 @@ export const newerThanStored = (draft, have) => {
   const top = Object.keys(have).map(order).sort((x, y) => compare(y, x))[0];
   return top ? draft.filter(item => compare(order(item.version), top) > 0) : draft;
 };
+
+// --tag names one released version, by its tag or as desktop-v<version> (an old alpha's tag has a suffix its version drops). Nothing found is an error: an empty draft would read as "nothing to say".
+export function onlyTag(draft, tag) {
+  const found = draft.filter(item => item.tag === tag || `desktop-v${item.version}` === tag);
+  if (!found.length) throw new Error(`${tag} is no released version: a stable, or a beta its gate approved`);
+  return found;
+}
 
 export const chunksOf = (subjects, size = CHUNK) => Array.from({length: Math.ceil(subjects.length / size)}, (_, i) => subjects.slice(i * size, (i + 1) * size));
 
@@ -81,11 +89,11 @@ const union = parts => ['features', 'improvements', 'fixes'].map(kind => ({kind,
 
 // One version -> {entry} or {hidden: true} (nothing a user would notice) and its cost; throws when the AI's answer is unusable (nothing is published for it).
 // More than CHUNK subjects are read in parts (one call each), then ONE short call joins the parts; a join that fails keeps the parts' own notes, at most 6 per kind.
-export async function draftEntry({tag, prev, first, version, date, channel}, {subjects, broker, spend = {total: 0, cap: Infinity}}) {
+export async function draftEntry({tag, prev, first, version, date, channel}, {subjects, switches, broker, spend = {total: 0, cap: Infinity}}) {
   if (!subjects.length) return {hidden: true, calls: 0, dropped: []};
   const start = spend.total, parts = chunksOf(subjects), since = first ? 'the start of the project' : versionOf(prev), results = [], dropped = [];
   for (const [at, part] of parts.entries()) {
-    const user = `Version ${version} (changes since ${since}${parts.length > 1 ? `, part ${at + 1} of ${parts.length}` : ''}):\n${part.map(line => `- ${line}`).join('\n')}`;
+    const user = `Version ${version} (changes since ${since}${parts.length > 1 ? `, part ${at + 1} of ${parts.length}` : ''}):\n${part.map(line => `- ${line}`).join('\n')}${leaveOut(switches)}`;
     const done = await groupsFrom(MODEL_PROMPT, user, {broker, spend});
     if (!done.groups) throw new Error(`${version}: the model's answer was unusable twice (${done.failure})`);
     results.push(done.groups); dropped.push(...done.dropped);
@@ -110,12 +118,14 @@ export const versionLine = (work, done) => `${work.tag}: ${done.entry ? `${done.
 
 // One version -> its entry, whatever the AI does (owner, 24 Oct 2026: a refused AI must never leave the page without the release). `ai` = {down: error|null} is shared by the run: after a refusal that will not clear
 // (limit, bad key, rate, overload) no more calls are made. -> {entry, cost, dropped, hidden?, plain?, error?}: `plain` = built without the AI (marked for a redraft), `error` = what to make the run red with.
-export async function draftOrPlain(work, {subjects, ai = {down: null}, spend = {total: 0, cap: Infinity}, ...rest}) {
+// A feature whose switch is off for everyone is left out either way, and one that just opened is told first (changelog-switches.mjs).
+export const draftOrPlain = async (work, options) => announced(await draftAnyway(work, options), work, options.switches);
+async function draftAnyway(work, {subjects, switches, ai = {down: null}, spend = {total: 0, cap: Infinity}, ...rest}) {
   // Why (31 Oct 2026, Gitar on #241): a refused or unusable draft already used broker calls (groupsFrom counts each one before it is made, and they count against the cap), so the fallback reports the difference, never 0.
   const start = spend.total, used = () => spend.total - start;
-  const fallback = error => { const entry = plainEntry(work, subjects); return entry ? {entry, plain: true, calls: used(), dropped: [], error} : {hidden: true, calls: used(), dropped: [], error}; };
+  const fallback = error => { const entry = plainEntry(work, openTitles(subjects, switches)); return entry ? {entry, plain: true, calls: used(), dropped: [], error} : {hidden: true, calls: used(), dropped: [], error}; };
   if (ai.down) return fallback(ai.down);
-  try { return await draftEntry(work, {subjects, spend, ...rest}); }
+  try { return await draftEntry(work, {subjects, switches, spend, ...rest}); }
   catch (error) { if (staysDown(error)) ai.down = error; return fallback(error); }
 }
 
@@ -152,7 +162,7 @@ async function main() {
      await siteCall('GET', null, siteKey), have = site.have, plainVersions = site.plain || [];
   const root = rootOf();
   let {draft, promote} = plan(releases, have, root.sha);
-  if (arg('tag')) draft = plan(releases, {}, root.sha).draft.filter(item => item.tag === arg('tag'));
+  if (arg('tag')) draft = onlyTag(plan(releases, {}, root.sha).draft, arg('tag'));
   else if (!backfill) draft = newerThanStored(draft, have);
   if (process.argv.includes('--plan')) return printPlan(draft, root);
   const entries = [], hidden = [], redraft = [], failures = [], ai = {down: null};   // a missing run token or a broker refusal surfaces at the first call (AiRefused: named, alerted once, plain entries)
@@ -160,10 +170,14 @@ async function main() {
   const spend = {total: 0, cap: CAP};
   // Versions stored WITHOUT the AI wait for words: they are drafted again like new ones (a stored plain body is replaced once, never an AI one).
   const again = dry ? [] : plan(releases, {}, root.sha).draft.filter(item => plainVersions.includes(item.version) && !draft.some(next => next.version === item.version)).map(item => ({...item, redraft: true}));
+  const switchesAt = siteSwitches();
   let calls = 0;
   for (const work of [...draft, ...again]) {
     if (spend.total >= spend.cap && !ai.down) ai.down = new Error(`the call cap of ${CAP} broker calls is reached`);
-    const done = await draftOrPlain(work, {subjects: subjectsOf(work), ai, broker: askBroker, spend});
+    const switches = switchesAt(work), subjects = subjectsOf(work);
+    console.log(`${work.tag}: left out while off: ${switches.closed.join(', ') || 'none'}; announced: ${switches.opened.join(', ') || 'none'}`);
+    if (dry) for (const subject of subjects) console.log(`  title: ${subject}`);
+    const done = await draftOrPlain(work, {subjects, switches, ai, broker: askBroker, spend});
     calls += done.calls;
     const why = done.error && (isRefusal(done.error) ? describe(done.error) : done.error.message);
     if (done.error) { failures.push(`${work.version}: ${why}`); console.log(`::error::${work.version}: ${why}${done.plain ? ' (published as a plain entry, written again at the next run that can reach the AI)' : work.redraft ? ' (stays plain)' : ' (not published; retried at the next run)'}`); }
@@ -193,7 +207,7 @@ async function main() {
     console.log(`published: ${result.stored} entries (${entries.filter(entry => entry.plain).length} plain), ${redraft.length} written again, ${result.hidden} hidden, ${promote.length} promoted to stable; AI calls ${calls} (Codex plan)`);
   } else console.log(`nothing to publish${dry ? ' (dry run)' : ''}; AI calls ${calls} (Codex plan)`);
   if (arg('cost')) writeFileSync(arg('cost'), JSON.stringify({usd: 0, calls}));
-  if (ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: outageEffect(entries.filter(entry => entry.plain).length, byCode), workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
+  if (!dry && ai.down && isRefusal(ai.down)) await reportRefusal(ai.down, {job: 'Changelog publish', effect: outageEffect(entries.filter(entry => entry.plain).length, byCode), workflow: 'changelog-publish.yml', zurichHour: zurichHour(new Date()), run: out});
   if (failures.length) process.exit(1);
 }
 

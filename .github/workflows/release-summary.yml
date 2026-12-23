@@ -1,15 +1,25 @@
 name: CI · Release summary by hand
-# Stores one stable release's "What's new" summary (a text the owner approved) for a release whose mail already went out: jobs/release-summary-put.mjs. No AI, no drafting, no mail.
-# By hand only: `gh workflow run release-summary.yml -f summary_version=0.9.97 -F summary_json=@summary.json`. Kept out of changelog-publish.yml, which takes no inputs on purpose.
+# By-hand corrections of the What's new page, one action a run (kept out of changelog-publish.yml, which takes no inputs on purpose). None of them drafts or sends a mail.
+#   summary (default): stores one stable release's summary, a text the owner approved, for a release whose mail already went out (jobs/release-summary-put.mjs, no AI):
+#     `gh workflow run release-summary.yml -f summary_version=0.9.97 -F summary_json=@summary.json`
+#   remove-line: takes one wrong line, named by its exact title, out of a stored beta; the site keeps the old text (jobs/changelog-remove-line.mjs, no AI):
+#     `gh workflow run release-summary.yml -f action=remove-line -f summary_version=0.9.100 -f remove_line="<its title>"`
+#   dry-run: drafts one released version again and only prints it, with the titles it read (a few calls on the Codex plan, nothing is stored; it has no site key).
 on:
   workflow_dispatch:
     inputs:
+      action:
+        description: 'What to do'
+        type: choice
+        options: [summary, remove-line, dry-run]
+        default: summary
       summary_version:
-        description: 'The stable release, e.g. 0.9.97'
+        description: 'The release, e.g. 0.9.97'
         required: true
       summary_json:
-        description: 'Its summary: {since, highlights, topics}'
-        required: true
+        description: 'summary: {since, highlights, topics}'
+      remove_line:
+        description: 'remove-line: the exact title of the line'
 
 permissions:
   contents: read
@@ -20,6 +30,7 @@ concurrency:
 
 jobs:
   store:
+    if: inputs.action != 'dry-run'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -32,8 +43,41 @@ jobs:
         with:
           node-version: '22'
       - name: Store the summary
+        if: inputs.action == 'summary'
         env:
           SELFHEAL_PUBLISH_KEY: ${{ secrets.SELFHEAL_PUBLISH_KEY }}
           SUMMARY_VERSION: ${{ inputs.summary_version }}
           SUMMARY_JSON: ${{ inputs.summary_json }}
         run: node jobs/release-summary-put.mjs
+      - name: Remove the line
+        if: inputs.action == 'remove-line'
+        env:
+          SELFHEAL_PUBLISH_KEY: ${{ secrets.SELFHEAL_PUBLISH_KEY }}
+          SUMMARY_VERSION: ${{ inputs.summary_version }}
+          REMOVE_LINE: ${{ inputs.remove_line }}
+        run: node jobs/changelog-remove-line.mjs
+
+  dry-run:
+    if: inputs.action == 'dry-run'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # the run's OIDC token is how the job proves itself to the Codex broker (desktop/e2e/lib/broker-client.mjs)
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ vars.OWNER_OF_JOBADABRA || github.repository_owner }}/jobadabra
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .private
+          fetch-depth: 0   # when each switch went on (jobs/changelog-switches.mjs)
+      - name: Lay the public repo's tree under this one
+        run: .private/tools/tree.sh --full
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Draft and print
+        env:
+          VERSION: ${{ inputs.summary_version }}
+        run: node jobs/changelog-publish.mjs --dry --tag "desktop-v$VERSION"
