@@ -19,3 +19,9 @@ fs.appendFileSync(reader, `
 ;setInterval(() => { for (const e of document.querySelectorAll('input[type=tel]')) { const a = document.activeElement, c = document.getElementById(e.id + '-country'); const now = e.value + ' [country=' + (c?.textContent || '').trim().slice(0, 30) + (c?.getAttribute('aria-expanded') === 'true' ? ' OPEN' : '') + ' focus=' + (a?.id || a?.getAttribute?.('placeholder') || a?.tagName) + ']';
   if (e.__jpLast !== now) { e.__jpLast = now; e.dataset.jpHist = ((e.dataset.jpHist || '') + ' | ' + Math.round(performance.now()) + 'ms ' + now).slice(-1500); } } }, 50);
 `);
+// Temporary (a form whose CV slot is not found): the form's words, buttons and file inputs in the handoff artifact.
+let page = fs.readFileSync(live, 'utf8');
+const after = "fields.push(...safe(() => globalThis.__jobadabraFillKit.choicesNow(), []));";
+if (!page.includes(after)) throw new Error('live.mjs changed: ' + after);
+page = page.replace(after, after + " fields.push({type: 'probe', files: [...document.querySelectorAll('input[type=file]')].map(f => (f.parentElement?.parentElement?.outerHTML || '').slice(0, 600)), frames: [...document.querySelectorAll('iframe')].map(f => (f.src || '').slice(0, 120)), form: (document.querySelector('[role=dialog] form, form')?.innerText || '').slice(0, 5000), buttons: [...document.querySelectorAll('button, [role=button]')].map(b => (b.innerText || b.getAttribute('aria-label') || '').trim()).filter(Boolean).slice(0, 60)});");
+fs.writeFileSync(live, page);
