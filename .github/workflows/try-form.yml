@@ -1,0 +1,49 @@
+name: Try one form (fill only)
+# One fill-only run of one public form in the Ready to send image, by hand (tools/try-form.mjs). Fill only, a made-up applicant, no production change, AI through the broker.
+# Owner, 23 Dec 2026 (relayed by the coordinator): "Trigger it manually, as many times as you need."
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: 'A public application form (https); it shows on this run page. Empty: a made-up form of the script'
+        type: string
+        required: false
+      ref:
+        description: 'Branch of the public repo to build the runner from'
+        type: string
+        required: false
+        default: main
+permissions:
+  contents: read
+  id-token: write   # the broker's per-run token
+concurrency:
+  group: try-form
+  cancel-in-progress: false   # one form at a time
+jobs:
+  try:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .private
+      - name: Lay the public repo's tree under this one
+        run: .private/tools/tree.sh --ref "$REF"
+        env:
+          REF: ${{ inputs.ref || 'main' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Keep the fill's decisions with the result
+        run: node .private/tools/try-form-debug.mjs
+      - name: Build the runner's image
+        run: docker build -q -f hosted/ready-fill/Dockerfile -t ready-fill:try .
+      - name: Fill the form (nothing is sent)
+        run: node tools/try-form.mjs ready-fill:try try-form-out
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: try-form
+          path: try-form-out
+          retention-days: 1
+          if-no-files-found: ignore
