@@ -26,6 +26,8 @@ COPY desktop/lib/form-judge.js desktop/lib/page-kind.js desktop/lib/account-judg
 COPY desktop/lib/ladder/value-class.js /desktop/lib/ladder/
 COPY desktop/lib/ladder/rung1-kept.js desktop/lib/ladder/rung2-sketch.js desktop/lib/ladder/rung3-digest.js /desktop/lib/ladder/
 COPY desktop/lib/ai/models.js desktop/lib/ai/stop-of.js /desktop/lib/ai/
+# Why (23 Dec 2026, jobadabra#5292): the night answers "which of these choices?" and "which button closes this box?" with the Mac's own pickers (ready-fill/menu-choice.mjs).
+COPY desktop/lib/option-pick.js desktop/lib/popup-pick.js desktop/lib/kept-decisions.js /desktop/lib/
 # desktop/shared/alias-schema.js is generated in the app by scripts/stage.mjs from this file, so the image takes it from its source.
 COPY extension/alias-schema.js /desktop/shared/alias-schema.js
 COPY desktop/package.json /desktop/package.json
