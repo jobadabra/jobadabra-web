@@ -227,3 +227,17 @@ test('a falling rate is told only while the flow still fails, and says when it l
   const {flowBrokenCard} = await import('../../../shared/owner-cards.js');
   assert.match(flowBrokenCard({...event, label: 'Application kit', who: []}).text, /last failed 22 Dec 12:00 UTC on 0\.9\.89/);
 });
+
+// The owner's words (23 Dec 2026, "Yes, use both"): sent and confirmed, only our record failed, is not "broken". Any other failure beside it keeps today's card.
+test('applications sent but not saved as Sent have their own words, only when every failure is that', async () => {
+  const {flowBrokenCard} = await import('../../../shared/owner-cards.js');
+  const facts = {label: 'Apply in the background', version: '0.9.106', rule: 'broken', installs: 1, failed: 2, tries: 3, stops: [['send: not-saved', 2]], who: []};
+  const card = flowBrokenCard(facts).text;
+  assert.match(card, /<b>Sent, but not saved as Sent \(0\.9\.106\)<\/b>/);
+  assert.match(card, /2 of 3 tries: the site confirmed the application, but Jobadabra could not record it\./);
+  assert.match(card, /It may still show as not sent\./);
+  assert.doesNotMatch(card, /broken|What went wrong/);
+  for (const stops of [[['send: not-saved', 1], ['send: review-answer-unread', 1]], [['queue: not-saved', 2]], [['send: not-saved', 1]]]) {
+    assert.match(flowBrokenCard({...facts, stops}).text, /is broken in 0\.9\.106/, JSON.stringify(stops));
+  }
+});

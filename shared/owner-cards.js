@@ -14,8 +14,10 @@ const clock = iso => String(iso || '').slice(11, 16);
 export function sentryCard(item, kind, {version = '', fix = null} = {}) {
   const crash = item.level === 'fatal';
   const word = ({new: ['New error', 'New crash'], regressed: ['Error came back', 'Crash came back'], spike: ['Error spike', 'Crash spike']}[kind] || ['Issue', 'Crash'])[crash ? 1 : 0];
-  return card({level: crash ? 'red' : 'orange', headline: `${word}: ${String(item.title).slice(0, 90)}`,
-    why: item.culprit ? [{icon: '📍', text: String(item.culprit).slice(0, 110)}] : [], whyTitle: '',
+  // The app's `NoAnswer (Notion)` only (another silent service is not Notion). The words are the owner's (23 Dec 2026).
+  const silent = /NoAnswer \(Notion\)/.test(String(item.title));
+  return card({level: crash ? 'red' : 'orange', headline: silent ? 'Notion did not answer in time' : `${word}: ${String(item.title).slice(0, 90)}`,
+    why: silent ? [{icon: '📍', text: 'One read, no answer. What stayed empty is not known.'}] : item.culprit ? [{icon: '📍', text: String(item.culprit).slice(0, 110)}] : [], whyTitle: '',
     facts: [`👥 ${plural(Number(item.userCount) || 0, 'user')} · 🔁 ${plural(Number(item.count) || 0, 'event')}${version ? ` · v${version}` : ''}`, `🕐 First seen ${String(item.firstSeen || '').slice(0, 16).replace('T', ' ')} UTC · ${item.shortId}`],
     // The one link is the thing to act on: the fixer's pull request when it has one, else the issue.
     verdict: fix ? {ok: true, text: `Fixer: ${fix.text}`} : null, link: fix?.url ? {text: 'Open the fixer\'s pull request', url: fix.url} : {text: `Open ${item.shortId} in Sentry`, url: item.permalink}});
@@ -23,6 +25,17 @@ export function sentryCard(item, kind, {version = '', fix = null} = {}) {
 
 /** The one summary when more Sentry issues came than the hourly limit allows. */
 export const sentryMoreCard = (held, base = SITE) => card({level: 'grey', headline: `${plural(held, 'more Sentry issue')} this hour`, verdict: {text: 'New, back or spiking: the list is on the Sentry page.'}, link: {text: 'Open Sentry', url: site('/admin/testing/sentry', base)}});
+
+/** Fills on our servers that failed in the last day: {bad, n, slow, silent, latest (the newest ending's state), red, link}. The words are the owner's (23 Dec 2026). */
+export function fillsFailedCard({bad, n, slow = 0, silent = 0, latest = '', red = false, link}) {
+  const other = bad - slow - silent;   // the reasons add up to the headline's number
+  const why = [slow && `${slow} ran out of time`, silent && `${silent} came back with no result`, other > 0 && `${other} failed for another reason`].filter(Boolean).join(', ');
+  return card({level: red ? 'red' : 'orange', headline: `Forms filled on our servers: ${bad} of the last ${n} failed`,
+    facts: [why && `${why}.`, latest && (latest === 'failed' ? 'The latest one failed too.' : 'The latest one worked.')].filter(Boolean), link});
+}
+
+/** Forms not started because our own site did not answer. The words are the owner's (23 Dec 2026). */
+export const siteSilentCard = ({forms, link}) => card({level: 'orange', headline: `Our site did not answer: ${forms} forms not started today`, facts: ['Nothing was opened. They can be tried again.'], link});
 
 /** Probe changes not told yet: rows = [{label, state: 'down'|'up', redSince, streak, reason}]. */
 export function probeCard(rows, base = SITE) {
@@ -213,7 +226,13 @@ const people = n => plural(n, 'person', 'people');
 const failedLast = ({at, version} = {}) => (at ? ` · last failed ${new Date(at).getUTCDate()} ${MONTHS[new Date(at).getUTCMonth()]} ${new Date(at).toISOString().slice(11, 16)} UTC${plain(version) && ` on ${plain(version)}`}` : '');
 const flowHeadline = ({rule, once, label, version, installs, before, after}) => (rule === 'rate' ? `${label} works less often: ${percent(after)}, was ${percent(before)}`
   : once ? `${label} failed for ${people(installs)} in ${version}` : `${label} is broken in ${version}`);
-export const flowBrokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: flowHeadline(facts),
+// Sent and confirmed by the site, only our record failed: not "broken". Only when every failure is that. The words are the owner's (23 Dec 2026).
+const onlyUnsaved = ({rule, failed, stops}) => rule !== 'rate' && failed > 0 && stops.reduce((sum, [where, n]) => sum + (where === 'send: not-saved' ? n : 0), 0) === failed;
+export const flowBrokenCard = facts => (onlyUnsaved(facts) ? unsavedCard(facts) : brokenCard(facts));
+const unsavedCard = facts => card({level: facts.once ? '🟡' : 'red', headline: `Sent, but not saved as Sent (${facts.version})`,
+  facts: [`${facts.failed} of ${plural(facts.tries, 'try', 'tries')}: the site confirmed the application, but Jobadabra could not record it.`, ...whoRows(facts)],
+  verdict: {ok: false, text: 'It may still show as not sent.'}, link: flowLink});
+const brokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: flowHeadline(facts),
   facts: [facts.rule === 'rate' ? `📉 Last 7 days against the 7 before${failedLast(facts.lastFailed)}` : `📊 ${facts.failed} of ${plural(facts.tries, 'try', 'tries')} failed in 24 h${facts.installs > 1 ? ` · ${people(facts.installs)}` : ''}`,
     ...whoRows(facts)],
   why: facts.stops.map(([where, n]) => ({icon: '📍', text: `${stopWords(where)} ×${n}`})), whyTitle: 'What went wrong',
