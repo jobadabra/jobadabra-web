@@ -8,6 +8,7 @@
 // Invariants: never rejects, so the tick cannot fail on it; a card holds app/Worker names, run IDs and counts only, never a person.
 import {checkCap} from './cap-check.js';
 import {send} from './cap-alerts.js';
+import {fillsFailedCard} from './owner-cards.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
@@ -72,9 +73,12 @@ export async function runFailures(env, {now = new Date()} = {}) {
   const since = new Date(now - DAY).toISOString(), at = now.toISOString();
   const [runs, fills, newest] = await Promise.all([
     env.STATS.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN status = 'failed' OR (status = 'running' AND expires_at < ?) THEN 1 ELSE 0 END) AS bad FROM hosted_runs WHERE started_at > ? AND (finished_at IS NOT NULL OR expires_at < ?)").bind(at, since, at).first(),
-    env.STATS.prepare("SELECT COUNT(*) AS n, SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END) AS bad FROM ready_jobs WHERE at > ? AND state != 'queued'").bind(since).first(),
+    // Ended fills only (not waiting, being filled or stopped by the person). `site_silent`: our own site did not answer and nothing was opened, so no form failed (`wall` may be NULL).
+    env.STATS.prepare(`WITH done AS (SELECT state, COALESCE(wall, '') AS wall, at FROM ready_jobs WHERE at > ? AND state NOT IN ('queued', 'filling', 'stopped') AND COALESCE(wall, '') != 'site_silent')
+      SELECT COUNT(*) AS n, SUM(state = 'failed') AS bad, SUM(state = 'failed' AND wall = 'timeout') AS slow, SUM(state = 'failed' AND wall = 'no-record') AS silent,
+        (SELECT state FROM done WHERE state IN ('prepared', 'partial', 'submitted', 'failed') ORDER BY at DESC LIMIT 1) AS latest FROM done`).bind(since).first(),
     env.STATS.prepare("SELECT * FROM hosted_runs WHERE status = 'failed' AND started_at > ? ORDER BY finished_at DESC LIMIT 1").bind(since).first()]);
-  return {runs: {n: Number(runs?.n) || 0, bad: Number(runs?.bad) || 0, why: newest?.error || ''}, fills: {n: Number(fills?.n) || 0, bad: Number(fills?.bad) || 0}};
+  return {runs: {n: Number(runs?.n) || 0, bad: Number(runs?.bad) || 0, why: newest?.error || ''}, fills: {n: Number(fills?.n) || 0, bad: Number(fills?.bad) || 0, slow: Number(fills?.slow) || 0, silent: Number(fills?.silent) || 0, latest: fills?.latest || ''}};
 }
 
 // Why (8 Dec 2026, owner: "Fix the alert, not infra"): one search can fill its vCPU without hurting a run. Correlate harm by finish/expiry time, not start time.
@@ -106,7 +110,7 @@ async function hurtRuns(env, kind, now) {
 export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {}) {
   const told = [], skipped = [], store = env.WAITLIST;
   // `sent(level)` runs only after a card really went out (a failed send gives its flags back in checkCap, so the next tick tries again).
-  const check = async (c, used, reached, sent = null) => { if (store && await checkCap(env, c, used, {now, reached, store, send: async (event, level, text) => { const ok = await send(env, event, level, text, fetcher); if (ok && sent) await sent(level); return ok; }})) told.push(c.name); };
+  const check = async (c, used, reached, sent = null, own = null) => { if (store && await checkCap(env, c, used, {now, reached, store, send: async (event, level, text) => { const ok = await send(env, event, level, own ? own(level) : text, fetcher); if (ok && sent) await sent(level); return ok; }})) told.push(c.name); };
   const half = async (why, work) => { try { await work(); } catch (error) { skipped.push(`${why}: ${error.message}`); } };
   if (env.CF_HEALTH_TOKEN && env.CF_ACCOUNT_ID) {
     await half('containers', async () => {
@@ -142,7 +146,9 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
     const {runs, fills} = await runFailures(env, {now});
     const share = one => 100 * one.bad / one.n;
     if (runs.n >= 3 && runs.bad) await check(cap('health-runs:always-on', `Always on: failed runs in the last day (${runs.bad} of ${runs.n})`, 'cloud-runs', 25, 50, `those people got no new jobs from that run${runs.why ? ` (the newest: ${runs.why})` : ''}`, 'the run\'s log in Workers → Observability (find-jobs-runner)'), share(runs), share(runs) >= 50);
-    if (fills.n >= 4 && fills.bad) await check(cap('health-runs:apply', `Apply: failed fills in the last day (${fills.bad} of ${fills.n})`, 'cloud-runs', 50, 100, 'those jobs were not prepared for the person', 'the night\'s log (apply-runner)'), share(fills), share(fills) >= 100);
+    // A failure share is not a budget: the card is its own (no bar), and the cap only keeps the lines and the once-a-day flags.
+    if (fills.n >= 4 && fills.bad) await check(cap('health-runs:apply', 'Forms filled on our servers', 'cloud-runs', 50, 100, '', ''), share(fills), fills.bad === fills.n, null,
+      level => fillsFailedCard({...fills, red: level === 'reached', link: LINK}).text);
   });
   return {told, skipped};
 }

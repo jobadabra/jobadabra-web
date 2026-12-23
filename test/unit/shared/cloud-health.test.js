@@ -187,7 +187,6 @@ test('every health cap says its consequence once at both levels, including the r
     ['95%', 'a full disk fails the next file write of the run'],
     ['10%', 'people get errors from it'],
     ['50%', 'those people got no new jobs from that run'],
-    ['100%', 'those jobs were not prepared for the person'],
   ];
   for (const reached of [false, true]) {
     if (reached) e.STATS = stats({n: 4, bad: 2}, {n: 4, bad: 4});
@@ -197,7 +196,9 @@ test('every health cap says its consequence once at both levels, including the r
     assert.deepEqual(result.skipped, []);
     assert.deepEqual(result.told, ['health-memory:ai-broker-next', 'health-cpu:ai-broker-next',
       'health-disk:ai-broker-next', 'health-errors:www', 'health-runs:always-on', 'health-runs:apply']);
-    assert.equal(c.sent.length, consequences.length);
+    assert.equal(c.sent.length, consequences.length + 1);
+    // The fills card is not a budget card (23 Dec 2026, the owner's words): its own headline, no "At 100%" consequence.
+    assert.ok(c.sent.at(-1).includes(`Forms filled on our servers: ${reached ? 4 : 2} of the last 4 failed`) && !c.sent.at(-1).includes('⚠️'), c.sent.at(-1));
     for (const [i, [line, sees]] of consequences.entries()) {
       assert.ok(c.sent[i].includes(`⚠️ ${reached ? 'Now' : `At ${line}`} ${sees}.`), c.sent[i]);
     }
@@ -270,4 +271,22 @@ test('a hurt run whose card was not sent is told on the next tick; one told at t
   c = cloud({containers: [box('aaaa-1', 2 * GIB, 1.2)]});
   assert.deepEqual((await cloudHealth(env({WAITLIST: other, STATS: runStats(t, [failed])}), {now: DAY, fetcher: c.fetcher})).told, ['health-cpu:find-jobs-runner-engine'], 'the same run, now at the critical line');
   assert.match(c.sent[0], /is at its critical line[^]*run_c/);
+});
+
+// The owner's words (23 Dec 2026, "Yes, use both", via coordinator 27): a failure share is not a budget, and the card says what failed and whether the latest fill worked.
+test('failed fills on our servers: their own card, with the stored reasons and the latest result; a silent site is no failed form', async t => {
+  const at = minute => `2026-11-13T17:${minute}:00.000Z`, night = [['night', 'finished', expiry, expiry]];
+  const rows = [['night', 'a', 'failed', at('01'), 'timeout'], ['night', 'b', 'failed', at('02'), 'no-record'], ['night', 'c', 'partial', at('03')], ['night', 'd', 'prepared', at('04')],
+    ['night', 'e', 'stopped', at('05')], ['night', 'f', 'filling', at('06')], ['night', 'g', 'failed', at('07'), 'site_silent']];
+  const told = async jobs => { const c = cloud(), e = env({STATS: runStats(t, [], night, jobs)}); await cloudHealth(e, {now: DAY, fetcher: c.fetcher}); return c.sent; };
+  const [card, ...more] = await told(rows);
+  assert.equal(more.length, 0);
+  assert.match(card, /^🟠 <b>Forms filled on our servers: 2 of the last 4 failed<\/b>/);
+  assert.match(card, /^1 ran out of time, 1 came back with no result\.$/m);
+  assert.match(card, /^The latest one worked\.$/m);
+  assert.doesNotMatch(card, /used|left|not prepared/);
+  const [worse] = await told([...rows.slice(0, 2), ['night', 'h', 'failed', at('08'), 'error'], ['night', 'i', 'failed', at('09'), 'timeout']]);
+  assert.match(worse, /^🔴 <b>Forms filled on our servers: 4 of the last 4 failed<\/b>/);
+  assert.match(worse, /^2 ran out of time, 1 came back with no result\.$/m);
+  assert.match(worse, /^The latest one failed too\.$/m);
 });
