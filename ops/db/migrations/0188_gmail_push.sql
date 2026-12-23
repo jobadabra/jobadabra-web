@@ -4,7 +4,7 @@ CREATE TABLE IF NOT EXISTS gmail_push (
   history TEXT NOT NULL DEFAULT '', changed_at TEXT, -- the newest change number (digits), and when it came
   pushed_at TEXT,                                    -- the last push of any kind (each new watch sends one: the daily proof that pushes arrive)
   prepared_at TEXT,                                  -- Truto's own setup of the connection was run
-  watched_at TEXT, tried_at TEXT, failed TEXT,       -- the last good watch, the last try, and why it failed ('' = it did not)
+  watched_at TEXT, tried_at TEXT, failed TEXT,       -- the last good watch, the last try, and why it failed (NULL = it did not)
   day TEXT, reads INTEGER NOT NULL DEFAULT 0,        -- history reads used on that day
   seen_at TEXT NOT NULL);                            -- the app last asked: a connection whose app is gone is given up
 CREATE INDEX IF NOT EXISTS gmail_push_install ON gmail_push (install);

@@ -15,6 +15,8 @@ import {STATE} from '../shared/oauth-handoff.js';
 import {ACCOUNT, askTruto, ownedBy} from './gmail-truto.js';
 import {isOwnInstall} from './ready-consent.js';
 
+export {isOwnInstall};   // for the admin page, which gets this module from the router
+
 export const EVENTS = '/api/gmail/push/event';
 export const ASK_EVERY_S = 30, READS_A_DAY = 60;
 const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -130,6 +132,7 @@ export async function changes(request, env, fetcher = fetch, now = new Date()) {
   if (owned === null) return json(502, {ok: false, error: 'Truto did not answer. Try again in a minute.'});
   if (!owned) return json(404, {ok: false, error: 'This Gmail connection is not on this computer.'});
   const day = now.toISOString().slice(0, 10);
+  // Counted before the call and never given back: this is a cap on what we may spend at Truto, and a call that failed may be billed too. Past it the app's usual Gmail checks go on.
   const counted = await run(env, `UPDATE gmail_push SET reads = CASE WHEN day = ?3 THEN reads + 1 ELSE 1 END, day = ?3 WHERE account = ?1 AND install = ?2 AND (day IS NOT ?3 OR reads < ${READS_A_DAY})`, account, install, day);
   if (!counted) return json(429, {ok: false, limit: true, error: 'The new-mail reads of today are used up; the usual Gmail checks go on.'});
   const query = new URLSearchParams({integrated_account_id: account, startHistoryId: String(start), historyTypes: 'messageAdded', labelId: 'INBOX', ...(page ? {next_cursor: page} : {})});
@@ -213,7 +216,7 @@ async function tellBroken(env, tell, now) {
   const last = (await step(env, 'alert'))?.value || 'ok', state = broken ? 'broken' : 'ok';
   if (state === last || (state === 'ok' && rows.some(row => !row.watched_at))) return broken;
   const text = broken ? `📭 New-mail pushes stopped for ${broken} of ${rows.length} mailboxes (${silent} silent after a renewal, ${failed} not renewed). Their apps use the usual Gmail checks meanwhile.`
-    : `📬 New-mail pushes work again for all ${rows.length} mailboxes.`;
+    : rows.length ? `📬 New-mail pushes work again for all ${rows.length} mailboxes.` : '📬 The mailboxes whose new-mail pushes had stopped are disconnected; none is waiting now.';
   const done = await tell(env, 'gmail-push', {text, link: '/admin/operations/gmail-push', state, level: broken ? 'problem' : 'ok'});
   if (done.sent || done.via === 'switchboard') await run(env, "INSERT INTO gmail_push_setup (name, value, at) VALUES ('alert', ?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?1, at = ?2", state, now.toISOString());
   return broken;

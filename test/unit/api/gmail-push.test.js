@@ -176,7 +176,7 @@ test('a webhook whose secret cannot be kept is deleted again', async () => {
 });
 
 test('the page: the owner only, from the page itself; a refusal changes nothing', async () => {
-  const w = site(), ask = (method, headers) => view(new Request(`${SITE}/admin/operations/gmail-push`, {method, headers}), w.env, T0, w.fetcher), owner = {Cookie: 'jp_stats=k3y'};
+  const w = site(), ask = (method, headers) => view(push)(new Request(`${SITE}/admin/operations/gmail-push`, {method, headers}), w.env, T0, w.fetcher), owner = {Cookie: 'jp_stats=k3y'};
   assert.equal((await ask('GET', {})).status, 404);
   assert.equal((await ask('POST', {Origin: SITE})).status, 404);
   assert.equal((await ask('POST', {...owner, Origin: 'https://evil.test'})).status, 404);
