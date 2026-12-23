@@ -16,6 +16,7 @@ import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
+import {doneWith} from './ready-held-copy.js';
 import {formOf, heldRunOf, report as pressReport, whyNot} from './ready-held-state.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
@@ -334,7 +335,8 @@ export async function ready(request, env, now = new Date()) {
   if (sub === 'form') {   // the app asks what became of a form held for its person: 200 whatever the answer, so only a connection problem is tried again (api/ready-held-state.js)
     const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '';
     if (!install) return deny();
-    if (request.method !== 'GET') return json({ok: false, error: 'Use GET'}, 405);
+    if (request.method === 'POST') { const done = await doneWith(env, install, await request.json().catch(() => null), clear, now); return json(done.body, done.status); }   // our copy can go (api/ready-held-copy.js)
+    if (request.method !== 'GET') return json({ok: false, error: 'Use GET or POST'}, 405);
     return /^[\w.:-]{1,64}$/.test(job) ? json({ok: true, ...(await formOf(env, install, job, now))}) : bad('bad job');
   }
   if (sub === 'press') {   // the held form's server says what happened to the press, or that a check appeared

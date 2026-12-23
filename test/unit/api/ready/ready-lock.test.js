@@ -189,6 +189,23 @@ test('a held form\'s Send told as made opens no second one, also with its own at
   assert.deepEqual(attempts(w).map(each => each.ended), ['confirmed']);
 });
 
+test('"No" to a Send pressed on our server\'s held form: that form sends nothing more, and the person\'s next Send goes from their computer', async () => {
+  const w = trial(ME), made = await app(w, 'batch', fill()), at = later(20 * 60);
+  await tick(w.e, now);
+  await server(w, made.batch, 'progress', {job: 'j1', step: 'form'});
+  await w.finish(made.batch);
+  const press = (what, body) => server(w, made.batch, what, {job: 'j1', ...body}, at);
+  assert.equal((await press('reserve', {attempt: A})).status, 200);
+  await press('press', {attempt: A, state: 'sent'});
+  assert.equal((await lock(w, {do: 'answer', sent: false}, at)).status, 200, 'their "No" is taken while the form is still open there');
+  assert.deepEqual([(await press('reserve', {attempt: A})).status, (await press('reserve', {attempt: B})).status], [409, 409]);
+  assert.equal((await lock(w, {do: 'take'}, at)).error, 'server');
+  await app(w, 'form', {job: 'j1', done: 'kept'}, at);   // the app closes that copy first (desktop/lib/send-owner.js letGo)
+  const {turn} = await lock(w, {do: 'take'}, at);
+  assert.equal((await lock(w, {do: 'send', turn, attempt: C, person: true}, at)).status, 200);
+  assert.deepEqual([attempts(w).length, attempts(w)[0].attempt], [1, C]);
+});
+
 test('a Stop belongs to one run and one turn: an old one ends nothing; an app that names none stops as before', async () => {
   const {w, id} = await started();
   await server(w, id, 'progress', {job: 'j1', step: 'form'});
