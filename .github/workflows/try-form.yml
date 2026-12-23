@@ -8,6 +8,11 @@ on:
         description: 'The application form (https). Empty: a made-up form of the script'
         type: string
         required: false
+      ref:
+        description: 'Branch of the public repo to build the runner from'
+        type: string
+        required: false
+        default: main
   push:
     branches: [sa-try-form]   # the dry run on the made-up form; it also registers the workflow so it can be started from this branch before it is on main
     paths: ['tools/try-form.mjs', '.github/workflows/try-form.yml']
@@ -26,7 +31,9 @@ jobs:
         with:
           path: .private
       - name: Lay the public repo's tree under this one
-        run: .private/tools/tree.sh
+        run: .private/tools/tree.sh --ref "$REF"
+        env:
+          REF: ${{ inputs.ref || 'main' }}
       - uses: actions/setup-node@v5
         with:
           node-version: '22'
