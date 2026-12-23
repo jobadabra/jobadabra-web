@@ -13,6 +13,7 @@ import {funnelAnswers} from '../shared/application-funnel.js';
 import {APPLICATIONS_STYLE, applicationsCard} from './application-charts.js';
 import {reliabilityData} from '../shared/reliability.js';
 import {RELIABILITY_STYLE, fieldsCard, reliabilityBlock} from './reliability-card.js';
+import {LEARNED_STYLE, learnedCard} from './learned-card.js';
 import {VIZ_STYLE, VIZ_TOOLTIP} from './viz.js';
 import {flags} from '../shared/guard.js';
 import {report as knowledgeReport} from '../shared/knowledge.js';
@@ -50,7 +51,7 @@ export function page(data) {
     <td><b>${row.users}</b></td><td>${row.n}</td><td title="${esc(row.versions)}">${built(row).old ? `<span class="muted">old builds only · ${esc(built(row).seen)}</span>` : `<span class="newest">on ${esc(built(row).seen || '?')}</span>`}</td><td class="muted">${esc(String(row.last).slice(0, 16).replace('T', ' '))}</td></tr>`).join('');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex"><title>App · Admin</title><link rel="icon" href="/favicon-32.png">
-<style>${CHIP_STYLE}${MACHINES_STYLE}${VIZ_STYLE}${APPLICATIONS_STYLE}${RELIABILITY_STYLE}
+<style>${CHIP_STYLE}${MACHINES_STYLE}${VIZ_STYLE}${APPLICATIONS_STYLE}${RELIABILITY_STYLE}${LEARNED_STYLE}
 :root{--bg:#0b0d10;--card:#14181d;--line:#262c33;--text:#f4efe3;--muted:#8d949c;--amber:#f5b54a;--red:#e5776b;--teal:#5ec4b6}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,sans-serif}
 main{max-width:1200px;margin:0 auto;padding:24px 16px 48px}h1{margin:0;font-size:24px}h2{margin:0 0 6px;font-size:15px}
@@ -72,6 +73,7 @@ ${table || '<tr><td colspan="6" class="muted">No problems reported. 🎉</td></t
 ${problemsCard(data.noticed, valueChip, data.missed)}
 ${flowCard(data.flows)}
 ${applicationsCard(data.applications, reliabilityBlock(data.reliability))}
+${learnedCard(data.learned)}
 ${fieldsCard(data.reliability?.fields)}
 ${tabCard(data.tabs)}
 ${machinesCard(data, chip(data, 'machines'))}
