@@ -1,6 +1,6 @@
 // What "What we learned" on /admin/growth/app draws, from the count reports of shared/learned-report.js kept with the technical reports (90 days).
 // An install counts on the 1st/10th/30th line only when nothing shows it had forms before the reports held (a long-time user's form is never its "1st"). telemetry_users leaves out our own builds and computers marked "not a user". Unknown is null, never 0.
-import {hashed} from '../api/pool.js';
+import {hashed} from './install-hash.js';
 import {LEARNED, RECORDS} from './learned-report.js';
 import {KEEP_DAYS} from './telemetry.js';
 
