@@ -89,3 +89,12 @@ test('a dry run of a passing draw says it would pass and prints no issue body', 
   assert.match(run.stdout, /^WOULD PASS search-other-europe-first/);
   assert.ok(!run.stdout.includes('Below the floor'), 'no empty issue body on a pass');
 });
+
+test('an alarm without its key turns the job red, after everything else ran', async () => {
+  const {readFileSync} = await import('node:fs');
+  const yml = readFileSync(new URL('../../../.github/workflows/random-draw.yml', import.meta.url), 'utf8');
+  const steps = yml.split(/\n      - /).slice(1), last = steps.at(-1);
+  assert.match(last, /if: always\(\) && steps\.alarm_token\.outcome == 'failure'/);   // outcome, not conclusion: continue-on-error makes the conclusion "success"
+  assert.match(last, /\n          exit 1\n/);
+  assert.ok(steps.findIndex(step => step.includes('upload-artifact')) < steps.length - 1);
+});

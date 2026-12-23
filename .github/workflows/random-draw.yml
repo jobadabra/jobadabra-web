@@ -135,7 +135,7 @@ jobs:
       - name: The app repo's token for the alarm
         id: alarm_token
         if: always() && github.ref == 'refs/heads/main'
-        continue-on-error: true   # no token: the alarm prints what it would file (below), never a red job
+        continue-on-error: true   # no token: the steps below still run and print what they would file; the last step then turns the job red
         uses: actions/create-github-app-token@v3
         with:
           client-id: ${{ vars.CI_APP_CLIENT_ID }}
@@ -178,3 +178,9 @@ jobs:
           name: random-draw-${{ steps.draw.outputs.seed }}
           path: ${{ runner.temp }}/keep
           retention-days: 30
+      # Why last (23 Dec 2026): the App key was unreadable and the job stayed green, so the alarm only printed "WOULD FILE" and no issue was opened. After the uploads, so nothing is lost.
+      - name: Red when the alarm had no key to file with
+        if: always() && steps.alarm_token.outcome == 'failure'
+        run: |
+          echo "::error::The search alarm could not file or close any issue: no token from CI_APP_PRIVATE_KEY / CI_APP_CLIENT_ID (see the step 'The app repo's token for the alarm'). Store the App's private key again."
+          exit 1
