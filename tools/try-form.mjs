@@ -1,6 +1,7 @@
 // By hand: one fill-only run of one public form in the image the Ready to send runner ships, with a made-up applicant, against a stand-in site on this machine (workflow try-form.yml).
 // Owner, 23 Dec 2026 (relayed by the coordinator): "Trigger it manually, as many times as you need. Till we have it properly tested and fixed." Fill only: the night's task is always "fill" with no hold, so Submit is never pressed.
-// Usage: node tools/try-form.mjs <image tag> <out dir>. The address comes from the dispatch event (never printed: run logs are public); none given: a made-up form of this script's own.
+// Usage: node tools/try-form.mjs <image tag> <out dir>. The address comes from the dispatch event; none given: a made-up form of this script's own.
+// Not private: the repo is public, so the run's inputs show the address and the 1-day artifact (which can name the page) can be downloaded. Use public postings only, with the made-up person.
 // The AI is CI's broker (never a paid key). Not proven by it: the address Cloudflare's containers browse from.
 import {execFileSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -85,8 +86,9 @@ try {
 }
 const got = results[0] || {};
 const summary = {night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
-  seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)], submitted};
+  seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)],
+  submitted: address ? 'not measured: a real site\'s Submit would not reach this script (the fill task presses none)' : submitted};
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));
 console.log(JSON.stringify(summary));
 if (submitted) { console.error('try-form: the form was SENT'); process.exit(1); }
-if (!address && !(got.filled > 0)) { console.error('try-form: the made-up form was not filled'); process.exit(1); }
+if (!results.length || ['running', 'failed'].includes(state.state) || !(got.filled > 0)) { console.error('try-form: no result, or nothing was filled'); process.exit(1); }
