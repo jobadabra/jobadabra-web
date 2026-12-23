@@ -139,6 +139,10 @@ export const messages = {
     "other": "De ellas, {count} necesitan una respuesta tuya.",
     "many": "De ellas, {count} necesitan una respuesta tuya."
   },
+  "phoneSubject": "Una candidatura te espera",
+  "phoneIntro": {"one": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} hora después de este correo. Revísala en tu teléfono y pulsa Enviar.", "other": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este correo. Revísala en tu teléfono y pulsa Enviar.", "many": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este correo. Revísala en tu teléfono y pulsa Enviar."},
+  "phoneNote": "El botón funciona en el primer teléfono que lo abre. No se envía nada hasta que pulses Enviar.",
+  "phoneButton": "Abrir el formulario",
   "matchesPart": "Nuevas ofertas",
   "readyPart": "Formularios rellenados, listos para revisar",
   "dailyTodo": "Pendiente hoy",

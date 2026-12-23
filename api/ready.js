@@ -18,6 +18,7 @@ import {formOf, heldRunOf, report as pressReport, whyNot} from './ready-held-sta
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
 import {mailNight} from './ready-mail.js';
+import {phone, tellPhone} from './ready-phone.js';
 import {checkRead, keepRead, takeReads, taskOf} from './ready-read.js';
 import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, markAttempt, reserve, takeSubmits} from './ready-auto.js';
 import {agreed, cloudOn, consent, switchedOn} from './ready-consent.js';
@@ -89,6 +90,7 @@ async function clear(env, install, id, jobs, now) {
     const left = data.jobs.filter(job => !jobs.includes(job.id));
     if (left.length) await writeBlob(env, install, id, {...data, jobs: left}); else await env.HOSTED_STATE.delete(keyOf(install, id));
   }
+  await env.STATS.prepare(`DELETE FROM ready_phone WHERE batch = ?${jobs ? ` AND job IN (${jobs.map(() => '?').join(',')})` : ''}`).bind(id, ...(jobs || [])).run().catch(() => {});   // its phone link goes with the form
   await dropKept(env, install, id, jobs, now).catch(() => {});   // the kept video and hand-off (api/ready-kept.js) go with the data
   const marks = jobs ? jobs.map(() => '?').join(',') : '';
   const changed = await env.STATS.prepare(`UPDATE ready_jobs SET cleared_at = ? WHERE batch = ? AND cleared_at IS NULL${jobs ? ` AND job IN (${marks})` : ''}`).bind(stamp(now), id, ...(jobs || [])).run();
@@ -233,7 +235,7 @@ async function result(request, env, now) {
   const next = capped && !brief ? 'capped' : waiting ? row.state : 'finished';
   await env.STATS.prepare('UPDATE ready_batches SET cost_micro = ?, state = ?, finished_at = ? WHERE id = ?').bind(total, next, next === row.state ? null : stamp(now), row.id).run();
   if (next !== row.state) await reportNight(env, {...row, cost_micro: total}, now);
-  if (next === 'finished' && !cloud) await mailNight(env, row, now);
+  if (next === 'finished' && !cloud && !await tellPhone(env, row, now)) await mailNight(env, row, now);
   if (next === 'finished' && brief && row.held !== 1) await closeNight(env, row.id);   // the night is over: its one morning mail (api/ready-mail.js); a capped night is mailed when its time ends (api/ready-tick.js), after the forms still filling have reported. A read night holds nothing and mails nothing: its container goes at once, not after 3 h
   return json({ok: true, stop: next !== 'running'});
 }
@@ -321,6 +323,7 @@ export async function ready(request, env, now = new Date()) {
   if (!readyOn(env)) return notFound();
   const sub = new URL(request.url).pathname.replace(/^\/api\/ready\/?/, '');
   if (sub.startsWith('form/')) return catchingForm(request, env, sub, now);   // the first real test's own application form (api/ready-form.js; 404 while no test install is named)
+  if (sub.startsWith('phone/')) return phone(request, env, sub.slice(6), now, async row => (await readBlob(env, row.install, row.batch))?.jobs?.find(job => job.id === row.job) || {});   // a held form on the person's phone (api/ready-phone.js)
   if (sub === 'caught') return listed(env, await installOf(request, env)) ? caught(request, env) : notFound();
   if (sub === 'hold') { const install = await installOf(request, env); return listed(env, install) ? heldReport(env, install) : notFound(); }   // the held-form trial: a named test install reads its own form's record
   if (sub === 'form') {   // the app asks what became of a form held for its person: 200 whatever the answer, so only a connection problem is tried again (api/ready-held-state.js)

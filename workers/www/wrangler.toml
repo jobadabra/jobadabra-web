@@ -30,7 +30,7 @@ name = "EMAIL"
 directory = "../../web/public"
 binding = "ASSETS"
 # The worker runs first for the pages, so each page keeps one address (shared/hosts.js pageRedirect); every other path is served as before.
-run_worker_first = ["/", "/about-you", "/benchmark", "/changelog", "/compare", "/coverage", "/download", "/faq", "/features", "/friends", "/how-it-works", "/intelligence", "/open", "/platforms", "/pricing", "/privacy", "/ready-live", "/research", "/terms", "/trust", "/*.html", "/media/*", "/images/app/*", "/stories/*"]
+run_worker_first = ["/", "/about-you", "/benchmark", "/changelog", "/compare", "/coverage", "/download", "/faq", "/features", "/friends", "/how-it-works", "/intelligence", "/open", "/platforms", "/pricing", "/privacy", "/ready-form", "/ready-live", "/research", "/terms", "/trust", "/*.html", "/media/*", "/images/app/*", "/stories/*"]
 
 # Pro early-access sign-ups.
 [[kv_namespaces]]
@@ -106,6 +106,7 @@ READY_TO_SEND = "on"
 # Scheduled runs on our servers for everyone (api/ready-scheduled.js): "off" = the app asks nobody for consent and no application data is taken. "on" is the owner's step; the privacy page and the FAQ change with it (shared/cloud-words.js).
 # READY_FILL_DAY_MAX (6 forms a day per install) and READY_FILL_ALL_DAY_MAX (300 for everyone, the owner is told at 80% and at 100%) may raise the limits.
 READY_CLOUD = "off"
+READY_PHONE = "off"   # a held form on the person's phone: the e-mail with its link and /ready-form (api/ready-phone.js); "on" only on the owner's word
 READY_HOLD = "on"   # a filled form stays open on our servers for up to 24 h (shared/ready-test.js holds): only for an install named in READY_TEST_INSTALLS, on our own catching form. Owner, 21 Dec 2026: "let's skip staging. Let's go directly in production and test this in production"; at most $5. "off" also closes the ones open now, within 5 minutes (api/ready-hold.js)
 READY_UNNAMED = "off"   # off = our servers take only a job the owner names, one at a time (api/ready-named.js); "on" only on the owner's word
 READY_NIGHT_MAX_USD = "1"   # a night's container + AI cost stops the batch here (owner, 17 Oct 2026: a cap per night)
