@@ -19,6 +19,8 @@ export const SWITCHES = {
     announce: {emoji: '📝', lead: 'Continue a form later', text: 'A form our servers filled stays open for a day, so you can finish it when you are back.'}},
   READY_PHONE: {named: true, covers: 'opening, checking or sending from a phone a form that is kept open on Jobadabra\'s own servers (the cloud), and the e-mail with its link', floor: SERVERS,
     announce: {emoji: '📱', lead: 'Finish a form from your phone', text: 'When a form waits for you, we e-mail you a link. Check the answers on your phone and press Send.'}},
+  READY_PHONE_NET: {named: true, covers: 'a form kept open on Jobadabra\'s own servers (the cloud) reaching the employer through the person\'s own phone and its mobile data', floor: SERVERS,
+    announce: {emoji: '📶', lead: 'Send through your phone\'s network', text: 'While you watch a waiting form on your phone, it can reach the employer through your own mobile network.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
 export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED']);

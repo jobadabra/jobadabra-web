@@ -373,7 +373,7 @@ export async function ready(request, env, now = new Date()) {
     return install ? videoGet(request, env, install) : deny();
   }
   if (sub === 'live' || sub === 'net') {   // the person's own form, held open for them: their install's key and their stored yes, never another run's
-    if (sub === 'net' && env.READY_PHONE !== 'on') return notFound();   // the phone's mobile network as that form's way out: off until the owner turns it on
+    if (sub === 'net' && env.READY_PHONE_NET !== 'on') return notFound();   // the phone's mobile network as that form's way out: off until the owner turns it on
     const install = await installOf(request, env), job = new URL(request.url).searchParams.get('job') || '', form = install && await heldFor(env, install, job, now);
     if (form) return morning(request, env, install, sub, form);
     if (sub === 'net') return deny();   // no link and no night's container: only the person, for a form that is kept
