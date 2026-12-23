@@ -32,7 +32,7 @@ const answer = async (...args) => { const response = await call(...args); return
 // A Pro install with credit, the switch on; `yes`: it agreed.
 async function pro(extra = {}, {yes = true, installs = ['member-1']} = {}) {
   const queue = [], closed = [];
-  const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', READY_KEK: 'kek-for-tests', READY_TO_SEND: 'on', READY_OWNER: 'owner-install-1', READY_OWNER_SECRET: 'owner-secret', READY_CLOUD: 'on', READY_AUTO: 'on', PRO_PLAN: 'promo', HOSTED_ALWAYS_ON: 'on', WAITLIST: kv(),
+  const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', READY_KEK: 'kek-for-tests', READY_TO_SEND: 'on', READY_UNNAMED: 'on', READY_OWNER: 'owner-install-1', READY_OWNER_SECRET: 'owner-secret', READY_CLOUD: 'on', READY_AUTO: 'on', PRO_PLAN: 'promo', HOSTED_ALWAYS_ON: 'on', WAITLIST: kv(),
     READY_QUEUE: {send: async message => { queue.push(message); }}, READY_RUNNER: {fetch: async request => { closed.push(new URL(request.url).pathname); return new Response('{}'); }}, queue, closed, ...extra};
   for (const install of installs) {
     e.STATS.db.prepare('INSERT INTO install_credit VALUES (?, 5000000, 5000000, ?)').run(install, 'x');
@@ -62,7 +62,7 @@ test('no yes, no data: each task is refused and nothing is stored or counted; th
   assert.equal(e.HOSTED_STATE.m.size, 0);
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_read_days').get().n, 0);
   assert.equal((await answer(e, 'PUT', 'consent', {version: 99})).status, 409, 'a yes to other words is no yes');
-  assert.deepEqual(await answer(e, 'PUT', 'consent', {version: 1}), {status: 200, ok: true, open: true, version: 1, agreed: true, agreedAt: now.toISOString()});
+  assert.deepEqual(await answer(e, 'PUT', 'consent', {version: 1}), {status: 200, ok: true, open: true, version: 1, agreed: true, agreedAt: now.toISOString(), only: false, one: false});
   assert.equal((await answer(e, 'POST', 'batch', fill(MORNING))).status, 200);
   assert.equal((await answer(e, 'DELETE', 'consent')).receipt.jobs, 1);
   assert.equal(e.HOSTED_STATE.m.size, 0, 'taking it back deletes at once');

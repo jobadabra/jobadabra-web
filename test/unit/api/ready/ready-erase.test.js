@@ -22,7 +22,7 @@ function env() {
     all: async () => ({results: db.prepare(text).all(...args).map(r => ({...r}))}), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
   const kv = new Map(), closed = [];
   clock = now;
-  return {STATS: {db, prepare: text => statement(text), batch: async list => { for (const item of list) await item.run(); }}, STATS_SALT: 'salt', READY_KEK: 'kek', HOSTED_KEK: 'kek2', HOSTED_ALWAYS_ON: 'on', READY_TO_SEND: 'on', READY_CLOUD: 'on', READY_AUTO: 'on', PRO_PLAN: 'promo', READY_OWNER: 'owner-1', closed,
+  return {STATS: {db, prepare: text => statement(text), batch: async list => { for (const item of list) await item.run(); }}, STATS_SALT: 'salt', READY_KEK: 'kek', HOSTED_KEK: 'kek2', HOSTED_ALWAYS_ON: 'on', READY_TO_SEND: 'on', READY_UNNAMED: 'on', READY_CLOUD: 'on', READY_AUTO: 'on', PRO_PLAN: 'promo', READY_OWNER: 'owner-1', closed,
     READY_RUNNER: {fetch: async request => { closed.push(new URL(request.url).pathname); return new Response('{}'); }}, WAITLIST: {get: async key => kv.get(key) ?? null, put: async (key, value) => { kv.set(key, value); }, delete: async key => { kv.delete(key); }},
     // pages of 2, like R2's pages of 1000: a deletion that reads only the first page is caught
     HOSTED_STATE: {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); at.set(k, clock); }, head: async k => (m.has(k) ? {} : null), get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).slice().buffer} : null), delete: async k => { for (const one of [k].flat()) m.delete(one); },

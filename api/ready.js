@@ -27,6 +27,7 @@ import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runR
 import {installHit} from '../shared/install-caps.js';
 import {workTable} from './ready-work.js';
 import {listed, testRefusal} from '../shared/ready-test.js';
+import {namedRefusal} from './ready-named.js';
 import {catchingForm, caught} from './ready-form.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
 export {readyToken};
@@ -152,6 +153,8 @@ async function batch(request, env, now) {
   }
   const same = (await env.STATS.prepare('SELECT * FROM ready_batches WHERE install = ? AND night = ? AND task = ?').bind(install, given.night, task).all()).results.find(row => (row.run || '') === run);   // `run` read here, not in the SQL: a deploy whose migration did not apply must not stop the nights from before
   if (run && same) return json({ok: true, batch: same.id, already: true, state: same.state});   // Why (13 Dec 2026): the app that heard no answer asks again; the first run stands and nothing is counted twice
+  const lockNo = await namedRefusal(env, install, {task, run, named: given.named, count: jobs.length});   // only jobs the owner names run here (api/ready-named.js)
+  if (lockNo) return json({ok: false, error: lockNo.error, code: lockNo.code}, lockNo.status);
   const testNo = await testRefusal(env, install, jobs, {task, run});   // a named test install: our own catching form only, within its money limit; null for everyone else
   if (testNo) return json({ok: false, error: testNo.error, code: testNo.code}, testNo.status);
   const old = same;
