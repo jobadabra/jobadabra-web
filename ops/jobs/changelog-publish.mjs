@@ -53,6 +53,13 @@ export const newerThanStored = (draft, have) => {
   return top ? draft.filter(item => compare(order(item.version), top) > 0) : draft;
 };
 
+// --tag names one released version, by its tag or as desktop-v<version> (an old alpha's tag has a suffix its version drops). Nothing found is an error: an empty draft would read as "nothing to say".
+export function onlyTag(draft, tag) {
+  const found = draft.filter(item => item.tag === tag || `desktop-v${item.version}` === tag);
+  if (!found.length) throw new Error(`${tag} is no released version: a stable, or a beta its gate approved`);
+  return found;
+}
+
 export const chunksOf = (subjects, size = CHUNK) => Array.from({length: Math.ceil(subjects.length / size)}, (_, i) => subjects.slice(i * size, (i + 1) * size));
 
 // Estimate for the dry run: chunks, tokens in/out and broker calls, from the subject text (about 4 characters a token; an answer ~200 + 60 tokens per subject, up to 2,400; one merge call over 1 chunk). No dollars: the Codex plan.
@@ -155,7 +162,7 @@ async function main() {
      await siteCall('GET', null, siteKey), have = site.have, plainVersions = site.plain || [];
   const root = rootOf();
   let {draft, promote} = plan(releases, have, root.sha);
-  if (arg('tag')) draft = plan(releases, {}, root.sha).draft.filter(item => item.tag === arg('tag'));
+  if (arg('tag')) draft = onlyTag(plan(releases, {}, root.sha).draft, arg('tag'));
   else if (!backfill) draft = newerThanStored(draft, have);
   if (process.argv.includes('--plan')) return printPlan(draft, root);
   const entries = [], hidden = [], redraft = [], failures = [], ai = {down: null};   // a missing run token or a broker refusal surfaces at the first call (AiRefused: named, alerted once, plain entries)

@@ -9,6 +9,7 @@ const FILE = 'workers/www/wrangler.toml';
 const SERVERS = /\bservers?\b|\bcloud\b/i;
 
 // covers: what the AI must leave out. floor: used on the titles only when the AI cannot be reached. announce: the line for the day it opens (the page's own word rules hold). named: its "on" reaches named test installs only.
+// The announce words are NOT YET APPROVED by the owner (23 Dec 2026): show them to the owner before a switch goes on for everyone; nothing uses them until then.
 export const SWITCHES = {
   READY_CLOUD: {covers: 'application forms that Jobadabra\'s own servers (the cloud) fill while the person\'s computer is off: asking for the agreement, preparing, filling, keeping, showing, continuing or checking such a form', floor: SERVERS,
     announce: {emoji: '☁️', lead: 'Forms filled with your computer off', text: 'With Always on, our servers can fill your application forms while your computer is off, once you agree in the app.'}},

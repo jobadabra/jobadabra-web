@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {problems} from '../../../../admin/changelog.js';
-import {PATHSPEC, chunksOf, draftEntry, draftOrPlain, estimate, newerThanStored, plan, startEntry, versionLine} from '../../../../jobs/changelog-publish.mjs';
+import {PATHSPEC, chunksOf, draftEntry, draftOrPlain, estimate, newerThanStored, onlyTag, plan, startEntry, versionLine} from '../../../../jobs/changelog-publish.mjs';
 
 const release = (version, extra = {}) => ({tagName: `desktop-v${version}`, isPrerelease: true, isDraft: false, publishedAt: '2026-10-18T01:00:00Z', body: '', ...extra});
 const approved = {body: 'Beta-approved: abc123'};
@@ -28,6 +28,12 @@ test('a version is drafted once and re-running skips it; a stored beta that beca
 test('an alpha tag is the oldest version, shown as x.y.z, and sorts before the next release', () => {
   const releases = [release('0.5.0', {isPrerelease: false}), release('0.4.0-alpha.254', {isPrerelease: false})];
   assert.deepEqual(plan(releases, {}, 'abc1234').draft.map(item => [item.version, item.tag, item.prev]), [['0.4.0', 'desktop-v0.4.0-alpha.254', 'abc1234'], ['0.5.0', 'desktop-v0.5.0', 'desktop-v0.4.0-alpha.254']]);
+});
+
+test('--tag finds a released version by its tag or its number; a version that was never released is an error, not an empty draft', () => {
+  const {draft} = plan([release('0.4.0-alpha.254', {isPrerelease: false}), release('0.9.100', approved), release('0.9.101')], {}, 'abc1234');
+  assert.deepEqual(['desktop-v0.4.0', 'desktop-v0.4.0-alpha.254', 'desktop-v0.9.100'].map(tag => onlyTag(draft, tag).map(item => item.version)), [['0.4.0'], ['0.4.0'], ['0.9.100']]);
+  assert.throws(() => onlyTag(draft, 'desktop-v0.9.101'), /no released version/);
 });
 
 test('the 0.0.1 entry is the project start, dated at the first commit, and passes the same checks', () => {
