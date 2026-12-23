@@ -19,7 +19,7 @@ test('each owner gets its footer: Account has nothing to stop, Yours says where 
   for (const mail of MAILS.filter(each => !each.template)) {
     const foot = footerOf(mail.id, 'old line');
     if (mail.owner === 'account') assert.deepEqual([foot.stop, foot.download], [false, false], mail.id);
-    if (mail.owner === 'yours') assert.deepEqual([foot.stop, foot.settings, foot.download, foot.trust], [true, false, false, ['digest', 'always-on-paused'].includes(mail.id)], mail.id);
+    if (mail.owner === 'yours') assert.deepEqual([foot.stop, foot.settings, foot.download, foot.trust], [true, false, false, ['digest', 'always-on-ask', 'always-on-paused'].includes(mail.id)], mail.id);
     assert.ok(foot.why.length <= 60, `${mail.id}: a few words, not a paragraph (owner, 6 Nov 2026)`);
   }
   // Every sentence, pinned: each must stay true (the confirm mails' body already says "Ignore this email"; pro-launch also reaches people who only joined the Pro list).

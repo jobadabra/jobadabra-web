@@ -16,6 +16,7 @@ export const SAMPLES = {
   'feedback-update': {kind: 'fixed', on: '2026-10-28', excerpt: 'Setup stops at Connect LinkedIn and the button does nothing', message: 'Thank you: this is fixed in 0.9.12.'},
   'trial-left': {left: 5},
   'trial-ending': {days: 3, pricingUrl: PRICING},
+  'always-on-ask': {days: 14, away: 12, pausesAt: '2027-01-02T10:00:00Z', search: {target_roles: ['DevOps Engineer'], locations: {top_tier: ['Geneva']}}, keepUrl: `${SITE}/keep-searching?example`},
   'always-on-paused': {reason: 'trial-over', pricingUrl: PRICING, pro: true},
   'always-on-test': {},
   'pro-launch': {pro: OFFERS[0].price, proAi: OFFERS[1].price, pricingUrl: PRICING},

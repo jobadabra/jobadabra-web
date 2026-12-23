@@ -7,6 +7,7 @@ import {purchaseCreditWords} from './credit-purchase-words.js';
 import {codeBox, esc, jobRows, jobText, link} from './mail-frame.js';
 import {LIGHT as C} from './mail-palette.js';
 import {releaseHtml, releaseSubject, releaseText, releaseTitle} from './mail-release.js';
+import {notificationLocale} from './notification-language.js';
 import {INACTIVE_DAYS} from './hosted.js';
 import {FREE_APPLICATIONS} from './trial.js';
 
@@ -22,12 +23,18 @@ const SITE = 'https://www.jobadabra.top';
 const muted = text => `<p class="jp-muted" style="margin:0 0 14px;color:${C.muted};font-size:13.5px">${esc(text)}</p>`;
 
 const strings = values => Array.isArray(values) ? values.filter(value => typeof value === 'string' && value.trim()).map(value => value.trim()) : [];
-const digestSearch = (search, locale) => {
+const searchText = (search, joined) => {
   const roles = strings(titlesOf(search || {}));
   const where = ['top_tier', 'country_wide', 'abroad'].flatMap(tier => strings(search?.locations?.[tier])).join(', ');
   const firstRoles = roles.slice(0, 3).join(', ') + (roles.length > 3 ? ` +${roles.length - 3}` : '');
-  const description = [firstRoles, where].filter(Boolean).join(' · ');
-  return description ? mailText(locale, 'digestSearch', {search: description}) : '';
+  return [firstRoles, where].filter(Boolean).join(joined);
+};
+const digestSearch = (search, locale) => { const said = searchText(search, ' · '); return said ? mailText(locale, 'digestSearch', {search: said}) : ''; };
+const dayText = (at, locale) => new Intl.DateTimeFormat(notificationLocale(locale).replace(/^en$/, 'en-GB'), {day: 'numeric', month: 'long', timeZone: 'UTC'}).format(new Date(at || 0));
+// The question before the pause, line by line; a search we cannot name is not asked about.
+const askLines = ({days, away, pausesAt, search, locale} = {}) => {
+  const said = searchText(search, ', ');
+  return [mailText(locale, 'askAway', {days: away}), said && mailText(locale, 'askSearch', {search: said}), mailText(locale, 'askWhat', {days, date: dayText(pausesAt, locale)})].filter(Boolean);
 };
 
 export const TEMPLATES = {
@@ -79,12 +86,19 @@ export const TEMPLATES = {
     button: ({pricingUrl, locale} = {}) => ({label: mailText(locale, 'seeDetails'), url: pricingUrl}),
     text: ({days, locale} = {}) => mailText(locale, 'trialEndingBody', {count: days, number: days}),
     html: ({days, locale} = {}) => `<p>${mailText(locale, 'trialEndingBody', {count: days, number: `<b>${esc(days)}</b>`})}</p>`},
+  // The two mails of a search that goes on without the app (admin/mail-lifecycle.js away; the words are the owner's, 23 Dec 2026).
+  'always-on-ask': {list: 'service',
+    subject: ({pausesAt, locale} = {}) => mailText(locale, 'askSubject', {date: dayText(pausesAt, locale)}),
+    title: ({pausesAt, locale} = {}) => mailText(locale, 'askSubject', {date: dayText(pausesAt, locale)}),
+    button: ({keepUrl, locale} = {}) => (keepUrl ? {label: mailText(locale, 'askButton'), url: keepUrl} : null),
+    text: data => askLines(data).join('\n\n'),
+    html: data => askLines(data).map(line => `<p>${esc(line)}</p>`).join('')},
   'always-on-paused': {list: 'service',
     subject: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedSubjectInactive' : 'pausedSubjectExpired'),
     title: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedTitleInactive' : 'pausedTitleExpired'),
-    button: ({reason, pricingUrl, pro, locale} = {}) => (reason !== 'inactive' && pro ? {label: mailText(locale, 'keepRunning'), url: pricingUrl} : null),
-    text: ({reason, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS, count: INACTIVE_DAYS}),
-    html: ({reason, locale} = {}) => `<p>${mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: INACTIVE_DAYS, count: INACTIVE_DAYS})}</p>`},
+    button: ({reason, pricingUrl, pro, keepUrl, locale} = {}) => (reason === 'inactive' ? (keepUrl ? {label: mailText(locale, 'pausedButton'), url: keepUrl} : null) : pro ? {label: mailText(locale, 'keepRunning'), url: pricingUrl} : null),
+    text: ({reason, idle = INACTIVE_DAYS, locale} = {}) => mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: idle, count: idle}),
+    html: ({reason, idle = INACTIVE_DAYS, locale} = {}) => `<p>${mailText(locale, reason === 'inactive' ? 'pausedBodyInactive' : 'pausedBodyExpired', {days: idle, count: idle})}</p>`},
   'always-on-test': {list: 'service', heldByStops: true,   // Why (review of hr-32): it measures whether alerts reach the person, so every stop alerts obey holds it too
     subject: ({locale} = {}) => mailText(locale, 'testSubject'),
     title: ({locale} = {}) => mailText(locale, 'testTitle'),

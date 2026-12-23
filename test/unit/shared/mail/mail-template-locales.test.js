@@ -9,15 +9,15 @@ import {frameHtml,frameText} from '../../../../shared/mail-frame.js';
 import {NOTIFICATION_LANGUAGES} from '../../../../shared/notification-language.js';
 import {ENGLISH_BASELINES} from './mail-english-baseline.js';
 import {mailFixture,RAW,URL} from './mail-locale-fixtures.js';
-const IDS=['message','welcome','confirm-resend','feedback-update','account-code','digest','trial-left','trial-ending','always-on-paused','always-on-test','pro-launch','release'];
+const IDS=['message','welcome','confirm-resend','feedback-update','account-code','digest','trial-left','trial-ending','always-on-ask','always-on-paused','always-on-test','pro-launch','release'];
 function parts(name,data,locale) {
   const spec=TEMPLATES[name],given={...data,...(locale?{locale}:{})};
   const options={title:spec.title(given),body:spec.html(given),button:spec.button?.(given)||null,why:footerOf(name,'fallback',locale).why,links:{stop:'https://fictional.test/stop',settings:'https://fictional.test/settings'},trust:true,download:true,...(locale?{locale}:{})};
   return{subject:spec.subject(given),title:spec.title(given),text:spec.text(given),html:spec.html(given),button:options.button,footer:footerOf(name,'fallback',locale),frameHtml:frameHtml(options),frameText:frameText({...options,body:spec.text(given)})};
 }
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-test('all twelve templates retain frozen default English bytes across counts and app versions',()=>{
-  assert.deepEqual(Object.keys(TEMPLATES).sort(),IDS.slice().sort());assert.equal(Object.keys(ENGLISH_BASELINES).length,120);
+test('all thirteen templates retain frozen default English bytes across counts and app versions',()=>{
+  assert.deepEqual(Object.keys(TEMPLATES).sort(),IDS.slice().sort());assert.equal(Object.keys(ENGLISH_BASELINES).length,130);
   for(const name of IDS)for(const count of [0,1,2,5,20])for(const version of ['0.9.6','0.9.99']){
     const data=mailFixture(count,version),expected=ENGLISH_BASELINES[name+':'+count+':'+version];
     assert.equal(hash(parts(name,data)),expected,name+':'+count+':'+version);
@@ -81,14 +81,15 @@ test('digest search line is localized, optional, and preserves raw roles safely'
   }
 });
 
-test('inactive pause mail says three days in every language, in HTML and text', () => {
+test('the inactive pause mail says the days it is given in every language, in HTML and text', () => {
   const spec = TEMPLATES['always-on-paused'];
   for (const locale of NOTIFICATION_LANGUAGES) {
-    const data = {reason: 'inactive', locale};
-    for (const body of [spec.text(data), spec.html(data)]) {
-      assert.match(body, /\b3\b/, locale);
-      assert.doesNotMatch(body, /\b14\b/, locale);
-      if (locale === 'ru') assert.match(body, /3 дня/, 'Russian few form');
+    for (const [idle, russian] of [[3, /3 дня/], [14, /14 дней/]]) {
+      const data = {reason: 'inactive', idle, locale};
+      for (const body of [spec.text(data), spec.html(data)]) {
+        assert.match(body, new RegExp(`\\b${idle}\\b`), locale);
+        if (locale === 'ru') assert.match(body, russian, 'Russian few and many forms');
+      }
     }
   }
 });
