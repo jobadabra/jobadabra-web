@@ -1,0 +1,37 @@
+# The phone's locked copy
+
+The iPhone app (`jobadabra-phone`) shows Focus, Jobs and Applying. Those lists live on the person's computer. The computer locks a copy and leaves it on our server, which cannot open it.
+Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link), then "i approve" to the design. Code here: `api/phone-copy.js`. Switch: `PHONE_COPY`, off.
+
+## Connecting
+| Step | Who | What | Site |
+|---|---|---|---|
+| 1 | computer | shows a QR code: `jobadabra-form://connect#<link>.<qr secret>`. The QR secret never comes to the site | `POST link` |
+| 2 | phone | makes its keys (one to lock for, one to sign with) and a random number; sends only their hash, the *pledge* | `POST ask` |
+| 3 | computer | makes a new key pair **for this request** and sends the public one, the *hello* | `PUT phones {hello}` |
+| 4 | phone | having the hello, shows its public keys and the random number, with a proof made with the QR secret | `POST keys` |
+| 5 | both | the computer checks the pledge and the proof. Each makes the 6-digit number from: phone keys + random number + hello | none |
+| 6 | computer | Allow: locks the copy's key for this phone | `PUT phones {lock, key}` |
+
+- The site cannot swap a key unseen: it would have to choose its own before it knows the random number, so the two numbers agree once in a million tries.
+- The hello must be new for every request, or that is no longer true.
+- Allow becomes active only after the number has been on the screen for a moment. "They don't match" stands beside it, equally easy.
+- The e-mail link (a later change) enters at step 2 without a QR secret: the number is then the only check, and it is enough. A link alone gives a phone nothing.
+
+## Rules for the two apps
+- **Copy:** AES-256-GCM, padded. Its number `n` rises with each copy; the phone refuses a lower one than it has seen.
+- **After a disconnect** the computer makes a new key and sends the copy with `locks` for the phones that stay.
+- **Presses** (Save, Dismiss): locked with the copy's key and signed with the phone's own signing key. The computer takes one only from a phone it allowed, only Save or Dismiss, only for a job it knows, and each id once: it remembers the ids for longer than the 14 days a press can wait here.
+- **Deleting** (`DELETE phones?id=`, `DELETE all`, `DELETE me`) may be asked again at any time and works while the switch is off. An app that cannot reach the site tries again until it is done, and says which of the two it is.
+- `410 disconnected` tells the phone to delete its key and its lists. Any other answer does not.
+- "Delete everything" in the desktop app calls `DELETE /api/phone/all`. **Always on off does not**: the copy is the computer's own (owner, 24 Dec 2026). `DELETE /api/hosted/data` serves both buttons, so it leaves the copy alone.
+- No title, company or description in a log, an error report or a push message, in either app or here.
+
+## Limits
+| What | Limit |
+|---|---|
+| Phones per computer | 3 |
+| The code, and a request nobody allows | 10 minutes |
+| The copy | one, 1.5 million characters locked; deleted 30 days after the last one came |
+| Presses waiting | 500, for 14 days |
+| A phone not seen | 90 days, then disconnected |

@@ -83,6 +83,7 @@ export async function wipe(env, account) {
   return {objects, inbox, runs, schedules};
 }
 
+export const EXPORT_PAUSED = 'This download is paused for now. Write to us with Send feedback and we will e-mail you your data.';
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
 export async function own(request, env) {
   if (!hostedOn(env)) return notFound();
@@ -97,6 +98,7 @@ export async function own(request, env) {
     return Response.json({ok: true, receipt: {...receipt, ...(applications ? {applications} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
+  if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open
   const {results} = await env.STATS.prepare('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id').bind(account.id).all();
   const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
   const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;

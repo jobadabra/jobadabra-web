@@ -17,6 +17,7 @@ import {recordUse} from '../shared/hostuse.js';
 import {hashed} from './pool.js';
 import {isOwner} from '../shared/auth.js';
 import {authorize, digestOf, equal, flag, honeypotAmong, revoke, tokenFor} from '../shared/guard.js';
+import {askedAgain, keyInUse} from '../shared/first-key.js';
 import {mintTrialKey} from '../shared/trial-key.js';
 import {storeProposals as storeAliasProposals, storeUse as storeAliasUse} from './aliases.js';
 import {store as storeIntelligence} from '../shared/intelligence.js';
@@ -95,6 +96,12 @@ export async function installToken(request, env, now = new Date()) {
     await installHit(env, 'token-mints-day', address, used + 1, MINTS_PER_ADDRESS_PER_DAY[purpose], {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
     if (full) { await flag(env, 'mint', address, purpose, now); return Response.json({ok: false, error: 'limit reached for today'}, {status: 429}); }
     await kv.put(key, String(used + 1), {expirationTtl: 2 * 86400});
+  }
+  if (purpose === 'ai') {   // once per installation (shared/first-key.js); the answer is the used-up day's, which every app version waits out until tomorrow
+    let used = null;
+    try { used = await keyInUse(env, install); } catch (error) { console.error(`first key not checked: ${error.message}`); }
+    if (used === null) return Response.json({ok: false, error: 'try again later'}, {status: 503});
+    if (used) { await askedAgain(env, install, now); return Response.json({ok: false, error: 'limit reached for today'}, {status: 429}); }
   }
   return Response.json({ok: true, token: await tokenFor(install, env, purpose)});
 }

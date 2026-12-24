@@ -97,6 +97,8 @@ jobs:
             echo "apply-runner not deployed yet (try $try of 45): release-ready-runner.yml deploys it"; sleep 20
           done
           echo "::error::the Worker apply-runner does not exist after 15 min: run Release · Ready to send runner, then this workflow again"; exit 1
+      - name: How each endpoint is checked, read from the code for /admin/operations/endpoints (never committed)
+        run: node tools/api-protection.mjs .
       - name: Deploy to Cloudflare
         if: env.CLOUDFLARE_API_TOKEN != ''
         working-directory: workers/www

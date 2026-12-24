@@ -46,6 +46,8 @@ jobs:
           done
           curl -fsS -o /dev/null -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/apply-runner-staging/settings" \
             || { echo "::error::the Worker apply-runner-staging does not exist: run Release · Ready to send runner with target staging once, then this workflow again"; exit 1; }
+      - name: How each endpoint is checked, read from the code for /admin/operations/endpoints (never committed)
+        run: node tools/api-protection.mjs .
       - name: Deploy the staging Worker
         working-directory: workers/www
         run: ../../tools/cf-retry.sh npx --yes wrangler@4 deploy --config wrangler.staging.toml
