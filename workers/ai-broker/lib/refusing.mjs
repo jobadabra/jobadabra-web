@@ -3,6 +3,9 @@
 // Who is told about: every caller of this Worker is a GitHub Actions job (README: "callers are CI jobs only"; /call needs a run token), so the text names the workflow tag the broker already records, never "people".
 import {listOf} from '../../../shared/streak.js';
 import {streakNote} from './streak-note.mjs';
+import {limitedPlans, noteShut, noteBack} from './plan-limits.mjs';
+
+export {weeksOf} from './plan-limits.mjs';
 
 /** What the walk said about a call that nobody answered: Response -> {left} (the engines that did not answer, lib/walk.mjs), set by worker.js answer(). A WeakMap, so concurrent calls never share it. */
 export const ended = new WeakMap();
@@ -37,10 +40,19 @@ export const upText = event => `🟢 AI broker answers again (the streak began $
 /**
  * Records one call's end in the streak and sends the owner's note when it opens or closes. Never throws into the call: the caller logs.
  * `chain` is read only when a note is sent: () => Promise<[{name, configured, answeredToday, failedToday, demotedUntil?}]>.
+ * `weeks`: () => Promise<{codex, claude: {out, resetsAt}}>. A call a weekly line alone refused is told by lib/plan-limits.mjs and never enters the streak.
  */
-export async function noteCall({storage, env, reply, workflow, now = Date.now(), chain}) {
-  const outcome = await outcomeOf(reply, ended.get(reply)?.left);
+export async function noteCall({storage, env, reply, workflow, now = Date.now(), chain, weeks}) {
+  const left = ended.get(reply)?.left, outcome = await outcomeOf(reply, left);
   if (!outcome) return;
+  const lines = weeks ? await weeks() : {};
+  if (outcome.bad) {
+    const plans = limitedPlans(outcome.why, left, lines);
+    if (plans) return noteShut({storage, env, plans, weeks: lines, now});
+  } else {
+    const {engine} = await reply.clone().json().catch(() => ({}));
+    await noteBack({storage, env, plan: engine, weeks: lines, now});
+  }
   await streakNote({storage, env, now, key: 'streak', prefix: 'refusing', event: 'ai-broker-refusing', call: {bad: outcome.bad, why: outcome.why, who: short(workflow)},
     down: async event => downText(event, await chain().catch(() => [])), up: upText});
 }

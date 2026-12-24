@@ -53,7 +53,7 @@ export function judge(before, now, window, minCalls = MIN_CALLS, quiet = 0, shar
     state.open = {startedAt: now}; state.calmSince = null;
     return {state, event: {kind: 'down', startedAt: now, ...window}};
   }
-  if (over(window, minCalls, share)) { state.calmSince = null; return {state, event: null}; }
+  if (over(window, minCalls, share) || (window.bad && !window.ok)) { state.calmSince = null; return {state, event: null}; }   // every call still fails: too few to open a streak, never enough to close one
   // Calm: the window is under the line.
   state.calmSince ??= quiet >= WINDOW_MS ? now - quiet : now;
   if (now - state.calmSince < WINDOW_MS) return {state, event: null};
