@@ -1,6 +1,8 @@
 // What /privacy and /faq say once scheduled runs on our servers are on (READY_CLOUD): the page files hold today's words between <!--cloud:name--> marks, and the Worker puts these in their place while the switch is on. READY_PHONE_TELEGRAM does the same for the one sentence saying where a form's link goes.
 // Why (owner, 13 Dec 2026: "let's update the privacy page to match the new reality"; the coordinator: not live before the feature is): words and feature change with one switch, in both directions, never with a merge.
 // Every sentence is checked against the code: api/ready-consent.js, ready-erase.js, ready-kept.js, ready-scheduled.js. Guard: test/unit/shared/cloud-words.test.js.
+import {anyInvited} from './ready-invited.js';
+
 export const WORDS = {
   privacyPhone: "The link goes only to your own e-mail address and, if you say yes to it in the app, to your own Telegram chat. For Telegram, our server keeps your bot's key and your chat number, encrypted, and uses them only to send this message. They are deleted when you turn this off, turn off Always on, disconnect Telegram or delete everything; they are never written to a log. The message passes through Telegram, which can read it.",
   privacyCv: 'For the job search, your CV file is not sent to our servers. To fill application forms while your computer is off, it is, and only after you agree in the app: see "Applications while your computer is off" below.',
@@ -30,12 +32,13 @@ const MAIL_ONLY = 'The link goes only to your own e-mail address.';
 export const NET = " If you open a form in our iPhone app, the employer's site is reached through your phone's mobile data while the form is open. The site then sees your phone's mobile address, and it counts towards your data plan (at most 200 MB each time you open the form). The app only passes this traffic along: it opens public web addresses only and saves none of it. If you close the form or lose the signal, our server's own connection is used again after two minutes.";
 const net = env => env.READY_PHONE === 'on' && env.READY_PHONE_NET === 'on';
 const telegram = env => env.READY_PHONE === 'on' && env.READY_PHONE_TELEGRAM === 'on';   // shared/phone-telegram.js telegramOn
+const open = env => env.READY_CLOUD === 'on' || anyInvited(env);   // one invited person is enough: the page must be true for them too
 /** Some words of a page follow a switch that is on. */
-export const wordsFollow = env => env.READY_CLOUD === 'on' || telegram(env) || net(env);
+export const wordsFollow = env => open(env) || telegram(env) || net(env);
 
 /** The page's HTML with the new words in their marks. Throws when a mark is missing: a page that silently kept the old promise would be untrue. Pure. */
 export function withCloudWords(pathname, html, env = {READY_CLOUD: 'on'}) {
-  const cloud = env.READY_CLOUD === 'on', link = (telegram(env) ? WORDS.privacyPhone : MAIL_ONLY) + (net(env) ? NET : '');
+  const cloud = open(env), link = (telegram(env) ? WORDS.privacyPhone : MAIL_ONLY) + (net(env) ? NET : '');
   const copy = env.READY_HELD_COPY === 'on', apply = copy ? WORDS.privacyApply.replace(DAY_ENDS, said => said + COPY.privacyApply) : WORDS.privacyApply;
   const words = {...WORDS, faqCv: WORDS.faqCv + (copy ? COPY.faqCv : ''), privacyPhone: link, privacyApply: apply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
   const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && (telegram(env) || net(env)) ? ['privacyPhone'] : [];

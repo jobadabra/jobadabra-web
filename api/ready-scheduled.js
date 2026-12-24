@@ -10,8 +10,18 @@ import {creditRefusal, isPro} from './ready-read-access.js';
 // Why (24 Dec 2026, owner: "for users being Pro, there should be no limit." … "per day"; "Yes, no daily limit on Pro (Recommended)"): a run is Pro's only, so no person has a number of forms a day. They are still counted, and
 //   READY_FILL_DAY_MAX can set one again without a change here.
 export const RUN_FORMS = 3, DAY_FORMS = Number.MAX_SAFE_INTEGER, ALL_FORMS = 300;
+/** Everyone's total grows with the people who pay: this many forms a day for each active Pro account, never below ALL_FORMS. A form costs us about 1 cent (REAL_MICRO_PER_SECOND and its AI). */
+export const FORMS_PER_PRO = 10;
+/** The owner is told, once a day, about an install that passes this many forms (about $1): no limit, a look. */
+export const TELL_FORMS = 100;
 const ALL = 'all', NEAR = 0.8, KEEP_DAYS = 30;
 const over = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
+/** Everyone's forms of one day: READY_FILL_ALL_DAY_MAX when set, else by the active Pro accounts (a computer seen in the last 7 days). A count that fails leaves ALL_FORMS. */
+export async function allForms(env, now = new Date()) {
+  if (Number(env.READY_FILL_ALL_DAY_MAX) > 0) return Number(env.READY_FILL_ALL_DAY_MAX);
+  const row = await env.STATS.prepare("SELECT COUNT(DISTINCT a.id) AS n FROM pro_accounts a JOIN pro_devices d ON d.account = a.id WHERE a.plan = 'pro' AND a.status = 'active' AND d.last_seen >= ?").bind(new Date(now.getTime() - 7 * 24 * 3600 * 1000).toISOString()).first().catch(() => null);
+  return Math.max(ALL_FORMS, (row?.n || 0) * FORMS_PER_PRO);
+}
 const dayOf = now => now.toISOString().slice(0, 10);
 
 /** The run a batch names: '' for none, null when it is not a time like 2026-12-14T08:00. Pure. */
@@ -61,7 +71,7 @@ export async function refusedNow(env, install, now = new Date(), n = RUN_FORMS) 
   if (no) return no.code;
   const used = async who => (await env.STATS.prepare('SELECT fills FROM ready_read_days WHERE install = ? AND day = ?').bind(who, dayOf(now)).first())?.fills || 0;
   if (await used(install) + n > over(env.READY_FILL_DAY_MAX, DAY_FORMS)) return 'day';
-  return await used(ALL) + n > over(env.READY_FILL_ALL_DAY_MAX, ALL_FORMS) ? 'all' : '';
+  return await used(ALL) + n > await allForms(env, now) ? 'all' : '';
 }
 
 const take = (env, who, n, max, now) => (n > max ? null : env.STATS.prepare(`INSERT INTO ready_read_days (install, day, fills) VALUES (?, ?, ?) ON CONFLICT (install, day) DO UPDATE SET fills = fills + excluded.fills
@@ -70,15 +80,24 @@ const back = (env, who, n, now) => env.STATS.prepare('UPDATE ready_read_days SET
 
 /** Takes `n` forms of today's (UTC) limits: the install's, then everyone's. -> null, or {status: 429, error, code, limit}. */
 export async function takeForms(env, install, n, now = new Date()) {
-  const mine = over(env.READY_FILL_DAY_MAX, DAY_FORMS), all = over(env.READY_FILL_ALL_DAY_MAX, ALL_FORMS);
-  if (!(await take(env, install, n, mine, now))) return {status: 429, code: 'day', limit: mine, error: `Today's ${mine} forms on our servers are used up. They start again tomorrow (00:00 UTC).`};
+  const mine = over(env.READY_FILL_DAY_MAX, DAY_FORMS), all = await allForms(env, now), own = await take(env, install, n, mine, now);
+  if (!own) return {status: 429, code: 'day', limit: mine, error: `Today's ${mine} forms on our servers are used up. They start again tomorrow (00:00 UTC).`};
   const total = await take(env, ALL, n, all, now);
   if (!total) await back(env, install, n, now);
   await tellOwner(env, total ? total.fills : null, all, now);
+  if (total && own.fills >= TELL_FORMS) await tellHeavy(env, install, own.fills, now);
   return total ? null : {status: 429, code: 'all', limit: all, error: 'Our servers have filled all the forms they can today. They start again tomorrow (00:00 UTC).'};
 }
 /** The run was not stored after all, or the computer took it back: its forms are not counted on the day (`now`) they were taken. */
 export async function giveBack(env, install, n, now = new Date()) { await back(env, install, n, now); await back(env, ALL, n, now); }
+
+// The owner hears once a day about an install with many forms. Never throws.
+async function tellHeavy(env, install, forms, now) {
+  try {
+    const told = await env.STATS.prepare('UPDATE ready_read_days SET fills_alerted = 1 WHERE install = ? AND day = ? AND fills_alerted = 0').bind(install, dayOf(now)).run();
+    if (told.meta?.changes) await notify(env, {event: 'ready-fill-heavy', text: `☁️ One Pro installation (${install.slice(0, 8)}) sent ${forms} forms to our servers today, about $${(forms / 100).toFixed(0)}. Nothing is refused.`});
+  } catch { /* an alert never refuses a run */ }
+}
 
 // The owner hears once a day that the total is near, and once that it is reached. Never throws: an alert never refuses a run.
 async function tellOwner(env, used, all, now) {
@@ -123,7 +142,7 @@ export async function takeBack(env, install, given, now = new Date()) {
 
 /**
  * GET /api/ready/runs?since=<ISO>: what the app asks when the computer wakes, BEFORE its own timer: which runs the server has, how each form ended, and every press it allowed. An attempt without a state may have been sent: the person checks.
- * Attempts are told even after a deletion: they hold the job's id and time only. Reads only. -> {runs: [{run, task, state, at, jobs: [{job, state, wall, at (when it ended), left (required fields still empty), human (a robot check on the page); both null for task 'auto', which measures neither, owner ('computer', 'server' or '': who works on the job now), turn (its number, null: never locked)}]}], attempts: [{job, at, state, ended (api/ready-lock.js ENDED, ANSWERS, '': no word)}]}
+ * Attempts are told even after a deletion: they hold the job's id and time only. Reads only. -> {runs: [{run, task, state, at, jobs: [{job, state, wall, at (when it ended), left (required fields still empty), human (a robot check on the page; null: the server could not judge it); both null for task 'auto', which measures neither, owner ('computer', 'server' or '': who works on the job now), turn (its number, null: never locked)}]}], attempts: [{job, at, state, ended (api/ready-lock.js ENDED, ANSWERS, '': no word)}]}
  */
 export async function runs(env, install, since, now = new Date()) {
   const floor = now.getTime() - KEEP_DAYS * 86400000, asked = Date.parse(since || ''), from = new Date(Number.isFinite(asked) ? Math.max(asked, floor) : floor).toISOString();
@@ -131,7 +150,7 @@ export async function runs(env, install, since, now = new Date()) {
   const found = new Map();
   for (const row of results) {
     if (!found.has(row.id)) found.set(row.id, {run: row.run, task: row.task, state: row.state, at: row.created_at, jobs: []});
-    found.get(row.id).jobs.push({job: row.job, state: row.job_state, wall: row.wall || '', at: row.job_at || '', left: row.task === 'fill' ? row.left_empty ?? null : null, human: row.task === 'fill' ? !!row.human_check : null, owner: row.until > now.toISOString() ? row.owner : '', turn: row.job_turn ?? null});   // an Apply for me run measures neither: null, never a zero
+    found.get(row.id).jobs.push({job: row.job, state: row.job_state, wall: row.wall || '', at: row.job_at || '', left: row.task === 'fill' ? row.left_empty ?? null : null, human: row.task === 'fill' && row.human_check !== null ? !!row.human_check : null, owner: row.until > now.toISOString() ? row.owner : '', turn: row.job_turn ?? null});   // an Apply for me run measures neither: null, never a zero
   }
   const {results: attempts} = await env.STATS.prepare('SELECT job, at, state, ended FROM ready_attempts WHERE install = ? AND at >= ? ORDER BY at').bind(install, from).all();
   return {runs: [...found.values()], attempts: attempts.map(row => ({job: row.job, at: row.at, state: row.state || 'unknown', ended: row.ended || ''}))};

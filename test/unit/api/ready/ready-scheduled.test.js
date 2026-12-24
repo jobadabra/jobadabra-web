@@ -13,7 +13,7 @@ const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, im
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql',
-    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0133_notify.sql', '0162_notify_text.sql']) db.exec(sql(file));
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0193_ready_employer.sql', '0133_notify.sql', '0162_notify_text.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   db.exec('CREATE TABLE IF NOT EXISTS install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER NOT NULL DEFAULT 0, credit_added_micro INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');
@@ -264,6 +264,8 @@ test('the app hears how each form ended: when, how many required fields are empt
   await answer(e, 'POST', 'result', {job: 'j1', state: 'partial', filled: 7, left: 2}, bearer, ended);
   const [run] = (await answer(e, 'GET', 'runs')).runs;
   assert.deepEqual(run.jobs.map(job => [job.job, job.state, job.at, job.left, job.human]), [['j0', 'prepared', ended.toISOString(), 0, true], ['j1', 'partial', ended.toISOString(), 2, false]]);
+  e.STATS.db.prepare("UPDATE ready_jobs SET human_check = NULL WHERE job = 'j1'").run();
+  assert.equal((await answer(e, 'GET', 'runs')).runs[0].jobs[1].human, null, 'a check the server could not judge is not told as none');
 
   const other = await pro(), made = await answer(other, 'POST', 'batch', auto(MORNING, 1, 's1'));
   await tick(other, now);

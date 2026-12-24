@@ -30,8 +30,9 @@ export async function tick(env, now = new Date()) {
   }
   if (!env.READY_QUEUE) return out;
   const {results: due} = await env.STATS.prepare("SELECT * FROM ready_batches WHERE state = 'queued' AND (fill_at IS NULL OR fill_at <= ?) ORDER BY created_at LIMIT 100").bind(stamp).all();
-  for (const row of due.filter(each => (!each.run || cloudOn(env, each.install)) && (env.TICK_ONLY !== 'ready' || listed(env, each.install))).slice(0, MAX_STARTS)) {   // the switch off also stops a scheduled run already queued (its data still goes after 24 h); on staging (TICK_ONLY) only a named test install's runs start: anyone can reach that address, and a container costs money
-    const sent = await dispatch(env, row.id, now);   // 'taken' when another tick took it; a Queue that refuses puts the night back to queued: the next tick tries again
+  for (const row of due.filter(each => (!each.run || cloudOn(env, each.install)) && (env.TICK_ONLY !== 'ready' || listed(env, each.install)))) {
+    if (out.started >= MAX_STARTS) break;   // the switch off also stops a scheduled run already queued (its data still goes after 24 h); on staging (TICK_ONLY) only a named test install's runs start: anyone can reach that address, and a container costs money
+    const sent = await dispatch(env, row.id, now);   // 'taken' when another tick took it, or it waits for its employer's other form (api/ready-employer.js); a Queue that refuses puts the night back to queued: the next tick tries again
     if (sent === 'sent') out.started++;
   }
   return out;

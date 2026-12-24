@@ -16,7 +16,7 @@ let clock = now;
 function env() {
   const db = new DatabaseSync(':memory:'), m = new Map(), at = new Map();
   for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql',
-    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql']) db.exec(sql(file));
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0193_ready_employer.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT); CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who)); CREATE TABLE install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER, credit_added_micro INTEGER, updated_at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}),
     all: async () => ({results: db.prepare(text).all(...args).map(r => ({...r}))}), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
@@ -34,7 +34,7 @@ const call = async (e, method, path, body, headers) => ready(new Request(`https:
 async function filled(e, install, task = 'fill') {
   e.STATS.db.prepare('INSERT OR IGNORE INTO install_credit VALUES (?, 5000000, 5000000, ?)').run(install, 'x');
   e.STATS.db.prepare('INSERT OR IGNORE INTO ready_consents (install, version, agreed_at) VALUES (?, 1, ?)').run(install, 'x');
-  const url = 'https://boards.example.com/acme/jobs/1', item = {job: 'j1', url, session: 's1', state: 'cloud', mode: 'auto', chosenAt: '2026-12-01T10:00:00Z', autoConfirmedAt: '2026-12-13T10:00:00Z', queuedAt: 1, waitMin: 0};
+  const url = `https://boards.example.com/${install}/jobs/1`, item = {job: 'j1', url, session: 's1', state: 'cloud', mode: 'auto', chosenAt: '2026-12-01T10:00:00Z', autoConfirmedAt: '2026-12-13T10:00:00Z', queuedAt: 1, waitMin: 0};
   const made = await (await call(e, 'POST', 'batch', JSON.stringify({task, night: '2026-12-14', run: '2026-12-14T08:00', contact: {name: 'Alex Example'}, jobs: [{id: 'j1', url, kit: {answers: {a: 'secretanswer'}}, letter: 'secretletter', cv: 'c2VjcmV0Y3Y=', item}]}), await app(install))).json();
   assert.ok(made.batch, JSON.stringify(made));
   await start(e, made.batch, clock);

@@ -12,7 +12,7 @@ import {tick} from '../../../../api/ready-tick.js';
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0186_ready_locks.sql']) db.exec(sql(file));
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0142_ready_mailed.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0186_ready_locks.sql', '0193_ready_employer.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
@@ -108,7 +108,7 @@ test('a read is sealed on the site, and the rows hold words and counts only', as
   const row = e.STATS.db.prepare("SELECT * FROM ready_jobs WHERE job = 'j1'").get();
   assert.equal(row.state, 'read');
   assert.ok(!JSON.stringify(row).includes(QUESTION) && !JSON.stringify(row).includes('Work permit'));
-  assert.equal(e.STATS.db.prepare('SELECT cost_micro FROM ready_batches WHERE id = ?').get(made.batch).cost_micro, 50000);
+  assert.equal(e.STATS.db.prepare('SELECT cost_micro FROM ready_batches WHERE id = ?').get(made.batch).cost_micro, 50000 + 41 * 61, 'what the read reported, and the part of its server price it leaves out');
 });
 
 test('the result of a readiness night is checked: only its outcomes, never a fill outcome; a bad or oversize read is stored as unreadable', async () => {

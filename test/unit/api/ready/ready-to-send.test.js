@@ -10,7 +10,7 @@ import {dropKept} from '../../../../api/ready-kept.js';
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
   const db = new DatabaseSync(':memory:');
-  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql']) db.exec(sql(file));
+  for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql', '0097_ready_line.sql', '0098_ready_turn.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0193_ready_employer.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => { const r = db.prepare(text).run(...args); return {meta: {changes: Number(r.changes)}}; },
@@ -86,8 +86,9 @@ test('a container reports counts, never a Submit; prepared needs nothing left em
   assert.equal((await call(e, 'POST', 'submitted', {job: 'j1'}, bearer)).status, 401);   // the container cannot mark one
   assert.equal((await call(e, 'POST', 'done', {job: 'j1'}, bearer)).status, 401);
   assert.equal((await call(e, 'POST', 'result', {job: 'nope', state: 'wall'}, bearer)).status, 404);
-  await post('prepared', {left: 2});   // the page said "prepared" but two required fields are empty: the server says partial
+  await post('prepared', {left: 2, humanCheck: null});   // the page said "prepared" but two required fields are empty: the server says partial
   assert.equal(e.STATS.db.prepare("SELECT state FROM ready_jobs WHERE job = 'j1'").get().state, 'partial');
+  assert.equal(e.STATS.db.prepare("SELECT human_check FROM ready_jobs WHERE job = 'j1'").get().human_check, null, 'a robot check it could not judge stays unknown');
   await post('prepared', {job: 'j2'});   // nothing left empty: prepared (a form's result is taken once: a 2nd one for j1 changes nothing)
   assert.equal(e.STATS.db.prepare("SELECT state FROM ready_jobs WHERE job = 'j2'").get().state, 'prepared');
   await post('prepared');

@@ -12,7 +12,7 @@ import {ME, OTHER, SITE, TAG, begun, call, fill, job, later, now, trial} from '.
 test('nobody named, or a list that cannot be read: no form is held, for anyone', async () => {
   for (const list of [undefined, null, '', ' ', 'closed', 'on', '*', `${ME},*`]) {
     const w = trial(list);
-    for (const install of [ME, OTHER]) assert.equal((await call(w.e, 'POST', 'batch', fill([{...job(), url: 'https://jobs.example.test/1'}]), {install})).status, 200);
+    for (const [install, employer] of [[ME, 'acme'], [OTHER, 'bolt']]) assert.equal((await call(w.e, 'POST', 'batch', fill([{...job(), url: `https://jobs.example.test/${employer}/1`}]), {install})).status, 200);
     await tick(w.e, now);
     assert.deepEqual([w.e.queue.length, w.e.queue.some(message => 'hold' in message), w.held()], [2, false, 0], String(list));
   }
