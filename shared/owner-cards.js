@@ -240,6 +240,16 @@ const brokenCard = facts => card({level: facts.once ? '🟡' : 'red', headline: 
 export const flowBackCard = facts => card({level: 'green', headline: facts.rule === 'rate' ? `${facts.label} works as often as before` : `${facts.label} works again in ${facts.version}`,
   verdict: {ok: true, text: facts.rule === 'rate' ? 'The drop is gone.' : facts.once ? 'People get through.' : 'The last 3 tries worked.'}, link: flowLink});
 
+// Applying (shared/reliability-alert.js). The owner's words (23 Dec 2026, on the drawn messages): "Yes, with the 2 texts".
+const appNumbers = {text: 'Open the app numbers', url: site('/admin/growth/app#applications')};
+const HELD_WHY = {our_mark: 'the answer still had one of our internal notes in it', old_date: 'the answer gave a date that has already passed'};
+export const heldCard = ({forms, reasons, version}) => card({level: 'orange', headline: 'An answer was held back before it reached a form',
+  facts: [`${plural(forms, 'form')}: ${reasons.map(reason => HELD_WHY[reason]).join('; ') || 'the check before the page would not let it through'}.`, `Version ${version}.`], link: appNumbers});
+export const checksCard = ({version, after, before}) => card({level: 'orange', headline: `More forms stopped at a site check since ${version}`,
+  facts: [`${after.stopped} of ${after.of} applications, it was ${before.stopped} of ${before.of} before.`], link: appNumbers});
+export const nothingLearnedCard = ({installs, last}) => card({level: 'orange', headline: '10 forms in a row used AI answers and nothing was learned',
+  facts: [`${plural(installs, 'installation')}. The last form was on ${new Date(last).getUTCDate()} ${MONTHS[new Date(last).getUTCMonth()]}.`], link: appNumbers});
+
 // A problem the app noticed by itself (shared/problem-alert.js): {title, where, version, installs, times, who: up to 2 for whoLine}. No rate: a problem has no count of good tries.
 // Why these words (21 Dec 2026, owner, asked via AskUserQuestion with the red and green samples, "May it ship with these words?"): "Yes, as written (Recommended)".
 const problemLink = {text: 'Open Problems', url: site('/admin/growth/app#problems')};
