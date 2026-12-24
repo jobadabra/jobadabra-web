@@ -45,6 +45,15 @@ test('a held form is mailed at once, once, to the confirmed address, in the appr
   assert.ok(!JSON.stringify(row(w)).includes(w.link()), 'the link itself is not stored');
 });
 
+test('a form that waits for a robot check says so first, because such a check can run out (owner, 24 Dec 2026)', async () => {
+  const w = await waiting({ended: false}), job = w.db.prepare('SELECT job FROM ready_jobs WHERE batch = ?').get(w.batch).job;
+  w.db.prepare("INSERT INTO ready_held_press (install, job, batch, state, reason, confirmed, check_seen, at) VALUES (?, ?, ?, 'idle', '', 0, 1, 'x')").run(ME, job, w.batch);
+  await w.finish(w.batch);
+  assert.equal(w.sent[0].subject, 'A robot check waits for you');
+  assert.match(w.sent[0].text, /The employer's site asks you to show that you are human\. Such a check can run out, so open the form soon\.[\s\S]*It is filled in/);
+  assert.match(w.link(), /^[\w-]{43}$/);
+});
+
 test('no link leaves for an address nobody confirmed, with the switch off, or for a run that is not held; the morning mail is as before', async () => {
   for (const [why, options, change] of [['unconfirmed', {confirmed: false}], ['off', {on: false}], ['not held', {ended: false}, "UPDATE ready_batches SET held = 0"], ['no yes', {ended: false}, "UPDATE ready_consents SET withdrawn_at = 'x'"]]) {
     const w = await waiting(options);
