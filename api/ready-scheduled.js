@@ -1,5 +1,5 @@
 // Scheduled runs on our servers (Ready to send and Apply for me while the computer is off): who may send one, its limits, and what the app asks when the computer wakes.
-// Owner, 13 Dec 2026 (relayed by the coordinator): "Both schedules"; Pro with credit, 6 forms a day, and a daily total for everyone with an alert. A scheduled batch names its `run` (the time it is for).
+// Owner, 13 Dec 2026 (relayed by the coordinator): "Both schedules"; Pro with credit, and a daily total for everyone with an alert. A scheduled batch names its `run` (the time it is for).
 // Invariants: every run needs the switch, the stored consent, Pro with credit, at most 3 forms and no LinkedIn page; the same run sent twice is the first one, untouched; each limit is taken in one statement, and given back when the run is not stored.
 // Guard: test/unit/api/ready/ready-scheduled.test.js.
 import {notify} from '../shared/notify.js';
@@ -7,7 +7,9 @@ import {agreed, autoOn, cloudOn} from './ready-consent.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {creditRefusal, isPro} from './ready-read-access.js';
 
-export const RUN_FORMS = 3, DAY_FORMS = 6, ALL_FORMS = 300;
+// Why (24 Dec 2026, owner: "for users being Pro, there should be no limit." … "per day"; "Yes, no daily limit on Pro (Recommended)"): a run is Pro's only, so no person has a number of forms a day. They are still counted, and
+//   READY_FILL_DAY_MAX can set one again without a change here.
+export const RUN_FORMS = 3, DAY_FORMS = Number.MAX_SAFE_INTEGER, ALL_FORMS = 300;
 const ALL = 'all', NEAR = 0.8, KEEP_DAYS = 30;
 const over = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 const dayOf = now => now.toISOString().slice(0, 10);
@@ -52,7 +54,7 @@ export async function runRefusal(env, install, jobs, now = new Date()) {
   return null;
 }
 
-/** Why a run of `n` forms would be refused now: '' (it would be taken), 'off', 'consent', 'credit', 'pro', 'day' (this install's forms of today) or 'all' (everyone's). `n` is a whole run, since takeForms takes all its forms or none. Reads only: nothing is counted. */
+/** Why a run of `n` forms would be refused now: '' (it would be taken), 'off', 'consent', 'credit', 'pro', 'day' (this install's forms of today, only while READY_FILL_DAY_MAX is set) or 'all' (everyone's). `n` is a whole run, since takeForms takes all its forms or none. Reads only: nothing is counted. */
 export async function refusedNow(env, install, now = new Date(), n = RUN_FORMS) {
   if (await stoppedAt(env)) return 'off';
   const no = await runRefusal(env, install, [], now);
