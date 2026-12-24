@@ -62,7 +62,7 @@ test('no yes, no data: each task is refused and nothing is stored or counted; th
   assert.equal(e.HOSTED_STATE.m.size, 0);
   assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_read_days').get().n, 0);
   assert.equal((await answer(e, 'PUT', 'consent', {version: 99})).status, 409, 'a yes to other words is no yes');
-  assert.deepEqual(await answer(e, 'PUT', 'consent', {version: 1}), {status: 200, ok: true, open: true, version: 1, agreed: true, agreedAt: now.toISOString(), only: false, one: false, auto: true});
+  assert.deepEqual(await answer(e, 'PUT', 'consent', {version: 1}), {status: 200, ok: true, open: true, version: 1, agreed: true, agreedAt: now.toISOString(), only: false, one: false, auto: true, copy: {open: false, version: 1, answer: ''}});
   assert.equal((await answer(e, 'POST', 'batch', fill(MORNING))).status, 200);
   assert.equal((await answer(e, 'DELETE', 'consent')).receipt.jobs, 1);
   assert.equal(e.HOSTED_STATE.m.size, 0, 'taking it back deletes at once');
