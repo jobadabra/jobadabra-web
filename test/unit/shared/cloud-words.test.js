@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {WORDS, cloudPage, withCloudWords, wordsFollow} from '../../../shared/cloud-words.js';
+import {LEFT, WORDS, cloudPage, withCloudWords, wordsFollow} from '../../../shared/cloud-words.js';
 
 const page = name => readFileSync(new URL(`../../../web/public/${name}.html`, import.meta.url), 'utf8');
 const visit = (path, env) => cloudPage(new Request(`https://x${path}`), env, new Response(page(path.slice(1)), {headers: {etag: 'old', 'content-type': 'text/html'}}));
@@ -61,4 +61,8 @@ test('the 7 more days of an unsent form are said on both pages only while that s
   const [privacy, faq] = both({READY_CLOUD: 'on', READY_HELD_COPY: 'on'});
   assert.match(privacy, /your Claude key included\. The one exception is a form you have not sent, if you agreed in the app to keep it longer: .*stay 7 more days\. Not your CV or letter files, and no video\. .* when you cancel it\. The proof that an application was sent/);
   assert.match(faq, /for 24 hours at most\. If you agree to it in the app, your answers in a form you have not sent stay 7 more days\./);
+});
+
+test('that the text of empty questions is kept 30 days is said once on /privacy, with the servers open or not', () => {
+  for (const env of [{}, {READY_CLOUD: 'on'}, {READY_CLOUD: 'on', READY_PHONE: 'on', READY_HELD_COPY: 'on'}]) assert.equal(withCloudWords('/privacy', page('privacy'), env).split(LEFT).length, 2, JSON.stringify(env));
 });
