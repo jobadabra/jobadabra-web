@@ -63,6 +63,16 @@ test('an old job list is kept with its age and its tries, and nothing else', asy
   assert.match(await page(e), /The job list on screen was old[\s\S]*tried 6 times/, 'the Problems card shows the tries');
 });
 
+// 24 Dec 2026: each install says this once, so a report the site does not know is lost for good.
+test('the number of declarations set aside is kept and shown, never their words', async () => {
+  const said = {kind: 'problem', at: '2026-12-24T14:00:00.000Z', install: 'install-aaaa', version: '0.9.114', signal: 'state', check: 'declaration-worded', code: 'set-aside', n: 3};
+  assert.deepEqual(clean({...said, text: 'I hereby declare', line: 'x'}), said);
+  assert.deepEqual([whereOf(said), whereOf({...said, n: 1}), whereOf({check: 'declaration-worded'})], ['3 lines no longer used to fill forms', '1 line no longer used to fill forms', '']);
+  const e = env();
+  await post(e, '/report/telemetry', {events: [said]});
+  assert.match(await page(e), /Saved declarations worded by our AI were set aside[\s\S]*3 lines no longer used/);
+});
+
 test('every check, button and signal has words', () => {
   for (const check of Object.keys(CHECKS)) assert.ok(titleOf({check, signal: 'state'}));
   assert.equal(clean(problem({check: 'sent-unknown-long', code: 'day'})).check, 'sent-unknown-long', 'A159: a question that stood for a day is kept, not dropped as an unknown check');
