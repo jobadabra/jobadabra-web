@@ -88,6 +88,23 @@ test('the live view opens only for that phone, from our own page, for its own fo
   assert.equal((await ask(w, 'GET', 'live', undefined, {cookie})).status, 410, 'the yes was taken back');
 });
 
+test('the iPhone app brings its mobile data only with its switch on, only for the form its phone opened, and only as the person\'s', async () => {
+  const w = await waiting(), {cookie} = await ask(w, 'POST', 'open', {link: w.link()});
+  w.calls.length = 0;
+  assert.deepEqual([(await ask(w, 'GET', 'net', undefined, {cookie})).status, (await ask(w, 'GET', 'app')).status], [404, 404], 'switched off');
+  w.e.READY_PHONE_NET = 'on';
+  assert.equal((await ask(w, 'GET', 'app')).status, 200);
+  assert.equal((await ask(w, 'GET', 'net')).status, 410, 'nobody');
+  assert.equal((await ask(w, 'GET', 'net', undefined, {cookie, origin: 'https://evil.example'})).status, 403);
+  assert.equal(w.calls.length, 0);
+  assert.equal((await ask(w, 'GET', 'net?job=j2', undefined, {cookie})).status, 200);
+  assert.deepEqual([w.calls[0].pathname, w.calls[0].searchParams.get('job'), w.calls[0].searchParams.get('by')], ['/net', 'j1', 'person']);
+  w.db.exec("UPDATE ready_consents SET withdrawn_at = 'x'");
+  assert.equal((await ask(w, 'GET', 'net', undefined, {cookie})).status, 410, 'the yes was taken back');
+  w.e.READY_PHONE = 'off';
+  assert.equal((await ask(w, 'GET', 'app')).status, 404, 'no app without the phone page');
+});
+
 test('a new link goes to the person\'s own address, ends the old link and its phone, and is limited; the answer never says whether one went', async () => {
   const w = await waiting(), old = w.link(), {cookie} = await ask(w, 'POST', 'open', {link: old});
   assert.deepEqual([(await ask(w, 'POST', 'again', {link: old})).ok, w.sent.length], [true, 1], 'too soon');

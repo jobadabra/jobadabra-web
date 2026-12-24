@@ -2,6 +2,7 @@
 // Owner, 23 Dec 2026: "Yes, with the 3 changes" on the pictures. The form lives in our server's browser; this page draws what that browser says and hands over what the person does (jobadabra desktop/ready-fill/live.mjs, live-fields.mjs).
 // Invariants: Send goes only from the person's press on it, once per state `idle`; "Sent" is shown only for a confirmed press; a word this page does not know is "Not confirmed yet", never "sent" or "press again";
 //   no answer is kept on the phone or written to a log. Guard: test/unit/website/ready-form.test.js.
+const APP = 'jobadabra-form://open#';   // the iPhone app (jobadabra-phone): it opens the same link and carries the form over the phone's mobile data
 const API = '/api/ready/phone/', CHECK_MS = 120_000, REST_MS = 20_000;
 const AGAIN = new Set(['', 'not_a_button', 'not_pressed', 'reserve_failed', 'not_taken']);
 
@@ -20,6 +21,9 @@ export function screenOf({link, form = {}, press = {}, said = '', fields = null,
   if (!form.held) return 'ended';
   return AGAIN.has(reason) ? open : 'computer';
 }
+/** Pure: an answer as the person reads it; '' while there is none, also for a box nobody ticked: it may be a consent. */
+export const words = field => (field.type === 'choice' || field.type === 'list' ? field.options.find(option => option.value === field.value)?.text : field.type === 'tick' ? (field.value === 'yes' ? 'Yes' : '') : field.value) || (field.type === 'page' && field.filled ? 'Filled in' : '');
+
 /** Pure: may Send be pressed? Only on an open form that answers, with nothing left, no check standing and nothing under way. */
 export const maySend = s => screenOf(s) === 'form' && s.press.state === 'idle' && !s.form.check && leftIn(s) === 0 && !s.saving?.size;
 
@@ -101,7 +105,6 @@ function start(app) {
     else if (s.failed.has(field.id)) box.append(el('p', 'say bad', 'This answer did not go in. Open the page to type it there.'));
     return box;
   }
-  const words = field => (field.type === 'choice' || field.type === 'list' ? field.options.find(option => option.value === field.value)?.text : field.type === 'tick' ? 'Yes' : field.value) || (field.type === 'page' ? 'Filled in' : '');
   function form() {
     const mine = s.fields.filter(field => field.left || s.editing.has(field.id) || s.saving.has(field.id) || s.failed.has(field.id)), rest = s.fields.filter(field => !mine.includes(field)), count = leftIn(s);
     for (const field of mine) s.editing.add(field.id);   // a question stays in its place once the person has it in hand
@@ -225,6 +228,8 @@ function start(app) {
     event.target.disabled = false;
     return undefined;
   }));
-  if (link) landing(); else ask('form').then(reply => (reply.ok ? opened(reply) : reply.status === 0 ? full('!', '', 'No connection', 'Check your internet, then open this page again.') : noLink()));
+  // The link opens once, so the app has to be offered before the page opens it here.
+  const offerApp = async open => { if (/iPhone/.test(navigator.userAgent) && (await ask('app')).ok && open.isConnected && !open.disabled) open.after(button('Open in the Jobadabra app', () => { location.href = APP + link; }, 'btn line')); };
+  if (link) { landing(); offerApp(app.querySelector('.btn')); } else ask('form').then(reply => (reply.ok ? opened(reply) : reply.status === 0 ? full('!', '', 'No connection', 'Check your internet, then open this page again.') : noLink()));
 }
 if (typeof document !== 'undefined' && document.getElementById('app')) start(document.getElementById('app'));

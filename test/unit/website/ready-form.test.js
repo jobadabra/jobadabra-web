@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {fitted, maySend, refusedCheck, screenOf} from '../../../web/public/ready-form.js';
+import {fitted, maySend, refusedCheck, screenOf, words} from '../../../web/public/ready-form.js';
 
 const open = (over = {}) => ({link: 'open', form: {held: true, check: false}, press: {state: 'idle', reason: ''}, said: '', fields: [{id: '0:1', left: false}], needs: {left: []}, saving: new Map(), ...over});
 const pressed = (state, reason, more = {}) => open({press: {state, reason, ...more}});
@@ -53,6 +53,14 @@ test('the form\'s own column fills the phone, and the picture never leaves its f
   assert.ok(0.25 * 390 * zoom + panX >= 0 && 0.75 * 390 * zoom + panX <= 390 && zoom > 1.8);
   assert.deepEqual(fitted(null, 390), {zoom: 1, panX: 0});
   for (const area of [{x: 0, w: 1}, {x: 0.9, w: 0.1}, {x: 0, w: 0.05}]) { const fit = fitted(area, 390); assert.ok(fit.panX <= 0 && fit.panX >= 390 - 390 * fit.zoom - 0.01, JSON.stringify(area)); }
+});
+
+test('a box nobody ticked never reads as "Yes" (it may be a consent the person did not give), and an empty answer never as "Filled in"', () => {
+  assert.equal(words({type: 'tick', value: ''}), '');
+  assert.equal(words({type: 'tick', value: 'yes'}), 'Yes');
+  assert.equal(words({type: 'choice', value: '', options: [{value: '0', text: 'Small'}]}), '');
+  assert.equal(words({type: 'page', value: '', filled: true}), 'Filled in', 'its answer is not read out');
+  assert.equal(words({type: 'page', value: '', filled: false}), '');
 });
 
 test('the page loads nothing from another site and writes no answer to a log or to the phone', () => {
