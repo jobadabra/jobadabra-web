@@ -1,17 +1,20 @@
 // The iPhone app's three lists (Focus, Jobs, Applying): the computer locks a copy of them and leaves it here for the phones its person allowed. This server passes on what it cannot open.
-// Owner, 24 Dec 2026: "Locked copy (Recommended)", then "i approve" to the design. PHONE_COPY = the switch, off by default. The steps, the limits and what deletes what: docs/superpowers/specs/2026-12-24-phone-copy-design.md.
+// Owner, 24 Dec 2026: "Locked copy (Recommended)", then "i approve" to the design. PHONE_COPY = the switch: off, owner or on. The steps, the limits and what deletes what: docs/superpowers/specs/2026-12-24-phone-copy-design.md.
 // Invariants: no key that opens the copy ever comes here; a phone nobody allowed gets nothing but its own request; one copy per computer, replaced each time; every way of deleting also works while the switch is off, and may be asked again;
 //   the computer's calls take only the computer that registered its secret (the key alone opens none of them), whatever PROOF_GATE says; deleting needs the key alone, so nobody is ever kept from it;
 //   no body, secret, model or key in a log or an error. Guard: test/unit/api/phone-copy.test.js.
 import {equal} from '../shared/guard.js';
 import {installOf} from '../shared/hosted.js';
 import {mustProve} from '../shared/proof-gate.js';
+import {isOwnInstall} from './ready-consent.js';
 
 export const WORDS_VERSION = 1, MAX_PHONES = 3;   // WORDS_VERSION: of the question the person said yes to on the computer (the app keeps the same number)
 const MINUTE = 60_000, DAY = 86400_000, LINK_MS = 10 * MINUTE, COPY_DAYS = 30, PRESS_DAYS = 14, UNSEEN_DAYS = 90, SEEN_MS = 5 * MINUTE;
 const MAX_COPY = 1_500_000, MAX_PRESSES = 500, MAX_BODY = MAX_COPY + 20_000, SMALL = 8_000;
 const SECRET = /^[\w-]{43}$/, ID = /^[\w-]{22}$/, NAME = /^[\w-]{8,64}$/, LOCKED = /^[\w+/=-]+$/;
-export const copyOn = env => env.PHONE_COPY === 'on';
+/** Is it on for this computer? "owner": for the owner's own install only (READY_OWNER, a secret), to try it before everybody gets it. */
+export const copyOn = (env, install) => env.PHONE_COPY === 'on' || (env.PHONE_COPY === 'owner' && isOwnInstall(env, install));
+const open = env => ['on', 'owner'].includes(env.PHONE_COPY);   // a phone's first call names no install yet: its link does, and only a computer it is on for can make one
 
 const json = (data, status = 200) => Response.json(data, {status, headers: {'cache-control': 'no-store'}});
 const no = (error, status) => json({ok: false, error}, status);
@@ -194,11 +197,12 @@ const COMPUTER = {link: ['POST'], phones: ['GET', 'PUT', 'DELETE'], copy: ['PUT'
 export async function phoneCopy(request, env, now = new Date()) {
   const url = new URL(request.url), computer = url.pathname.startsWith('/api/app/phone/'), sub = url.pathname.replace(computer ? '/api/app/phone/' : '/api/phone/', ''), table = computer ? COMPUTER : PHONE;
   const methods = Object.hasOwn(table, sub) ? table[sub] : null, deleting = request.method === 'DELETE';
-  if (!methods || !env.STATS || !env.HOSTED_STATE || (!copyOn(env) && !deleting)) return no('not found', 404);
+  if (!methods || !env.STATS || !env.HOSTED_STATE || (!open(env) && !deleting)) return no('not found', 404);
   if (!methods.includes(request.method)) return no(`Use ${methods.join(' or ')}`, 405);
   if (computer) {
     const install = await installOf(request, env);
     if (!install) return no('unauthorized', 401);
+    if (!deleting && !copyOn(env, install)) return no('not found', 404);   // the same answer as while it is off, so its app keeps the row hidden
     if (deleting && sub === 'all') { await forgetPhones(env, install); return json({ok: true}); }
     if (deleting) { const id = url.searchParams.get('id') || ''; if (!ID.test(id)) return no('bad request', 400); await disconnect(env, install, id); return json({ok: true}); }
     const refused = await mustProve(request, env);
@@ -212,6 +216,7 @@ export async function phoneCopy(request, env, now = new Date()) {
   const row = await phoneOf(env, request, now);
   if (!row) return no('disconnected', 410);   // the app then deletes its key and its lists
   if (deleting) { await disconnect(env, row.install, row.id); return json({ok: true}); }
+  if (!copyOn(env, row.install)) return no('not found', 404);   // switched off for this computer: the phone keeps what it has and asks again
   if (sub === 'me') return me(row);
   if (sub === 'keys') return show(env, row, await given(request));
   if (!row.allowed_at) return no('not allowed', 403);

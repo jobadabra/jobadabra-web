@@ -156,6 +156,20 @@ test('"Delete everything" leaves nothing, also while the switch is off, asked tw
   for (let n = 0; n < 2; n++) assert.equal((await w.computer('DELETE', 'all')).status, 200);
   nothingLeft(w);
 });
+test('"owner" opens it for the owner\'s install alone, computer and phone; for everybody else it answers as if it were off', async () => {
+  const w = site(); w.env.PHONE_COPY = 'owner'; w.env.READY_OWNER = ME;
+  await w.allowed(); await w.copies(); assert.equal(w.count('phones'), 1);
+  for (const [method, path, body] of CALLS) assert.deepEqual(await w.computer(method, path, body, OTHER), {status: 404, ok: false, error: 'not found'}, `${method} ${path}`);
+  assert.equal((await w.computer('DELETE', 'all', undefined, OTHER)).status, 200, 'deleting stays open to all');
+  assert.equal(w.count('phones'), 1);
+  for (const owner of [undefined, '', 'x', OTHER]) { w.env.READY_OWNER = owner; assert.equal((await w.computer('GET', 'phones')).status, 404, `${owner}`); }
+});
+test('a phone whose computer it is no longer on for gets nothing, keeps its connection, and can still disconnect', async () => {
+  const w = site(), {phone} = await w.allowed(); await w.copies();
+  w.env.PHONE_COPY = 'owner'; w.env.READY_OWNER = OTHER;
+  for (const path of ['me', 'lists']) assert.equal((await w.phone(phone, 'GET', path)).status, 404);
+  assert.equal(w.count('phones'), 1); assert.equal((await w.phone(phone, 'DELETE', 'me')).status, 200); assert.equal(w.count('phones'), 0);
+});
 test('a delete the store refuses is never answered as done, and the next one finishes it', async () => {
   const w = site();
   await w.allowed(); await w.copies();
