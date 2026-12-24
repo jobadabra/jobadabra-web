@@ -37,6 +37,14 @@ export function fillsFailedCard({bad, n, slow = 0, silent = 0, latest = '', red 
     facts: [why && `${why}.`, latest && (latest === 'failed' ? 'The latest one failed too.' : 'The latest one worked.')].filter(Boolean), link});
 }
 
+/** Applications our servers sent whose employer page showed no confirmation, in the last day: {unsure, n (all it tried to send), red, link}. */
+export const sendsUnsureCard = ({unsure, n, red = false, link}) => card({level: red ? 'red' : 'orange', headline: `Sent from our servers: ${unsure} of the last ${n} without a confirmation`,
+  facts: ['The employer\'s page did not say it arrived. Each person is asked to check; nothing is sent again.'], link});
+
+/** The one stop switch was pressed ({runs, pressed}), or the servers take new runs again (`on`). */
+export const formServersCard = ({on = false, runs = 0, pressed = 0, link}) => (on ? card({level: 'green', headline: 'Form servers take new runs again', facts: ['Runs that were stopped do not start again by themselves.'], link})
+  : card({level: 'red', headline: 'Form servers stopped for everyone', facts: [`${plural(runs, 'run')} ended. Nothing is filled or sent until you start them again.`, pressed ? `${plural(pressed, 'application')} may already have been sent and ${pressed === 1 ? 'was' : 'were'} left to finish.` : ''].filter(Boolean), link}));
+
 /** Forms not started because our own site did not answer. The words are the owner's (23 Dec 2026). */
 export const siteSilentCard = ({forms, link}) => card({level: 'orange', headline: `Our site did not answer: ${forms} forms not started today`, facts: ['Nothing was opened. They can be tried again.'], link});
 

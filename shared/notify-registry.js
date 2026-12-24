@@ -61,6 +61,7 @@ export const ALERTS = [
   // Why (23 Dec 2026): two nightly fills on our servers ended with 0 fields and nobody was told (api/ready-empty.js).
   a('ready-fill-empty', '☁️ A form on our servers was filled with nothing', 'ai', 'daily', 'engineering', {wired: true}),
   a('two-sends', '🔴 One application was sent twice', 'ai', 'every', 'engineering', {wired: true}),
+  a('form-servers', '🛑 The form servers were stopped for everyone, or take new runs again', 'ai', 'every', 'engineering', {wired: true}),   // api/ready-stop-all.js
   a('held-form-ended', '☁️ A form held open on our servers ended by itself', 'ai', 'every', 'engineering', {wired: true}),
   a('ai-fixer-round', '🔧 AI fixer: PR ready / red / conflict', 'ai', 'every', 'engineering', {wired: true, jobs: ['ai-fixer.yml', 'ai-fixer-follow.yml']}),
   a('ai-persona-night', '🧑‍💻 AI persona night report', 'ai', 'problems', 'engineering', {status: 'new', modes: ['every', 'problems'], jobs: ['ai-user-agents.yml'], parked: 'no sender exists in any repo yet (12 Nov 2026): nothing posts it to an old bot; built when the owner wants the alert'}),

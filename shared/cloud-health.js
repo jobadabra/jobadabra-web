@@ -8,7 +8,7 @@
 // Invariants: never rejects, so the tick cannot fail on it; a card holds app/Worker names, run IDs and counts only, never a person.
 import {checkCap} from './cap-check.js';
 import {send} from './cap-alerts.js';
-import {fillsFailedCard, siteSilentCard} from './owner-cards.js';
+import {fillsFailedCard, sendsUnsureCard, siteSilentCard} from './owner-cards.js';
 
 const API = 'https://api.cloudflare.com/client/v4';
 const HOUR = 3600000, DAY = 24 * HOUR, WEEK = 7 * DAY;
@@ -153,6 +153,11 @@ export async function cloudHealth(env, {now = new Date(), fetcher = fetch} = {})
     const day = now.toISOString().slice(0, 10);
     const forms = Number((await env.STATS.prepare("SELECT COUNT(*) AS n FROM ready_jobs WHERE at >= ? AND wall = 'site_silent'").bind(day).first())?.n) || 0;
     if (forms >= 2) await check(cap('health-runs:site-silent', 'Our site did not answer', 'cloud-runs', 2, Infinity, '', ''), forms, false, null, () => siteSilentCard({forms, link: LINK}).text);
+  });
+  await half('sends', async () => {
+    // A Send that may have arrived, or not: each is a person who must look. The first one is told, three are red.
+    const sends = await env.STATS.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(j.state = 'unknown'), 0) AS unsure FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.task = 'auto' AND j.attempt IS NOT NULL AND j.at > ? AND j.state IN ('submitted', 'unknown')").bind(new Date(now - DAY).toISOString()).first();
+    if (sends?.unsure) await check(cap('health-runs:sends', 'Sent from our servers without a confirmation', 'cloud-runs', 1, 3, '', ''), sends.unsure, sends.unsure >= 3, null, level => sendsUnsureCard({...sends, red: level === 'reached', link: LINK}).text);
   });
   return {told, skipped};
 }

@@ -8,6 +8,7 @@ import {closeNight} from './ready-morning.js';
 import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
 import {mailNight} from './ready-mail.js';
+import {stopAll, stoppedAt} from './ready-stop-all.js';
 
 export const SITE = 'https://www.jobadabra.top', MAX_STARTS = 3;
 
@@ -16,6 +17,7 @@ export async function tick(env, now = new Date()) {
   const out = {started: 0, finished: 0};
   if (env.STATS) await endHolds(env, now, readyOn(env));   // also with Ready to send off: a held form costs money until it is closed
   if (!readyOn(env) || !env.STATS) return out;
+  if (await stoppedAt(env)) await stopAll(env, now);   // a run that could not be ended, or slipped in as the switch was pressed
   const stamp = now.toISOString();
   const {results: over} = await env.STATS.prepare("SELECT * FROM ready_batches WHERE state IN ('running', 'capped') AND expires_at < ?").bind(stamp).all();
   for (const row of over) {
@@ -54,6 +56,7 @@ export async function startBatch(env, id, now = new Date()) {
 // The night's token, then its one message. A message that cannot be sent must not leave the night "running" with nothing to start it (19 Oct 2026: forms sat on
 // "waiting" for 2 h): it goes back to queued. -> 'sent' | 'taken' (already started) | 'refused' (the Queue threw).
 async function dispatch(env, id, now) {
+  if (await stoppedAt(env)) return 'refused';   // everything is stopped: it stays queued, and stopAll ends what was open
   const token = await start(env, id, now);
   if (!token) return 'taken';
   let hold = false;

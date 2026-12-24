@@ -6,6 +6,7 @@ import {holds, maxMicro, testCost} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {keptUntil} from './ready-held-copy.js';
 import {holding, heldUntil} from './ready-hold.js';
+import {stoppedAt} from './ready-stop-all.js';
 import {confirmed, takenFrom} from './ready-turn.js';
 
 export const STATES = ['idle', 'asking', 'sent', 'refused'];
@@ -57,6 +58,7 @@ export async function formOf(env, install, job, now = new Date()) {
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
   const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
+  if (form.held && await stoppedAt(env).catch(() => null)) form.paused = true;   // sending is paused for everyone (api/ready-stop-all.js): the form is safe, and its person must read why Send waits
   return {form, press: await pressOf(env, install, job, said, !ended)};
 }
 

@@ -3,6 +3,7 @@
 // the press (the result a Fill again replaced) or marks it stopped; a night with nothing left to fill ends. Guard: test/unit/api/ready/ready-line.test.js.
 
 import {closeNight} from './ready-morning.js';
+import {stoppedAt} from './ready-stop-all.js';
 import {isTurn, serverDone, serverStep} from './ready-turn.js';
 
 // The steps the container may report (hosted/ready-fill/fill-job.mjs); the app words each one (desktop/renderer/pages/ready-rows.js).
@@ -20,6 +21,7 @@ export async function progress(env, night, given, now = new Date()) {
   const job = String(given?.job || ''), step = String(given?.step || '');
   if (!(night.task === 'readiness' ? READ_STEPS : night.task === 'auto' ? AUTO_STEPS : STEPS).includes(step)) return {status: 400, body: {ok: false, error: 'bad step'}};
   const n = Number.isInteger(given?.n) && given.n >= 0 ? Math.min(given.n, 9999) : null;
+  if (await stoppedAt(env) && await endRows(env, night, [job], now, 'stopped_all')) return {status: 200, body: {ok: true, stop: true}};   // everything is stopped; a job whose Send may be out goes on to its result
   const locked = night.task !== 'readiness';   // reading a form is not working on the application
   if (locked) {
     if (!await env.STATS.prepare(`SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(night.id, job).first()) return {status: 200, body: {ok: true, stop: true}};   // asked first: a stopped form must not take the job again

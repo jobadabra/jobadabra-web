@@ -38,6 +38,15 @@ export const notifySeeds = {
     await send('chrome-store-failed', 160);
     await send('main-red', 6, {fallback: true});
   },
+  // Admin → Operations → Form servers: two forms filling, one waiting, one kept open; `form-servers-stopped`: after a press, one application may already be out.
+  'form-servers': async ({env}) => {
+    const at = new Date(Date.now() - 4 * 60000).toISOString(), add = (sql, ...of) => env.STATS.prepare(sql).bind(...of).run();
+    for (const [id, state, jobs, held] of [['demo-run-1', 'running', ['filling', 'queued'], 0], ['demo-run-2', 'running', ['filling'], 0], ['demo-run-3', 'finished', ['prepared'], 1]]) {
+      await add('INSERT INTO ready_batches (id, install, night, created_at, task, state, held) VALUES (?, ?, ?, ?, ?, ?, ?)', id, `install-${id}`, at.slice(0, 10), at, 'fill', state, held);
+      for (const [n, each] of jobs.entries()) await add('INSERT INTO ready_jobs (batch, job, host, state) VALUES (?, ?, ?, ?)', id, `job-${n}`, 'jobs.example', each);
+    }
+  },
+  'form-servers-stopped': async ({env}) => { await env.STATS.prepare('INSERT INTO ready_stop (id, at, runs, pressed) VALUES (1, ?, 2, 1)').bind(new Date(Date.now() - 12 * 60000).toISOString()).run(); },
   // Admin → Operations → Gmail push: set up, on for the owner, four made-up mailboxes, one in each state.
   'gmail-push': async ({env}) => {
     const ago = hours => new Date(Date.now() - hours * 3600000).toISOString(), day = ago(0).slice(0, 10);

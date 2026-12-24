@@ -4,6 +4,7 @@
 // Guard: test/unit/api/ready/ready-scheduled.test.js.
 import {notify} from '../shared/notify.js';
 import {agreed, autoOn, cloudOn} from './ready-consent.js';
+import {stoppedAt} from './ready-stop-all.js';
 import {creditRefusal, isPro} from './ready-read-access.js';
 
 export const RUN_FORMS = 3, DAY_FORMS = 6, ALL_FORMS = 300;
@@ -53,6 +54,7 @@ export async function runRefusal(env, install, jobs, now = new Date()) {
 
 /** Why a run of `n` forms would be refused now: '' (it would be taken), 'off', 'consent', 'credit', 'pro', 'day' (this install's forms of today) or 'all' (everyone's). `n` is a whole run, since takeForms takes all its forms or none. Reads only: nothing is counted. */
 export async function refusedNow(env, install, now = new Date(), n = RUN_FORMS) {
+  if (await stoppedAt(env)) return 'off';
   const no = await runRefusal(env, install, [], now);
   if (no) return no.code;
   const used = async who => (await env.STATS.prepare('SELECT fills FROM ready_read_days WHERE install = ? AND day = ?').bind(who, dayOf(now)).first())?.fills || 0;
