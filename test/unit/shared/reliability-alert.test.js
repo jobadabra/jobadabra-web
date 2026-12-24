@@ -70,5 +70,5 @@ test('site checks: a rise of 20 points on enough applications from enough instal
 });
 
 test('a held report that names no kind still says something', () => {
-  assert.match(heldCard({forms: 2, reasons: [], version: '0.9.107'}).text, /2 forms: the check before the page would not let it through\./);
+  assert.match(heldCard({forms: 2, reasons: [], version: '0.9.107'}).text, /2 forms: our last check stopped the answer\. The reason was not recorded\./);
 });
