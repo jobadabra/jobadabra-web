@@ -7,6 +7,7 @@
 //   own lock is given back, never one the computer took since; the job's one attempt is never touched; said twice, the answer is the same. Guard: test/unit/api/ready/ready-held-copy.test.js, ready-seven-days.test.js.
 import {open, seal} from '../shared/hosted-storage.js';
 import {listed} from '../shared/ready-test.js';
+import {agreed} from './ready-consent.js';
 import {heldUntil} from './ready-hold.js';
 import {FORM_KINDS, dropKept, keptKey, label} from './ready-kept.js';
 
@@ -45,18 +46,21 @@ const said = async (env, install) => { const row = await env.STATS.prepare('SELE
 /** For GET /api/ready/consent: {open, version, answer: 'yes' | 'no' | ''}. */
 export const copyState = async (env, install) => ({open: offered(env, install), version: COPY_VERSION, answer: await said(env, install)});
 
-/** The person's answer. A no deletes the copies there are, also while the switch is off. -> '' or why it was not taken: 'closed' | 'other words' | 'bad answer'. */
-export async function answerCopy(env, install, {copy, copyVersion}, now = new Date()) {
+/** Why an answer cannot be taken: '' | 'closed' | 'other words' | 'bad answer'. A no always can, whatever words it was to and whatever is switched off. */
+export function copyRefused(env, install, {copy, copyVersion}) {
   if (!['yes', 'no'].includes(copy)) return 'bad answer';
-  if (copy === 'yes' && !offered(env, install)) return 'closed';
-  if (copyVersion !== COPY_VERSION) return 'other words';
+  if (copy === 'no') return '';
+  return !offered(env, install) ? 'closed' : copyVersion !== COPY_VERSION ? 'other words' : '';
+}
+
+/** The person's answer, one that copyRefused lets through. A no deletes the copies there are. */
+export async function answerCopy(env, install, {copy}, now = new Date()) {
   await env.STATS.prepare('INSERT INTO ready_copy_consents (install, version, answer, at) VALUES (?, ?, ?, ?) ON CONFLICT (install) DO UPDATE SET version = excluded.version, answer = excluded.answer, at = excluded.at').bind(install, COPY_VERSION, copy, now.toISOString()).run();
   if (copy === 'no') {
     const {results} = await env.STATS.prepare('SELECT batch, job FROM ready_copies WHERE install = ?').bind(install).all();
     for (const {batch, job} of results) await env.HOSTED_STATE.delete(keptKey(install, 'copy', batch, job));
     await env.STATS.prepare('DELETE FROM ready_copies WHERE install = ?').bind(install).run();
   }
-  return '';
 }
 
 const SENT = "EXISTS (SELECT 1 FROM ready_attempts a WHERE a.install = ? AND a.job = j.job AND (a.ended = 'confirmed' OR a.state = 'submitted'))";
@@ -65,7 +69,7 @@ const copiesOf = async (env, id, now) => (await env.STATS.prepare('SELECT c.job 
 
 /** The clean-up reached a held run (a day after it was sent): each form not sent yet gets its copy from the page its server last saved, when the person said yes. Asked at every tick while the form is still open, so the last page counts. */
 async function makeCopies(env, row, now) {
-  if (!offered(env, row.install) || await said(env, row.install) !== 'yes') return;
+  if (!offered(env, row.install) || await said(env, row.install) !== 'yes' || !await agreed(env, row.install)) return;   // and the yes to our servers itself, to its current words
   const {results} = await env.STATS.prepare(`SELECT j.job FROM ready_jobs j WHERE j.batch = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${SENT}`).bind(row.id, row.install).all();
   const until = new Date(heldUntil(row) + DAYS_MS).toISOString();
   if (until <= now.toISOString()) return;

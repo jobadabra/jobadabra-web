@@ -45,9 +45,10 @@ test('with the yes: the last page stays 7 more days, only what the question name
 });
 
 test('no answer, a no, the switch off, or a yes to other words: a day, as before', async () => {
-  const cases = {'no answer': await held(''), no: await held('no'), off: await held(), older: await held()};
+  const cases = {'no answer': await held(''), no: await held('no'), off: await held(), older: await held(), 'our servers themselves: older words': await held()};
   cases.off.e.READY_HELD_COPY = 'off';
   cases.older.e.STATS.db.exec('UPDATE ready_copy_consents SET version = 0');
+  cases['our servers themselves: older words'].e.STATS.db.exec('UPDATE ready_consents SET version = 0');
   for (const [name, w] of Object.entries(cases)) {
     await minutes(w, DAY + 2, DAY + 60);
     assert.deepEqual([files(w), (await form(w, later(DAY + 61))).form.copyUntil], [[], null], name);
@@ -68,7 +69,7 @@ test('a sent form gets no copy; a press nobody accounted for keeps it until the 
 test('each way out deletes the copy at once: the computer has it, sent, cancelled, a no, the whole yes taken back, Delete everything, Always on turned off', async () => {
   const ways = {
     ...Object.fromEntries(['kept', 'sent', 'cancelled'].map(done => [done, (w, at) => ask(w, 'POST', 'form', {job: 'j1', done}, {at})])),
-    no: w => { w.e.READY_HELD_COPY = 'off'; return answer(w, 'no'); },
+    'a no, from an app with older words, the switch off': w => { w.e.READY_HELD_COPY = 'off'; return answer(w, 'no', {copyVersion: 0}); },
     withdrawn: w => ask(w, 'DELETE', 'consent'),
     everything: w => ask(w, 'DELETE', 'data'),
     'Always on turned off (api/hosted-state.js)': async w => ({status: await withdrawAccount(w.e, 'account-1', ME, later(DAY + 70)) ? 200 : 0}),
@@ -90,6 +91,9 @@ test('the question: offered only where forms are held and the switch is on; its 
   assert.deepEqual([(await answer(w, 'yes', {copyVersion: 2})).status, (await answer(w, 'maybe')).status, (await ask(w, 'PUT', 'consent', {copy: 'yes', copyVersion: 1}, {install: OTHER})).status], [409, 400, 404]);
   w.e.READY_HELD_COPY = 'off';
   assert.equal((await copy(ME)).open, false);
+  await ask(w, 'DELETE', 'consent');
+  assert.equal((await ask(w, 'PUT', 'consent', {version: 1, copy: 'yes', copyVersion: 1})).status, 404);
+  assert.equal((await ask(w, 'GET', 'consent')).agreed, false, 'refused as a whole: the app and the site say the same');
 });
 
 test('a form whose server stopped early: its page is told and served until its day is over, with no yes needed', async () => {
