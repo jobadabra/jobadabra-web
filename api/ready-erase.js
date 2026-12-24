@@ -11,7 +11,7 @@ async function drop(env, keys) { for (let i = 0; i < keys.length; i += MANY) awa
 
 /**
  * Everything the cloud browser holds for this install, gone now: the rows first (a running container's token stops working, so it can put nothing new), then every file (batches with CV, letters and answers; videos; site cookies;
- * proofs), then its containers. Counts without content stay 30 days; ready_attempts stays (job id and time only: a job is never applied to twice). Throws when a file could not be deleted; a second call finishes it. -> {objects, jobs}
+ * proofs), then its containers. Counts without content stay 30 days (the texts of empty questions go now); ready_attempts stays (job id and time only: a job is never applied to twice). Throws when a file could not be deleted; a second call finishes it. -> {objects, jobs}
  */
 export async function erase(env, install, now = new Date()) {
   const at = now.toISOString();
@@ -21,7 +21,7 @@ export async function erase(env, install, now = new Date()) {
     jobs += (await env.STATS.prepare('UPDATE ready_jobs SET cleared_at = ? WHERE batch = ? AND cleared_at IS NULL').bind(at, row.id).run()).meta?.changes || 0;
     await env.STATS.prepare("UPDATE ready_batches SET state = 'deleted', deleted_at = ? WHERE id = ?").bind(at, row.id).run();
   }
-  for (const table of ['ready_held_press', 'ready_phone', 'ready_locks', 'ready_copies', 'ready_copy_consents']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
+  for (const table of ['ready_held_press', 'ready_phone', 'ready_locks', 'ready_copies', 'ready_copy_consents', 'ready_left']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
   const account = await readAccount(env, install);
   const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key)) + (account ? await dropOf(env, account.id, PHONE_TELEGRAM) : 0);   // no kept form, so no Telegram key for its link either
   for (const row of results) if (row.state !== 'queued') await closeNight(env, row.id);   // a night not started has no container: closing would wake one

@@ -3,6 +3,8 @@
 // Every sentence is checked against the code: api/ready-consent.js, ready-erase.js, ready-kept.js, ready-scheduled.js. Guard: test/unit/shared/cloud-words.test.js.
 import {anyInvited} from './ready-invited.js';
 
+// The questions a fill left empty (api/ready-left.js). Owner, 24 Dec 2026: "Yes, use this text (Recommended)", word by word; the same sentence stands in the page file, for as long as the switch is off.
+export const LEFT = "If a form could not be finished, we keep the text of the questions left empty, in the employer's own words and never your answers, for 30 days, so that we can fix the cause. Delete everything removes it at once.";
 export const WORDS = {
   privacyPhone: "The link goes only to your own e-mail address and, if you say yes to it in the app, to your own Telegram chat. For Telegram, our server keeps your bot's key and your chat number, encrypted, and uses them only to send this message. They are deleted when you turn this off, turn off Always on, disconnect Telegram or delete everything; they are never written to a log. The message passes through Telegram, which can read it.",
   privacyCv: 'For the job search, your CV file is not sent to our servers. To fill application forms while your computer is off, it is, and only after you agree in the app: see "Applications while your computer is off" below.',
@@ -13,7 +15,7 @@ export const WORDS = {
       <li><b>How it is kept:</b> encrypted on the way and when stored, with a separate key for each account. Our server decrypts it to fill the form, and the AI reads it to answer the form's questions. The employer receives what the form sends. None of it is written to a log.</li>
       <li><b>How long:</b> 24 hours at most, then all of it is deleted, the videos, cookies and your Claude key included. The proof that an application was sent (the button pressed and that the form was complete; no CV, letter or answer) waits until your app collects it, 30 days at most.</li>
       <li><b>How to delete it:</b> turn Always on off in Settings and all of it is deleted at once, for every computer on your account.</li>
-      <li><b>What stays:</b> the job's number in your app, when we tried to apply and whether it was sent, so that no job is applied to twice; for 30 days also the employer site's name and how each form went.</li>
+      <li><b>What stays:</b> the job's number in your app, when we tried to apply and whether it was sent, so that no job is applied to twice; for 30 days also the employer site's name and how each form went. ${LEFT}</li>
     </ul>
     <p>LinkedIn jobs are never opened on our servers. Applications are sent only if you turned on Apply for me; otherwise you check each form and press Submit yourself.</p>`,
   faqCv: 'Your CV file is stored on your computer. If you use Always on and agree to let our servers fill application forms while your computer is off, we also keep the CV, letters and answers for those forms, encrypted, for 24 hours at most.',

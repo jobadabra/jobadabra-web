@@ -2,7 +2,7 @@
 // it with a one-night token, fills each form and posts only counts; the owner's page asks what is ready. A fill night never presses Submit: its outcomes never include "submitted"; only a Full automation night (task auto, a Pro Always on install, api/ready-auto.js) may, through the container's one gate.
 // Ready to send's own routes are the owner's install (env.READY_OWNER); an Always on install reaches the readiness and auto nights only (api/ready-read-access.js, api/ready-auto.js). READY_TO_SEND = off answers 404. The data is deleted on Done, after 24 h (sweep, from the cron) and on Delete everything.
 // A scheduled run (`run` in the batch; api/ready-scheduled.js) opens `fill` to a Pro install that agreed (api/ready-consent.js), while READY_CLOUD is on.
-// Counts, hosts and states stay 30 days for the morning measure; never a field value or an address. Guard: test/unit/api/ready/ready-to-send.test.js.
+// Counts, hosts, states and the texts of the questions left empty (api/ready-left.js) stay 30 days for the morning measure; never a field value or an address. Guard: test/unit/api/ready/ready-to-send.test.js.
 import {equal, tokenFor} from '../shared/guard.js';   // tokenFor: the night token is checked in batchOf
 import {installOf} from '../shared/hosted.js';
 import {open, seal} from './hosted-state.js';
@@ -28,6 +28,7 @@ import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, ma
 import {agreed, cloudOn, consent, switchedOn} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
 import {tellEmptyFill} from './ready-empty.js';
+import {keepLeft, sweepLeft} from './ready-left.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
 import {workTable} from './ready-work.js';
@@ -224,6 +225,7 @@ async function result(request, env, now) {
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
   if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(row)).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
+  if (!reading) await keepLeft(env, row, String(given.job), given.empty, now);   // which questions, in the employer's words (api/ready-left.js)
   // A fill that filled nothing: the owner is told (api/ready-empty.js).
   if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);
   // A read within the person's AI credit (no own Claude key): its container seconds come out of the credit meter, and today's budget can end the night (api/ready-read-access.js).
@@ -325,6 +327,7 @@ export async function sweep(env, now = new Date()) {
     AND NOT (cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed') AND batch IN (SELECT id FROM ready_batches WHERE task = 'auto'))`).bind(old).run();
   out.purged = (await env.STATS.prepare('DELETE FROM ready_batches WHERE created_at < ? AND id NOT IN (SELECT batch FROM ready_jobs)').bind(old).run()).meta?.changes || 0;
   await env.STATS.prepare('DELETE FROM ready_read_days WHERE day < ?').bind(old.slice(0, 10)).run().catch(() => {});   // the day counters of 3/4 go with the counts
+  await sweepLeft(env, old);
   await endCopies(env, now);
   await sweepLocks(env, old).catch(error => console.error(`old locks not deleted: ${error.message}`));
   await env.STATS.prepare('DELETE FROM ready_held_press WHERE at < ?').bind(new Date(now.getTime() - COUNTS_KEEP_DAYS * 24 * HOUR).toISOString()).run().catch(() => {});
