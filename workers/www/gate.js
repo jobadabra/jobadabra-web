@@ -1,9 +1,11 @@
-// The one place that checks requests: who may ask an address (its class in admin/api-list/), how often, and whether the body has the row's shape. It only RECORDS what it would refuse; nothing is refused, delayed or changed.
+// The one gate for all requests: the router calls nothing else to check one. Its parts: refusalOf (shared/proof-gate.js keeps those rules, test and switch) and watch.
+// watch: who may ask an address (its class in admin/api-list/), how often, and whether the body has the row's shape. watch only RECORDS what it would refuse; it refuses, delays and changes nothing.
 // Why (24 Dec 2026, owner: "Gate first, then rename"): refusing comes after some days of records and the owner's own yes.
 // A limit is counted by the computer's proven key, else by the network address, never by an id the caller sends. One limit per class (workers/www/wrangler.toml GATE_*); handlers keep their finer ones.
 // Cost: no D1 or KV write; a log line only for a request it would refuse; Cloudflare's rate limiting binding counts. Guard: test/unit/workers/www/gate.test.js.
 import {ROWS} from '../../admin/api-list/index.js';
 import {PAGES} from '../../admin/admin.js';
+import {gate as proofGate} from '../../shared/proof-gate.js';
 import {misfit} from '../../shared/shape.js';
 import {installOfTrialKey} from '../../shared/trial-key.js';
 import {routeOf} from './d1-meter.js';
@@ -60,6 +62,9 @@ export async function judge(request, env) {
   if (by && env[limiterOf(row.cls)] && !(await env[limiterOf(row.cls)].limit({key: by})).success) found.push('over');
   return found.length ? {route: row.path, method: request.method, class: row.cls, would: found, ...(field !== undefined && {field})} : null;
 }
+
+/** The answer to give instead of the route's, or null: go on. Takes the request as it arrived, before any path is rewritten. */
+export const refusalOf = (request, env) => proofGate(request, env);
 
 /** Records, never decides: a failing check is a line of its own and the request goes on. */
 export async function watch(request, env, log = console.log) {
