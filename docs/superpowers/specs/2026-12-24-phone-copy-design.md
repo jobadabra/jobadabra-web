@@ -27,6 +27,11 @@ Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link
 - "Delete everything" in the desktop app calls `DELETE /api/app/phone/all`. **Always on off does not**: the copy is the computer's own (owner, 24 Dec 2026). `DELETE /api/hosted/data` serves both buttons, so it leaves the copy alone.
 - No title, company or description in a log, an error report or a push message, in either app or here.
 
+## Which computer
+- Every call of the computer needs its install key **and** the secret it registered (`shared/install-proof.js`), whatever `PROOF_GATE` says: `mustProve` in `shared/proof-gate.js`.
+- `403 register`: the app registers and asks once more. `403 other-computer`: another computer registered this install, so asking again does not help and the app must say so. `503 later`: we could not check just now.
+- Deleting needs the key alone: a computer that lost its secret can still end everything.
+
 ## Limits
 | What | Limit |
 |---|---|
