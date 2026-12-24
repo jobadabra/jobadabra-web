@@ -108,3 +108,9 @@ test('a read that fails says so: the whole card, or only the count of people', a
   assert.equal(rows[0].people, null);
   assert.match(problemsCard(rows, chip), /which of them a person reported too could not be read/);
 });
+
+test('a job at a robot check that did not move to Jobadabra\'s own browser is kept with its fixed code (jobadabra #5420)', () => {
+  const kept = clean({kind: 'problem', at: '2026-12-24T12:00:00.000Z', install: 'install-aaaa', version: '0.9.114', signal: 'state', check: 'own-browser-move', code: 'not-opened'});
+  assert.deepEqual([kept?.check, kept?.code], ['own-browser-move', 'not-opened']);
+  assert.match(titleOf(kept), /did not move to Jobadabra's own browser/);
+});
