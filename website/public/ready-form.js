@@ -3,7 +3,7 @@
 // Invariants: Send goes only from the person's press on it, once per state `idle`; "Sent" is shown only for a confirmed press; a word this page does not know is "Not confirmed yet", never "sent" or "press again";
 //   no answer is kept on the phone or written to a log. Guard: test/unit/website/ready-form.test.js.
 const APP = 'jobadabra-form://open#';   // the iPhone app (jobadabra-phone): it opens the same link and carries the form over the phone's mobile data
-const API = '/api/ready/phone/', CHECK_MS = 120_000, REST_MS = 20_000;
+const API = '/api/ready/phone/', CHECK_MS = 120_000, REST_MS = 20_000, CALM_MS = 300;   // CALM_MS: an answer is handed over by the tap on the next thing, so nothing moves until that tap is over
 const AGAIN = new Set(['', 'not_a_button', 'not_pressed', 'reserve_failed', 'not_taken']);
 
 /** Pure: which screen the person sees. s: {link: 'closed'|'connecting'|'open'|'offline', form: {held, check}, press: {state, reason, confirmed}, said, fields: [] | null, needs: {left} | null, checkRefused}. */
@@ -30,6 +30,27 @@ export const maySend = s => screenOf(s) === 'form' && s.press.state === 'idle' &
 const el = (tag, className = '', text = '') => Object.assign(document.createElement(tag), {className, textContent: text});
 const button = (text, onclick, className = 'btn') => Object.assign(el('button', className, text), {type: 'button', onclick});
 
+// Why (24 Dec 2026, on the owner's iPhone): every saved answer rebuilt the list, so what the person had just tapped was gone before the tap counted, and an open list of choices could close.
+/** Makes `box` show `fresh` and keeps every element that stays, so a tap, an open list and the keyboard live through it. `busy`: the box being typed in, whose words are left alone. */
+function settle(box, fresh, busy = null) {
+  const keyed = nodes => { const seen = {}; return new Map([...nodes].map(node => { const name = node.dataset?.id || `${node.nodeName}.${node.dataset ? node.className : ''}`; seen[name] = (seen[name] || 0) + 1; return [`${node.nodeName} ${name} ${seen[name]}`, node]; })); };
+  const old = keyed(box.childNodes), next = keyed(fresh);
+  for (const [key, node] of old) if (!next.has(key)) node.remove();
+  let at = box.firstChild;
+  for (const [key, node] of next) {
+    const kept = old.get(key);
+    if (!kept) { box.insertBefore(node, at); continue; }
+    if (kept === at) at = at.nextSibling; else box.insertBefore(kept, at);
+    if (kept.nodeType !== 1) { if (kept.nodeValue !== node.nodeValue) kept.nodeValue = node.nodeValue; continue; }
+    for (const {name} of [...kept.attributes]) if (!node.hasAttribute(name)) kept.removeAttribute(name);
+    for (const {name, value} of node.attributes) if (kept.getAttribute(name) !== value) kept.setAttribute(name, value);
+    const now = {value: node.value, checked: node.checked};   // read first: its options move into the kept list
+    settle(kept, node.childNodes, busy);
+    Object.assign(kept, {onclick: node.onclick, onchange: node.onchange});
+    if (kept !== busy) for (const name of ['checked', 'value']) if (now[name] !== undefined && kept[name] !== now[name]) kept[name] = now[name];
+  }
+}
+
 /** Pure: how large the page's picture stands in a view `width` wide so that `area` (its x and w as shares of the page) fills it, and how far left it moves. No area: the whole page. */
 export function fitted(area, width) {
   if (!area?.w) return {zoom: 1, panX: 0};
@@ -45,7 +66,7 @@ export const refusedCheck = (s, now) => !!s.form.check && !s.checkRefused && !le
 function start(app) {
   const link = /^#([\w-]{43})$/.exec(location.hash)?.[1] || '';
   const s = {link: 'closed', form: {}, press: {}, said: '', fields: null, needs: null, saving: new Map(), failed: new Set(), editing: new Set(), title: '', company: '', checkRefused: false, checkFrom: 0, touched: 0, image: '', frame: null, area: null, page: false, sheet: null, zoom: 1, panX: 0};
-  let socket = null, tries = 0, drawn = '';
+  let socket = null, tries = 0, drawn = '', calm = 0, busy = null;
   const ask = async (path, body) => {
     try {
       const reply = await fetch(API + path, body ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(body)} : {});
@@ -86,7 +107,7 @@ function start(app) {
     form,
   };
 
-  const setValue = (field, value) => { if (value === field.value) return; s.failed.delete(field.id); if (send({t: 'set', id: field.id, value})) s.saving.set(field.id, value); else s.failed.add(field.id); draw(true); };
+  const setValue = (field, value) => { if (value === field.value) return; s.failed.delete(field.id); if (send({t: 'set', id: field.id, value})) s.saving.set(field.id, value); else s.failed.add(field.id); calm = Date.now() + CALM_MS; setTimeout(() => draw(true), CALM_MS); };
   function control(field) {
     const box = el('div', `field${field.left ? ' left' : ''}`), id = `f-${field.id}`, value = s.saving.get(field.id) ?? field.value;
     box.dataset.id = field.id;
@@ -117,13 +138,13 @@ function start(app) {
     else if (s.press.reason && s.press.state === 'idle') body.append(el('p', 'say bad', s.press.reason === 'not_taken' ? 'The site still asks something. Nothing was sent yet.' : s.press.reason === 'reserve_failed' ? 'Our server did not answer. Press Send again.' : 'Nothing was sent yet. Press Send again.'), el('p'));
     body.append(...mine.map(control));
     const filled = rest.filter(words), empty = rest.filter(field => !words(field));
-    const line = field => { const row = button('', () => { s.editing.add(field.id); draw(true); document.getElementById(`f-${field.id}`)?.focus(); }, 'row'); row.append(el('span', '', field.label || 'Question'), el('b', '', words(field))); return row; };
+    const line = field => { const row = button('', () => { s.editing.add(field.id); draw(true); document.getElementById(`f-${field.id}`)?.focus(); }, 'row'); row.dataset.id = field.id; row.append(el('span', '', field.label || 'Question'), el('b', '', words(field))); return row; };
     if (filled.length) body.append(el('h2', '', 'Filled in'), ...filled.map(line));
     if (empty.length) body.append(el('p'), el('h2', '', 'Not required'), ...empty.map(line));
     // The check comes last, just above Send: a solved one can expire while the person still types (owner, 23 Dec 2026).
     if (s.form.check) foot.append(el('h2', 'warn', 'Solve the check that you are human'), Object.assign(button('Solve the check', () => { s.page = true; draw(true); send({t: 'look'}); }, 'btn line'), {disabled: count > 0}), el('p'));
     foot.append(el('p', 'note', ready ? 'Read the answers, then press Send.' : s.saving.size ? 'Saving…' : count ? 'Answer the questions first.' : s.form.check ? 'Solve the check first.' : ''), Object.assign(button('Send', () => { if (maySend(s) && send({t: 'send'})) { s.press = {state: 'asking'}; draw(true); } }), {disabled: !ready}));
-    app.replaceChildren(head(), live, body, foot);
+    settle(app, [head(), live, body, foot], busy);
   }
 
   // The live page, as large as the person wants it: a tap is a click, a finger up or down scrolls the page, a finger sideways moves the picture.
@@ -174,15 +195,12 @@ function start(app) {
     const name = screenOf(s), shows = JSON.stringify([name, s.form, s.press, s.said, s.fields, s.area, s.needs?.left?.length, [...s.saving], [...s.failed], s.title]);
     if (name !== 'form') { s.page = s.page && name === 'opening'; s.sheet = null; sheet(); }
     pageView();
-    if (!now && shows === drawn) return;
+    if (!now && (shows === drawn || (name === 'form' && Date.now() < calm))) return;
     const box = document.activeElement?.closest?.('.field') ? document.activeElement : null, field = box && s.fields?.find(each => each.id === box.closest('.field').dataset.id);
     const typing = !!field && ['INPUT', 'TEXTAREA'].includes(box.tagName) && !['radio', 'checkbox'].includes(box.type) && box.value !== (s.saving.get(field.id) ?? field.value);
     if (!now && name === 'form' && typing) return;   // words not handed over yet: drawn once the box is left (its change event)
-    const typed = typing ? box.value : null, scrolled = scrollY;
+    busy = typing ? box : null;
     drawn = shows; SCREENS[name]();
-    scrollTo(0, scrolled);
-    const again = box?.id && document.getElementById(box.id);
-    if (again) { if (typed !== null) again.value = typed; again.focus({preventScroll: true}); }
   }
   const HEARD = {
     first: m => picture(m), frame: m => picture(m),
