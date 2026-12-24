@@ -129,6 +129,8 @@ export const messages = {
     "other": "Davon brauchen {count} noch eine Antwort von dir."
   },
   "phoneSubject": "Eine Bewerbung wartet auf Sie",
+  "phoneCheckSubject": "Eine Prüfung wartet auf Sie",
+  "phoneCheck": "Die Website des Arbeitgebers möchte, dass Sie bestätigen, ein Mensch zu sein. Eine solche Prüfung kann ablaufen, öffnen Sie das Formular daher bald.",
   "phoneIntro": {"one": "Sie ist ausgefüllt und bleibt nach dieser E-Mail noch etwa {count} Stunde auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden.", "other": "Sie ist ausgefüllt und bleibt nach dieser E-Mail noch etwa {count} Stunden auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden."},
   "phoneChat": {"one": "Sie ist ausgefüllt und bleibt nach dieser Nachricht noch etwa {count} Stunde auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden.", "other": "Sie ist ausgefüllt und bleibt nach dieser Nachricht noch etwa {count} Stunden auf unseren Servern geöffnet. Prüfen Sie sie auf Ihrem Handy und drücken Sie auf Senden."},
   "phoneNote": "Die Schaltfläche funktioniert auf dem ersten Handy, das sie öffnet. Nichts wird gesendet, bis Sie auf Senden drücken.",

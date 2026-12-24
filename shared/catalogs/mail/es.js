@@ -140,6 +140,8 @@ export const messages = {
     "many": "De ellas, {count} necesitan una respuesta tuya."
   },
   "phoneSubject": "Una candidatura te espera",
+  "phoneCheckSubject": "Una comprobación te espera",
+  "phoneCheck": "El sitio de la empresa te pide que confirmes que eres una persona. Esa comprobación puede caducar, así que abre pronto el formulario.",
   "phoneIntro": {"one": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} hora después de este correo. Revísala en tu teléfono y pulsa Enviar.", "other": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este correo. Revísala en tu teléfono y pulsa Enviar.", "many": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este correo. Revísala en tu teléfono y pulsa Enviar."},
   "phoneChat": {"one": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} hora después de este mensaje. Revísala en tu teléfono y pulsa Enviar.", "other": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este mensaje. Revísala en tu teléfono y pulsa Enviar.", "many": "Está rellenada y sigue abierta en nuestros servidores durante aproximadamente {count} horas después de este mensaje. Revísala en tu teléfono y pulsa Enviar."},
   "phoneNote": "El botón funciona en el primer teléfono que lo abre. No se envía nada hasta que pulses Enviar.",

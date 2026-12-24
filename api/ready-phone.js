@@ -31,16 +31,20 @@ const batchRow = (env, id) => env.STATS.prepare('SELECT * FROM ready_batches WHE
 /** Is this very run still held for its person? */
 const stillHeld = async (env, row, now) => !!row && (await heldFor(env, row.install, row.job, now))?.id === row.batch;
 
+/** Did the held page last show a check that the person is human? Said in the message: such a check can run out (owner, 24 Dec 2026). */
+const checkWaits = async (env, {install, job, batch}) => !!(await env.STATS.prepare('SELECT check_seen FROM ready_held_press WHERE install = ? AND job = ? AND batch = ?').bind(install, job, batch).first())?.check_seen;
+
 // The e-mail, then the same link in Telegram. Only the e-mail's answer counts: Telegram is an extra that may fail quietly.
 async function sendLink(env, account, {batch, job}, link, now) {
   const locale = await recipientNotificationLanguage(env, await addrOf(account.email));
   // The time in words a mail can keep: the site does not know the person's time zone, so it says how long, never a clock that may be wrong.
   const hours = Math.max(1, Math.floor((heldUntil(batch) - now.getTime()) / 3600_000));
-  const lines = [mailText(locale, 'phoneIntro', {count: hours}), mailText(locale, 'phoneNote')];
+  const check = await checkWaits(env, {install: batch.install, job, batch: batch.id}), subject = mailText(locale, check ? 'phoneCheckSubject' : 'phoneSubject'), first = check ? [mailText(locale, 'phoneCheck')] : [];
+  const note = mailText(locale, 'phoneNote'), lines = [...first, mailText(locale, 'phoneIntro', {count: hours}), note];
   const url = `${SITE}/ready-form#${link}`, button = {text: mailText(locale, 'phoneButton'), url};
-  const sent = await deliver(env, account, {subject: mailText(locale, 'phoneSubject'), html: lines.map(line => `<p>${esc(line)}</p>`).join(''), text: lines.join('\n\n'),
+  const sent = await deliver(env, account, {subject, html: lines.map(line => `<p>${esc(line)}</p>`).join(''), text: lines.join('\n\n'),
     buttons: [button]}, now, {row: PHONE_ROW, install: batch.install, locale});
-  if (sent.ok) await tellChat(env, account.id, {text: [mailText(locale, 'phoneSubject'), mailText(locale, 'phoneChat', {count: hours}), lines[1]].join('\n\n'), button});
+  if (sent.ok) await tellChat(env, account.id, {text: [subject, ...first, mailText(locale, 'phoneChat', {count: hours}), note].join('\n\n'), button});
   return sent;
 }
 
