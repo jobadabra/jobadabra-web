@@ -34,3 +34,13 @@ test('nothing about protection or limits, and only the owner gets it', async () 
   for (const {one} of operations) assert.deepEqual(Object.keys(one).filter(key => !['tags', 'summary', 'description', 'requestBody', 'responses', 'x-described'].includes(key)), []);
   assert.equal((await view(new Request('https://x/admin/operations/endpoints/openapi.json'), {STATS_KEY: 'k'})).status, 404);
 });
+
+test('each method has its own sentence, and no tag is empty', () => {
+  for (const [path, at] of Object.entries(doc.paths)) {
+    const said = Object.entries(at).filter(([method]) => method !== 'parameters').map(([, one]) => one.summary);
+    assert.equal(new Set(said).size, said.length, `${path}: give the row one sentence per method`);
+  }
+  for (const row of ROWS.filter(one => one.each)) assert.deepEqual(Object.keys(row.each).sort(), [...row.methods].sort(), row.path);
+  const used = new Set(operations.flatMap(({one}) => one.tags));
+  assert.deepEqual(doc.tags.map(tag => tag.name).filter(name => !used.has(name)), []);
+});

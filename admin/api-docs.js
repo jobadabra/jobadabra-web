@@ -44,7 +44,7 @@ export function apiPage(found = PROTECTION) {
 @media (max-width:700px){.ep summary{grid-template-columns:auto minmax(0,1fr)}.ep .d,.ep .c{grid-column:1/-1}.ep dl{grid-template-columns:1fr;padding-left:2px;gap:2px}.ep dd{margin-bottom:8px}}
 ${CHIP_STYLE}
 </style></head><body><main>
-<header><h1>🔌 Endpoints</h1><span class="muted">only you see this page</span></header>
+<header><h1>🔌 Endpoints</h1><span class="muted">only you see this page</span> <a href="/admin/operations/endpoints/swagger">Open in Swagger</a></header>
 <div class="counts" role="group" aria-label="Who may call it">${counts}</div>
 <div class="tools"><input id="find" type="search" placeholder="Search path, purpose or file" aria-label="Search endpoints">
 <select id="who" aria-label="Who calls it"><option value="">Every caller</option>${Object.entries(CALLERS).map(option).join('')}</select></div>

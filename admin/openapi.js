@@ -8,7 +8,7 @@ const json = schema => ({content: {'application/json': {schema}}});
 function operation(one, method, topic) {
   const shape = one.shape?.[method];
   return {
-    tags: [topic], summary: one.does,
+    tags: [topic], summary: one.each?.[method] || one.does,
     description: `Called by: ${one.who.map(name => CALLERS[name]).join(', ')}.${shape ? '' : ' Not described yet.'}`,
     ...(shape?.in && {requestBody: {required: true, ...json(shape.in)}}),
     responses: {200: shape ? {description: 'Done', ...json(shape.out)} : {description: 'Not described yet'}},
@@ -25,7 +25,7 @@ export function openapi(topics = TOPICS) {
     if (names.length) at.parameters = names.map(name => ({name, in: 'path', required: true, schema: {type: 'string'}}));
     for (const method of one.methods) at[method.toLowerCase()] = operation(one, method, topic);
   }
-  return {openapi: '3.1.0', info: {title: 'Jobadabra endpoints', version: '1'}, servers: [{url: 'https://www.jobadabra.top'}], tags: topics.map(([, name]) => ({name})), paths};
+  return {openapi: '3.1.0', info: {title: 'Jobadabra endpoints', version: '1'}, servers: [{url: 'https://www.jobadabra.top'}], tags: topics.filter(([, , rows]) => rows.some(one => one.path.startsWith('/'))).map(([, name]) => ({name})), paths};
 }
 
 export async function view(request, env, now = new Date()) {
