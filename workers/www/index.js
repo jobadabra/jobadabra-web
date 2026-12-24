@@ -156,6 +156,7 @@ import * as hostedState from '../../api/hosted-state.js';
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
 import {register as registerProof} from '../../shared/install-proof.js';
+import {gate as proofGate} from '../../shared/proof-gate.js';
 import * as linkedinTurn from '../../api/linkedin-turn.js';
 import {tick as hostedTick} from '../../api/hosted-tick.js';
 import {runnerCheck} from '../../shared/cap-alerts.js';
@@ -262,6 +263,8 @@ async function metered(request, env, ctx) {
 async function route(request, env, ctx) {
   const alias = apexRedirect(request);   // jobpilotto.top -> www.jobpilotto.top (shared/hosts.js)
   if (alias) return alias;
+  const refused = await proofGate(request, env);   // a computer's own secret, asked in one place (shared/proof-gate.js; PROOF_GATE)
+  if (refused) return refused;
   const page = pageRedirect(request);   // a page over http, on an old host (www.jobpilotto.top, workers.dev) or as .html -> https://www.jobadabra.top/<page>; API paths are served as before
   if (page) return page;
   const hop = await hopOut(request, env);   // an /admin page view on an old host -> the same page on www.jobadabra.top, sign-in carried (shared/admin-hop.js)
