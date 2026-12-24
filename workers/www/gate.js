@@ -1,9 +1,10 @@
-// The one place that checks requests: who may ask an address (its class in admin/api-list/) and how often. It only RECORDS what it would refuse; nothing is refused, delayed or changed.
+// The one place that checks requests: who may ask an address (its class in admin/api-list/), how often, and whether the body has the row's shape. It only RECORDS what it would refuse; nothing is refused, delayed or changed.
 // Why (24 Dec 2026, owner: "Gate first, then rename"): refusing comes after some days of records and the owner's own yes.
 // A limit is counted by the computer's proven key, else by the network address, never by an id the caller sends. One limit per class (workers/www/wrangler.toml GATE_*); handlers keep their finer ones.
 // Cost: no D1 or KV write; a log line only for a request it would refuse; Cloudflare's rate limiting binding counts. Guard: test/unit/workers/www/gate.test.js.
 import {ROWS} from '../../admin/api-list/index.js';
 import {PAGES} from '../../admin/admin.js';
+import {misfit} from '../../shared/shape.js';
 import {installOfTrialKey} from '../../shared/trial-key.js';
 import {routeOf} from './d1-meter.js';
 
@@ -35,15 +36,29 @@ async function caller(cls, request, env) {
   return seen ? {} : {would: 'no-key'};   // the other kinds of key are checked by their handlers; which addresses of a kind are open by design is read from the records before anything is refused
 }
 
+const READ_MAX = 100_000;   // a longer body is not read a second time
+
+/** A second copy of the body, when the row describes it. Must be taken before the handler reads the request, so nothing is awaited here. */
+function copyOfBody(request, shape) {
+  const length = Number(request.headers.get('content-length'));
+  return shape && request.body && length > 0 && length <= READ_MAX ? request.clone() : null;
+}
+
 /** What the gate would refuse in this request, or null. */
 export async function judge(request, env) {
   const {pathname} = new URL(request.url), row = rowOf(request.method, pathname);
   if (!row) return pathname.startsWith('/api/') ? {route: routeOf(pathname), method: request.method, would: ['no-row']} : null;   // the website's own files are not addresses of the list
+  const shape = row.shape?.[request.method]?.in, body = copyOfBody(request, shape);
   const {who, would} = await caller(row.cls, request, env);
   const found = would ? [would] : [];
+  let field;
+  if (body) {
+    const bad = misfit(shape, await body.json().catch(() => undefined));
+    if (bad !== null) { found.push('shape'); field = bad; }
+  }
   const by = who || request.headers.get('cf-connecting-ip');
   if (by && env[limiterOf(row.cls)] && !(await env[limiterOf(row.cls)].limit({key: by})).success) found.push('over');
-  return found.length ? {route: row.path, method: request.method, class: row.cls, would: found} : null;
+  return found.length ? {route: row.path, method: request.method, class: row.cls, would: found, ...(field !== undefined && {field})} : null;
 }
 
 /** Records, never decides: a failing check is a line of its own and the request goes on. */

@@ -6,6 +6,7 @@
 export const CLASSES = {public: 'Public on purpose', app: 'The app and its cloud runs', phone: 'iPhone app', webhook: 'Provider webhook', ci: 'Our CI', owner: 'Owner'};
 export const CALLERS = {desktop: 'Desktop app', engine: 'Search engine', cloud: 'Our cloud runs', iphone: 'iPhone app', phoneweb: 'Phone browser', extension: 'Browser extension', website: 'Website', email: 'Link in an e-mail', provider: 'Provider', ci: 'CI', owner: 'Owner'};
 
-/** row('GET PUT', '/api/x', 'app', 'desktop engine', 'what it does', {in, out, on, file, fn}) */
-export const row = (methods, path, cls, who, does, {in: takes = 'nothing', out = 'unknown', on = '', file, fn} = {}) =>
-  ({methods: methods.split(' '), path, cls, who: who.split(' '), does, takes, out, on, file, fn});
+/** row('GET PUT', '/api/x', 'app', 'desktop engine', 'what it does', {in, out, on, file, fn, shape})
+ *  `shape` = what each method takes and answers, {METHOD: {in, out}} in the words of shared/shape.js; a row without it is not described yet. */
+export const row = (methods, path, cls, who, does, {in: takes = 'nothing', out = 'unknown', on = '', file, fn, shape} = {}) =>
+  ({methods: methods.split(' '), path, cls, who: who.split(' '), does, takes, out, on, file, fn, shape});
