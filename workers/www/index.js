@@ -152,6 +152,7 @@ import {status as trialStatus} from '../../shared/trial.js';
 import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
 import * as hostedGmail from '../../api/hosted-gmail.js';
+import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
 import * as linkedinTurn from '../../api/linkedin-turn.js';
 import {tick as hostedTick} from '../../api/hosted-tick.js';
 import {runnerCheck} from '../../shared/cap-alerts.js';
@@ -382,6 +383,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
+  if (pathname.startsWith('/api/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)
   if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
   if (pathname === '/api/hosted/gmail/run') return hostedGmail.forRun(request, env);   // the cloud run: the switch and the handled ids; its decisions in (run token)
   if (pathname === '/api/hosted/gmail/decisions') return hostedGmail.decisions(request, env);   // the Mac takes the cloud's decisions (install key)
@@ -471,6 +473,7 @@ export default {
       return;
     }
     ctx.waitUntil(checkInstagram(env).then(done => { if (done.unknown || done.refused) console.log(`instagram token: ${JSON.stringify(done)}`); }).catch(error => console.error(`instagram token: ${error.message}`)));   // is Instagram's access still good?
+    ctx.waitUntil(sweepPhones(env).catch(error => console.error(`phone copies sweep: ${error.message}`)));   // copies, phones and presses past their age (api/phone-copy.js)
     ctx.waitUntil(sentryAlert.purge(env).catch(error => console.error(`sentry alert purge: ${error.message}`)));
     ctx.waitUntil(retryImpact(env).catch(error => { console.error(`feedback impact retry: ${error.message}`); throw error; }));   // feedback the AI could not rate yet (shared/feedback-impact.js); rethrown so an outage makes this invocation fail, not only a log line (Gitar on #339)
     if (env.LAB_FILLS) ctx.waitUntil(pruneBundles(env.LAB_FILLS).catch(error => console.error(`bug bundles purge: ${error.message}`)));   // bundles older than 90 days (shared/bug-bundles.js)

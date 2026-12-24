@@ -129,6 +129,8 @@ export const messages = {
     "other": "Of these, {count} need an answer from you."
   },
   "phoneSubject": "An application waits for you",
+  "phoneCheckSubject": "A robot check waits for you",
+  "phoneCheck": "The employer's site asks you to show that you are human. Such a check can run out, so open the form soon.",
   "phoneIntro": {"one": "It is filled in and stays open on our servers for about {count} hour after this e-mail. Check it on your phone and press Send.", "other": "It is filled in and stays open on our servers for about {count} hours after this e-mail. Check it on your phone and press Send."},
   "phoneChat": {"one": "It is filled in and stays open on our servers for about {count} hour after this message. Check it on your phone and press Send.", "other": "It is filled in and stays open on our servers for about {count} hours after this message. Check it on your phone and press Send."},
   "phoneNote": "The button works on the first phone that opens it. Nothing is sent until you press Send.",
