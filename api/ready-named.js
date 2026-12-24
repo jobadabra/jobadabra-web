@@ -2,13 +2,14 @@
 // Owner, 23 Dec 2026 (relayed by the coordinator): "only named runs for this install until the owner says so", and "Yes, both items" with "Fill and send" only after one fill-only run has worked and been looked at.
 // Invariants: locked unless READY_UNNAMED is exactly "on". A named run is the owner's own install, one job, a run name. Sending needs one fill-only run of this install, of any job, that filled a form. A named test install is exempt: its only
 // form is our own catching one (shared/ready-test.js). The owner's automatic plain night is stopped too (owner, 23 Dec 2026: closing or locking the computer hands over nothing by itself). Guard: test/unit/api/ready/ready-named.test.js.
+import {invited} from '../shared/ready-invited.js';
 import {listed} from '../shared/ready-test.js';
 import {isOwnInstall} from './ready-consent.js';
 
 /** Are runs nobody named taken? Off unless the switch says "on": a missing or mistyped value keeps the lock. */
 export const openRuns = env => env.READY_UNNAMED === 'on';
 /** Is this install held to named runs? */
-export const namedOnly = (env, install) => !openRuns(env) && !listed(env, install);
+export const namedOnly = (env, install) => !openRuns(env) && !invited(env, install) && !listed(env, install);
 
 /** Has a fill-only run of this install filled a whole form? Never throws: unknown is no. */
 export async function filledOnce(env, install) {
@@ -21,7 +22,7 @@ const refusal = (status, code, error) => ({status, code, error});
 /** What the lock says about a batch before anything of it is stored. -> null (go on to the other rules) or {status, code, error}. */
 export async function namedRefusal(env, install, {task, run, named, count}) {
   if (listed(env, install) || task === 'readiness') return null;   // a readiness night reads forms: it fills and sends nothing
-  if (openRuns(env)) return null;   // the lock is open: nothing here applies, named or not
+  if (openRuns(env) || invited(env, install)) return null;   // the lock is open, for everyone or for this invited install: nothing here applies, named or not
   if (named !== true) {
     return refusal(403, 'named-only', 'Our servers only take a job you name, one at a time, for now.');
   }
