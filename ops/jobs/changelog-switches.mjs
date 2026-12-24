@@ -31,7 +31,7 @@ export const SWITCHES = {
     announce: {emoji: '📱', lead: 'Your lists on your iPhone', text: 'Connect your iPhone in Settings to see Focus, Jobs and Applying on it.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
-export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED']);
+export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED', 'HOSTED_EXPORT']);
 
 /** [vars] of a wrangler.toml -> {NAME: 'value'}. Pure. */
 export function valuesIn(toml) {
