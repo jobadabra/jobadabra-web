@@ -10,7 +10,7 @@ import {TELEGRAM_TEXT} from '../../../api/feedback.js';
 const item = {shortId: 'JOBADABRA-APP-7K', title: "TypeError: Cannot read properties of undefined (reading 'fields')", level: 'error', culprit: 'extension/flow.js in fillStep', count: '14', userCount: 3, firstSeen: '2026-11-09T14:02:11Z', permalink: 'https://jobadabra.sentry.io/issues/7/'};
 const night = {measured: 11, total: 18, need: 12, reasons: ['measured', 'local', 'employer-sites'], local: 31, usual: 52.4, out: 6};
 const SAMPLES = {
-  'sentry new': cards.sentryCard(item, 'new', {version: '0.9.17'}),
+  'sentry new': cards.sentryCard(item, 'new', {who: {install: '2b3baff4c0ffee11', version: '0.9.17', platform: 'darwin', os: '27.3.0', own: true}}),
   'sentry crash with a fix': cards.sentryCard({...item, level: 'fatal'}, 'regressed', {fix: {text: 'fix to review', url: 'https://github.com/x/y/pull/9'}}),
   'sentry spike': cards.sentryCard(item, 'spike'),
   'answer held': cards.heldCard({forms: 1, reasons: ['our_mark', 'old_date'], version: '0.9.107'}),

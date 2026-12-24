@@ -17,7 +17,8 @@ function world(issues) {
   const sentry = [], telegram = [], urls = [];
   const fetcher = async (url, init) => {
     url = String(url); urls.push(url);
-    if (url.includes('/tags/release/')) return new Response(JSON.stringify({topValues: [{name: '0.9.1'}]}));
+    if (url.includes('/events/latest/')) return new Response(JSON.stringify({user: {id: '2b3baff4c0ffee11'}, tags: [{key: 'release', value: 'jobadabra@0.9.1'}, {key: 'platform', value: 'darwin'}, {key: 'os', value: '27.3.0'}]}));
+    if (url.includes('not_users')) return new Response('[]');
     if (url.includes('sentry.io/api')) return new Response(JSON.stringify(issues));
     if (url.includes('api.telegram.org')) { telegram.push(JSON.parse(init.body)); return new Response('{}'); }
     return new Response('[]');
@@ -40,7 +41,10 @@ test('one message per issue, with its facts; the same issue is not told again on
   const w = world([issue(1, {substatus: 'new', level: 'fatal'}), issue(2)]);
   assert.deepEqual(await check(w.env, w.fetcher, NOW), {told: 1, held: 0, skipped: 0});
   const text = w.telegram[0].text;
-  for (const part of ['New', 'crash', 'Error 1', 'src/x.py in run', '2 users', '5 events', 'v0.9.1', '2026-10-01 00:00', 'issues/1/', 'JOBADABRA-APP-1']) assert.ok(text.includes(part), part);
+  for (const part of ['New', 'crash', 'Error 1', 'src/x.py in run', '2 users', '5 events', '2026-10-01 00:00', 'issues/1/', 'JOBADABRA-APP-1']) assert.ok(text.includes(part), part);
+  // A305 (24 Dec 2026, owner: "what is the version using? Let's add the version in the telegram notification"): the person line of the flow alerts, the version plain.
+  assert.ok(text.includes('👤 install 2b3baff4 · v0.9.1 · macOS 27.3.0 · +1 more'), text);
+  assert.ok(!text.includes('jobadabra@') && !text.includes('@'), 'no release name and never an address');
   assert.equal(w.telegram[0].chat_id, '42');
   assert.equal((await check(w.env, w.fetcher, NOW + 300000)).told, 0);
   assert.equal(w.telegram.length, 1);
@@ -80,4 +84,13 @@ test('switched off or not set up: no call at all', async () => {
 test('text from Sentry cannot break the message markup; the fixer\'s pull request is linked', () => {
   const html = message(issue(9, {title: '<b>x</b> & y'}), 'new', {version: '', base: 'https://b', fix: {pulls: [{head: {ref: 'sentry-fix/jobadabra-app-9'}, state: 'open', merged_at: null, html_url: 'https://github.com/x/pull/9'}], verdicts: []}});
   assert.ok(html.includes('&lt;b&gt;x&lt;/b&gt; &amp; y') && html.includes('https://github.com/x/pull/9'));
+});
+
+test('the person line marks our own computer and leaves out what the event does not say (A305)', async () => {
+  const w = world([issue(3, {substatus: 'new', userCount: 1})]);
+  w.db.exec('CREATE TABLE not_users (install TEXT PRIMARY KEY)'); w.db.exec("INSERT INTO not_users VALUES ('2b3baff4c0ffee11')");
+  w.env.STATS.prepare = sql => ({bind: (...values) => ({first: async () => w.db.prepare(sql).get(...values) ?? null, run: async () => w.db.prepare(sql).run(...values), all: async () => ({results: w.db.prepare(sql).all(...values)})}),
+    all: async () => ({results: w.db.prepare(sql).all()}), first: async () => w.db.prepare(sql).get() ?? null, run: async () => w.db.prepare(sql).run()});
+  await check(w.env, w.fetcher, NOW);
+  assert.ok(w.telegram[0].text.includes('👤 install 2b3baff4 · v0.9.1 · macOS 27.3.0 · 🧪 our own computer'), w.telegram[0].text);
 });

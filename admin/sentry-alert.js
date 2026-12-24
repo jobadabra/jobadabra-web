@@ -5,6 +5,7 @@
 // The owner's own app already tells fill errors to the owner's main Telegram (desktop/lib/real-errors.js); that is left alone. Guarded by test/unit/admin/sentry-alert.test.js.
 import {fixer, status} from './sentry.js';
 import {alertOwner} from '../shared/notify-send.js';
+import {notUsers} from '../shared/not-users.js';
 import {sentryCard, sentryMoreCard} from '../shared/owner-cards.js';
 
 const SENTRY = 'https://de.sentry.io/api/0', ORG = 'jobadabra', PROJECT = 'jobadabra-app';
@@ -44,8 +45,16 @@ export function kindOf(item, now) {
 }
 
 // Why (10 Nov 2026, owner: every message reads like the Central scout one): the issue is one card (shared/owner-cards.js sentryCard); the HTML escaping lives in the renderer.
-export function message(item, kind, {version, fix}) {
-  return sentryCard(item, kind, {version, fix: fix ? status(item.shortId, fix) : null}).text;
+export function message(item, kind, {who = null, fix}) {
+  return sentryCard(item, kind, {who, fix: fix ? status(item.shortId, fix) : null}).text;
+}
+
+/** The person of an issue's latest event, as the app sends it (desktop/lib/sentry.js: user.id is the random install id; tags release, platform, os); `own` from the "Not a user" marks. Never throws: a part not read is left out. */
+export async function whoOf(item, env, fetcher, own = new Set()) {
+  const event = await get(`/issues/${item.id}/events/latest/`, env, fetcher).catch(() => null);
+  const tag = key => (event?.tags || []).find(one => one?.key === key)?.value || '';
+  const install = String(event?.user?.id || '');
+  return {install, version: String(tag('release')).split('@').pop(), platform: tag('platform'), os: tag('os'), own: !!install && own.has(install)};
 }
 
 // -> true when delivered; false when the owner's switch holds it (not an error). Throws when neither the switchboard nor the old bot could deliver, so the issue is retried next round.
@@ -71,13 +80,12 @@ export async function check(env, fetcher = fetch, now = Date.now()) {
   if (!due.length) return none;
   const lastHour = await env.STATS.prepare('SELECT COUNT(*) AS n FROM sentry_alerts WHERE sent = 1 AND told_at >= ?').bind(new Date(now - HOUR).toISOString()).first();
   let room = Math.max(0, MAX_PER_HOUR - Number(lastHour?.n || 0)), told = 0, held = 0;
-  const fix = await fixer(env, fetcher).catch(() => null);
+  const fix = await fixer(env, fetcher).catch(() => null), own = new Set(await notUsers(env).catch(() => []));
   const remember = (item, kind, sent) => env.STATS.prepare('INSERT OR REPLACE INTO sentry_alerts (issue_id, kind, told_at, count, sent) VALUES (?, ?, ?, ?, ?)')
     .bind(String(item.id), kind, new Date(now).toISOString(), Number(item.count) || 0, sent).run();
   for (const {item, kind} of due) {
     if (room <= 0) { held++; await remember(item, kind, 0); continue; }   // over the hourly limit: counted in the one summary, not told again
-    const version = await get(`/issues/${item.id}/tags/release/`, env, fetcher).then(tag => tag?.topValues?.[0]?.name).catch(() => '');
-    const sent = await send(env, message(item, kind, {version, fix}), fetcher);
+    const sent = await send(env, message(item, kind, {who: await whoOf(item, env, fetcher, own), fix}), fetcher);
     await remember(item, kind, sent ? 1 : 0);   // held by the owner's switch: remembered (cooldown), not counted toward the hourly limit
     if (sent) { room--; told++; }
   }
