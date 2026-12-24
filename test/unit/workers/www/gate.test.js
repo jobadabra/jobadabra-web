@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {judge, limiterOf, rowOf, watch} from '../../../../workers/www/gate.js';
+import {judge, limiterOf, refusalOf, rowOf, watch} from '../../../../workers/www/gate.js';
 import {CLASSES, ROWS} from '../../../../admin/api-list/index.js';
 import {stagingToml} from '../../../../tools/staging-config.mjs';
 
@@ -58,4 +58,11 @@ test('a body that does not fit the row is recorded by field name only, and the h
   assert.deepEqual([(await found).would, (await found).field], [['shape'], 'pledge']);
   assert.equal(await judge(send(JSON.stringify({link: 'a', pledge: 'b'})), {}), null);
   assert.equal((await judge(send('not json'), {})).field, '');
+});
+
+test('the router reaches every check through this one file', () => {
+  const router = readFileSync(new URL('../../../../workers/www/index.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(router, /proof-gate/);
+  assert.match(router, /await refusalOf\(request, env\)/);
+  assert.equal(typeof refusalOf, 'function');
 });

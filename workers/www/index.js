@@ -29,7 +29,7 @@ import {ingestRoute as searchReferenceIngest} from '../../admin/search-reference
 import {checkMissing as searchNightMissing, isCheckTick as isSearchNightTick} from '../../admin/search-night-missing.js';
 import {discoveryInput} from '../../shared/discovery-candidates.js';
 import {meter, newTally, requestLine} from './d1-meter.js';
-import {watch} from './gate.js';
+import {refusalOf, watch} from './gate.js';
 import {apexRedirect, pageRedirect} from '../../shared/hosts.js';
 import {hopIn, hopOut} from '../../shared/admin-hop.js';
 import * as linkedin from '../../api/linkedin.js';
@@ -156,7 +156,6 @@ import * as hostedState from '../../api/hosted-state.js';
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
 import {register as registerProof} from '../../shared/install-proof.js';
-import {gate as proofGate} from '../../shared/proof-gate.js';
 import * as linkedinTurn from '../../api/linkedin-turn.js';
 import {tick as hostedTick} from '../../api/hosted-tick.js';
 import {runnerCheck} from '../../shared/cap-alerts.js';
@@ -263,7 +262,7 @@ async function metered(request, env, ctx) {
 async function route(request, env, ctx) {
   const alias = apexRedirect(request);   // jobpilotto.top -> www.jobpilotto.top (shared/hosts.js)
   if (alias) return alias;
-  const refused = await proofGate(request, env);   // a computer's own secret, asked in one place (shared/proof-gate.js; PROOF_GATE)
+  const refused = await refusalOf(request, env);   // the one gate (./gate.js)
   if (refused) return refused;
   const page = pageRedirect(request);   // a page over http, on an old host (www.jobpilotto.top, workers.dev) or as .html -> https://www.jobadabra.top/<page>; API paths are served as before
   if (page) return page;
