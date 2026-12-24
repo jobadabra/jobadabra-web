@@ -31,6 +31,14 @@ const WORDS = {
 // missing: one is registered and this app sent none, as after a move to a new computer without the keys; the app still tries to register once (code), and an update would not help (words).
 const REFUSALS = {unregistered: [403, 'register', WORDS.register], missing: [403, 'register', WORDS.other], wrong: [403, 'other-computer', WORDS.other], unknown: [503, 'later', WORDS.later]};
 
+/** What a route answers that takes only the computer that registered: null when it is proven, else {status, code, error}. Any other state is refused, also one this list does not know. */
+export async function mustProve(request, env) {
+  const {state} = await proofOf(request, env);
+  if (state === 'proven') return null;
+  const [status, code, error] = REFUSALS[state] || REFUSALS.unknown;
+  return {status, code, error};
+}
+
 /** What the gate says about one request: null (go on), or {state, kind, status, code, error}. */
 export async function judge(request, env) {
   const {pathname} = new URL(request.url), kind = kindOf(pathname);

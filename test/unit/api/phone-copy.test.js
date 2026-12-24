@@ -6,6 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {after, before, test} from 'node:test';
 import {MAX_PHONES, phoneCopy, sweepPhones} from '../../../api/phone-copy.js';
 import {tokenFor} from '../../../shared/guard.js';
+import {SECRET_HEADER, register} from '../../../shared/install-proof.js';
 import {PHONE} from '../../../admin/api-list/phone.js';
 import {misfit} from '../../../shared/shape.js';
 
@@ -16,6 +17,7 @@ function fits(base, method, path, given) {
 }
 
 const ME = '11111111-2222-4333-8444-555555555555', OTHER = '99999999-2222-4333-8444-555555555555', T0 = new Date('2026-12-24T10:00:00Z');
+const MINE = 'a1'.repeat(32), THEIRS = 'b2'.repeat(32);   // the secrets two computers made for themselves
 const MINUTE = 60_000, DAY = 86400_000, at = ms => new Date(T0.getTime() + ms);
 const real = {log: console.log, error: console.error}, said = [];
 before(() => { for (const name of ['log', 'error']) console[name] = (...line) => { if (!/ExperimentalWarning/.test(line[0])) said.push(line.join(' ')); }; });
@@ -24,6 +26,7 @@ after(() => Object.assign(console, real));
 function site(extra = {}) {
   const db = new DatabaseSync(':memory:'), files = new Map();
   db.exec(readFileSync(new URL('../../../db/migrations/0191_phone_copy.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../db/migrations/0192_install_proof.sql', import.meta.url), 'utf8'));
   db.exec('CREATE TABLE revoked (who TEXT PRIMARY KEY, reason TEXT, created_at TEXT)');
   const statement = (sql, args = []) => ({bind: (...given) => statement(sql, given), run: async () => ({meta: {changes: Number(db.prepare(sql).run(...args).changes)}}),
     all: async () => ({results: db.prepare(sql).all(...args).map(row => ({...row}))}), first: async () => { const row = db.prepare(sql).get(...args); return row ? {...row} : null; }});
@@ -33,7 +36,13 @@ function site(extra = {}) {
       delete: async keys => { if (w.storeDown) throw new Error('store down'); for (const key of [keys].flat()) files.delete(key); },
       list: async ({prefix, cursor}) => { const keys = [...files.keys()].filter(key => key.startsWith(prefix)).sort(), from = Number(cursor || 0); return {objects: keys.slice(from, from + 2).map(key => ({key, uploaded: files.get(key).uploaded})), truncated: from + 2 < keys.length, cursor: String(from + 2)}; }}, ...extra};
   const send = async (base, method, path, body, headers) => { const reply = await phoneCopy(new Request(`https://x${base}${path}`, {method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)}), w.env, w.now); const given = await reply.json(); if (reply.ok) fits(base, method, path, given); return {status: reply.status, ...given}; };
-  w.computer = async (method, path, body, install = ME) => send('/api/app/phone/', method, path, body, {'x-api-key': `JPF1.${install}.${await tokenFor(install, w.env, 'ai')}`});
+  // A computer registers its secret before its first call, as the app does. `secret`: '' sends the key alone.
+  w.key = async install => ({'x-api-key': `JPF1.${install}.${await tokenFor(install, w.env, 'ai')}`});
+  w.computer = async (method, path, body, install = ME, secret = MINE) => {
+    const headers = {...await w.key(install), ...(secret ? {[SECRET_HEADER]: secret} : {})};
+    if (secret === MINE) assert.equal((await register(new Request('https://x/api/install-proof', {method: 'POST', headers}), w.env, w.now)).status, 200);
+    return send('/api/app/phone/', method, path, body, headers);
+  };
   w.phone = (token, method, path, body) => send('/api/phone/', method, path, body, token ? {authorization: `Bearer ${token}`} : {});
   w.count = table => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   w.asks = async (install = ME, model = 'iPhone 16') => { const {link} = await w.computer('POST', 'link', {agreed: 1}, install); return w.phone('', 'POST', 'ask', {link, pledge: 'cGxlZGdl', model}); };
@@ -198,4 +207,34 @@ test('no secret is stored as it is, only locked text is taken, and nothing is lo
   assert.deepEqual(await w.computer('PUT', 'copy', '{"copy": Office Assistant'), {status: 400, ok: false, error: 'bad request'});
   assert.equal((await w.copies(1, {copy: 'A'.repeat(1_600_000)})).status, 400);
   assert.deepEqual(said, []);
+});
+
+const CALLS = [['POST', 'link', {agreed: 1}], ['GET', 'phones'], ['PUT', 'phones', {id: 'x'.repeat(22), hello: 'aGVsbG8='}], ['PUT', 'copy', {n: 9, key: 'key-0001', copy: 'bG9ja2Vk'}], ['GET', 'presses'], ['POST', 'presses', {done: []}]];
+test('the key alone opens none of the computer\'s calls: only the computer that registered its secret does', async () => {
+  const w = site();
+  for (const [method, path, body] of CALLS) assert.deepEqual([(await w.computer(method, path, body, ME, '')).status, (await w.computer(method, path, body, ME, '')).code], [403, 'register'], `${method} ${path}: nobody registered yet`);
+  assert.deepEqual([w.count('phone_links'), w.count('phone_yes'), w.files.size], [0, 0, 0], 'a refused call leaves nothing');
+  await w.allowed(); await w.copies();
+  for (const [method, path, body] of CALLS) {
+    const alone = await w.computer(method, path, body, ME, ''), other = await w.computer(method, path, body, ME, THEIRS);
+    assert.deepEqual([alone.status, alone.code, other.status, other.code], [403, 'register', 403, 'other-computer'], `${method} ${path}`);
+    assert.ok(alone.error && other.error && !('phones' in other) && !('link' in other) && !('presses' in other));
+  }
+  assert.equal((await w.computer('GET', 'phones')).copy.n, 1, 'the refused copy did not replace the kept one');
+});
+test('the store that holds the secrets does not answer: refused with "later", never let in', async () => {
+  const w = site(), prepare = w.env.STATS.prepare;
+  await w.allowed();
+  w.env.STATS.prepare = sql => { if (/FROM install_proof/.test(sql)) throw new Error('down'); return prepare(sql); };
+  const reply = await w.computer('GET', 'phones', undefined, ME, THEIRS);
+  assert.deepEqual([reply.status, reply.code], [503, 'later']);
+});
+test('deleting asks for the key alone: a computer that lost its secret can still end everything, but nobody without the key can', async () => {
+  const w = site(), {id} = await w.allowed(); await w.copies();
+  assert.equal((await phoneCopy(new Request('https://x/api/app/phone/all', {method: 'DELETE'}), w.env, w.now)).status, 401);
+  assert.equal(w.count('phones'), 1);
+  assert.equal((await w.computer('DELETE', `phones?id=${id}`, undefined, ME, '')).status, 200);
+  assert.equal(w.count('phones'), 0);
+  assert.equal((await w.computer('DELETE', 'all', undefined, ME, THEIRS)).status, 200);
+  nothingLeft(w);
 });

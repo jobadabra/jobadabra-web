@@ -1,9 +1,11 @@
 // The iPhone app's three lists (Focus, Jobs, Applying): the computer locks a copy of them and leaves it here for the phones its person allowed. This server passes on what it cannot open.
 // Owner, 24 Dec 2026: "Locked copy (Recommended)", then "i approve" to the design. PHONE_COPY = the switch, off by default. The steps, the limits and what deletes what: docs/superpowers/specs/2026-12-24-phone-copy-design.md.
 // Invariants: no key that opens the copy ever comes here; a phone nobody allowed gets nothing but its own request; one copy per computer, replaced each time; every way of deleting also works while the switch is off, and may be asked again;
+//   the computer's calls take only the computer that registered its secret (the key alone opens none of them), whatever PROOF_GATE says; deleting needs the key alone, so nobody is ever kept from it;
 //   no body, secret, model or key in a log or an error. Guard: test/unit/api/phone-copy.test.js.
 import {equal} from '../shared/guard.js';
 import {installOf} from '../shared/hosted.js';
+import {mustProve} from '../shared/proof-gate.js';
 
 export const WORDS_VERSION = 1, MAX_PHONES = 3;   // WORDS_VERSION: of the question the person said yes to on the computer (the app keeps the same number)
 const MINUTE = 60_000, DAY = 86400_000, LINK_MS = 10 * MINUTE, COPY_DAYS = 30, PRESS_DAYS = 14, UNSEEN_DAYS = 90, SEEN_MS = 5 * MINUTE;
@@ -199,6 +201,8 @@ export async function phoneCopy(request, env, now = new Date()) {
     if (!install) return no('unauthorized', 401);
     if (deleting && sub === 'all') { await forgetPhones(env, install); return json({ok: true}); }
     if (deleting) { const id = url.searchParams.get('id') || ''; if (!ID.test(id)) return no('bad request', 400); await disconnect(env, install, id); return json({ok: true}); }
+    const refused = await mustProve(request, env);
+    if (refused) return json({ok: false, code: refused.code, error: refused.error}, refused.status);
     if (sub === 'phones' && request.method === 'GET') return phonesOf(env, install, now);
     if (sub === 'presses' && request.method === 'GET') return pressesOf(env, install, now);
     const body = await given(request, sub === 'copy' ? MAX_BODY : sub === 'presses' ? 100_000 : SMALL);
