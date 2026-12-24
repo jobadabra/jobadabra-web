@@ -140,6 +140,8 @@ export const messages = {
     "other": "Dintre ele, {count} au nevoie de un răspuns de la tine."
   },
   "phoneSubject": "O candidatură te așteaptă",
+  "phoneCheckSubject": "O verificare te așteaptă",
+  "phoneCheck": "Site-ul angajatorului îți cere să confirmi că ești om. O astfel de verificare poate expira, așa că deschide formularul cât mai repede.",
   "phoneIntro": {"one": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} oră după acest e-mail. Verific-o pe telefon și apasă Trimite.", "few": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} ore după acest e-mail. Verific-o pe telefon și apasă Trimite.", "other": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} de ore după acest e-mail. Verific-o pe telefon și apasă Trimite."},
   "phoneChat": {"one": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} oră după acest mesaj. Verific-o pe telefon și apasă Trimite.", "few": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} ore după acest mesaj. Verific-o pe telefon și apasă Trimite.", "other": "Este completată și rămâne deschisă pe serverele noastre aproximativ {count} de ore după acest mesaj. Verific-o pe telefon și apasă Trimite."},
   "phoneNote": "Butonul funcționează pe primul telefon care îl deschide. Nu se trimite nimic până nu apeși Trimite.",
