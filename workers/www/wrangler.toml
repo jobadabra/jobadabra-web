@@ -104,7 +104,7 @@ LINKEDIN_CLOUD_TRIAL = "on"
 # Ready to send, phase 1 (api/ready.js, spec docs/superpowers/specs/2026-10-17-ready-to-send.md): "off" = every route answers 404. Secret READY_OWNER = the owner's install id (only that install reaches a route).
 READY_TO_SEND = "on"
 # Scheduled runs on our servers for everyone (api/ready-scheduled.js): "off" = the app asks nobody for consent and no application data is taken. "on" is the owner's step; the privacy page and the FAQ change with it (shared/cloud-words.js).
-# READY_FILL_DAY_MAX (6 forms a day per install) and READY_FILL_ALL_DAY_MAX (300 for everyone, the owner is told at 80% and at 100%) may raise the limits.
+# READY_FILL_ALL_DAY_MAX: 300 forms a day for everyone together, the owner is told at 80% and at 100%. READY_FILL_DAY_MAX: a number of forms a day per install; not set = no limit (owner, 24 Dec 2026: no daily limit on Pro).
 READY_CLOUD = "off"
 READY_PHONE = "on"   # a held form on the person's phone: the e-mail with its link and /ready-form (api/ready-phone.js); on since 24 Dec 2026 on the owner's word; a form is held only for a named test install (READY_HOLD), so nobody else gets a link
 READY_HELD_COPY = "on"   # an unsent held form's 7 more days, after its person's own yes in the app (api/ready-held-copy.js); works only with READY_HOLD, so only for an install named in READY_TEST_INSTALLS. Owner, 24 Dec 2026: "yes" to one paid try on our own form; "off" again after it. /privacy and /faq say it once READY_CLOUD is on too

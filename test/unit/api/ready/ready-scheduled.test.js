@@ -87,6 +87,7 @@ test('GET consent says beforehand whether a run would be taken now, by the same 
   free.STATS.db.prepare("INSERT INTO ready_consents (install, version, agreed_at) VALUES ('member-1', 1, 'x')").run();
   const run = await answer(free, 'POST', 'batch', fill(MORNING));
   assert.deepEqual([await refused(free), run.code], ['pro', 'pro']);
+  e.READY_FILL_DAY_MAX = '6';
   e.STATS.db.prepare("INSERT INTO ready_read_days (install, day, fills) VALUES ('member-1', '2026-12-14', 6)").run();
   assert.equal(await refused(e), 'day');
   // Why (13 Dec 2026, Gitar on #728): a run is taken whole, up to 3 forms, so with 4 of 6 used the app must not promise one.
@@ -127,8 +128,8 @@ test('a second run of the same day keeps the first one\'s forms; the same run se
   assert.equal((await answer(e, 'POST', 'stop', {})).stopped, 4, 'Stop reaches every run still waiting');
 });
 
-test('limits: 3 forms a run, LinkedIn never, Pro with credit, 6 forms a day, and a total for everyone that tells the owner near and at the end', async () => {
-  const e = await pro({READY_FILL_ALL_DAY_MAX: '10'}, {installs: ['member-1', 'member-2']});
+test('limits: 3 forms a run, LinkedIn never, Pro with credit, a number a day only when one is set, and a total for everyone that tells the owner near and at the end', async () => {
+  const e = await pro({READY_FILL_DAY_MAX: '6', READY_FILL_ALL_DAY_MAX: '10'}, {installs: ['member-1', 'member-2']});
   assert.equal((await answer(e, 'POST', 'batch', fill(MORNING, 0, 4))).code, 'too-many');
   for (const body of [fill(MORNING), auto(MORNING, 1, 's1')]) { const linked = {...body, jobs: body.jobs.map(job => ({...job, url: 'https://www.linkedin.com/jobs/view/1', ...(job.item ? {item: {...job.item, url: 'https://www.linkedin.com/jobs/view/1'}} : {})}))}; assert.equal((await answer(e, 'POST', 'batch', linked)).code, 'linkedin'); }
   const free = await pro(); free.STATS.db.exec('DELETE FROM install_credit');
@@ -144,6 +145,15 @@ test('limits: 3 forms a run, LinkedIn never, Pro with credit, 6 forms a day, and
   assert.equal((await answer(e, 'POST', 'batch', fill(NOON, 3, 2), other)).code, 'all');
   assert.deepEqual({...alerted()}, {fills: 9, fills_alerted: 2});
   assert.equal(e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-2'").get().fills, 3, 'a run the total refused does not eat the person\'s own day');
+});
+
+test('Pro has no daily limit: run after run is taken, each form is counted, and the total for everyone still holds', async () => {
+  const e = await pro(), at = n => `2026-12-14T${String(n).padStart(2, '0')}:00`;
+  for (let n = 0; n < 5; n++) assert.equal((await answer(e, 'POST', 'batch', fill(at(n), n * 3, 3))).status, 200, `run ${n + 1}`);
+  assert.equal(e.STATS.db.prepare("SELECT fills FROM ready_read_days WHERE install = 'member-1'").get().fills, 15);
+  assert.equal((await answer(e, 'GET', 'consent')).refused, '');
+  e.STATS.db.prepare("UPDATE ready_read_days SET fills = 299 WHERE install = 'all'").run();
+  assert.equal((await answer(e, 'POST', 'batch', fill(at(9), 40, 3))).code, 'all');
 });
 
 test('a run that could not be stored leaves no file and gives its forms back', async () => {
