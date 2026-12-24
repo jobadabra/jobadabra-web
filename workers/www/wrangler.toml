@@ -95,6 +95,7 @@ STRIPE_PRICE_TOPUP20 = ""
 # Hosted Always on (shared/hosted.js, spec docs/superpowers/specs/2026-10-16-hosted-always-on.md): "off" = every route answers 404, "on" = the owner flips it after the end-to-end test.
 # Why (5 Nov 2026, owner: "let's make it production ready", "go ahead with everything"): on after the staging proof (44 jobs, mail sent), with HOSTED_KEK set and the production runner deployed.
 HOSTED_ALWAYS_ON = "on"
+HOSTED_EXPORT = "off"   # "Download my hosted data" (api/hosted-state.js own): off = paused, who asks gets the data by e-mail; deleting stays open (owner, 24 Dec 2026)
 HOSTED_MAX_RUNS_DAY = "2000"         # global cap of hosted runs a day (api/hosted-tick.js); trial runs are capped first by HOSTED_TRIAL_MAX_RUNS_DAY
 HOSTED_TRIAL_MAX_RUNS_DAY = "1500"
 HOSTED_RUN_MICRO = "11000"   # compute debited per finished run, micro-USD: 2x the $0.0055 measured in a container (owner, 17 Oct 2026: "$0.011, keep 2x")
@@ -111,7 +112,7 @@ READY_HELD_COPY = "on"   # an unsent held form's 7 more days, after its person's
 READY_PHONE_TELEGRAM = "on"   # the link to a kept form in the person's own Telegram chat too, after their yes in the app (shared/phone-telegram.js); works only with READY_PHONE; /privacy changes with it; on since 24 Dec 2026 on the owner's word, for named test installs only, as READY_PHONE
 PHONE_COPY = "off"   # the iPhone app's locked copy of Focus, Jobs and Applying (api/phone-copy.js, docs/superpowers/specs/2026-12-24-phone-copy-design.md); "on" only on the owner's word, together with its /privacy text
 READY_HOLD = "on"   # a filled form stays open on our servers for up to 24 h (shared/ready-test.js holds): only for an install named in READY_TEST_INSTALLS, on our own catching form. Owner, 21 Dec 2026: "let's skip staging. Let's go directly in production and test this in production"; at most $5. "off" also closes the ones open now, within 5 minutes (api/ready-hold.js)
-GMAIL_PUSH = "off"   # Google tells us through Truto that a mailbox changed (api/gmail-push.js): "off" = nobody, "owner" = the owner's install only (READY_OWNER), "on" = everyone; the owner's word before each step
+GMAIL_PUSH = "owner"   # Google tells us through Truto that a mailbox changed (api/gmail-push.js): "off" = nobody, "owner" = the owner's install only (READY_OWNER), "on" = everyone; the owner's word before each step
 READY_PHONE_NET = "on"   # a kept form may go out through its person's phone while they watch (the iPhone app jobadabra-phone, offered on the phone page; needs READY_PHONE too; docs/superpowers/specs/2026-12-23-phone-network-design.md): on since 24 Dec 2026 on the owner's word, after the Safety line "The phone's mobile data" (jobadabra #5371); /privacy says it from then on
 READY_UNNAMED = "off"   # off = our servers take only a job the owner names, one at a time (api/ready-named.js); "on" only on the owner's word
 READY_NIGHT_MAX_USD = "1"   # a night's container + AI cost stops the batch here (owner, 17 Oct 2026: a cap per night)
