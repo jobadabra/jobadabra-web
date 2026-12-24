@@ -188,12 +188,13 @@ async function press(env, row, body, now) {
 
 const COMPUTER = {link: ['POST'], phones: ['GET', 'PUT', 'DELETE'], copy: ['PUT'], presses: ['GET', 'POST'], all: ['DELETE']}, PHONE = {ask: ['POST'], me: ['GET', 'DELETE'], keys: ['POST'], lists: ['GET'], press: ['POST']};
 
-/** /api/phone/<sub>. The computer: link, phones, copy, presses, all. The phone: ask, me, keys, lists, press. */
+/** The computer: /api/app/phone/<link, phones, copy, presses, all>. The phone: /api/phone/<ask, me, keys, lists, press>. */
 export async function phoneCopy(request, env, now = new Date()) {
-  const url = new URL(request.url), sub = url.pathname.replace('/api/phone/', ''), methods = Object.hasOwn(COMPUTER, sub) ? COMPUTER[sub] : Object.hasOwn(PHONE, sub) ? PHONE[sub] : null, deleting = request.method === 'DELETE';
+  const url = new URL(request.url), computer = url.pathname.startsWith('/api/app/phone/'), sub = url.pathname.replace(computer ? '/api/app/phone/' : '/api/phone/', ''), table = computer ? COMPUTER : PHONE;
+  const methods = Object.hasOwn(table, sub) ? table[sub] : null, deleting = request.method === 'DELETE';
   if (!methods || !env.STATS || !env.HOSTED_STATE || (!copyOn(env) && !deleting)) return no('not found', 404);
   if (!methods.includes(request.method)) return no(`Use ${methods.join(' or ')}`, 405);
-  if (Object.hasOwn(COMPUTER, sub)) {
+  if (computer) {
     const install = await installOf(request, env);
     if (!install) return no('unauthorized', 401);
     if (deleting && sub === 'all') { await forgetPhones(env, install); return json({ok: true}); }

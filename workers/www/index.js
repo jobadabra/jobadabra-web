@@ -391,7 +391,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
-  if (pathname.startsWith('/api/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)
+  if (pathname.startsWith('/api/phone/') || pathname.startsWith('/api/app/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)
   if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
   if (pathname === '/api/hosted/gmail/run') return hostedGmail.forRun(request, env);   // the cloud run: the switch and the handled ids; its decisions in (run token)
   if (pathname === '/api/hosted/gmail/decisions') return hostedGmail.decisions(request, env);   // the Mac takes the cloud's decisions (install key)
