@@ -1,6 +1,6 @@
 // Reads from the code how each endpoint of the list (admin/api-list/) is checked and what limits it has, and writes admin/api-protection.js in the built tree for /admin/operations/endpoints.
 // Usage (in the joined tree): node tools/api-protection.mjs [<tree>]. Run by the deploy; the result is never committed. It recognises the repo's own check functions, so it follows the code:
-// a handler it recognises nothing in is shown as such on the page, never as "open". Guard: test/unit/tooling-api-protection.test.js.
+// a handler it recognises nothing in is shown as such on the page, never as "open". Guard: test/tooling/api-protection.test.js.
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
