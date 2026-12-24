@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ready, readyToken, sweep} from '../../../../api/ready.js';
+import {withdrawAccount} from '../../../../api/ready-consent.js';
 import {endHolds} from '../../../../api/ready-hold.js';
 import {ME, OTHER, SITE, begun, keyOf, later, now} from './held-trial.js';
 
@@ -64,12 +65,13 @@ test('a sent form gets no copy; a press nobody accounted for keeps it until the 
   assert.deepEqual(files(unsure), ['copy']);
 });
 
-test('each way out deletes the copy at once: the computer has it, sent, cancelled, a no, the whole yes taken back, Delete everything', async () => {
+test('each way out deletes the copy at once: the computer has it, sent, cancelled, a no, the whole yes taken back, Delete everything, Always on turned off', async () => {
   const ways = {
     ...Object.fromEntries(['kept', 'sent', 'cancelled'].map(done => [done, (w, at) => ask(w, 'POST', 'form', {job: 'j1', done}, {at})])),
     no: w => { w.e.READY_HELD_COPY = 'off'; return answer(w, 'no'); },
     withdrawn: w => ask(w, 'DELETE', 'consent'),
     everything: w => ask(w, 'DELETE', 'data'),
+    'Always on turned off (api/hosted-state.js)': async w => ({status: await withdrawAccount(w.e, 'account-1', ME, later(DAY + 70)) ? 200 : 0}),
   };
   for (const [name, way] of Object.entries(ways)) {
     const w = await held();
@@ -111,4 +113,28 @@ test('cancelled, or a no, in the moment a page is being written: nothing of it s
   during(w, 'handoff', async () => { ran = (await cancel(w, later(10))).status; });
   assert.equal((await save(w, PAGE, later(10))).status, 404);
   assert.deepEqual([ran, files(w).filter(kind => kind !== 'sent')], [200, []]);
+});
+
+test('never the CV, the letter or the video, nor anything the question does not name; what is stored cannot be read without the key', async () => {
+  const w = await held('yes'), store = w.e.HOSTED_STATE;
+  await save(w, {...PAGE, cv: 'THE CV', letter: 'THE LETTER', video: 'THE VIDEO', night: {answers: ['the AI said']}}, later(6));
+  await store.put(`ready/${ME}/video/${batch(w)}/j1.webm`, new Uint8Array([1, 2, 3]));
+  assert.deepEqual(files(w), ['handoff', 'sent', 'video']);
+  await minutes(w, DAY + 2, DAY + 60);
+  assert.deepEqual(files(w), ['copy'], 'the CV and letters sent for the fill, and the video, went with the day');
+  const {status, ok, ...page} = await ask(w, 'GET', 'handoff?job=j1', undefined, {at: later(DAY + 61)});
+  assert.deepEqual([status, ok, page], [200, true, PAGE]);
+  const raw = new TextDecoder().decode([...store.m.values()][0]);
+  for (const word of ['my own words', 'practice.example', 'step']) assert.equal(raw.includes(word), false, word);
+});
+
+test('before the migration has run: the site works as today, nobody is asked', async () => {
+  const w = await begun(ME, {READY_HELD_COPY: 'off'});
+  w.e.STATS.db.exec('DROP TABLE ready_copies; DROP TABLE ready_copy_consents');
+  assert.deepEqual((await ask(w, 'GET', 'consent')).copy, {open: false, version: 1, answer: ''});
+  assert.equal((await form(w, later(10))).form.held, true);
+  await save(w, PAGE, later(10));
+  await minutes(w, DAY + 2, DAY + 60);
+  assert.deepEqual([files(w), (await form(w, later(DAY + 61))).status], [[], 200]);
+  assert.equal((await ask(w, 'DELETE', 'data')).status, 200);
 });
