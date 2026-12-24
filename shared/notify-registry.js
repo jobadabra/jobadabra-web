@@ -61,6 +61,7 @@ export const ALERTS = [
   // Why (23 Dec 2026): two nightly fills on our servers ended with 0 fields and nobody was told (api/ready-empty.js).
   a('ready-fill-empty', '☁️ A form on our servers was filled with nothing', 'ai', 'daily', 'engineering', {wired: true}),
   a('key-again', '🔑 An app asked for its key again', 'ai', 'daily', 'engineering', {wired: true}),   // shared/first-key.js
+  a('proof-second', '🔑 A second computer asked to register as one installation', 'ai', 'every', 'engineering', {wired: true, maxPerHour: 5}),   // shared/install-proof.js
   a('two-sends', '🔴 One application was sent twice', 'ai', 'every', 'engineering', {wired: true}),
   a('form-servers', '🛑 The form servers were stopped for everyone, or take new runs again', 'ai', 'every', 'engineering', {wired: true}),   // api/ready-stop-all.js
   a('held-form-ended', '☁️ A form held open on our servers ended by itself', 'ai', 'every', 'engineering', {wired: true}),

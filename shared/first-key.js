@@ -6,7 +6,7 @@ import {digestOf, flag} from './guard.js';
 import {notify} from './notify.js';
 
 export const IN_USE = ['pro_devices', 'install_credit', 'pro_promo_uses', 'pro_promo_credit_uses', 'pro_codes', 'join_asks', 'install_names', 'daily_lists', 'mail_presses', 'mail_held', 'hosted_schedules', 'gmail_push',
-  'ready_consents', 'ready_copy_consents', 'ready_batches', 'ready_attempts', 'ready_locks', 'ready_held_press', 'ready_phone', 'ready_copies', 'ready_read_days', 'phone_yes', 'phone_links', 'phones', 'phone_copies', 'phone_presses'];
+  'ready_consents', 'ready_copy_consents', 'ready_batches', 'ready_attempts', 'ready_locks', 'ready_held_press', 'ready_phone', 'ready_copies', 'ready_read_days', 'phone_yes', 'phone_links', 'phones', 'phone_copies', 'phone_presses', 'install_proof'];
 
 /** Does this installation already use its key? Throws when the store cannot answer. */
 export async function keyInUse(env, install) {
