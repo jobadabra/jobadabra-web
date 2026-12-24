@@ -29,6 +29,7 @@ import {ingestRoute as searchReferenceIngest} from '../../admin/search-reference
 import {checkMissing as searchNightMissing, isCheckTick as isSearchNightTick} from '../../admin/search-night-missing.js';
 import {discoveryInput} from '../../shared/discovery-candidates.js';
 import {meter, newTally, requestLine} from './d1-meter.js';
+import {watch} from './gate.js';
 import {apexRedirect, pageRedirect} from '../../shared/hosts.js';
 import {hopIn, hopOut} from '../../shared/admin-hop.js';
 import * as linkedin from '../../api/linkedin.js';
@@ -253,6 +254,7 @@ async function metered(request, env, ctx) {
   const tally = newTally();
   // Why (5 Nov 2026, owner: real switches): the pressed MAIL/MARKETING_MAIL/TRIAL_REMINDERS/MAIL_LAUNCH states lie over the wrangler.toml values for this request (shared/mail-switches.js); the one small read is metered like the rest.
   const withMeter = await withSwitches(env.STATS ? {...env, STATS: meter(env.STATS, tally)} : env);
+  ctx?.waitUntil?.(watch(request, env));   // records what one gate would refuse (./gate.js); beside the request, never before it
   let status = 500;
   try { const response = await route(request, withMeter, ctx); status = response.status; return response; } finally { const line = requestLine(request, status, tally); if (line) console.log(line); }
 }
