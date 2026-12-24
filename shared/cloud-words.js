@@ -26,16 +26,19 @@ const PAGES = {'/privacy': ['privacyCv', 'privacyApply'], '/faq': ['faqCv']};
 // What today's page says of a form opened from a phone, for the page whose paragraph the switch above replaces: with both features on, neither may drop the other's words (the two sentences are the page's own).
 const PHONE = ['<p>If you open a form from your phone, a live picture of the page, your answers and what you type travel between our server and your phone over an encrypted connection.', 'A form kept open for you is sent only when you press Send.</p>'];
 const MAIL_ONLY = 'The link goes only to your own e-mail address.';
+// The iPhone app (jobadabra-phone, api/ready-phone.js appOn). Owner, 24 Dec 2026: "yes" to this text, word by word, to go live only with READY_PHONE_NET.
+export const NET = " If you open a form in our iPhone app, the employer's site is reached through your phone's mobile data while the form is open. The site then sees your phone's mobile address, and it counts towards your data plan (at most 200 MB each time you open the form). The app only passes this traffic along: it opens public web addresses only and saves none of it. If you close the form or lose the signal, our server's own connection is used again after two minutes.";
+const net = env => env.READY_PHONE === 'on' && env.READY_PHONE_NET === 'on';
 const telegram = env => env.READY_PHONE === 'on' && env.READY_PHONE_TELEGRAM === 'on';   // shared/phone-telegram.js telegramOn
 /** Some words of a page follow a switch that is on. */
-export const wordsFollow = env => env.READY_CLOUD === 'on' || telegram(env);
+export const wordsFollow = env => env.READY_CLOUD === 'on' || telegram(env) || net(env);
 
 /** The page's HTML with the new words in their marks. Throws when a mark is missing: a page that silently kept the old promise would be untrue. Pure. */
 export function withCloudWords(pathname, html, env = {READY_CLOUD: 'on'}) {
-  const cloud = env.READY_CLOUD === 'on', link = telegram(env) ? WORDS.privacyPhone : MAIL_ONLY;
+  const cloud = env.READY_CLOUD === 'on', link = (telegram(env) ? WORDS.privacyPhone : MAIL_ONLY) + (net(env) ? NET : '');
   const copy = env.READY_HELD_COPY === 'on', apply = copy ? WORDS.privacyApply.replace(DAY_ENDS, said => said + COPY.privacyApply) : WORDS.privacyApply;
   const words = {...WORDS, faqCv: WORDS.faqCv + (copy ? COPY.faqCv : ''), privacyPhone: link, privacyApply: apply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
-  const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && telegram(env) ? ['privacyPhone'] : [];
+  const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && (telegram(env) || net(env)) ? ['privacyPhone'] : [];
   for (const name of names) {
     const from = html.indexOf(`<!--cloud:${name}-->`), end = `<!--/cloud:${name}-->`, to = html.indexOf(end);
     if (from < 0 || to < from) throw new Error(`cloud words: no mark ${name} on ${pathname}`);
