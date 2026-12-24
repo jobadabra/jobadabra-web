@@ -67,3 +67,9 @@ test('the class: every address of the app that is about one person is in the gat
   assert.ok(personal.length > 25);
   assert.deepEqual([...new Set(personal)].filter(path => !kindOf(path) && !(path in open)), []);
 });
+
+test('the Worker asks the gate before its routes: "on" refuses there, "count" lets the route answer', async () => {
+  const {default: worker} = await import('../../../workers/www/index.js'), ctx = {waitUntil: () => {}, passThroughOnException: () => {}};
+  const status = async mode => { const e = await joined(mode); return (await worker.fetch(new Request('https://www.jobadabra.top/api/ready/state', {headers: (await ask(e, 'GET', '/api/ready/state')).headers}), e, ctx)).status; };
+  assert.deepEqual([await status('on'), await status('count')], [403, 404], '404: Ready to send is off in this made-up site');
+});
