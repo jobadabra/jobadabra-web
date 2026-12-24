@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {WORDS, cloudPage, withCloudWords} from '../../../shared/cloud-words.js';
+import {WORDS, cloudPage, withCloudWords, wordsFollow} from '../../../shared/cloud-words.js';
 
 const page = name => readFileSync(new URL(`../../../web/public/${name}.html`, import.meta.url), 'utf8');
 const visit = (path, env) => cloudPage(new Request(`https://x${path}`), env, new Response(page(path.slice(1)), {headers: {etag: 'old', 'content-type': 'text/html'}}));
@@ -41,6 +41,18 @@ test('the Telegram words are on /privacy only while that switch is on, and neith
   assert.match(mailed, only);
   assert.doesNotMatch(mailed, chat);
   assert.doesNotMatch(await text({READY_CLOUD: 'on'}), /from your phone/);
+});
+
+test('the iPhone app\'s words are on /privacy only while its switch and the phone page\'s are both on, beside the others\' words', async () => {
+  const says = "reached through your phone's mobile data while the form is open";
+  for (const env of [{READY_PHONE_NET: 'on'}, {READY_PHONE: 'on'}, {READY_CLOUD: 'on', READY_PHONE: 'on'}, {READY_CLOUD: 'on', READY_PHONE_NET: 'on'}]) assert.ok(!withCloudWords('/privacy', page('privacy'), env).includes(says), JSON.stringify(env));
+  for (const more of [{}, {READY_CLOUD: 'on'}, {READY_PHONE_TELEGRAM: 'on'}]) {
+    const env = {READY_PHONE: 'on', READY_PHONE_NET: 'on', ...more}, said = withCloudWords('/privacy', page('privacy'), env);
+    assert.equal(wordsFollow(env), true);
+    assert.equal(said.split(says).length, 2, JSON.stringify(env));
+    assert.match(said, /The link goes only to your own e-mail address/);
+    assert.match(said, /A form kept open for you is sent only when you press Send/);
+  }
 });
 
 test('the 7 more days of an unsent form are said on both pages only while that switch is on, right after the 24 hours', () => {

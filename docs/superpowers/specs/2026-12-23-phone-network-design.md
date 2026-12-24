@@ -8,7 +8,7 @@ site <-- TCP, mobile data only -- phone app <== one WebSocket, many connections 
 ```
 
 - **The seam** is the egress floor's `agents`: every host that is not the night's own is reached through them, after the floor's Submit rule. A way out that fails is a 502, never our server's address.
-- **The phone** opens ports 80 and 443 on public addresses only, checked again on the address it really reached, within a data limit (200 MB each time the connection is made). HTTPS stays encrypted from the floor to the site: the phone sees host names and sizes.
+- **The phone** opens ports 80 and 443 on public addresses only, checked again on the address it really reached, within a data limit (200 MB each time the form is opened). HTTPS stays encrypted from the floor to the site: the phone sees host names and sizes.
 - **Nothing is switched on:** `READY_PHONE_NET` is off, and the site answers 404 for the relay.
 
 ## Before it is switched on (PR 2 and later)
@@ -35,5 +35,5 @@ An iPhone 17 Pro Max on Wi-Fi, a browser on a Mac on the same Wi-Fi: Cloudflare 
 ## Progress
 - [x] 1/4 the phone network, switched off
 - [x] 2/4 the relay to a kept form, switched off
-- [ ] 3/4 the phone app (site half, app half)
-- [ ] 4/4 switch-on
+- [x] 3/4 the phone app (site half, app half)
+- [ ] 4/4 switch-on (the words are approved, 24 Dec 2026; a held form is only for a named test install on our own practice form, so the first run proves Cloudflare, not an employer's site)
