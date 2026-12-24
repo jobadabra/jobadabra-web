@@ -18,6 +18,7 @@ export const JOBS = [
   row('GET POST', '/api/board-asks', 'app', 'desktop', '"Ask Jobadabra to support this board", and the rulings told back.', at('api/board-asks.js', 'boardAsks', 'host, why, country; or told', 'supported, declined')),
   row('GET', '/api/coverage', 'public', 'website', "The website's public numbers about job coverage.", at('api/coverage.js', 'coverage', 'nothing', 'employers, jobs, countries, kinds, boards')),
   row('POST', '/api/install-token', 'app', 'desktop engine', 'Gives this computer the key it uses for one purpose.', at('api/recipes.js', 'installToken', 'what the key is for', 'token')),
+  row('POST', '/api/install-proof', 'app', 'desktop', 'A computer registers the secret it made for itself, once.', at('shared/install-proof.js', 'register', 'the key and the secret, as headers', 'ok')),
 ];
 
 export const LEARNING = [

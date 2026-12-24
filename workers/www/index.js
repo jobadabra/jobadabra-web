@@ -154,6 +154,7 @@ import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
+import {register as registerProof} from '../../shared/install-proof.js';
 import * as linkedinTurn from '../../api/linkedin-turn.js';
 import {tick as hostedTick} from '../../api/hosted-tick.js';
 import {runnerCheck} from '../../shared/cap-alerts.js';
@@ -345,6 +346,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/aliases') return aliases(request, env);
   if (pathname === '/api/playbook') return playbook(request, env);
   if (pathname === '/api/install-token') return recipeLibrary.installToken(request, env);
+  if (pathname === '/api/install-proof') return registerProof(request, env);   // a computer registers its own secret, once (shared/install-proof.js)
   if (pathname === '/api/ladder-moves') return movesView(request, env);   // the owner: the ladder's learned moves per source (shared/ladder-moves.js)
   if (pathname === '/api/controls') { judgeSoon(env, ctx); return recipeLibrary.controls(request, env); }   // fill data in: the judges may act on it
   if (pathname === '/api/triage') return triageQueue.triage(request, env);
