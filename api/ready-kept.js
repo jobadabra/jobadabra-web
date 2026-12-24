@@ -10,6 +10,7 @@ const DAY = 86400000;
 export const KINDS = {
   video: {ext: 'webm', type: 'video/webm', max: 25 * 1024 * 1024, keepMs: DAY},
   handoff: {ext: 'json', type: 'application/json', max: 2 * 1024 * 1024, keepMs: DAY},
+  copy: {ext: 'json', type: 'application/json', max: 2 * 1024 * 1024, keepMs: 8 * DAY},   // an unsent form's 7 more days, by its person's own yes (api/ready-held-copy.js, whose row ends it to the minute); no route puts one
   read: {ext: 'json', type: 'application/json', max: 64 * 1024, keepMs: DAY},   // a readiness night's read (api/ready-read.js): not a route of this file, sealed and dropped with the others
   submit: {ext: 'json', type: 'application/json', max: 8 * 1024, keepMs: 30 * DAY},   // a Full automation night's outcome and the page's proof (api/ready-auto.js). Why (code review of cs 2/4): kept until the app takes it, whatever the Mac's time off (30 days, the counts' age), never a day: a press the app never hears of is the worst outcome
 };
@@ -17,7 +18,7 @@ export const FORM_KINDS = ['video', 'handoff', 'read'];   // what holds a form's
 export const VIDEO_MAX_SECS = 180;
 export const keptPrefix = (install, kind, batch) => `ready/${install}/${kind}/${batch}/`;
 export const keptKey = (install, kind, batch, job) => `${keptPrefix(install, kind, batch)}${encodeURIComponent(job)}.${KINDS[kind].ext}`;
-const label = install => `ready:${install}`;
+export const label = install => `ready:${install}`;
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
 const goodJob = job => /^[\w.:-]{1,64}$/.test(job);
 
@@ -28,8 +29,8 @@ export async function keptPut(request, env, row, kind, now = new Date()) {
   if ((request.headers.get('content-type') || '').split(';')[0].trim() !== spec.type) return json({ok: false, error: `${spec.type} is required`}, 400);
   if (kind === 'video' && (!Number.isInteger(secs) || secs < 1 || secs > VIDEO_MAX_SECS)) return json({ok: false, error: `secs is 1 to ${VIDEO_MAX_SECS}`}, 400);
   if (Number(request.headers.get('content-length')) > spec.max) return json({ok: false, error: 'too large'}, 413);
-  const mine = await env.STATS.prepare('SELECT 1 AS ok FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL').bind(row.id, job).first();
-  if (!mine) return json({ok: false, error: 'unknown job'}, 404);
+  const mine = () => env.STATS.prepare('SELECT 1 AS ok FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL').bind(row.id, job).first();
+  if (!await mine()) return json({ok: false, error: 'unknown job'}, 404);
   const body = new Uint8Array(await request.arrayBuffer());
   if (!body.byteLength) return json({ok: false, error: 'empty'}, 400);
   if (body.byteLength > spec.max) return json({ok: false, error: 'too large'}, 413);
@@ -38,6 +39,7 @@ export async function keptPut(request, env, row, kind, now = new Date()) {
     if (!/^https?:\/\/\S+$/.test(String(given?.url || ''))) return json({ok: false, error: 'a hand-off needs its page address'}, 400);
   }
   await env.HOSTED_STATE.put(keptKey(row.install, kind, row.id, job), await seal(env, label(row.install), body, 'READY_KEK'), {customMetadata: {at: now.toISOString(), ...(kind === 'video' ? {secs: String(secs)} : {})}});
+  if (!await mine()) { await env.HOSTED_STATE.delete(keptKey(row.install, kind, row.id, job)); return json({ok: false, error: 'unknown job'}, 404); }   // cancelled while it was being written: that deletion ran before the file was there
   return json({ok: true, bytes: body.byteLength});
 }
 
@@ -45,7 +47,7 @@ export async function keptPut(request, env, row, kind, now = new Date()) {
 export async function keptGet(env, install, kind, job) {
   if (!goodJob(job)) return null;
   const found = await env.STATS.prepare("SELECT b.id FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND b.task = 'fill' AND j.job = ? AND j.cleared_at IS NULL ORDER BY b.created_at DESC LIMIT 1").bind(install, job).first();
-  const object = found && await env.HOSTED_STATE.get(keptKey(install, kind, found.id, job));
+  const object = found && (await env.HOSTED_STATE.get(keptKey(install, kind, found.id, job)) || (kind === 'handoff' ? await env.HOSTED_STATE.get(keptKey(install, 'copy', found.id, job)) : null));
   return object ? open(env, label(install), new Uint8Array(await object.arrayBuffer()), 'READY_KEK') : null;
 }
 

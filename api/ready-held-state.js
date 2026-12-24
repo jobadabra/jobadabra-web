@@ -4,6 +4,7 @@
 import {equal, tokenFor} from '../shared/guard.js';
 import {holds, maxMicro, testCost} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
+import {keptUntil} from './ready-held-copy.js';
 import {holding, heldUntil} from './ready-hold.js';
 import {confirmed, takenFrom} from './ready-turn.js';
 
@@ -55,7 +56,7 @@ export async function formOf(env, install, job, now = new Date()) {
   if (!ended && !await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial') AND NOT " + takenFrom('?', '?', '?')).bind(row.id, job, install, job, row.id).first()) ended = 'not_held';   // or the person's computer took the job (api/ready-lock.js)
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
-  const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: null, check: !!said?.check_seen};
+  const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
   return {form, press: await pressOf(env, install, job, said, !ended)};
 }
 

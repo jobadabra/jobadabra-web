@@ -5,6 +5,7 @@
 import {installOf} from '../shared/hosted.js';
 import {listed} from '../shared/ready-test.js';
 import {erase} from './ready-erase.js';
+import {answerCopy, copyState} from './ready-held-copy.js';
 import {filledOnce, namedOnly} from './ready-named.js';
 
 /** The version of the words the app shows (desktop/i18n/catalogs/pages/cloud-consent.js). Raise it when what leaves the computer, how long it is kept or who reads it changes: everyone is then asked again. */
@@ -38,16 +39,19 @@ export async function consent(request, env, now = new Date(), {refusedNow = null
   if (!install) return json({ok: false, error: 'unauthorized'}, 401);
   if (request.method === 'DELETE') return json({ok: true, receipt: await withdraw(env, install, now)});
   if (request.method === 'PUT') {
+    const given = await request.json().catch(() => null), copy = async () => { const why = await answerCopy(env, install, given, now); return why && json({ok: false, error: why}, why === 'bad answer' ? 400 : why === 'closed' ? 404 : 409); };
+    if (given?.copy === 'no' && given.version === undefined) return await copy() || json({ok: true, copy: await copyState(env, install)});   // a no is taken whatever is switched off
     if (!cloudOn(env, install)) return json({ok: false, error: 'not available yet'}, 404);
-    const given = await request.json().catch(() => null);
+    if (given && given.version === undefined && given.copy !== undefined) return await copy() || json({ok: true, copy: await copyState(env, install)});   // the question about 7 more days alone
     if (given?.version !== CONSENT_VERSION) return json({ok: false, error: 'other words', version: CONSENT_VERSION}, 409);   // an app with older words: its yes was to something else
     await env.STATS.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, ?, ?) ON CONFLICT (install) DO UPDATE SET version = excluded.version, agreed_at = excluded.agreed_at, withdrawn_at = NULL')
       .bind(install, CONSENT_VERSION, now.toISOString()).run();
+    if (given.copy !== undefined) { const no = await copy(); if (no) return no; }   // the words they read said the 7 more days too
   } else if (request.method !== 'GET') return json({ok: false, error: 'Use GET, PUT or DELETE'}, 405);
   const row = await rowOf(env, install).catch(() => null);
   const yes = await agreed(env, install), tells = request.method === 'GET' && yes && refusedNow;
   return json({ok: true, open: cloudOn(env, install), version: CONSENT_VERSION, agreed: yes, agreedAt: row && !row.withdrawn_at ? row.agreed_at : null,
-    only: namedOnly(env, install), one: isOwnInstall(env, install), auto: autoOn(env, install), ...(isOwnInstall(env, install) ? {filled: await filledOnce(env, install)} : {}), ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
+    only: namedOnly(env, install), one: isOwnInstall(env, install), auto: autoOn(env, install), copy: await copyState(env, install), ...(isOwnInstall(env, install) ? {filled: await filledOnce(env, install)} : {}), ...(tells ? {refused: await refusedNow(env, install, now)} : {})});
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */

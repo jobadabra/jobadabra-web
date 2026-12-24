@@ -1,7 +1,7 @@
 // The person's phone and a form our servers hold open for them: the e-mail that says it waits, its link, and the calls of the phone's page (website/public/ready-form.html).
 // Owner, 23 Dec 2026: "Yes, with the 3 changes" (the screens), "it should be instant, as the form can expire" (one mail per form, beside the daily one), 24 hours. READY_PHONE = the switch, off by default.
 // Design: the link carries a secret after "#", so no server log, referrer or mail scanner's plain read ever holds it. It lasts as long as the form and works on the FIRST phone that presses "Open the form"; that phone then
-//   holds a cookie for this one form. A new link ends the old one and its phone. Only hashes are stored. The form itself is the live view the app uses (api/ready-morning.js), the Send the same one attempt (api/ready-held-press.js).
+//   holds a cookie for this one form. The one exception: with their yes to Telegram the whole link passes through Telegram, which then has it. A new link ends the old one and its phone. Only hashes are stored. The form itself is the live view the app uses (api/ready-morning.js), the Send the same one attempt (api/ready-held-press.js).
 // Invariants: every call asks again that the form is still held for its person (heldFor: the switch, the day, the yes, the money limit); a link goes only to the account's own CONFIRMED address and, after it, to the person's own private Telegram chat when they said yes to that (shared/phone-telegram.js); nothing here presses or reserves;
 //   no secret, address or answer in a log. Guard: test/unit/api/ready/ready-phone.test.js.
 import {addrOf} from '../shared/mail.js';
