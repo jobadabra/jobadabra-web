@@ -16,7 +16,7 @@ import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow} from './ready-tick.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
-import {doneWith} from './ready-held-copy.js';
+import {doneWith, endCopies, onlyCopies} from './ready-held-copy.js';
 import {formOf, heldRunOf, report as pressReport, whyNot} from './ready-held-state.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
 import {FORM_KINDS, dropKept, jobsWithKept, keptPut, keptKey, videoGet} from './ready-kept.js';
@@ -305,6 +305,7 @@ export async function sweep(env, now = new Date()) {
   if (!env.HOSTED_STATE || !env.STATS) return out;   // Why (13 Dec 2026): also while READY_TO_SEND is off: closing the feature must not keep anyone's data
   const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
   for (const row of results) {
+    if (await onlyCopies(env, row, holding(row, now), clear, now)) continue;   // an unsent form's 7 more days, by its person's yes
     if (holding(row, now)) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }   // Codex on jobadabra-web #783: what was sent goes after its day; the open form stays for its own, which starts later (a run is sent before it is due)
     // Why (code review of cs 2/4): an auto night's outcome waits for the app however long the Mac is off (a press it never hears of is the worst case); its form data still goes after a day
     if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); await dropKept(env, row.install, row.id, null, now, FORM_KINDS).catch(() => {}); continue; }
@@ -319,6 +320,7 @@ export async function sweep(env, now = new Date()) {
     AND NOT (cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed') AND batch IN (SELECT id FROM ready_batches WHERE task = 'auto'))`).bind(old).run();
   out.purged = (await env.STATS.prepare('DELETE FROM ready_batches WHERE created_at < ? AND id NOT IN (SELECT batch FROM ready_jobs)').bind(old).run()).meta?.changes || 0;
   await env.STATS.prepare('DELETE FROM ready_read_days WHERE day < ?').bind(old.slice(0, 10)).run().catch(() => {});   // the day counters of 3/4 go with the counts
+  await endCopies(env, now);
   await sweepLocks(env, old).catch(error => console.error(`old locks not deleted: ${error.message}`));
   await env.STATS.prepare('DELETE FROM ready_held_press WHERE at < ?').bind(new Date(now.getTime() - COUNTS_KEEP_DAYS * 24 * HOUR).toISOString()).run().catch(() => {});
   return out;
@@ -370,7 +372,7 @@ export async function ready(request, env, now = new Date()) {
   if (sub === 'result') return result(request, env, now);
   if (sub === 'ai') return aiCall(request, env, now);
   if (sub === 'video' || (sub === 'handoff' && request.method === 'PUT')) {   // api/ready-kept.js: the night's container puts a form's video (Watch the fill) or its hand-off (Open in my browser)
-    if (request.method === 'PUT') { const row = await batchOf(env, request.headers.get('authorization'), now); return row ? (env.READY_KEK ? keptPut(request, env, row, sub, now) : notSetUp()) : deny(); }
+    if (request.method === 'PUT') { const bearer = request.headers.get('authorization'), row = await batchOf(env, bearer, now) || (sub === 'handoff' ? await heldRun(env, bearer, now) : null); return row ? (env.READY_KEK ? keptPut(request, env, row, sub, now) : notSetUp()) : deny(); }
     const install = await personOf(request, env);
     return install ? videoGet(request, env, install) : deny();
   }

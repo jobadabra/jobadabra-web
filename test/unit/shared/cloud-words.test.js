@@ -42,3 +42,11 @@ test('the Telegram words are on /privacy only while that switch is on, and neith
   assert.doesNotMatch(mailed, chat);
   assert.doesNotMatch(await text({READY_CLOUD: 'on'}), /from your phone/);
 });
+
+test('the 7 more days of an unsent form are said on both pages only while that switch is on, right after the 24 hours', () => {
+  const both = env => ['privacy', 'faq'].map(name => withCloudWords(`/${name}`, page(name), env));
+  for (const text of both({READY_CLOUD: 'on', READY_HELD_COPY: 'off'})) assert.doesNotMatch(text, /7 more days/);
+  const [privacy, faq] = both({READY_CLOUD: 'on', READY_HELD_COPY: 'on'});
+  assert.match(privacy, /your Claude key included\. The one exception is a form you have not sent, if you agreed in the app to keep it longer: .*stay 7 more days\. Not your CV or letter files, and no video\. .* when you cancel it\. The proof that an application was sent/);
+  assert.match(faq, /for 24 hours at most\. If you agree to it in the app, your answers in a form you have not sent stay 7 more days\./);
+});
