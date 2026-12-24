@@ -2,7 +2,7 @@ name: CI · Claude review
 run-name: Claude review · ${{ inputs.prs || github.event.issue.number || github.event.pull_request.number }}${{ github.event_name == 'issue_comment' && ' (asked by comment)' || '' }}
 # This repo's caller of the org's one Claude reviewer (jobadabra/jobadabra .github/workflows/claude-review-shared.yml; the same shape as that repo's own claude-review.yml): only the events that start it.
 # Why (owner, 14 Dec 2026, asked via AskUserQuestion: "Yes, in its own PR (Recommended)"): Gitar's monthly review limit is reached, and READY needs a review. It runs on the owner's Claude plan, at most 60 reviews a day.
-# The switch: nothing here runs until the repository variable CLAUDE_REVIEW_ENABLED is "true". Ways in: every push to a non-draft PR; "@claude review" by the OWNER or a MEMBER; a run by hand with PR numbers.
+# The switch: nothing here runs until the repository variable CLAUDE_REVIEW_ENABLED is "true". Ways in: every push to a PR (a draft too, except the AI fixer's); "@claude review" by the OWNER or a MEMBER; a run by hand with PR numbers.
 # All three events run this file from the default branch, so a PR can never change it for its own run; the shared gate refuses a fork.
 on:
   workflow_dispatch:
@@ -20,7 +20,9 @@ permissions:
 jobs:
   start:
     name: Start the review of a pushed head
-    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event_name == 'pull_request_target' && !github.event.pull_request.draft
+    # Why (24 Dec 2026, owner, asked via coordinator 27: "New pull requests open as a draft and turn into normal ones only when everything is green and Claude has approved" → "Yes, all three (Recommended)"):
+    #   a draft is reviewed like any PR, since its approval is what makes it ready (jobadabra#5403); only the AI fixer's own drafts (branch fixer/…) are left as before.
+    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event_name == 'pull_request_target' && !(github.event.pull_request.draft && startsWith(github.event.pull_request.head.ref, 'fixer/'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
