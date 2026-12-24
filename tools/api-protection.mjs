@@ -17,6 +17,7 @@ const CHECKS = [
   [/\b(batchOf|heldRun|heldRunOf)\(env/, "the pass of one cloud forms run"],
   [/\bviaLink\(/, 'a short-lived link to one form'],
   [/\b(phoneOf|byPhone)\(/, "that phone's own secret"],
+  [/\bmustProve\(/, 'the secret the computer registered'],
   [/\bbyLink\(/, 'the link mailed to the person'],
   [/\b(claimsOf|verified)\(/, "a signed GitHub Actions run"],
   [/\b(verifyEvent|signed)\(/, "the provider's signature"],

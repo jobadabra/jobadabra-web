@@ -14,6 +14,8 @@ export const OWNER = [
   own('GET', '/admin/operations/e2e/run/{run}', "One run's HTML report (older address).", 'admin/e2e-report.js', 'view', 'nothing', 'a report'),
   own('GET', '/admin/e2e/report/{file}', "Files of a run's report.", 'admin/e2e-report.js', 'reportFile', 'the address', 'a file'),
   own('GET', '/admin/operations/e2e/report/{file}', "Files of a run's report (older address).", 'admin/e2e-report.js', 'reportFile', 'the address', 'a file'),
+  {...own('GET', '/admin/operations/endpoints/openapi.json', 'The endpoint list as an OpenAPI file.', 'admin/openapi.js', 'view', 'nothing', 'an OpenAPI 3.1 document'),
+    shape: {GET: {out: {type: 'object', required: ['openapi', 'info', 'paths']}}}},
   own('GET', '/admin/form-filling/real-users/digest.json', 'The form-filling digest as data.', 'admin/real-form-filling.js', 'digestView', 'nothing', 'a digest'),
   own('GET', '/admin/form-filling/real-users/digest.md', 'The form-filling digest as text.', 'admin/real-form-filling.js', 'digestView', 'nothing', 'a digest'),
   own('GET', '/admin/bug-bundle/{id}', "One bug bundle, opened from a GitHub issue's link.", 'admin/bug-bundle.js', 'shell', 'nothing', 'a web page'),
