@@ -34,7 +34,8 @@ import {workTable} from './ready-work.js';
 import {listed, testRefusal} from '../shared/ready-test.js';
 import {namedRefusal} from './ready-named.js';
 import {catchingForm, caught} from './ready-form.js';
-import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow} from './ready-read-access.js';
+import {EMPLOYER_FREE, employerOf, freeAfter} from './ready-employer.js';
+import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow, unpriced} from './ready-read-access.js';
 export {readyToken};
 
 export const readyOn = env => env.READY_TO_SEND === 'on' && !!env.HOSTED_STATE && !!env.READY_OWNER;
@@ -73,9 +74,9 @@ export async function batchOf(env, bearer, now = new Date()) {
   const row = await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first();
   return row && ['running', 'capped'].includes(row.state) && row.expires_at && Date.parse(row.expires_at) > now.getTime() ? row : null;
 }
-// The runner starts the night: the token the container gets. -> the token, or null when the batch is not waiting.
+// The runner starts the night: the token the container gets. -> the token, or null when the batch is not waiting, or waits for another run's form of the same employer (api/ready-employer.js).
 export async function start(env, id, now = new Date()) {
-  const changed = await env.STATS.prepare("UPDATE ready_batches SET state = 'running', expires_at = ? WHERE id = ? AND state = 'queued'").bind(new Date(now.getTime() + RUN_HOURS * HOUR).toISOString(), id).run();
+  const changed = await env.STATS.prepare(`UPDATE ready_batches SET state = 'running', expires_at = ? WHERE id = ? AND state = 'queued' AND ${EMPLOYER_FREE}`).bind(new Date(now.getTime() + RUN_HOURS * HOUR).toISOString(), id, freeAfter(now, RUN_HOURS * HOUR)).run();
   return changed.meta?.changes ? readyToken(env, id) : null;
 }
 
@@ -177,11 +178,12 @@ async function batch(request, env, now) {
   const facts = Object.fromEntries(FACTS.map(name => [name, reading ? '' : String(given.facts?.[name] || '').slice(0, 40000)]));   // what the AI may answer from (profile, standard answers, ...): sealed with the batch, deleted with it
   facts.work = reading ? '' : workTable(given.facts?.work);   // Nationality and the zones: permit questions are answered from it (api/ready-work.js)
   const ai = /^sk-ant-[\w-]{20,300}$/.test(String(given.ai?.key || '')) ? {key: given.ai.key} : undefined;   // the user's own Claude key (BYOK): sealed with the batch, never sent back, deleted with it
+  const employers = await Promise.all(kept.map(job => reading ? '' : employerOf(job.url)));
   const store = async () => {
   await writeBlob(env, install, id, {ai, contact: reading ? {} : given.contact || {}, readyBy: reading ? '' : String(given.readyBy || '').slice(0, 5), facts, jobs: kept});
   const fillAt = Number.isFinite(Date.parse(given.fillAt)) ? new Date(given.fillAt).toISOString() : null;   // when the night should start filling (the cron starts it then); none: at the next tick
   await env.STATS.batch([env.STATS.prepare(`INSERT INTO ready_batches (id, install, night, created_at, fill_at, task, strict${run ? ', run' : ''}) VALUES (?, ?, ?, ?, ?, ?, ?${run ? ', ?' : ''})`).bind(id, install, given.night, stamp(now), fillAt, task, strict, ...(run ? [run] : [])),
-    ...kept.map(job => env.STATS.prepare('INSERT INTO ready_jobs (batch, job, host, session) VALUES (?, ?, ?, ?)').bind(id, job.id, new URL(job.url).hostname, job.item?.session ?? null))]);   // session: the auto item's, the key of its one attempt (api/ready-auto.js)
+    ...kept.map((job, index) => env.STATS.prepare('INSERT INTO ready_jobs (batch, job, host, session, employer) VALUES (?, ?, ?, ?, ?)').bind(id, job.id, new URL(job.url).hostname, job.item?.session ?? null, employers[index]))]);   // session: the auto item's, the key of its one attempt (api/ready-auto.js)
   };
   try { await store(); } catch (error) {   // nothing half stored: the file goes, the day's forms are given back
     await env.HOSTED_STATE.delete(keyOf(install, id)).catch(() => {});
@@ -212,9 +214,9 @@ async function result(request, env, now) {
   if (kept) { try { await keepRead(env, row, String(given.job), kept.read, now); } catch { kept = null; checked.state = 'failed'; checked.why = 'store'; } }
   if (liveAuto) { try { await keepSubmit(env, row, String(given.job), checked.outcome, now); } catch { checked.state = checked.state === 'submitted' ? 'unknown' : checked.state; checked.why = 'store'; } }   // a press already made is never reported as not made
   const filled = cloud ? null : num(given.filled), left = cloud ? null : num(given.left), state = cloud ? checked.state : given.state === 'prepared' && !(filled > 0 && left === 0) ? 'partial' : given.state;
-  const micro = num(given.costMicro) || 0;
+  const micro = num(given.costMicro) || 0, cost = micro + unpriced(num(given.ms));   // micro: what a daily budget counts; cost: what it really cost us, recorded
   const changed = await env.STATS.prepare(`UPDATE ready_jobs SET state = ?, filled = ?, left_empty = ?, human_check = ?, wall = ?, ms = ?, cost_micro = cost_micro + ?, at = ?, step = NULL, step_n = NULL, again_from = NULL
-    WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(state, filled, left, cloud ? 0 : given.humanCheck === null ? null : given.humanCheck ? 1 : 0, cloud ? checked.why : String(given.wall || '').slice(0, 40), num(given.ms), micro, stamp(now), row.id, String(given.job)).run();
+    WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(state, filled, left, cloud ? 0 : given.humanCheck === null ? null : given.humanCheck ? 1 : 0, cloud ? checked.why : String(given.wall || '').slice(0, 40), num(given.ms), cost, stamp(now), row.id, String(given.job)).run();
   if (!changed.meta?.changes) {   // a form the owner stopped
     if (liveAuto) await env.HOSTED_STATE.delete(keptKey(row.install, 'submit', row.id, String(given.job))).catch(() => {});   // stopped between the check and the update: nothing is kept for it
     if (kept && (await env.STATS.prepare('SELECT state FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first())?.state !== 'read') await env.HOSTED_STATE.delete(keptKey(row.install, 'read', row.id, String(given.job))).catch(() => {});   // the form was stopped between the check and the update: its read is not kept (a row that holds a read keeps it) (api/ready-line.js) keeps what it was put back to; an unknown one is refused
@@ -236,7 +238,7 @@ async function result(request, env, now) {
       spent = (await addMicro(env, row.install, micro, now)) || !!refused;
     }
   }
-  const total = row.cost_micro + micro, capped = total >= cap(env) || spent;
+  const total = row.cost_micro + cost, capped = total >= cap(env) || spent;
   await installHit(env, 'night-cost', row.install, total, cap(env), {now, reached: total >= cap(env)});   // Why (13 Nov 2026, owner, "Grouped hourly (Recommended)"): a night near or at its cost cap, on the hourly card (shared/install-caps.js); never throws
   if (brief && capped) await env.STATS.prepare(`UPDATE ready_jobs SET state = ${ENDED}, wall = 'cap', at = ? WHERE batch = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(stamp(now), row.id).run();   // a read the cap kept from starting is told to the app as a form it could not read, never left "reading"
   const waiting = (await env.STATS.prepare(`SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ? AND state IN ${LIVE}`).bind(row.id).first()).n;

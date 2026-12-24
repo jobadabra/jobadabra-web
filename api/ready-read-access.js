@@ -18,6 +18,10 @@ import {notify} from '../shared/notify.js';
 
 export const DAY_READS = 30, DAY_MICRO = 150_000;   // one install's reads and micro-USD per UTC day
 export const MICRO_PER_SECOND = 12;   // what the night prices a container second at (desktop/ready-fill/night.mjs costMicro), the figure result.costMicro carries
+/** What a second of the fill container really costs (micro-USD). Measured on Cloudflare's meter, 24 Dec 2026: 5 fills, 377.8 s, $0.02776 (CPU used, 12 GiB, 8 GB disk at the list price). Recorded, never charged: a person's credit pays MICRO_PER_SECOND. */
+export const REAL_MICRO_PER_SECOND = 73;
+/** The part of a run's container cost that costMicro leaves out. */
+export const unpriced = ms => Math.round((ms || 0) / 1000 * (REAL_MICRO_PER_SECOND - MICRO_PER_SECOND));
 const num = value => (Number(value) > 0 ? Number(value) : 0);
 export const OWN_READS = 500;   // the abuse-only ceiling on a claimed own key (owner, 10 Nov 2026: "about 500 reads/day")
 export const ownReads = env => num(env.READY_READ_OWN_MAX) || OWN_READS;

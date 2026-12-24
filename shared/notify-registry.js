@@ -58,6 +58,7 @@ export const ALERTS = [
   a('ready-submit-ceiling', '☁️ A cloud Full automation install hit its abuse ceiling', 'ai', 'daily', 'engineering', {wired: true}),
   // Why (owner, 13 Dec 2026): scheduled runs have a daily total for everyone, with an alert (api/ready-scheduled.js).
   a('ready-fill-total', '☁️ Scheduled runs near or at the daily total', 'ai', 'daily', 'engineering', {wired: true}),
+  a('ready-fill-heavy', '☁️ One installation sent many forms to our servers in a day', 'ai', 'daily', 'engineering', {wired: true}),   // api/ready-scheduled.js
   // Why (23 Dec 2026): two nightly fills on our servers ended with 0 fields and nobody was told (api/ready-empty.js).
   a('ready-fill-empty', '☁️ A form on our servers was filled with nothing', 'ai', 'daily', 'engineering', {wired: true}),
   a('key-again', '🔑 An app asked for its key again', 'ai', 'daily', 'engineering', {wired: true}),   // shared/first-key.js
