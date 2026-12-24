@@ -19,7 +19,7 @@ import {morning} from './ready-morning.js';
 
 export const PHONE_ROW = 'app-needs-you', MAX_LINKS = 3, LINK_GAP_MS = 2 * 60_000, COOKIE = 'jp_form';
 const PATH = '/api/ready/phone', SECRET = /^[A-Za-z0-9_-]{43}$/;
-export const phoneOn = env => env.READY_PHONE === 'on';
+export const phoneOn = env => env.READY_PHONE === 'on', appOn = env => phoneOn(env) && env.READY_PHONE_NET === 'on';   // appOn: the iPhone app (jobadabra-phone) may carry that form over the phone's mobile data
 /** What the app says beside this mail's switch (api/mail-choices.js): `phone`: a form kept open on our server is mailed to this person at once; `confirm`: only once their address is confirmed; `telegram`: they may ask for the link in Telegram too. Nothing where the phone is off. */
 export const phoneFor = (env, install, account) => (phoneOn(env) && holds(env, {task: 'fill', run: 'any', install}) ? {phone: true, ...(account?.email && !account.email_confirmed_at ? {confirm: true} : {}), ...(telegramOn(env) ? {telegram: true} : {})} : {});
 
@@ -120,12 +120,13 @@ async function said(env, row, given, now) {
   return json({ok: true});
 }
 
-/** /api/ready/phone/<open|again|form|said|live>, for whoever holds the link or is the phone that opened it. */
+/** /api/ready/phone/<open|again|form|said|live|net|app>, for whoever holds the link or is the phone that opened it. net: the iPhone app brings the phone's mobile data to its own form; app: may the page offer that app. */
 export async function phone(request, env, sub, now, titleOf) {
   if (!phoneOn(env)) return json({ok: false, error: 'not found'}, 404);
-  const url = new URL(request.url), origin = request.headers.get('origin'), reading = sub === 'form' || sub === 'live';
-  if (!['open', 'again', 'form', 'said', 'live'].includes(sub)) return json({ok: false, error: 'not found'}, 404);
+  const url = new URL(request.url), origin = request.headers.get('origin'), reading = ['form', 'live', 'net', 'app'].includes(sub);
+  if (!['open', 'again', 'form', 'said', 'live', 'net', 'app'].includes(sub) || (['net', 'app'].includes(sub) && !appOn(env))) return json({ok: false, error: 'not found'}, 404);
   if (request.method !== (reading ? 'GET' : 'POST')) return json({ok: false, error: `Use ${reading ? 'GET' : 'POST'}`}, 405);
+  if (sub === 'app') return json({ok: true});
   if (sub !== 'form' && origin !== url.origin) return json({ok: false, error: 'origin'}, 403);   // our own page only: another site's page must not drive a form through the person's cookie
   const given = reading ? null : await request.json().catch(() => null);
   if (sub === 'open') return open(request, env, given, now, titleOf);
@@ -135,6 +136,6 @@ export async function phone(request, env, sub, now, titleOf) {
   if (sub === 'form') return json(await shown(env, row, now, titleOf));
   if (sub === 'said') return said(env, row, given, now);
   if (!await stillHeld(env, row, now)) return gone();
-  const live = new URL('/api/ready/live', url.origin); live.searchParams.set('job', row.job);   // the job is the cookie's own, never the address's
-  return morning(new Request(live, request), env, row.install, 'live', {id: row.batch});
+  const live = new URL(`/api/ready/${sub}`, url.origin); live.searchParams.set('job', row.job);   // the job is the cookie's own, never the address's
+  return morning(new Request(live, request), env, row.install, sub, {id: row.batch});
 }

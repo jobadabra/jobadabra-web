@@ -8,23 +8,32 @@ site <-- TCP, mobile data only -- phone app <== one WebSocket, many connections 
 ```
 
 - **The seam** is the egress floor's `agents`: every host that is not the night's own is reached through them, after the floor's Submit rule. A way out that fails is a 502, never our server's address.
-- **The phone** opens ports 80 and 443 on public addresses only, checked again on the address it really reached, within a data limit. HTTPS stays encrypted from the floor to the site: the phone sees host names and sizes.
-- **Nothing is switched on** until PR 2: no file the night runs imports `ops/hosted/ready-fill/phone/`, and the image does not copy the folder.
+- **The phone** opens ports 80 and 443 on public addresses only, checked again on the address it really reached, within a data limit (200 MB each time the connection is made). HTTPS stays encrypted from the floor to the site: the phone sees host names and sizes.
+- **Nothing is switched on:** `READY_PHONE_NET` is off, and the site answers 404 for the relay.
 
 ## Before it is switched on (PR 2 and later)
 - The owner's words in jobadabra's CLAUDE.md "Safety": today no line allows a phone as a way out.
-- A short-lived token per person and run, a data-use consent, a kill switch, limits and alerts.
+- A data-use consent (the app's "Open the form" screen says it), limits and alerts. The one-time link and its cookie are the token; `READY_PHONE_NET` is the kill switch.
 - The app must be open on the phone (iOS stops its connections in the background): this serves a person watching, not an unattended night.
 
+## The app (PR 3)
+- One tap in the e-mail's page, "Open in the Jobadabra app" (iPhone, both switches on), or a pasted link. The app checks that mobile data answers BEFORE it uses the one-time link, connects the relay, and only then shows the form.
+- Its form is the site's own phone page (#818), in a web view with that form's cookie: one set of screens. The app adds the way in, a line saying whether mobile data is in use and how much, and Close.
+- No mobile data: "Try again", or "Open without mobile data" (the form as in a phone browser, by our server's address).
+- `jobadabra-form://` can be claimed by another app on the phone. Universal links end that and need the paid Apple account (enrolment blocked, 24 Dec 2026).
+- The address is checked after the phone connects and before any byte of the page passes, not before: a name can be looked up over mobile data only by the connection itself. At most an empty connection reaches a carrier's inside address.
+
+## Proof (24 Dec 2026)
+An iPhone 17 Pro Max on Wi-Fi, a browser on a Mac on the same Wi-Fi: Cloudflare saw the phone's mobile address, not the Mac's. Not proven: our server on Cloudflare, an employer's form, a robot check.
+
 ## PRs
-1. jobadabra-web: the wire format, the phone's end, the server's end, the floor's `agents`.
-2. jobadabra-web: the relay through the Worker to a kept form, only while its person watches (owner, 23 Dec 2026: "While you watch"), switched off by `READY_PHONE_NET`.
-3. jobadabra: the phone app in `phone/` (owner, 23 Dec 2026), iPhone first; it resolves and checks an address before it connects, and takes over `frames.mjs`, `allowed.mjs`, `phone-end.mjs`; the site then reads them from there), privacy and Safety words.
-The phone page of jobadabra-web #818 (`api/ready-phone.js`: an e-mailed link, then a cookie for that one form) is the likely sign-in for the app; `net` should accept it in PR 3, which may make PR 4 unnecessary.
-4. jobadabra: the desktop's "Connect your phone" (pairing), with its site route, and what it shows when the phone is away.
+1. jobadabra-web #819: the wire format, the phone's end, the server's end, the floor's `agents`. Merged.
+2. jobadabra-web #821: the relay through the Worker to a kept form, only while its person watches (owner, 23 Dec 2026: "While you watch"), switched off by `READY_PHONE_NET`. Merged.
+3. Two halves, the site first. jobadabra-web: the phone that opened a form may bring its mobile data (`/api/ready/phone/net`), and the page offers the app. jobadabra-phone, its own repo (owner, 24 Dec 2026: "in the end, I want a separate github repo"): the app, iPhone only.
+4. Switch-on: the owner's words in Safety and /privacy, then `READY_PHONE_NET`. The desktop pairing planned here is not needed: the e-mailed link signs the app in.
 
 ## Progress
-- [ ] 1/4 the phone network, switched off
-- [ ] 2/4 the relay to a kept form, switched off
-- [ ] 3/4 the phone app
-- [ ] 4/4 the desktop
+- [x] 1/4 the phone network, switched off
+- [x] 2/4 the relay to a kept form, switched off
+- [ ] 3/4 the phone app (site half, app half)
+- [ ] 4/4 switch-on
