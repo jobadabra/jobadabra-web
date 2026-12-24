@@ -264,6 +264,8 @@ test('the app hears how each form ended: when, how many required fields are empt
   await answer(e, 'POST', 'result', {job: 'j1', state: 'partial', filled: 7, left: 2}, bearer, ended);
   const [run] = (await answer(e, 'GET', 'runs')).runs;
   assert.deepEqual(run.jobs.map(job => [job.job, job.state, job.at, job.left, job.human]), [['j0', 'prepared', ended.toISOString(), 0, true], ['j1', 'partial', ended.toISOString(), 2, false]]);
+  e.STATS.db.prepare("UPDATE ready_jobs SET human_check = NULL WHERE job = 'j1'").run();
+  assert.equal((await answer(e, 'GET', 'runs')).runs[0].jobs[1].human, null, 'a check the server could not judge is not told as none');
 
   const other = await pro(), made = await answer(other, 'POST', 'batch', auto(MORNING, 1, 's1'));
   await tick(other, now);

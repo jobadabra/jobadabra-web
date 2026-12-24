@@ -123,7 +123,7 @@ export async function takeBack(env, install, given, now = new Date()) {
 
 /**
  * GET /api/ready/runs?since=<ISO>: what the app asks when the computer wakes, BEFORE its own timer: which runs the server has, how each form ended, and every press it allowed. An attempt without a state may have been sent: the person checks.
- * Attempts are told even after a deletion: they hold the job's id and time only. Reads only. -> {runs: [{run, task, state, at, jobs: [{job, state, wall, at (when it ended), left (required fields still empty), human (a robot check on the page); both null for task 'auto', which measures neither, owner ('computer', 'server' or '': who works on the job now), turn (its number, null: never locked)}]}], attempts: [{job, at, state, ended (api/ready-lock.js ENDED, ANSWERS, '': no word)}]}
+ * Attempts are told even after a deletion: they hold the job's id and time only. Reads only. -> {runs: [{run, task, state, at, jobs: [{job, state, wall, at (when it ended), left (required fields still empty), human (a robot check on the page; null: the server could not judge it); both null for task 'auto', which measures neither, owner ('computer', 'server' or '': who works on the job now), turn (its number, null: never locked)}]}], attempts: [{job, at, state, ended (api/ready-lock.js ENDED, ANSWERS, '': no word)}]}
  */
 export async function runs(env, install, since, now = new Date()) {
   const floor = now.getTime() - KEEP_DAYS * 86400000, asked = Date.parse(since || ''), from = new Date(Number.isFinite(asked) ? Math.max(asked, floor) : floor).toISOString();
@@ -131,7 +131,7 @@ export async function runs(env, install, since, now = new Date()) {
   const found = new Map();
   for (const row of results) {
     if (!found.has(row.id)) found.set(row.id, {run: row.run, task: row.task, state: row.state, at: row.created_at, jobs: []});
-    found.get(row.id).jobs.push({job: row.job, state: row.job_state, wall: row.wall || '', at: row.job_at || '', left: row.task === 'fill' ? row.left_empty ?? null : null, human: row.task === 'fill' ? !!row.human_check : null, owner: row.until > now.toISOString() ? row.owner : '', turn: row.job_turn ?? null});   // an Apply for me run measures neither: null, never a zero
+    found.get(row.id).jobs.push({job: row.job, state: row.job_state, wall: row.wall || '', at: row.job_at || '', left: row.task === 'fill' ? row.left_empty ?? null : null, human: row.task === 'fill' && row.human_check !== null ? !!row.human_check : null, owner: row.until > now.toISOString() ? row.owner : '', turn: row.job_turn ?? null});   // an Apply for me run measures neither: null, never a zero
   }
   const {results: attempts} = await env.STATS.prepare('SELECT job, at, state, ended FROM ready_attempts WHERE install = ? AND at >= ? ORDER BY at').bind(install, from).all();
   return {runs: [...found.values()], attempts: attempts.map(row => ({job: row.job, at: row.at, state: row.state || 'unknown', ended: row.ended || ''}))};
