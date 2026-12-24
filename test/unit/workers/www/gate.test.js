@@ -49,3 +49,13 @@ test('every class has its own counter, and staging does not share production\'s'
   const both = [...ids(toml), ...ids(stagingToml(toml))].map(([, id]) => id);
   assert.equal(new Set(both).size, both.length);
 });
+
+test('a body that does not fit the row is recorded by field name only, and the handler still reads it', async () => {
+  const send = body => new Request('https://www.jobadabra.top/api/phone/ask', {method: 'POST', headers: {'content-length': String(body.length), authorization: 'x'}, body});
+  const request = send(JSON.stringify({link: 'private-value', pledge: 7}));
+  const found = judge(request, {});
+  assert.equal(await request.text(), JSON.stringify({link: 'private-value', pledge: 7}), 'read while the gate reads too');
+  assert.deepEqual([(await found).would, (await found).field], [['shape'], 'pledge']);
+  assert.equal(await judge(send(JSON.stringify({link: 'a', pledge: 'b'})), {}), null);
+  assert.equal((await judge(send('not json'), {})).field, '');
+});

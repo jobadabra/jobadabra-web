@@ -6,6 +6,14 @@ import {DatabaseSync} from 'node:sqlite';
 import {after, before, test} from 'node:test';
 import {MAX_PHONES, phoneCopy, sweepPhones} from '../../../api/phone-copy.js';
 import {tokenFor} from '../../../shared/guard.js';
+import {PHONE} from '../../../admin/api-list/phone.js';
+import {misfit} from '../../../shared/shape.js';
+
+// Every answer this file gets has the shape the endpoint list says (admin/api-list/phone.js).
+function fits(base, method, path, given) {
+  const out = PHONE.find(one => one.path === base + path.split('?')[0]).shape[method].out;
+  assert.equal(misfit(out, given), null, `${method} ${path}: the answer does not have the listed shape`);
+}
 
 const ME = '11111111-2222-4333-8444-555555555555', OTHER = '99999999-2222-4333-8444-555555555555', T0 = new Date('2026-12-24T10:00:00Z');
 const MINUTE = 60_000, DAY = 86400_000, at = ms => new Date(T0.getTime() + ms);
@@ -24,7 +32,7 @@ function site(extra = {}) {
     HOSTED_STATE: {put: async (key, bytes) => { files.set(key, {bytes: new Uint8Array(bytes), uploaded: w.now}); await w.hook?.(); }, get: async key => (files.has(key) ? {arrayBuffer: async () => files.get(key).bytes.slice().buffer} : null),
       delete: async keys => { if (w.storeDown) throw new Error('store down'); for (const key of [keys].flat()) files.delete(key); },
       list: async ({prefix, cursor}) => { const keys = [...files.keys()].filter(key => key.startsWith(prefix)).sort(), from = Number(cursor || 0); return {objects: keys.slice(from, from + 2).map(key => ({key, uploaded: files.get(key).uploaded})), truncated: from + 2 < keys.length, cursor: String(from + 2)}; }}, ...extra};
-  const send = async (base, method, path, body, headers) => { const reply = await phoneCopy(new Request(`https://x${base}${path}`, {method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)}), w.env, w.now); return {status: reply.status, ...await reply.json()}; };
+  const send = async (base, method, path, body, headers) => { const reply = await phoneCopy(new Request(`https://x${base}${path}`, {method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)}), w.env, w.now); const given = await reply.json(); if (reply.ok) fits(base, method, path, given); return {status: reply.status, ...given}; };
   w.computer = async (method, path, body, install = ME) => send('/api/app/phone/', method, path, body, {'x-api-key': `JPF1.${install}.${await tokenFor(install, w.env, 'ai')}`});
   w.phone = (token, method, path, body) => send('/api/phone/', method, path, body, token ? {authorization: `Bearer ${token}`} : {});
   w.count = table => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
