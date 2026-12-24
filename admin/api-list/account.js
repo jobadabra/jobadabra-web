@@ -1,0 +1,32 @@
+import {row} from './row.js';
+
+const F = file => (fn, takes, out, on) => ({file, fn, in: takes, out, on});
+const mail = F('api/account-email.js'), signin = F('api/pro-signin.js');
+
+export const ACCOUNT = [
+  row('GET PUT', '/api/account/email', 'app', 'desktop', "Reads or saves the person's e-mail address and which mails they want.", mail('address', 'email, language?, releases?, tips?, jobdigest?, cadence?', 'email, confirmed, releases, tips, jobdigest, newsAnswered, serviceOff, cadence, plan, sending')),
+  row('PUT', '/api/account/language', 'app', 'desktop', 'Saves the language our mails are written in.', mail('language', 'language', 'language')),
+  row('POST', '/api/account/email/resend', 'app', 'desktop', 'Sends the confirm-your-address mail again.', mail('resend', 'language?', 'ok, error?')),
+  row('POST', '/api/account/email/join', 'app', 'desktop', 'Mails a code to an address another computer already uses.', signin('joinStart', 'email, language?', 'ok, minutes')),
+  row('POST', '/api/account/email/join/verify', 'app', 'desktop', "The code gives this computer that address's mail.", signin('joinVerify', 'email, code, ask?, stop?, profile?, computer?', 'ok, installs? (to choose from)')),
+  row('GET POST', '/confirm', 'public', 'email', 'The page where a person confirms their e-mail address.', mail('confirm', 'a, t (from the mail link)', 'a web page')),
+  row('GET', '/api/trial/status', 'app', 'desktop engine', 'Where the free trial stands: days, applications, ended or not.', {file: 'shared/trial.js', fn: 'status', in: 'applied, first, own_ai?, claim?', out: 'pro, licensed, first, ended, notify, ownAi'}),
+  row('GET', '/api/pro/status', 'app', 'desktop', 'The plan, the AI credit left and the offers to show.', {file: 'shared/pro.js', fn: 'status', out: 'plan, package, creditPercent, warn, devices, offers', on: 'PRO_PLAN'}),
+  row('POST', '/api/pro/checkout', 'app', 'desktop', 'Makes a payment page for Pro or a credit top-up.', {file: 'api/pro-pay.js', fn: 'checkout', in: 'kind', out: 'url', on: 'PRO_PLAN'}),
+  row('POST', '/api/pro/redeem', 'app', 'desktop', 'Turns a promo or credit code into Pro or AI credit.', {file: 'shared/promo.js', fn: 'redeem', in: 'code', out: 'ok, already?, credit?', on: 'PRO_PLAN'}),
+  row('POST', '/api/pro/signin/start', 'app', 'desktop', '"I have Pro": mails a code to the buyer\'s address.', signin('start', 'email, language?', 'ok, minutes', 'PRO_PLAN')),
+  row('POST', '/api/pro/signin/verify', 'app', 'desktop', 'The code adds this computer to the Pro account.', signin('verify', 'email, code, remove?', 'ok, devices?', 'PRO_PLAN')),
+  row('POST', '/api/pro/webhook', 'webhook', 'provider', 'The payment provider tells us about a payment or a refund.', {file: 'api/pro-pay.js', fn: 'webhook', in: "the provider's event", out: 'ok, replay?', on: 'PRO_PLAN'}),
+];
+
+export const MAIL = [
+  row('POST', '/api/notify/email', 'app', 'desktop engine', 'Sends a message of the app (matches, activity, test) as e-mail, or holds it for the digest.', mail('notify', 'subject, html, kind?, mail?, presses?, buttons?, language?, part?', 'ok, reason?')),
+  row('PUT DELETE', '/api/notify/daily', 'app', 'desktop', 'Leaves the newest list of what waits, for the one daily message.', {file: 'api/daily.js', fn: 'list', in: 'parts, tz, cameAt', out: 'ok, sentAt'}),
+  row('GET POST', '/api/mail/choices', 'app', 'desktop engine', "Reads or sets the person's choice for each mail of the app.", {file: 'api/mail-choices.js', fn: 'choices', in: 'mail, on', out: 'rows, news'}),
+  row('GET', '/api/mail/presses', 'app', 'desktop', 'The Done / Dismiss buttons pressed in mails, for the app to save.', {file: 'api/mail-press.js', fn: 'presses', out: 'presses [{id, what, page, at}]'}),
+  row('POST', '/api/mail/presses/applied', 'app', 'desktop', 'The app says which presses it has saved.', {file: 'api/mail-press.js', fn: 'presses', in: 'ids', out: 'ok'}),
+  row('GET POST', '/act/{token}/{action}', 'public', 'email', 'A Done / Dismiss button in a mail: asks first, then keeps the press.', {file: 'api/mail-press.js', fn: 'act', in: 'from the mail link', out: 'a web page'}),
+  row('GET POST', '/email-settings', 'public', 'email', 'The e-mail settings page reached from a mail.', {file: 'api/mail-settings.js', fn: 'settings', in: 'a, t (from the mail link), form fields', out: 'a web page', on: 'MARKETING_MAIL (news boxes)'}),
+  row('GET POST', '/unsubscribe', 'public', 'email', 'One-click unsubscribe from a mail list.', {file: 'api/mail-unsub.js', fn: 'unsubscribe', in: 'a, l, t (from the mail link)', out: 'a web page'}),
+  row('GET POST', '/keep-searching', 'public', 'email', '"Keep searching" button of the mails about an app not opened for a while.', {file: 'shared/hosted-away.js', fn: 'keepSearching', in: 'a, t (from the mail link)', out: 'a web page'}),
+];
