@@ -13,7 +13,7 @@ import {ENDED, LIVE, progress, stop} from './ready-line.js';
 import {heldUntil, holding} from './ready-hold.js';
 import {lock} from './ready-lock.js';
 import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
-import {runNow} from './ready-tick.js';
+import {runNow, startBatch} from './ready-tick.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
@@ -190,6 +190,7 @@ async function batch(request, env, now) {
     if (twin) return json({ok: true, batch: twin.id, already: true, state: twin.state});
     throw error;
   }
+  if (run && given.named === true && env.READY_QUEUE && !(Date.parse(given.fillAt) > now.getTime())) await startBatch(env, id, now).catch(error => console.error(`named run not started at once: ${error.message}`));   // its person watches the row (24 Dec 2026: up to 5 minutes of nothing); refused or failed, the next tick starts it
   return json({ok: true, batch: id, queued: kept.length});
 }
 

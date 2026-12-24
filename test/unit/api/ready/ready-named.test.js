@@ -102,3 +102,14 @@ test('with the lock open the named rules apply to nobody', async () => {
   const e = site({READY_UNNAMED: 'on'});
   assert.notEqual((await answer(e, 'POST', 'batch', {...fill(MORNING, 1), named: true}, OTHER)).code, 'named-only');
 });
+
+test('a job its person names starts at once, not at the next 5-minute look; one set for later waits, and a queue that refuses leaves it to that look', async () => {
+  const sent = [], e = site({READY_QUEUE: {send: async message => { sent.push(message.task); }}}), state = run => e.STATS.db.prepare('SELECT state FROM ready_batches WHERE run = ?').get(run).state;
+  assert.equal((await answer(e, 'POST', 'batch', {...fill(MORNING, 1), named: true, fillAt: now.toISOString()})).status, 200);
+  assert.deepEqual([sent, state(MORNING)], [['fill'], 'running']);
+  assert.equal((await answer(e, 'POST', 'batch', {...fill(NOON, 2), named: true, fillAt: '2026-12-14T12:00:00Z'})).status, 200);
+  assert.deepEqual([sent.length, state(NOON)], [1, 'queued']);
+  e.READY_QUEUE = {send: async () => { throw new Error('busy'); }};
+  assert.equal((await answer(e, 'POST', 'batch', {...fill('2026-12-14T13:00', 3), named: true})).status, 200, 'taken all the same');
+  assert.equal(state('2026-12-14T13:00'), 'queued');
+});
