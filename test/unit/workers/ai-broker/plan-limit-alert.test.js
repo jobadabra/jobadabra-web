@@ -24,6 +24,9 @@ test('only a refusal the weekly line alone caused is a limit', () => {
   assert.deepEqual(limitedPlans('subs: …', [{engine: 'codex', why: 'ran-out'}, {engine: 'claude', why: 'budget'}], out), ['codex', 'claude']);
   assert.equal(limitedPlans('subs: …', [{engine: 'codex', why: 'failed'}, {engine: 'claude', why: 'budget'}], out), null, 'codex failed for another reason');
   assert.equal(limitedPlans('subs: …', [{engine: 'claude', why: 'ran-out'}], weeks(false, false)), null, 'a short window ran out, not the week');
+  const both = [{engine: 'codex', why: 'ran-out'}, {engine: 'claude', why: 'budget'}];
+  for (const why of ['paid-failed', 'busy', 'bad-answer']) assert.equal(limitedPlans('subs: …', [...both, {engine: 'paid', why}], out), null, `the paid key's own ${why} stays a refusal`);
+  assert.deepEqual(limitedPlans('subs: …', [...both, {engine: 'paid', why: 'subs-out'}], out), ['codex', 'claude'], 'the key at its cap has its own card');
   assert.equal(limitedPlans('budget:daily 24 of 24 calls (drift)', undefined, out), null);
 });
 

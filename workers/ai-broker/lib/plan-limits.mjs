@@ -21,6 +21,7 @@ export async function weeksOf(storage, codex) {
  * `left` = the engines that did not answer (lib/walk.mjs); a refusal at the door has none, only its reason word.
  */
 export function limitedPlans(why, left, weeks) {
+  if ((left || []).some(entry => entry.engine === 'paid' && entry.why !== 'subs-out')) return null;   // the key's own turn failed: that is the streak's to report ('subs-out' = at its cap, which has its own card)
   const asked = (left || []).filter(entry => PLANS.includes(entry.engine));
   if (asked.length) return asked.every(entry => ['ran-out', 'budget'].includes(entry.why) && weeks[entry.engine]?.out) ? [...new Set(asked.map(entry => entry.engine))] : null;
   const plan = /^budget:claude-week/.test(why) ? 'claude' : /^budget:(week|own-share)/.test(why) ? 'codex' : null;
