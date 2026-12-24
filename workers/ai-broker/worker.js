@@ -14,7 +14,7 @@ import {slots} from './lib/queue.mjs';
 import {helperPool, HELPERS} from './lib/helpers.mjs';
 import {BUSY_MS, mayPassOn} from './lib/busy.mjs';
 import {modelOf, validEffort, weightOf, EFFORTS} from './lib/tiers.mjs';
-import {noteCall, ended} from './lib/refusing.mjs';
+import {noteCall, ended, weeksOf} from './lib/refusing.mjs';
 import {named, waiting, served, left, noteWait} from './lib/waiting.mjs';
 import {tokenShaped, fallbackToday, newNote, apiPrecheck, freeAiStep, apiFinish, noteOnce} from './lib/fallback.mjs';
 import {codexMessage, kindOf} from './container/kinds.mjs';
@@ -163,7 +163,7 @@ export class AiBroker extends doContainer(DurableObject) {
     if (session) await this.noteGap(session, reply).catch(error => console.log(`sessions: ${String(error?.message || error).slice(0, 200)}`));
     await this.countCall(workflow, reply, Date.now() - started, job).catch(error => console.log(`tally: ${String(error?.message || error).slice(0, 200)}`));
     // Why (12 Nov 2026, bx; owner: "Do I get alerts if the ai-broker starts to refuse AI calls?"): the call's end feeds the refusal streak (lib/refusing.mjs); the note never changes the answer.
-    await noteCall({storage: this.ctx.storage, env: this.brokerEnv, reply, workflow, chain: async () => (await engineHealth(this.ctx.storage, this.brokerEnv, new Date(Date.now()).toISOString().slice(0, 10))).chain}).catch(error => console.log(`refusing: ${String(error?.message || error).slice(0, 200)}`));
+    await noteCall({storage: this.ctx.storage, env: this.brokerEnv, reply, workflow, weeks: () => weeksOf(this.ctx.storage, this.limits), chain: async () => (await engineHealth(this.ctx.storage, this.brokerEnv, new Date(Date.now()).toISOString().slice(0, 10))).chain}).catch(error => console.log(`refusing: ${String(error?.message || error).slice(0, 200)}`));
     return reply;
   }
 
