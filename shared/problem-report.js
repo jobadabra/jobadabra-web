@@ -20,6 +20,7 @@ export const CHECKS = {
   'send-refused': 'The form refused a Send',
   'filling-nobody': 'A job is in Filling, nothing works on it',
   'answer-not-asked': 'An answer is wanted that the form does not ask for',
+  'list-old': 'The job list on screen was old for more than 5 minutes',   // A342: Notion or the network did not answer; `seconds` = how long, `n` = the tries to read it again
   'sent-unknown-long': '"Was it sent?" has stood for more than a day',   // A159: four jobs asked it for days; the app will report it (jobadabra #5178, desktop/lib/unknown-settle.js)
 };
 /** The buttons that start work in the app: id -> its name. The four side panels stand here too (a struggle with code "circle": the same panel opened and closed 3 times in a minute; the app, desktop/renderer/pages/panel-watch.js). */
@@ -74,8 +75,10 @@ const STANDS = {
   'earlier-end': () => 'The job was already closed before (rejected, withdrawn or no response)',
   day: () => 'This version reports it before it checks Gmail; it may be settled by now',   // apps up to 0.9.98
 };
+/** Why a job list stayed old, in plain words; `n` = the tries to read it again, left out where the reader has no report at hand (an issue's title). */
+const listOld = (code, n) => [code === 'no-answer' ? 'It could not be read again although the computer was online' : '', n > 0 ? `tried ${n} time${n === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ');
 /** Where and why, in plain words with the codes beside them; '' when the report named neither. */
-export const whereOf = ({step, code, check, n}) => (check === 'sent-unknown-long' && Object.hasOwn(STANDS, code || '') ? STANDS[code](n) : code && !Object.hasOwn(STRUGGLED, code) ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
+export const whereOf = ({step, code, check, n}) => (check === 'list-old' ? listOld(code, n) : check === 'sent-unknown-long' && Object.hasOwn(STANDS, code || '') ? STANDS[code](n) : code && !Object.hasOwn(STRUGGLED, code) ? stopWords([step, code].filter(Boolean).join(': ')) : step || '');
 
 /** Every problem report received since `from` (a day), oldest first. */
 export async function reports(db, from) {
