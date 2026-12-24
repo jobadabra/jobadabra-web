@@ -1,4 +1,4 @@
-// What the graph says (admin/reliability-card.js): "n of m" and never a bare percent, the green part "at most", a kind not recorded yet said once, and from how many installs.
+// What the graph says (admin/reliability-card.js): "n of m" and never a bare percent, the green part "at most", no kind listed that the block under it counts, and from how many installs.
 // Run: tools/site-run.sh node --test test/unit/admin/reliability-card.test.js
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -16,7 +16,7 @@ test('the graph counts n of m, calls the green part "at most", and names the ins
   assert.match(text, /0\.9\.100/);
   assert.doesNotMatch(visible(html.replace(/<th class="vz-st-axis">[\s\S]*?<\/th>/g, ' ')), /\d%/, 'no percent outside the axis');
   assert.match(text, /25%[\s\S]*0%/, 'the axis, so two weeks can be compared');
-  assert.equal(text.match(/not recorded yet/g).length, 10, 'once for each kind with no record, in the week view and in the version view');
+  assert.doesNotMatch(text, /not recorded yet|False check/, 'the kinds counted per job are in the block under the graph');
 });
 
 test('with nothing recorded it says so, never zeros', () => {

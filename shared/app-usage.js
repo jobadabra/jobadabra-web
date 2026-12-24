@@ -50,9 +50,9 @@ async function ask(env, out, fetcher, queries) {
 export const usage = (env, now = new Date(), fetcher = fetch) => answers(env, {queries: QUERIES, key: KEPT}, now, fetcher);
 
 /** The answers to `queries`, kept in KV under `key` and asked again at most once an hour (admin/popups.js shares this). Same answer shape as usage(). Never throws. */
-export async function answers(env, {queries, key}, now = new Date(), fetcher = fetch) {
+export async function answers(env, {queries, key, all = false}, now = new Date(), fetcher = fetch) {
   const kept = JSON.parse(await env.WAITLIST?.get(key) || 'null');
-  const out = await notUsers(env).catch(() => null);
+  const out = all ? [] : await notUsers(env).catch(() => null);   // all: our own computers are asked about too
   if (!out) return {...(kept || {rows: null, at: null}), problem: 'The list of computers that are not counted could not be read'};
   const same = (kept?.out || []).join() === out.join();   // a computer marked or unmarked since: the kept numbers are the wrong people, so ask again now
   if (kept && (same || kept.tried) && now.getTime() - Date.parse(kept.tried || kept.at) < (kept.tried ? RETRY : HOUR)) return kept;

@@ -126,6 +126,7 @@ import {freeAi} from '../../shared/free-ai.js';
 import {caps as freeAiCaps} from '../../shared/free-ai-caps.js';
 import {tick as freeAiFailing} from '../../shared/free-ai-alert.js';
 import {tick as flowAlert} from '../../shared/flow-alert.js';
+import {tick as reliabilityAlert} from '../../shared/reliability-alert.js';
 import {tick as problemAlert} from '../../shared/problem-alert.js';
 import {refresh as problemIssues} from '../../shared/problem-issues.js';
 import {tick as alwaysOnAlert} from '../../shared/always-on-alert.js';
@@ -449,6 +450,7 @@ export default {
       ctx.waitUntil(freeAiFailing(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`free ai alert: ${error.message}`)));   // Free AI failing people's calls: judge the last 5 minutes, tell once when it opens and once when it closes (shared/free-ai-alert.js)
       ctx.waitUntil(alwaysOnAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`always on alert: ${error.message}`)));   // a person's Always on search that failed: told once a day, and once when it works again
       ctx.waitUntil(flowAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`flow alert: ${error.message}`)));   // a key flow of the app that fails or hangs for people: told once, and once when it works again
+      ctx.waitUntil(reliabilityAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`reliability alert: ${error.message}`)));   // applying: held answers, site checks, nothing learned
       ctx.waitUntil(problemAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`problem alert: ${error.message}`)));   // a problem the app noticed by itself: told once per cause and version, and once when it is quiet for 7 days
       ctx.waitUntil(problemIssues(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`problem issues: ${error.message}`)));   // each cause's GitHub issue and state, one read-only search (shared/problem-issues.js)
       ctx.waitUntil(sourceAlert(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`source alert: ${error.message}`)));   // a fixed job source that stopped working: read once a day, told once, and once when it is back

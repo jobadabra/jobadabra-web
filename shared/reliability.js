@@ -98,9 +98,22 @@ export async function fieldWeeks(env) {
   return results || [];
 }
 
-/** All the card needs: {answers, releases, fields}. A part that fails is empty, never the page. */
-export async function reliabilityData(env, now = new Date(), fetcher = fetch) {
-  const [kept, releases, fields] = await Promise.all([answers(env, {queries: RELIABILITY_QUERIES, key: RELIABILITY_KEPT}, now, fetcher), releaseDays(env, now, fetcher),
+// How often applications stop at a site check, per app version and installation (shared/reliability-alert.js). A check's reason words are the app's own: captcha_…, captcha-….
+export const CHECK_QUERIES = {rows: released(`SELECT app_version, distinct_id, count() AS n, countIf(startsWith(reason, 'captcha')) AS stopped FROM (SELECT distinct_id, ${text('attempt')} AS attempt, ${LAST} FROM events WHERE ${SINCE} GROUP BY distinct_id, attempt) WHERE ended != 'started' GROUP BY app_version, distinct_id LIMIT 5000`)};
+/** {versions: [[version, applications, stopped, installs]], before: {of, stopped, installs} of every version older than the newest}, or null without an answer. Real users only. */
+export async function versionChecks(env, now = new Date(), fetcher = fetch) {
+  const {rows} = await answers(env, {queries: CHECK_QUERIES, key: 'reliability-checks'}, now, fetcher);
+  if (!rows?.rows) return null;
+  const list = rows.rows.filter(([version]) => version), order = (a, b) => a.localeCompare(b, 'en', {numeric: true});
+  const newest = list.map(([version]) => version).sort(order).at(-1);
+  const total = of => ({of: of.reduce((n, row) => n + row[2], 0), stopped: of.reduce((n, row) => n + row[3], 0), installs: new Set(of.map(row => row[1])).size});
+  const versions = [...new Set(list.map(row => row[0]))].map(version => { const sum = total(list.filter(row => row[0] === version)); return [version, sum.of, sum.stopped, sum.installs]; });
+  return {versions, before: total(list.filter(row => row[0] !== newest))};
+}
+
+/** All the card needs: {answers, releases, fields}. A part that fails is empty, never the page. `own`: our own computers are counted too. */
+export async function reliabilityData(env, now = new Date(), fetcher = fetch, {own = false} = {}) {
+  const [kept, releases, fields] = await Promise.all([answers(env, {queries: RELIABILITY_QUERIES, key: own ? `${RELIABILITY_KEPT}-own` : RELIABILITY_KEPT, all: own}, now, fetcher), releaseDays(env, now, fetcher),
     fieldWeeks(env).catch(error => { console.log(`reliability: fields not read: ${error.message}`); return null; })]);
   return {answers: kept, releases, fields};
 }

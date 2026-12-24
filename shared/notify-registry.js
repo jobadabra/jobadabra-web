@@ -86,6 +86,7 @@ export const ALERTS = [
   // Why (12 Dec 2026, owner, after a tester's Connect Gmail "got stuck": "any ability to detect inconsistent/unexpected behaviour of our app... even without the users reporting it to us?"): the app reports how
   // each attempt at a key flow ended; one card per flow and version when it breaks, one when it works again (shared/flow-alert.js).
   a('flow-broken', '🩺 A key flow of the app breaks for people (Connect Gmail…) · 🟢 works again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes'], namesAddress: true}),
+  a('applying-reliability', '📮 Applying: an answer held back, more stops at a site check, or nothing learned', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),   // shared/reliability-alert.js
   a('gmail-push', '📭 New-mail pushes stop for a mailbox · 📬 work again', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),   // api/gmail-push.js tick
   // Why (21 Dec 2026, owner: "even one failure should show as broken"): what no flow reports (a state that cannot be, a silent press, a person who struggles), once per cause and version (shared/problem-alert.js).
   a('app-problem', '🚨 The app noticed a problem by itself · 🟢 quiet for 7 days', 'users', 'changes', 'engineering', {wired: true, modes: ['every', 'changes']}),
