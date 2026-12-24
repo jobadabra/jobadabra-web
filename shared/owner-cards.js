@@ -21,7 +21,7 @@ export function sentryCard(item, kind, {who = null, fix = null} = {}) {
   const silent = /NoAnswer \(Notion\)/.test(String(item.title));
   return card({level: crash ? 'red' : 'orange', headline: silent ? 'Notion did not answer in time' : `${word}: ${String(item.title).slice(0, 90)}`,
     why: silent ? [{icon: '📍', text: 'One read, no answer. What stayed empty is not known.'}] : item.culprit ? [{icon: '📍', text: String(item.culprit).slice(0, 110)}] : [], whyTitle: '',
-    facts: [`👥 ${plural(Number(item.userCount) || 0, 'user')} · 🔁 ${plural(Number(item.count) || 0, 'event')}`, ...whoRows({who: who ? [{...who, address: ''}] : [], installs: Number(item.userCount) || 0}), `🕐 First seen ${String(item.firstSeen || '').slice(0, 16).replace('T', ' ')} UTC · ${item.shortId}`],
+    facts: [`👥 ${plural(Number(item.userCount) || 0, 'user')} · 🔁 ${plural(Number(item.count) || 0, 'event')}`, ...whoRows({who: who && whoLine({...who, address: ''}) ? [{...who, address: ''}] : [], installs: Number(item.userCount) || 0}), `🕐 First seen ${String(item.firstSeen || '').slice(0, 16).replace('T', ' ')} UTC · ${item.shortId}`],
     // The one link is the thing to act on: the fixer's pull request when it has one, else the issue.
     verdict: fix ? {ok: true, text: `Fixer: ${fix.text}`} : null, link: fix?.url ? {text: 'Open the fixer\'s pull request', url: fix.url} : {text: `Open ${item.shortId} in Sentry`, url: item.permalink}});
 }

@@ -94,3 +94,13 @@ test('the person line marks our own computer and leaves out what the event does 
   await check(w.env, w.fetcher, NOW);
   assert.ok(w.telegram[0].text.includes('👤 install 2b3baff4 · v0.9.1 · macOS 27.3.0 · 🧪 our own computer'), w.telegram[0].text);
 });
+
+test('a latest event that cannot be read leaves the person line out, never a bare 👤 (A305, review on #838)', async () => {
+  for (const reply of [new Response('{}', {status: 500}), new Response('{}')]) {
+    const w = world([issue(7, {substatus: 'new'})]), base = w.fetcher;
+    w.fetcher = async (url, init) => (String(url).includes('/events/latest/') ? reply.clone() : base(url, init));
+    await check(w.env, w.fetcher, NOW);
+    const text = w.telegram[0].text;
+    assert.ok(!text.includes('👤') && text.includes('2 users · 🔁 5 events'), text);
+  }
+});
