@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import {existsSync, readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {ACCOUNT, busySql, closeSql, installFrom, openSql, ownerSql, statusSql, usdFrom} from '../../tools/ready-test.mjs';
+import {ACCOUNT, busySql, closeSql, hashFrom, installFrom, linkSql, openSql, ownerSql, statusSql, usdFrom} from '../../tools/ready-test.mjs';
 import {proLane} from '../../shared/pro-ai.js';
 
 const ME = '11111111-2222-4333-8444-555555555555', OTHER = '99999999-2222-4333-8444-555555555555', AT = '2026-12-13T20:00:00Z';
 const root = new URL('../../', import.meta.url);
 function site() {
   const db = new DatabaseSync(':memory:');
-  for (const name of ['0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0107_promo_codes.sql', '0112_promo_credit.sql']) db.exec(readFileSync(new URL(`db/migrations/${name}`, root), 'utf8'));
+  for (const name of ['0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0187_ready_phone.sql', '0107_promo_codes.sql', '0112_promo_credit.sql']) db.exec(readFileSync(new URL(`db/migrations/${name}`, root), 'utf8'));
   return db;
 }
 const rows = (db, install) => ['ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices'].map(table => db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE install = ?`).get(install).n);
@@ -67,4 +67,19 @@ test('the workflow is by hand only, and gives the install id as a masked secret'
   assert.ok(/workflow_dispatch:/.test(flow) && !/^\s{2}(push|schedule|pull_request|workflow_call|workflow_run):/m.test(flow));
   assert.match(flow, /READY_TEST_INSTALL: \$\{\{ secrets\.READY_TEST_INSTALL \}\}/);
   assert.doesNotMatch(flow.slice(flow.lastIndexOf('run:')), /\$\{\{/, 'no input is pasted into the command');
+});
+
+test('a phone link opens only the test install\'s own newest held form, and only its fingerprint is ever given', () => {
+  const db = site(), hash = 'a'.repeat(64), next = 'b'.repeat(64);
+  used(db, ME, 'b1'); used(db, OTHER, 'b2');
+  const make = link => db.prepare(linkSql(ME, link, AT)).all().length, all = () => db.prepare('SELECT batch, install, link, phone FROM ready_phone').all().map(row => ({...row}));
+  assert.equal(make(hash), 0, 'nothing is held');
+  db.exec("UPDATE ready_batches SET held = 1, deleted_at = NULL; UPDATE ready_jobs SET state = 'prepared'");
+  assert.equal(make(hash), 1);
+  db.exec("UPDATE ready_phone SET phone = 'x'");
+  assert.equal(make(next), 1);
+  assert.deepEqual(all(), [{batch: 'b1', install: ME, link: next, phone: null}], 'a new link ends the old one; never another install');
+  db.exec(closeSql(ME));
+  assert.deepEqual(all(), []);
+  for (const bad of [undefined, '', 'k'.repeat(43), `${hash}'`]) assert.throws(() => hashFrom(bad), error => !bad || !error.message.includes(bad));
 });

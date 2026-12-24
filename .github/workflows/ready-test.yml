@@ -12,13 +12,16 @@ on:
         options: [staging, production]
         default: staging
       action:
-        description: 'open, status (what it cost) or close (everything of the made-up person goes)'
+        description: 'open, status (what it cost), link (a phone link to its held form) or close (everything of the made-up person goes)'
         type: choice
-        options: [status, open, close]
+        options: [status, open, link, close]
         default: status
       usd:
         description: 'open only: what the runs may still cost there. $4 for staging and the real site together'
         default: '4'
+      link_hash:
+        description: 'link only: the sha-256 of the secret you made (never the secret: this log is public)'
+        default: ''
 
 permissions:
   contents: read
@@ -52,4 +55,5 @@ jobs:
           TARGET: ${{ inputs.target }}
           ACTION: ${{ inputs.action }}
           USD: ${{ inputs.usd }}
+          LINK_HASH: ${{ inputs.link_hash }}
         run: node tools/ready-test.mjs "$TARGET" "$ACTION" "$USD"

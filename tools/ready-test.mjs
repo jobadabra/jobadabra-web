@@ -44,10 +44,24 @@ SELECT job, at, COALESCE(state, 'unknown') AS state FROM ready_attempts WHERE in
 
 /** Every row of the test install in the tables the runs write, then its account. Only ever this one install and this one account. Pure. */
 export const closeSql = install => `DELETE FROM ready_jobs WHERE batch IN (SELECT id FROM ready_batches WHERE install = ${q(install)});
-${['ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices', 'install_credit'].map(table => `DELETE FROM ${table} WHERE install = ${q(install)};`).join('\n')}
+${['ready_phone', 'ready_batches', 'ready_attempts', 'ready_consents', 'ready_read_days', 'pro_devices', 'install_credit'].map(table => `DELETE FROM ${table} WHERE install = ${q(install)};`).join('\n')}
 ${['hosted_schedules', 'hosted_runs', 'hosted_inbox', 'pro_credit'].map(table => `DELETE FROM ${table} WHERE account = '${ACCOUNT}';`).join('\n')}
 DELETE FROM pro_credit WHERE account = ${q(ledger(install))};
 DELETE FROM pro_accounts WHERE id = '${ACCOUNT}';`;
+
+/** One value that is the sha-256 of a link's secret, or an Error. The secret itself never comes here: this tool's log is public. Pure. */
+export function hashFrom(value) {
+  if (!/^[0-9a-f]{64}$/.test(String(value))) throw new Error("say the sha-256 of the link's secret: 64 hex digits, never the secret");
+  return value;
+}
+
+/**
+ * The link to the newest form our servers hold open for the test install, as api/ready-phone.js tellPhone would write it; a new one ends the one before and its phone. Pure.
+ * Why (24 Dec 2026): the made-up person has no mailbox, so the e-mail with the link can never reach anyone. The secret is made on the tester's computer: https://www.jobadabra.top/ready-form#<secret>.
+ */
+export const linkSql = (install, hash, at) => `INSERT INTO ready_phone (batch, job, install, link, sent_at) SELECT b.id, j.job, b.install, ${q(hash)}, ${q(at)} FROM ready_batches b JOIN ready_jobs j ON j.batch = b.id
+  WHERE b.install = ${q(install)} AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') ORDER BY b.created_at DESC, j.job LIMIT 1
+  ON CONFLICT (batch, job) DO UPDATE SET link = excluded.link, sent_at = excluded.sent_at, phone = NULL, opened_at = NULL RETURNING 1 AS made;`;
 
 /** Files still kept and rows not finished: closing now would lose a run in the air. Pure. */
 export const busySql = install => `SELECT COUNT(*) AS n FROM ready_batches WHERE install = ${q(install)} AND (state IN ('queued', 'running', 'capped') OR deleted_at IS NULL);`;
@@ -61,7 +75,7 @@ export function usdFrom(value) {
 
 function main([target, action, money], env) {
   const at = TARGETS[target];
-  if (!at || !['open', 'status', 'close'].includes(action)) { console.error('usage: node tools/ready-test.mjs <staging|production> <open <usd>|status|close>'); return 2; }
+  if (!at || !['open', 'status', 'link', 'close'].includes(action)) { console.error('usage: node tools/ready-test.mjs <staging|production> <open <usd>|status|link|close>  (link: LINK_HASH)'); return 2; }
   const install = installFrom(env.READY_TEST_INSTALL), cwd = 'workers/www';
   const hide = text => String(text || '').replaceAll(install, '<the test install>');
   const wrangler = (args, input) => {
@@ -70,6 +84,10 @@ function main([target, action, money], env) {
   };
   const sql = text => JSON.parse(wrangler(['d1', 'execute', at.db, '--remote', '--json', '--command', text.replace(/\s*\n\s*/g, ' ')])).map(one => one.results);   // not --file: a remote file answers with a summary, no rows
   if (action === 'status') { const [runs, [total], attempts] = sql(statusSql(install)); console.table(runs); console.table(attempts); console.log(`counted cost of all runs: $${total.total_usd}`); return 0; }
+  if (action === 'link') {
+    if (!sql(linkSql(install, hashFrom(env.LINK_HASH), new Date().toISOString()))[0].length) throw new Error('our servers hold no form open for the test install');
+    console.log(`${target}: the link opens the test install's newest held form, once`); return 0;
+  }
   if (action === 'open') {
     const usd = usdFrom(money);
     if (sql(ownerSql(install))[0][0].n) throw new Error('this install already belongs to someone: nothing written');
