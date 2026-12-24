@@ -244,7 +244,7 @@ export const flowBackCard = facts => card({level: 'green', headline: facts.rule 
 const appNumbers = {text: 'Open the app numbers', url: site('/admin/growth/app#applications')};
 const HELD_WHY = {our_mark: 'the answer still had one of our internal notes in it', old_date: 'the answer gave a date that has already passed'};
 export const heldCard = ({forms, reasons, version}) => card({level: 'orange', headline: 'An answer was held back before it reached a form',
-  facts: [`${plural(forms, 'form')}: ${reasons.map(reason => HELD_WHY[reason]).join('; ') || 'the check before the page would not let it through'}.`, `Version ${version}.`], link: appNumbers});
+  facts: [`${plural(forms, 'form')}: ${reasons.map(reason => HELD_WHY[reason]).join('; ') || 'our last check stopped the answer. The reason was not recorded'}.`, `Version ${version}.`], link: appNumbers});
 export const checksCard = ({version, after, before}) => card({level: 'orange', headline: `More forms stopped at a site check since ${version}`,
   facts: [`${after.stopped} of ${after.of} applications, it was ${before.stopped} of ${before.of} before.`], link: appNumbers});
 export const nothingLearnedCard = ({installs, last}) => card({level: 'orange', headline: '10 forms in a row used AI answers and nothing was learned',

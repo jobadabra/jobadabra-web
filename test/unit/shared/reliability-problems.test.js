@@ -40,6 +40,7 @@ test('the block says n of m, says so when there is nothing, and the switch shows
   assert.match(block, /Finished without any help from the person: 1 of 2/);
   assert.match(block, /An answer the person corrected<\/td><td>1 of 2/);
   assert.match(problemsBlock({rows: problemRows([])}), /No report from a real user yet\./);
+  assert.doesNotMatch(problemsBlock({rows: problemRows([{problems: ['refused']}])}), /0 of 0<\/h3>/);
   assert.match(ownSwitch(false, 30), /aria-checked="false" href="\?days=30&own=1#applications"><i><\/i>Show our own computers/);
   assert.match(ownSwitch(true, 30), /class="rl-own on".*aria-checked="true" href="\?days=30#applications"><i><\/i>Our own computers are counted/);
 });

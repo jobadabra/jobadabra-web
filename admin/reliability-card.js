@@ -46,7 +46,7 @@ export function problemsBlock(data) {
   const [first, ...rest] = data?.rows || [];
   const title = '<h3>What went wrong on our side · last 30 days</h3>';
   if (!first?.whole && !rest.some(row => row.whole)) return `<div class="rl-bad">${title}<p class="muted">${data ? 'No report from a real user yet.' : 'The reports could not be read.'}</p></div>`;
-  return `<div class="rl-bad"><h3>${esc(first.label)}: ${first.part} of ${first.whole}</h3>${title}<table>${rest.map(row => `<tr><td>${esc(row.label)}</td><td>${row.part} of ${row.whole}</td></tr>`).join('')}</table>
+  return `<div class="rl-bad">${first.whole ? `<h3>${esc(first.label)}: ${first.part} of ${first.whole}</h3>` : ''}${title}<table>${rest.map(row => `<tr><td>${esc(row.label)}</td><td>${row.part} of ${row.whole}</td></tr>`).join('')}</table>
 <small class="muted">Counted once per job, from app 0.9.107 on. An answer edited by hand in Standard mode is not counted.</small></div>`;
 }
 
