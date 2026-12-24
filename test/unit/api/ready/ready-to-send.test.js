@@ -86,8 +86,9 @@ test('a container reports counts, never a Submit; prepared needs nothing left em
   assert.equal((await call(e, 'POST', 'submitted', {job: 'j1'}, bearer)).status, 401);   // the container cannot mark one
   assert.equal((await call(e, 'POST', 'done', {job: 'j1'}, bearer)).status, 401);
   assert.equal((await call(e, 'POST', 'result', {job: 'nope', state: 'wall'}, bearer)).status, 404);
-  await post('prepared', {left: 2});   // the page said "prepared" but two required fields are empty: the server says partial
+  await post('prepared', {left: 2, humanCheck: null});   // the page said "prepared" but two required fields are empty: the server says partial
   assert.equal(e.STATS.db.prepare("SELECT state FROM ready_jobs WHERE job = 'j1'").get().state, 'partial');
+  assert.equal(e.STATS.db.prepare("SELECT human_check FROM ready_jobs WHERE job = 'j1'").get().human_check, null, 'a robot check it could not judge stays unknown');
   await post('prepared', {job: 'j2'});   // nothing left empty: prepared (a form's result is taken once: a 2nd one for j1 changes nothing)
   assert.equal(e.STATS.db.prepare("SELECT state FROM ready_jobs WHERE job = 'j2'").get().state, 'prepared');
   await post('prepared');
