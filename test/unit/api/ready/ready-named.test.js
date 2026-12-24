@@ -13,7 +13,7 @@ const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, im
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of ['0015_ai_calls.sql', '0021_ai_cost.sql', '0043_ai_cost_provider.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0089_ready.sql', '0090_ready_fill_at.sql', '0091_ready_ai_stopped.sql',
-    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0133_notify.sql', '0162_notify_text.sql']) db.exec(sql(file));
+    '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0171_ready_scheduled.sql', '0182_ready_held.sql', '0186_ready_locks.sql', '0193_ready_employer.sql', '0133_notify.sql', '0162_notify_text.sql']) db.exec(sql(file));
   db.exec('CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   db.exec('CREATE TABLE IF NOT EXISTS revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT)');
   db.exec('CREATE TABLE IF NOT EXISTS install_credit (install TEXT PRIMARY KEY, credit_micro INTEGER NOT NULL DEFAULT 0, credit_added_micro INTEGER NOT NULL DEFAULT 0, updated_at TEXT)');
@@ -101,4 +101,15 @@ test('the owner\'s automatic plain night is stopped too', async () => {
 test('with the lock open the named rules apply to nobody', async () => {
   const e = site({READY_UNNAMED: 'on'});
   assert.notEqual((await answer(e, 'POST', 'batch', {...fill(MORNING, 1), named: true}, OTHER)).code, 'named-only');
+});
+
+test('a job its person names starts at once, not at the next 5-minute look; one set for later waits, and a queue that refuses leaves it to that look', async () => {
+  const sent = [], e = site({READY_QUEUE: {send: async message => { sent.push(message.task); }}}), state = run => e.STATS.db.prepare('SELECT state FROM ready_batches WHERE run = ?').get(run).state;
+  assert.equal((await answer(e, 'POST', 'batch', {...fill(MORNING, 1), named: true, fillAt: now.toISOString()})).status, 200);
+  assert.deepEqual([sent, state(MORNING)], [['fill'], 'running']);
+  assert.equal((await answer(e, 'POST', 'batch', {...fill(NOON, 2), named: true, fillAt: '2026-12-14T12:00:00Z'})).status, 200);
+  assert.deepEqual([sent.length, state(NOON)], [1, 'queued']);
+  e.READY_QUEUE = {send: async () => { throw new Error('busy'); }};
+  assert.equal((await answer(e, 'POST', 'batch', {...fill('2026-12-14T13:00', 3), named: true})).status, 200, 'taken all the same');
+  assert.equal(state('2026-12-14T13:00'), 'queued');
 });

@@ -3,6 +3,7 @@
 // Invariants: no stored yes to the current words = no application data is taken (api/ready-scheduled.js asks here); a store that cannot answer counts as no. READY_CLOUD = the feature's switch, off by default: while off the app is told `open: false` and asks nobody.
 // Guard: test/unit/api/ready/ready-scheduled.test.js.
 import {installOf} from '../shared/hosted.js';
+import {invited} from '../shared/ready-invited.js';
 import {listed} from '../shared/ready-test.js';
 import {erase} from './ready-erase.js';
 import {answerCopy, copyRefused, copyState} from './ready-held-copy.js';
@@ -13,12 +14,12 @@ export const CONSENT_VERSION = 1;
 // The owner's own install (READY_OWNER), only when it is a whole install id: empty or malformed opens nobody. Why (23 Dec 2026, owner: "Only me first (Recommended)"): runs on our servers are tried on the owner's
 // real jobs before anyone else is offered them. Everything else is asked of this install as of any: the stored yes, Pro with credit, the run and day limits, the one attempt.
 export const isOwnInstall = (env, install) => typeof install === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(install) && install === env.READY_OWNER;
-/** Is the switch on for this install for everyone's runs: READY_CLOUD (wrangler.toml), or a test install named in the secret list (shared/ready-test.js). The owner's own plain night goes by this one, as before. */
-export const switchedOn = (env, install) => env.READY_CLOUD === 'on' || listed(env, install);
+/** Is the switch on for this install for everyone's runs: READY_CLOUD (wrangler.toml), an invited install (shared/ready-invited.js), or a test install named in the secret list (shared/ready-test.js). The owner's own plain night goes by this one, as before. */
+export const switchedOn = (env, install) => env.READY_CLOUD === 'on' || invited(env, install) || listed(env, install);
 /** Scheduled runs on our servers for THIS install: the switch, or the owner's own install. Asked without an install it is the switch alone. */
 export const cloudOn = (env, install) => switchedOn(env, install) || isOwnInstall(env, install);
-/** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), a test install named in the secret list, or the owner's own. */
-export const autoOn = (env, install) => env.READY_AUTO === 'on' || listed(env, install) || isOwnInstall(env, install);
+/** Full automation from the cloud for THIS install: READY_AUTO (default off: a kill switch), an invited install, a test install named in the secret list, or the owner's own. */
+export const autoOn = (env, install) => env.READY_AUTO === 'on' || invited(env, install) || listed(env, install) || isOwnInstall(env, install);
 
 const json = (data, status = 200) => Response.json(data, {status, headers: {'Cache-Control': 'no-store'}});
 const rowOf = (env, install) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM ready_consents WHERE install = ?').bind(install).first();

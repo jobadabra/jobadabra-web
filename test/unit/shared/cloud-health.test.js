@@ -37,7 +37,7 @@ const env = extra => ({WAITLIST: kv(), BRAIN_BOT_TOKEN: 't', BRAIN_CHAT_ID: 'c',
 function runStats(t, runs = [], batches = [], jobs = []) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const file of ['0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0193_ready_employer.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   for (const [id, status, started, expires, finished, error = null] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished, error);
   for (const [id, state, expires, finished] of batches) db.prepare('INSERT INTO ready_batches (id, install, night, created_at, state, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'install', id, '2026-11-13T15:00:00.000Z', state, expires, finished);
   for (const [batch, job, state, at, wall = null] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at, wall) VALUES (?, ?, ?, ?, ?)').run(batch, job, state, at, wall);
