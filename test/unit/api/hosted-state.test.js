@@ -5,7 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
-import {config, own, state} from '../../../api/hosted-state.js';
+import {EXPORT_PAUSED, config, own, state} from '../../../api/hosted-state.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
@@ -69,7 +69,9 @@ test('export gives the person their data; delete removes objects, schedule, runs
   await state(req('PUT', new TextEncoder().encode('db'), headers), e, now);
   await config(req('PUT', JSON.stringify({search: {}, profile: 'P'}), app), e, now);
   e.STATS.db.exec("INSERT INTO hosted_inbox (account, run, job, payload, at) SELECT account, 'r', 'j1', '{\"title\":\"T\"}', '2026-10-16' FROM hosted_schedules");
-  const exported = await (await own(req('GET', undefined, app), e)).json();
+  const paused = await own(req('GET', undefined, app), e);
+  assert.deepEqual([paused.status, await paused.json()], [503, {ok: false, error: EXPORT_PAUSED}]);   // the app shows this sentence; deleting below stays open
+  const exported = await (await own(req('GET', undefined, app), {...e, HOSTED_EXPORT: 'on'})).json();
   assert.equal(exported.inbox[0].title, 'T');
   assert.equal(atob(exported.stateTgzBase64), 'db');
   const gone = await (await own(req('DELETE', undefined, app), e)).json();
