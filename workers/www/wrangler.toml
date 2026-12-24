@@ -187,6 +187,37 @@ queue = "apply-runs"
 binding = "READY_RUNNER"
 service = "apply-runner"
 
+# The one gate's counters (workers/www/gate.js), one per class of caller: Cloudflare's rate limiting binding, counted per location. It only records for now.
+[[ratelimits]]
+name = "GATE_PUBLIC"
+namespace_id = "4101"
+simple = {limit = 120, period = 60}
+
+[[ratelimits]]
+name = "GATE_APP"
+namespace_id = "4102"
+simple = {limit = 300, period = 60}
+
+[[ratelimits]]
+name = "GATE_PHONE"
+namespace_id = "4103"
+simple = {limit = 120, period = 60}
+
+[[ratelimits]]
+name = "GATE_WEBHOOK"
+namespace_id = "4104"
+simple = {limit = 300, period = 60}
+
+[[ratelimits]]
+name = "GATE_CI"
+namespace_id = "4105"
+simple = {limit = 600, period = 60}
+
+[[ratelimits]]
+name = "GATE_OWNER"
+namespace_id = "4106"
+simple = {limit = 300, period = 60}
+
 # Read-only broker health for the guarded AI cost page and the synthetic probe (which engine answers); no provider credentials cross this binding. Renamed from CODEX_BROKER on 2 Nov 2026 (ai-broker 5/7).
 [[services]]
 binding = "AI_BROKER"

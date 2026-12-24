@@ -31,6 +31,7 @@ export function stagingToml(toml, name = 'www-staging') {
       .replace(`queue = "${PRODUCTION.queue}"`, `queue = "${STAGING_DATA.hostedQueue}"`)
       .replace(`queue = "${PRODUCTION.readyQueue}"`, `queue = "${STAGING_DATA.readyQueue}"`)
       .replace(`service = "${PRODUCTION.readyRunner}"`, `service = "${STAGING_DATA.readyRunner}"`)
+      .replace(/^namespace_id = "41(\d\d)"/gm, 'namespace_id = "42$1"')   // the gate's counters: staging's calls never count against production's
       .replace(/^HOSTED_ALWAYS_ON = "(off|on)"/m, `HOSTED_ALWAYS_ON = "on"\nHOSTED_SITE = "https://${name}.jobpilotto.workers.dev"`);   // Why (5 Nov 2026, hr flip): production is "on" now; matching "off" only dropped HOSTED_SITE, so staging's runs would call production
     const site = `https://${name}.jobpilotto.workers.dev`;
     toml = toml.replace(/^READY_TO_SEND = "(off|on)"/m, `READY_TO_SEND = "on"\nREADY_SITE = "${site}"\nTICK_ONLY = "ready"`)
