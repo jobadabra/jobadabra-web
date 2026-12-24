@@ -104,7 +104,7 @@ export function scan(one, read) {
   const sub = subOf(one), dispatcher = sub && /\b(sub|path) (===|!==) |\]\.includes\((sub|path)\)|(sub|path)\.startsWith/.test(whole);
   let text = dispatcher ? branchOf(file, whole, sub) : whole;
   // the phone's two halves are told apart by the table a sub-route is in, not by a branch of its own
-  if (one.fn === 'phoneCopy') text = one.cls === 'phone' ? whole.replace(/ {2}if \(Object\.hasOwn\(COMPUTER, sub\)\) \{[\s\S]*?\n {2}\}\n/, '') : whole.slice(0, whole.indexOf("  if (sub === 'ask')"));
+  if (one.fn === 'phoneCopy') text = one.cls === 'phone' ? whole.replace(/ {2}if \(computer\) \{[\s\S]*?\n {2}\}\n/, '') : whole.slice(0, whole.indexOf("  if (sub === 'ask')"));
   text = text.replace(/^.*\bconst trusted =.*$/gm, '');   // a trusted sender skips a limit: not a check on who may call
   const all = `${text}\n${helpers(source, text, new Set([one.fn]))}`;
   const checks = [];

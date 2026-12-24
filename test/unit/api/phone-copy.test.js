@@ -24,9 +24,9 @@ function site(extra = {}) {
     HOSTED_STATE: {put: async (key, bytes) => { files.set(key, {bytes: new Uint8Array(bytes), uploaded: w.now}); await w.hook?.(); }, get: async key => (files.has(key) ? {arrayBuffer: async () => files.get(key).bytes.slice().buffer} : null),
       delete: async keys => { if (w.storeDown) throw new Error('store down'); for (const key of [keys].flat()) files.delete(key); },
       list: async ({prefix, cursor}) => { const keys = [...files.keys()].filter(key => key.startsWith(prefix)).sort(), from = Number(cursor || 0); return {objects: keys.slice(from, from + 2).map(key => ({key, uploaded: files.get(key).uploaded})), truncated: from + 2 < keys.length, cursor: String(from + 2)}; }}, ...extra};
-  const send = async (method, path, body, headers) => { const reply = await phoneCopy(new Request(`https://x/api/phone/${path}`, {method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)}), w.env, w.now); return {status: reply.status, ...await reply.json()}; };
-  w.computer = async (method, path, body, install = ME) => send(method, path, body, {'x-api-key': `JPF1.${install}.${await tokenFor(install, w.env, 'ai')}`});
-  w.phone = (token, method, path, body) => send(method, path, body, token ? {authorization: `Bearer ${token}`} : {});
+  const send = async (base, method, path, body, headers) => { const reply = await phoneCopy(new Request(`https://x${base}${path}`, {method, headers, body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body)}), w.env, w.now); return {status: reply.status, ...await reply.json()}; };
+  w.computer = async (method, path, body, install = ME) => send('/api/app/phone/', method, path, body, {'x-api-key': `JPF1.${install}.${await tokenFor(install, w.env, 'ai')}`});
+  w.phone = (token, method, path, body) => send('/api/phone/', method, path, body, token ? {authorization: `Bearer ${token}`} : {});
   w.count = table => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   w.asks = async (install = ME, model = 'iPhone 16') => { const {link} = await w.computer('POST', 'link', {agreed: 1}, install); return w.phone('', 'POST', 'ask', {link, pledge: 'cGxlZGdl', model}); };
   w.shows = async (install = ME) => { const one = await w.asks(install); await w.computer('PUT', 'phones', {id: one.id, hello: 'aGVsbG8='}, install); await w.phone(one.phone, 'POST', 'keys', {keys: 'a2V5cw=='}); return one; };
@@ -35,6 +35,11 @@ function site(extra = {}) {
   return w;
 }
 const nothingLeft = w => { for (const table of ['phone_yes', 'phone_links', 'phones', 'phone_copies', 'phone_presses']) assert.equal(w.count(table), 0, table); assert.equal(w.files.size, 0); };
+
+test('each side has its own address: neither is served under the other\'s', async () => {
+  const w = site(), status = async path => (await phoneCopy(new Request(`https://x${path}`, {method: 'POST'}), w.env, w.now)).status;
+  assert.deepEqual([await status('/api/phone/link'), await status('/api/app/phone/ask')], [404, 404]);
+});
 
 test('a phone gets nothing before Allow: no copy, no lock, and it can leave no press', async () => {
   const w = site();
@@ -153,7 +158,7 @@ test('another person\'s computer and a wrong secret reach nothing', async () => 
   assert.deepEqual([w.count('phones'), w.count('phone_copies'), w.count('phone_presses')], [1, 1, 1]);
   const [tag, id, secret] = a.phone.split('.'), wrong = secret.slice(0, -1) + (secret.endsWith('A') ? 'B' : 'A');
   for (const token of ['', `${tag}.${id}.${wrong}`, `${tag}.${id}`]) assert.equal((await w.phone(token, 'GET', 'lists')).status, 410);
-  assert.equal((await phoneCopy(new Request('https://x/api/phone/phones'), w.env, w.now)).status, 401);
+  assert.equal((await phoneCopy(new Request('https://x/api/app/phone/phones'), w.env, w.now)).status, 401);
 });
 test('a press waits once for the computer and goes when it is collected', async () => {
   const w = site(), a = await w.allowed(), leave = (id, body = 'eA==') => w.phone(a.phone, 'POST', 'press', {id, body});

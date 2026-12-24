@@ -1,7 +1,7 @@
 # The phone's locked copy
 
 The iPhone app (`jobadabra-phone`) shows Focus, Jobs and Applying. Those lists live on the person's computer. The computer locks a copy and leaves it on our server, which cannot open it.
-Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link), then "i approve" to the design. Code here: `api/phone-copy.js`. Switch: `PHONE_COPY`, off.
+Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link), then "i approve" to the design. Code here: `api/phone-copy.js`. Addresses: the computer's under `/api/app/phone/`, the phone's under `/api/phone/`. Switch: `PHONE_COPY`, off.
 
 ## Connecting
 | Step | Who | What | Site |
@@ -24,7 +24,7 @@ Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link
 - **Presses** (Save, Dismiss): locked with the copy's key and signed with the phone's own signing key. The computer takes one only from a phone it allowed, only Save or Dismiss, only for a job it knows, and each id once: it remembers the ids for longer than the 14 days a press can wait here.
 - **Deleting** (`DELETE phones?id=`, `DELETE all`, `DELETE me`) may be asked again at any time and works while the switch is off. An app that cannot reach the site tries again until it is done, and says which of the two it is.
 - `410 disconnected` tells the phone to delete its key and its lists. Any other answer does not.
-- "Delete everything" in the desktop app calls `DELETE /api/phone/all`. **Always on off does not**: the copy is the computer's own (owner, 24 Dec 2026). `DELETE /api/hosted/data` serves both buttons, so it leaves the copy alone.
+- "Delete everything" in the desktop app calls `DELETE /api/app/phone/all`. **Always on off does not**: the copy is the computer's own (owner, 24 Dec 2026). `DELETE /api/hosted/data` serves both buttons, so it leaves the copy alone.
 - No title, company or description in a log, an error report or a push message, in either app or here.
 
 ## Limits

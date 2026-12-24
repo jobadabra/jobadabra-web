@@ -1,9 +1,9 @@
 // The iPhone app's locked copy of the three lists (api/phone-copy.js): the computer leaves it, an allowed phone reads it.
 import {row} from './row.js';
 
-const copy = (methods, sub, cls, who, does, takes, out) => row(methods, `/api/phone/${sub}`, cls, who, does, {file: 'api/phone-copy.js', fn: 'phoneCopy', in: takes, out, on: 'PHONE_COPY (deleting works when off)'});
-const computer = (methods, sub, does, takes, out) => copy(methods, sub, 'app', 'desktop', does, takes, out);
-const phone = (methods, sub, does, takes, out) => copy(methods, sub, 'phone', 'iphone', does, takes, out);
+const copy = (methods, path, cls, who, does, takes, out) => row(methods, path, cls, who, does, {file: 'api/phone-copy.js', fn: 'phoneCopy', in: takes, out, on: 'PHONE_COPY (deleting works when off)'});
+const computer = (methods, sub, does, takes, out) => copy(methods, `/api/app/phone/${sub}`, 'app', 'desktop', does, takes, out);
+const phone = (methods, sub, does, takes, out) => copy(methods, `/api/phone/${sub}`, 'phone', 'iphone', does, takes, out);
 
 export const PHONE = [
   computer('POST', 'link', 'Makes the code the computer shows as a QR picture.', 'agreed', 'link, ends'),

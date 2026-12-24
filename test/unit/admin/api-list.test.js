@@ -83,9 +83,9 @@ test('the forms sub-routes and the phone copy match their dispatchers', () => {
   for (const [name, cls] of [['COMPUTER', 'app'], ['PHONE', 'phone']]) {
     const table = new RegExp(`\\b${name} = \\{([^}]*)\\}`).exec(copy)[1];
     for (const [, sub, methods] of table.matchAll(/(\w+): \[([^\]]*)\]/g)) {
-      const one = ROWS.find(row => row.path === `/api/phone/${sub}`);
-      assert.ok(one, `/api/phone/${sub}: add a row`);
-      assert.deepEqual([one.methods, one.cls], [quoted(methods), cls], `/api/phone/${sub}`);
+      const path = `${cls === 'app' ? '/api/app/phone/' : '/api/phone/'}${sub}`, one = ROWS.find(row => row.path === path);
+      assert.ok(one, `${path}: add a row`);
+      assert.deepEqual([one.methods, one.cls], [quoted(methods), cls], path);
     }
   }
 });
