@@ -16,6 +16,12 @@ export const WORDS = {
     <p>LinkedIn jobs are never opened on our servers. Applications are sent only if you turned on Apply for me; otherwise you check each form and press Submit yourself.</p>`,
   faqCv: 'Your CV file is stored on your computer. If you use Always on and agree to let our servers fill application forms while your computer is off, we also keep the CV, letters and answers for those forms, encrypted, for 24 hours at most.',
 };
+// An unsent form's 7 more days (READY_HELD_COPY, api/ready-held-copy.js). Owner, 24 Dec 2026: "yes" to these two texts, word by word, to go live only with that switch.
+export const COPY = {
+  privacyApply: " The one exception is a form you have not sent, if you agreed in the app to keep it longer: your answers, the form's address, and the site's cookies and what it saved in the browser stay 7 more days. Not your CV or letter files, and no video. They are deleted earlier once your computer has them, once the application is confirmed as sent, or when you cancel it.",
+  faqCv: ' If you agree to it in the app, your answers in a form you have not sent stay 7 more days.',
+};
+const DAY_ENDS = 'the videos, cookies and your Claude key included.';   // the sentence the exception follows
 const PAGES = {'/privacy': ['privacyCv', 'privacyApply'], '/faq': ['faqCv']};
 // What today's page says of a form opened from a phone, for the page whose paragraph the switch above replaces: with both features on, neither may drop the other's words (the two sentences are the page's own).
 const PHONE = ['<p>If you open a form from your phone, a live picture of the page, your answers and what you type travel between our server and your phone over an encrypted connection.', 'A form kept open for you is sent only when you press Send.</p>'];
@@ -27,7 +33,8 @@ export const wordsFollow = env => env.READY_CLOUD === 'on' || telegram(env);
 /** The page's HTML with the new words in their marks. Throws when a mark is missing: a page that silently kept the old promise would be untrue. Pure. */
 export function withCloudWords(pathname, html, env = {READY_CLOUD: 'on'}) {
   const cloud = env.READY_CLOUD === 'on', link = telegram(env) ? WORDS.privacyPhone : MAIL_ONLY;
-  const words = {...WORDS, privacyPhone: link, privacyApply: WORDS.privacyApply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
+  const copy = env.READY_HELD_COPY === 'on', apply = copy ? WORDS.privacyApply.replace(DAY_ENDS, said => said + COPY.privacyApply) : WORDS.privacyApply;
+  const words = {...WORDS, faqCv: WORDS.faqCv + (copy ? COPY.faqCv : ''), privacyPhone: link, privacyApply: apply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
   const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && telegram(env) ? ['privacyPhone'] : [];
   for (const name of names) {
     const from = html.indexOf(`<!--cloud:${name}-->`), end = `<!--/cloud:${name}-->`, to = html.indexOf(end);
