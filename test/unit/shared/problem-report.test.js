@@ -51,6 +51,13 @@ test('an unread answer on a filled form is kept, under the owner\'s words', () =
   assert.equal(titleOf(unread), 'An answer on a filled form could not be read');
 });
 
+// A342 (24 Dec 2026): the list on screen could not be read again; how long and how many tries come as whole numbers, nothing of the jobs.
+test('an old job list is kept with its age and its tries, and nothing else', () => {
+  const old = {kind: 'problem', at: '2026-12-24T12:00:00.000Z', install: 'install-aaaa', version: '0.9.113', signal: 'state', check: 'list-old', seconds: 420, n: 6, store: 'notion'};
+  assert.deepEqual(clean({...old, title: 'Site engineer', url: 'https://jobs.example.com/1'}), old);
+  assert.equal(titleOf(old), 'The job list on screen was old for more than 5 minutes');
+});
+
 test('every check, button and signal has words', () => {
   for (const check of Object.keys(CHECKS)) assert.ok(titleOf({check, signal: 'state'}));
   assert.equal(clean(problem({check: 'sent-unknown-long', code: 'day'})).check, 'sent-unknown-long', 'A159: a question that stood for a day is kept, not dropped as an unknown check');
