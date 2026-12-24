@@ -12,6 +12,7 @@ import {notify} from '../shared/notify.js';
 import {installHit} from '../shared/install-caps.js';
 import {autoOn, cloudOn} from './ready-consent.js';
 import {dataRefusal} from './ready-scheduled.js';
+import {mayNotSend} from './ready-stop-all.js';
 import {confirmed, takenFrom} from './ready-turn.js';
 
 export const OWN_SUBMITS = 500;   // the abuse-only ceiling per install and UTC day (owner, 10 Nov 2026: "~500/day + alert")
@@ -63,6 +64,7 @@ export async function reserve(env, row, given, now = new Date()) {
   if (row.task !== 'auto') return {status: 400, body: {ok: false, error: 'not an auto night'}};
   if (!/^[\w.:-]{1,64}$/.test(job)) return {status: 400, body: {ok: false, error: 'bad job'}};
   if (row.state !== 'running') return {status: 409, body: {ok: false, error: 'stopped'}};   // Why (code review of cs 2/4): a capped night answered ok and counted the slot
+  if (await mayNotSend(env)) return {status: 409, body: {ok: false, error: 'off'}};   // everything is stopped (api/ready-stop-all.js)
   if (!await namedPress(env, row)) return {status: 404, body: {ok: false, error: 'off'}};   // api/ready-named.js
   const off = await autoRefusal(env, row.install) || await dataRefusal(env, row.install) || (row.run && !cloudOn(env, row.install) ? {status: 404} : null);   // checked at each press, not only at the batch: the kill switch and a lapsed Pro stop a night already queued
   if (off) return {status: off.status, body: {ok: false, error: 'off'}};

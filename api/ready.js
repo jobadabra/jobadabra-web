@@ -14,6 +14,7 @@ import {heldUntil, holding} from './ready-hold.js';
 import {lock} from './ready-lock.js';
 import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow} from './ready-tick.js';
+import {stoppedAt} from './ready-stop-all.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
 import {doneWith, endCopies, onlyCopies} from './ready-held-copy.js';
@@ -125,6 +126,7 @@ async function batch(request, env, now) {
   if (!reader) return deny();
   const install = reader.install;
   if (!env.READY_KEK) return notSetUp();
+  if (await stoppedAt(env)) return json({ok: false, code: 'off', error: 'Our servers take no applications right now.'}, 503);   // before the CV is read in
   const early = reader.owner ? null : await earlyRefusal(env, install, request);   // from the headers alone: a CV nobody agreed to send is not read in
   if (early) return json({ok: false, error: early.error, code: early.code}, early.status);
   const text = await request.text();

@@ -37,12 +37,12 @@ const env = extra => ({WAITLIST: kv(), BRAIN_BOT_TOKEN: 't', BRAIN_CHAT_ID: 'c',
 function runStats(t, runs = [], batches = [], jobs = []) {
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
-  for (const file of ['0083_hosted.sql', '0089_ready.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  for (const file of ['0083_hosted.sql', '0089_ready.sql', '0143_ready_task.sql', '0144_ready_read_day.sql', '0145_ready_read_lanes.sql', '0146_ready_auto.sql', '0177_hosted_run_error.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   for (const [id, status, started, expires, finished, error = null] of runs) db.prepare('INSERT INTO hosted_runs (id, account, slot, status, started_at, expires_at, finished_at, error) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, 'account', id, status, started, expires, finished, error);
   for (const [id, state, expires, finished] of batches) db.prepare('INSERT INTO ready_batches (id, install, night, created_at, state, expires_at, finished_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(id, 'install', id, '2026-11-13T15:00:00.000Z', state, expires, finished);
   for (const [batch, job, state, at, wall = null] of jobs) db.prepare('INSERT INTO ready_jobs (batch, job, state, at, wall) VALUES (?, ?, ?, ?, ?)').run(batch, job, state, at, wall);
   const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), first: async () => db.prepare(sql).get(...args), all: async () => ({results: db.prepare(sql).all(...args)})});
-  return {prepare: sql => statement(sql)};
+  return {db, prepare: sql => statement(sql)};
 }
 const start = '2026-11-13T18:10:00.000Z', expiry = '2026-11-13T18:40:00.000Z';
 
@@ -232,7 +232,7 @@ test('no token: the Cloudflare half is skipped and said, the runs half still tel
   c = cloud({down: true});
   const broken = await cloudHealth(env({STATS: {prepare: () => { throw new Error('D1 down'); }}}), {now: DAY, fetcher: c.fetcher});
   assert.deepEqual(broken.told, []);
-  assert.deepEqual(broken.skipped.map(why => why.split(':')[0]), ['containers', 'workers', 'runs']);
+  assert.deepEqual(broken.skipped.map(why => why.split(':')[0]), ['containers', 'workers', 'runs', 'sends']);
 });
 
 test('a hurt run is told once across UTC midnight, in the body; a new hurt run the next day is told', async t => {
@@ -300,4 +300,16 @@ test('our site did not answer for 2 forms or more today: its own card, once a da
   assert.equal(more.length, 0);
   assert.match(card, /^🟠 <b>Our site did not answer: 2 forms not started today<\/b>/);
   assert.match(card, /^Nothing was opened\. They can be tried again\.$/m);
+});
+
+test('a Send from our servers with no confirmation: told at the first, red at three; confirmed ones, a job never pressed and the day before say nothing', async t => {
+  const night = [['night', 'finished', expiry, expiry]], at = '2026-11-13T17:00:00.000Z';
+  const run = async jobs => {
+    const c = cloud(), STATS = runStats(t, [], night, jobs.map(([job, state, when = at]) => ['night', job, state, when]));
+    STATS.db.exec("UPDATE ready_batches SET task = 'auto'; UPDATE ready_jobs SET attempt = job WHERE state != 'not_submitted'");
+    await cloudHealth(env({STATS}), {now: DAY, fetcher: c.fetcher}); return c.sent;
+  };
+  assert.deepEqual(await run([['a', 'submitted'], ['b', 'not_submitted'], ['c', 'unknown', '2026-11-12T01:00:00.000Z']]), []);
+  assert.match((await run([['a', 'submitted'], ['b', 'unknown']])).join(), /^🟠 <b>Sent from our servers: 1 of the last 2 without a confirmation<\/b>/);
+  assert.match((await run([['a', 'unknown'], ['b', 'unknown'], ['c', 'unknown']])).join(), /^🔴 <b>Sent from our servers: 3 of the last 3 without a confirmation<\/b>/);
 });

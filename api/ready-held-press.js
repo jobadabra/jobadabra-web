@@ -3,6 +3,7 @@
 // Design: the press itself is the container's gate (jobadabra desktop/ready-fill/submit-gate.js gatePersonPress). The lock is the one Full automation uses, ready_attempts: one attempt per install AND job, however it is pressed.
 //   An attempt without an outcome is told to the app as `unknown` (api/ready-scheduled.js runs): the person is asked whether it went, and it is never pressed again.
 // Invariants: only while the form is held, its install may hold one and the person's yes stands; nothing is reserved when a refusal is answered, except `already`. Guard: test/unit/api/ready/ready-held-press.test.js.
+import {mayNotSend} from './ready-stop-all.js';
 import {equal, tokenFor} from '../shared/guard.js';
 import {holds, maxMicro, testCost} from '../shared/ready-test.js';
 import {ownSubmits, submitsHit} from './ready-auto.js';
@@ -45,6 +46,7 @@ export async function heldFor(env, install, job, now = new Date()) {
 export async function reservePress(env, row, given, now = new Date()) {
   const job = String(given?.job || ''), attempt = String(given?.attempt || ''), at = now.toISOString(), day = at.slice(0, 10), max = ownSubmits(env);
   if (!/^[\w.:-]{1,64}$/.test(job) || !/^[0-9a-f-]{36}$/.test(attempt)) return no(400, 'bad job');
+  if (await mayNotSend(env)) return no(503, 'reserve failed');   // everything is stopped: nothing went out, and the person may press again later
   try {
     // One transaction, every condition read inside it (early review, 21 Dec 2026): a yes taken back, a form cleared, the day's last place taken, or a write that failed between two steps leaves either the whole attempt or none of it.
     const mine = 'EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ? AND attempt = ?)';

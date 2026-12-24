@@ -113,7 +113,8 @@ function start(app) {
     const fit = fitted(s.area, Math.min(innerWidth, 560)); image.style.width = `${Math.min(innerWidth, 560) * fit.zoom}px`; image.style.transform = `translateX(${fit.panX}px)`;
     const body = el('div', 'body'), foot = el('div', 'foot'), ready = maySend(s);
     if (count || !s.form.check) body.append(el('h2', count ? 'warn' : 'good', count ? `${count} ${count === 1 ? 'question' : 'questions'} left` : 'Ready to send'));
-    if (s.press.reason && s.press.state === 'idle') body.append(el('p', 'say bad', s.press.reason === 'not_taken' ? 'The site still asks something. Nothing was sent yet.' : s.press.reason === 'reserve_failed' ? 'Our server did not answer. Press Send again.' : 'Nothing was sent yet. Press Send again.'), el('p'));
+    if (s.form.paused) body.append(el('p', 'say', 'Sending is paused for a moment. Your form is safe and nothing was sent. Try again later.'), el('p'));
+    else if (s.press.reason && s.press.state === 'idle') body.append(el('p', 'say bad', s.press.reason === 'not_taken' ? 'The site still asks something. Nothing was sent yet.' : s.press.reason === 'reserve_failed' ? 'Our server did not answer. Press Send again.' : 'Nothing was sent yet. Press Send again.'), el('p'));
     body.append(...mine.map(control));
     const filled = rest.filter(words), empty = rest.filter(field => !words(field));
     const line = field => { const row = button('', () => { s.editing.add(field.id); draw(true); document.getElementById(`f-${field.id}`)?.focus(); }, 'row'); row.append(el('span', '', field.label || 'Question'), el('b', '', words(field))); return row; };
@@ -189,7 +190,7 @@ function start(app) {
     fields: m => { s.fields = m.fields || []; s.area = m.area || null; },
     look: m => { const width = document.querySelector('.view')?.clientWidth; if (width && m.w) { Object.assign(s, fitted({x: m.x - 0.02, w: Math.max(m.w + 0.04, 0.25)}, width)); s.place(); } },
     set: m => { s.saving.delete(m.id); if (!m.ok) s.failed.add(m.id); },
-    press: m => { s.press = {state: m.state, reason: m.reason, confirmed: m.confirmed === true, at: m.at}; },
+    press: m => { s.press = {state: m.state, reason: m.reason, confirmed: m.confirmed === true, at: m.at}; if (m.reason === 'reserve_failed') ask('form').then(reply => { if (reply.ok) { take(reply); draw(true); } }); },   // paused for everyone, or our server really did not answer
     check: m => { s.form = {...s.form, check: m.check === true}; if (!m.check) { s.checkFrom = 0; s.checkRefused = false; } },
     select: m => { s.sheet = {label: m.label, options: (m.options || []).filter(option => !option.disabled).map(option => ({id: m.id, value: option.value, text: option.text || option.label || option.value}))}; sheet(); },
     file: () => { s.sheet = {label: 'A file can only be added on your computer.', options: []}; sheet(); },
