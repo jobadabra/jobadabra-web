@@ -195,12 +195,21 @@ function start(app) {
     file: () => { s.sheet = {label: 'A file can only be added on your computer.', options: []}; sheet(); },
   };
   function picture(m) { s.image = `data:image/jpeg;base64,${m.data}`; s.frame = {w: m.w || 1280, h: m.h || 720, sx: m.sx, sy: m.sy}; for (const image of document.querySelectorAll('img.shot')) image.src = s.image; }
+  // Why (24 Dec 2026, first run from Cloudflare): a phone can leave a dead connection standing without a close, and the picture then stood still for good. The live view answers every ping.
+  let heard = 0;
+  function alive() {
+    const mine = socket, asked = Date.now();
+    if (mine?.readyState !== 1 || document.hidden) return;
+    send({t: 'ping', id: 1});
+    setTimeout(() => { if (mine === socket && heard < asked) { const gone = mine.onclose; mine.onclose = null; mine.close(); gone(); } }, 6000);
+  }
+  setInterval(alive, 12_000);
   function connect() {
     if (socket || !s.form.held || ['sent', 'said-sent', 'said-not'].includes(screenOf(s))) return;
     s.link = tries ? s.link : 'connecting';
     const mine = socket = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${API}live`);
     mine.onopen = () => { tries = 0; s.link = 'open'; s.fields = s.needs = null; s.saving.clear(); send({t: 'fields'}); draw(); };
-    mine.onmessage = event => { let m; try { m = JSON.parse(event.data); } catch { return; } if (Object.hasOwn(HEARD, m.kind)) { HEARD[m.kind](m); draw(); } };
+    mine.onmessage = event => { heard = Date.now(); let m; try { m = JSON.parse(event.data); } catch { return; } if (Object.hasOwn(HEARD, m.kind)) { HEARD[m.kind](m); draw(); } };
     mine.onclose = async () => {
       if (socket !== mine) return;
       socket = null; for (const id of s.saving.keys()) s.failed.add(id); s.saving.clear();
@@ -211,7 +220,7 @@ function start(app) {
       return undefined;
     };
   }
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) connect(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { connect(); alive(); } });
   document.addEventListener('focusout', () => setTimeout(() => draw(), 0));
   setInterval(async () => {
     if (s.form.check && (leftIn(s) || !s.checkFrom)) s.checkFrom = leftIn(s) ? 0 : Date.now();
