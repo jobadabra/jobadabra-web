@@ -107,7 +107,7 @@ READY_TO_SEND = "on"
 # READY_FILL_DAY_MAX (6 forms a day per install) and READY_FILL_ALL_DAY_MAX (300 for everyone, the owner is told at 80% and at 100%) may raise the limits.
 READY_CLOUD = "off"
 READY_PHONE = "off"   # a held form on the person's phone: the e-mail with its link and /ready-form (api/ready-phone.js); "on" only on the owner's word
-READY_HELD_COPY = "off"   # an unsent held form's 7 more days, after its person's own yes in the app (api/ready-held-copy.js); works only with READY_HOLD; "on" only on the owner's word, once /privacy and /faq say it
+READY_HELD_COPY = "on"   # an unsent held form's 7 more days, after its person's own yes in the app (api/ready-held-copy.js); works only with READY_HOLD, so only for an install named in READY_TEST_INSTALLS. Owner, 24 Dec 2026: "yes" to one paid try on our own form; "off" again after it. /privacy and /faq say it once READY_CLOUD is on too
 READY_PHONE_TELEGRAM = "off"   # the link to a kept form in the person's own Telegram chat too, after their yes in the app (shared/phone-telegram.js); works only with READY_PHONE; /privacy changes with it; "on" only on the owner's word
 READY_HOLD = "on"   # a filled form stays open on our servers for up to 24 h (shared/ready-test.js holds): only for an install named in READY_TEST_INSTALLS, on our own catching form. Owner, 21 Dec 2026: "let's skip staging. Let's go directly in production and test this in production"; at most $5. "off" also closes the ones open now, within 5 minutes (api/ready-hold.js)
 GMAIL_PUSH = "off"   # Google tells us through Truto that a mailbox changed (api/gmail-push.js): "off" = nobody, "owner" = the owner's install only (READY_OWNER), "on" = everyone; the owner's word before each step
