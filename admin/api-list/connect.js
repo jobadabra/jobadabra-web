@@ -9,7 +9,7 @@ export const CONNECT = [
   row('GET', '/api/gmail/callback', 'public', 'provider', 'Gmail connect comes back here and hands the result to the app.', gmail('callback', 'state, result, integrated_account_id', 'a page that opens the app')),
   row('POST', '/api/gmail/session', 'app', 'engine', 'A short-lived pass for the app to call the Gmail connector itself.', gmail('session', 'tenant', 'token, expires_in')),
   row('POST', '/api/gmail/read', 'app', 'engine', "Passes on the app's Gmail reads.", gmail('read', 'tenant, account, path, params', "Gmail's answer")),
-  row('GET POST DELETE', '/api/gmail/push', 'app', 'desktop', 'Asks to be told when new mail arrives, and whether it was.', push('app', 'tenant, account', 'on, known, working, history')),
+  row('GET POST DELETE', '/api/gmail/push', 'app', 'desktop', ['Asks to be told when new mail arrives, and whether it was.', {GET: 'Says whether new mail arrived.', POST: 'Asks to be told when new mail arrives.', DELETE: 'Stops being told.'}], push('app', 'tenant, account', 'on, known, working, history')),
   row('POST', '/api/gmail/push/changes', 'app', 'desktop', "Reads what is new since the mailbox last changed.", push('changes', 'tenant, account, start, page?', "Gmail's history")),
   row('POST', '/api/gmail/push/event', 'webhook', 'provider', 'The Gmail connector tells us a mailbox changed.', push('event', "the provider's event", 'ok')),
   row('GET', '/api/notion/start', 'public', 'desktop', '"Connect with Notion": goes to Notion\'s consent page.', at('api/notion.js', 'start', 'state', 'a redirect')),

@@ -41,6 +41,7 @@ import {view as gmailPushView} from '../../admin/gmail-push.js';
 import * as formServers from '../../api/ready-stop-all.js'; import {view as formServersView} from '../../admin/form-servers.js';
 import {view as apiDocsView} from '../../admin/api-docs.js';
 import {view as openapiView} from '../../admin/openapi.js';
+import {view as swaggerView} from '../../admin/api-viewer.js';
 import * as downloads from '../../api/downloads.js';
 import {stats} from '../../admin/stats.js';
 import {daily as telemetryDaily} from '../../shared/telemetry.js';
@@ -290,6 +291,7 @@ async function route(request, env, ctx) {
   if (pathname === '/admin/e2e' || pathname.startsWith('/admin/e2e/run/') || pathname.startsWith('/admin/operations/e2e/run/')) return e2eView(request, env);
   if (pathname.startsWith('/admin/e2e/report/') || pathname.startsWith('/admin/operations/e2e/report/')) return e2eReportFile(request, env);
   if (pathname === '/admin/join') return join(request, env);   // an invite link
+  if (pathname === '/admin/operations/endpoints/swagger') return adminPage(await swaggerView(request, env), '/admin/operations/endpoints', await viewer(request, env) || undefined);   // Swagger UI, under the Endpoints menu entry (admin/api-viewer.js; owner only)
   if (pathname === '/admin/operations/endpoints/openapi.json') return openapiView(request, env);   // the endpoint list as OpenAPI (admin/openapi.js; owner only)
   if (pathname === '/admin/form-filling/real-users/digest.json' || pathname === '/admin/form-filling/real-users/digest.md') return digestView(request, env);
   if (admin) {
