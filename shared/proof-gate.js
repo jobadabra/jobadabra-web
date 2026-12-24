@@ -26,9 +26,10 @@ async function turnsOff(request, pathname) {
 
 const WORDS = {
   register: 'This needs a newer Jobadabra. Update the app and try again.',
-  other: 'Another computer is registered for this Jobadabra. Send us a message with "Send feedback" and we help you.',
+  other: "This Jobadabra is registered on another computer. Write to us with Send feedback and we'll help you.",
   later: 'We could not check this computer just now. Try again in a minute.'};
-const REFUSALS = {unregistered: [403, 'register', WORDS.register], missing: [403, 'register', WORDS.register], wrong: [403, 'other-computer', WORDS.other], unknown: [503, 'later', WORDS.later]};
+// missing: one is registered and this app sent none, as after a move to a new computer without the keys; the app still tries to register once (code), and an update would not help (words).
+const REFUSALS = {unregistered: [403, 'register', WORDS.register], missing: [403, 'register', WORDS.other], wrong: [403, 'other-computer', WORDS.other], unknown: [503, 'later', WORDS.later]};
 
 /** What the gate says about one request: null (go on), or {state, kind, status, code, error}. */
 export async function judge(request, env) {
