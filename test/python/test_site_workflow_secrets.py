@@ -24,11 +24,16 @@ class WorkflowSecrets(unittest.TestCase):
         self.assertEqual(missing, set(), 'add to .github/expected-secrets.json and run: gh secret set NAME -R GarryOne/jobadabra-web')
 
     def test_every_variable_a_workflow_reads_is_listed(self):
-        self.assertEqual(used('vars') - set(EXPECTED['vars']), set())
+        self.assertEqual(used('vars') - set(EXPECTED['vars']) - set(EXPECTED['optional_vars']), set())
+
+    def test_the_staging_gate_may_be_left_unset(self):
+        # README: off until the first real users, so the weekly check must not call its absence missing.
+        self.assertIn('STAGING_GATE', EXPECTED['optional_vars'])
+        self.assertNotIn('STAGING_GATE', EXPECTED['vars'])
 
     def test_the_list_names_nothing_unused(self):
         self.assertEqual((set(EXPECTED['secrets']) | set(EXPECTED['optional_secrets'])) - used('secrets'), set())
-        self.assertEqual(set(EXPECTED['vars']) - used('vars'), set())
+        self.assertEqual((set(EXPECTED['vars']) | set(EXPECTED['optional_vars'])) - used('vars'), set())
 
     def test_the_weekly_check_reads_the_same_list(self):
         text = (ROOT / '.github' / 'workflows' / 'secrets-check.yml').read_text(encoding='utf-8')
