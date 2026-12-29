@@ -1,7 +1,7 @@
 # The phone's locked copy
 
 The iPhone app (`jobadabra-phone`) shows Focus, Jobs and Applying. Those lists live on the person's computer. The computer locks a copy and leaves it on our server, which cannot open it.
-Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link), then "i approve" to the design. Code here: `api/phone-copy.js`. Addresses: the computer's under `/api/app/phone/`, the phone's under `/api/phone/`. Switch: `PHONE_COPY`, off.
+Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link), then "i approve" to the design. Code here: `api/phone-copy.js`. Addresses: the computer's under `/api/app/phone/`, the phone's under `/api/phone/`. Switch: `PHONE_COPY`: `off`, `owner` (the owner's install only) or `on`.
 
 ## Connecting
 | Step | Who | What | Site |
