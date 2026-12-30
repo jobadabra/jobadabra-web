@@ -25,6 +25,7 @@ export const TABLES = {
   cron_runs: {clear: ['kind', 'started_at'], hashed: {}},
   texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge']},
   settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs']},
+  conflicts: {clear: [], hashed: {}},   // the losing side of a sync conflict, kept for the person to read (shared/store/sync.js)
 };
 
 const columnsOf = table => [...table.clear, ...Object.keys(table.hashed)];
@@ -33,7 +34,7 @@ const createRecordTable = (name, table) => `CREATE TABLE ${name} (id TEXT PRIMAR
 /** The migration steps in order; step n+1 brings a database at version n up to date. */
 export const MIGRATIONS = [
   [
-    ...Object.entries(TABLES).flatMap(([name, table]) => [
+    ...Object.entries(TABLES).filter(([name]) => name !== 'conflicts').flatMap(([name, table]) => [
       createRecordTable(name, table),
       `CREATE INDEX ${name}_rev ON ${name}(rev)`,
       ...(table.unique ? [`CREATE UNIQUE INDEX ${name}_live ON ${name}(${table.unique}) WHERE deleted = 0`] : []),
@@ -43,6 +44,11 @@ export const MIGRATIONS = [
     'CREATE TABLE vault (name TEXT PRIMARY KEY, data BLOB NOT NULL, at TEXT NOT NULL)',
     'CREATE TABLE meta (name TEXT PRIMARY KEY, value INTEGER NOT NULL)',
     "INSERT INTO meta (name, value) VALUES ('rev', 0)",
+  ],
+  [
+    createRecordTable('conflicts', TABLES.conflicts),
+    'CREATE INDEX conflicts_rev ON conflicts(rev)',
+    'CREATE TABLE ops (id TEXT PRIMARY KEY, result TEXT NOT NULL, at TEXT NOT NULL)',   // pushes already applied; `result` holds ids, revs and field names only
   ],
 ];
 

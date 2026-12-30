@@ -151,9 +151,10 @@ Each new trusted computer is mailed to the account and listed on the others, wit
 |---|---|
 | Change log | every write gets the next `rev`; a delete is a tombstone with a `rev` |
 | Pull | "everything after `rev` N", in pages; N = 0 is a full restore |
-| Push | changes with `opId`, the fields changed and the `rev` they were made from; a repeated `opId` does nothing |
-| Untouched field | merged |
-| Same field changed on both sides | the server's value stays; for texts and sections the losing version is kept as a conflict copy the person can read |
+| Push | changes with `opId`, the fields changed, **their old values** (`was`) and the `rev` they were made from; a repeated `opId` does nothing (`shared/store/sync.js`) |
+| Untouched field | merged: the server's value still equals `was`, so no per-field history is kept |
+| Same field changed on both sides | the server's value stays; the losing value is kept in `conflicts`, which the person can read |
+| Edit of a record deleted meanwhile | not brought back; the edit is kept in `conflicts` |
 | Delete against a newer edit | refused; the Mac gets the current record |
 | Two Macs | the same rules; each keeps its own N |
 | **The server never writes over the person** | a server write names the `rev` it was made from and is refused whole if the record has moved; it also leaves alone a letter or file the person wrote (`source: you`) |
