@@ -16,7 +16,7 @@ const newAccount = () => `acc-${String(++made).padStart(8, '0')}`;   // the Work
 
 function site(extra = {}) {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../../../db/migrations/0188_gmail_push.sql', import.meta.url), 'utf8'));
+  for (const file of ['0188_gmail_push.sql', '0195_gmail_push_proof.sql']) db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
   db.exec('CREATE TABLE revoked (who TEXT PRIMARY KEY, reason TEXT, at TEXT); CREATE TABLE anomalies (day TEXT, kind TEXT, who TEXT, n INTEGER, detail TEXT, PRIMARY KEY (day, kind, who))');
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}),
     all: async () => ({results: db.prepare(text).all(...args).map(row => ({...row}))}), first: async () => { const row = db.prepare(text).get(...args); return row ? {...row} : null; }});
@@ -25,7 +25,7 @@ function site(extra = {}) {
   const fetcher = async (url, init = {}) => {
     const path = url.replace('https://api.truto.one', '').split('?')[0], key = `${init.method} ${path}`;
     calls.push({key, url, body: init.body && JSON.parse(init.body)});
-    const answer = answers[key] ?? (path === '/webhook' ? {id: 'wh-1', secret: SECRET} : path === '/proxy/watch' ? {historyId: '1000', expiration: '1'} : path.startsWith('/integrated-account/acc') ? {tenant_id: TENANT} : {id: 'x'});
+    const answer = answers[key] ?? (path === '/webhook' ? {id: 'wh-1', secret: SECRET} : path === '/proxy/watch' ? {historyId: '1000', expiration: '1'} : path === '/proxy/history' ? {historyId: '1000'} : path.startsWith('/integrated-account/acc') ? {tenant_id: TENANT} : {id: 'x'});
     return typeof answer === 'number' ? new Response('{}', {status: answer}) : new Response(JSON.stringify(answer));
   };
   const count = key => calls.filter(call => call.key === key).length;
@@ -128,16 +128,73 @@ test('the app asks for what is new, at most 60 reads a day', async () => {
   assert.equal((await w.app('POST', {tenant: TENANT, account: w.account, start: '1'}, {install: OTHER, route: push.changes})).status, 404);
 });
 
-test('no push within 10 minutes of a renewal: the app is told, the owner once, and once when it works again', async () => {
+const NEW_MAIL = {history: [{messagesAdded: [{message: {id: 'm9', labelIds: ['INBOX']}}]}], historyId: '1009'};
+/** Ticks every 5 minutes from `from` to `to`, in minutes after the first watch. */
+const run = async (w, from, to) => { for (let at = from; at <= to; at += 5) await w.tick(after(w.start + at * MIN)); };
+
+test('a mailbox with no new mail is never an alarm, whatever its renewals get back; it is looked at now and then', async () => {
   const w = await watched();
-  assert.equal((await w.app('GET', null, {now: after(w.start + 5 * MIN)})).working, true);
-  await w.tick(after(w.start + 11 * MIN)); await w.tick(after(w.start + 16 * MIN));
-  assert.equal((await w.app('GET', null, {now: after(w.start + 16 * MIN)})).working, false);
+  w.answers['GET /proxy/history'] = {historyId: '1002'};
+  await run(w, 5, 3 * 24 * 60);
+  assert.deepEqual(w.told, []);
+  assert.ok(w.count('POST /proxy/watch') >= 3, 'renewed daily all along');
+  const looks = w.calls.filter(call => call.key === 'GET /proxy/history');
+  assert.ok(looks.length > 3 && looks.length <= 3 * 12 + 3, `at most one look in 2 hours, ${looks.length}`);
+  assert.match(looks[0].url, /startHistoryId=1000&historyTypes=messageAdded&labelId=INBOX$/);
+  assert.match(looks[1].url, /startHistoryId=1002&/, 'the next look starts where the last one ended');
+  assert.equal(w.row(w.account).history, '1000', 'what the app compares is left alone');
+  assert.equal((await w.app('GET', null, {now: after(w.start + 3 * 24 * 60 * MIN)})).working, false, 'the app is still not told that pushes arrive');
+});
+
+test('new mail that no push announced: the owner is told once, a renewal does not clear it, and only a push does', async () => {
+  const w = await watched();
+  w.answers['GET /proxy/history'] = NEW_MAIL;
+  await run(w, 15, 15);
+  assert.deepEqual(w.told, [], "its push may be on the way");
+  await run(w, 20, 30);
   assert.deepEqual(w.told.map(each => each.state), ['broken']);
-  assert.ok(!w.told[0].text.includes(w.account));
-  await w.event(said(w.account, '1001'), after(w.start + 17 * MIN)); await w.tick(after(w.start + 20 * MIN));
+  assert.match(w.told[0].text, /1 with new mail that no push announced/);
+  assert.ok(!w.told[0].text.includes(w.account) && !w.told[0].text.includes('m9'));
+  assert.ok(!JSON.stringify(w.db.prepare('SELECT * FROM gmail_push').all()).includes('m9'), 'nothing of the mail is kept');
+  await run(w, 35, 2 * 24 * 60);
+  assert.deepEqual([w.told.length, w.count('GET /proxy/history')], [1, 1], 'no "works again" at a renewal, and no more reads once it is known');
+  assert.equal((await w.app('GET', null, {now: after(w.start + 2 * 24 * 60 * MIN)})).working, false);
+  await w.event(said(w.account, '1012'), after(w.start + 2 * 24 * 60 * MIN + MIN)); await run(w, 2 * 24 * 60 + 5, 2 * 24 * 60 + 5);
   assert.deepEqual(w.told.map(each => each.state), ['broken', 'ok']);
-  assert.equal((await w.app('GET', null, {now: after(w.start + 20 * MIN)})).working, true);
+  assert.equal((await w.app('GET', null, {now: after(w.start + (2 * 24 * 60 + 5) * MIN)})).working, true);
+});
+
+test('a push that arrives shortly after the look found its mail raises nothing', async () => {
+  const w = await watched();
+  w.answers['GET /proxy/history'] = NEW_MAIL;
+  await run(w, 15, 15);
+  await w.event(said(w.account, '1009'), after(w.start + 17 * MIN));
+  await run(w, 20, 60);
+  assert.deepEqual(w.told, []);
+});
+
+test('a list that cannot be read, or has a shape we do not know, is told after 6 hours and not before', async () => {
+  for (const answer of [500, 404, {id: 'x'}, {result: [{something: 'else'}]}]) {
+    const w = await watched();
+    w.answers['GET /proxy/history'] = answer;
+    await run(w, 15, 15 + 5 * 60);
+    assert.deepEqual(w.told, [], JSON.stringify(answer));
+    assert.ok(w.count('GET /proxy/history') <= 6, 'tried again hourly, not every 5 minutes');
+    await run(w, 15 + 5 * 60 + 5, 15 + 7 * 60);
+    assert.deepEqual(w.told.map(each => each.state), ['broken']);
+    assert.match(w.told[0].text, /1 that could not be checked/);
+    w.answers['GET /proxy/history'] = {historyId: '1003'};
+    await run(w, 15 + 7 * 60 + 5, 15 + 9 * 60);
+    assert.deepEqual(w.told.map(each => each.state), ['broken', 'ok']);
+  }
+});
+
+test('the list in each shape Truto may hand it on', () => {
+  const added = [{messagesAdded: [{message: {id: 'a'}}]}];
+  for (const data of [{history: added, historyId: '7'}, {result: added}, {data: {history: added}}]) assert.equal(push.arrivedIn(data).mail, true);
+  assert.deepEqual(push.arrivedIn({result: [], historyId: '7'}), {mail: false, history: '7'});
+  assert.equal(push.arrivedIn({history: [], historyId: '7', next_cursor: 'p2'}).history, '', 'more pages: the number is not moved on');
+  assert.equal(push.arrivedIn({ok: true}), null);
 });
 
 test('a renewal that fails is tried again an hour later, not every 5 minutes; a connection Truto no longer has is forgotten', async () => {

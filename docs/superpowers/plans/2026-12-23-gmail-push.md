@@ -13,6 +13,7 @@ Google tells Truto, Truto tells our Worker "mailbox X changed, number N". The op
 ## Cost ($0.00035 a call at Truto)
 - Watch: 2 calls a day per mailbox, about $0.02 a month.
 - History: at most 60 reads a day per mailbox, so push adds at most about $0.65 a month.
+- Silent after a renewal (30 Dec 2026): the site looks at the same list itself, at most every 2 hours (hourly while it cannot be read): at most about $0.13 (worst $0.25) a month per mailbox that stays silent. Pushes count as stopped only when it shows mail no push announced, or cannot be read for 6 hours.
 - Reading the mails themselves is not new: the checks read each of them once today.
 
 ## Progress
