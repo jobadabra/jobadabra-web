@@ -178,6 +178,15 @@ export class AccountStore {
     });
   }
 
+  // The vault's rows hold only what shared/store/vault.js sealed with the vault key; this class cannot open them, and they are in no list, page or change.
+  async vaultPut(name, sealed) {
+    this.storage.sql.exec('INSERT INTO vault (name, data, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET data = excluded.data, at = excluded.at', name, sealed, this.now().toISOString());
+  }
+  async vaultSealed(name) { const row = this.rows('SELECT data FROM vault WHERE name = ?', name)[0]; return row ? new Uint8Array(row.data) : null; }
+  async vaultNames() { return this.rows('SELECT name, at AS since FROM vault ORDER BY name').map(r => ({name: r.name, since: r.since})); }
+  /** Forgets one secret, or all of them when no name is given. */
+  async vaultDrop(name) { this.storage.sql.exec(`DELETE FROM vault${name ? ' WHERE name = ?' : ''}`, ...(name ? [name] : [])); }
+
   /** Empties the whole database. The key is destroyed first by the caller (spec "Keys"), or older copies would still open. */
   async destroy() { await this.storage.deleteAll(); }
 }
