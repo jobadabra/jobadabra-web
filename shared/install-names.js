@@ -18,6 +18,9 @@ export async function keepNames(env, install, body, now = new Date()) {
 
 const namesOf = async (env, install) => await env.STATS.prepare('SELECT profile, computer FROM install_names WHERE install = ?').bind(install).first().catch(() => null) || {profile: '', computer: ''};
 
+/** What `install` calls its computer, '' when it never said. Never throws. */
+export const computerOf = async (env, install) => (await namesOf(env, install)).computer || '';
+
 /** The line for a mail of `install`: '' when its address has no other install, or when it never said its names. Never throws. */
 export async function sourceLine(env, install, locale) {
   if (!install) return '';

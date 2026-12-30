@@ -155,6 +155,7 @@ import {view as promoCodesView} from '../../admin/promo-codes.js';
 import {status as trialStatus} from '../../shared/trial.js';
 import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
+import * as hostedRestore from '../../api/hosted-restore.js';
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
 import {register as registerProof} from '../../shared/install-proof.js';
@@ -392,6 +393,10 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/result') return hosted.result(request, env);   // a container's one result post (run token)
   if (pathname === '/api/hosted/state') return hostedState.state(request, env);   // the container's state, encrypted in R2 (api/hosted-state.js)
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads
+  if (pathname === '/api/hosted/restore/start') return hostedRestore.start(request, env);   // a code to restore a lost computer's profile (api/hosted-restore.js; 404 while HOSTED_RESTORE is off)
+  if (pathname === '/api/hosted/restore/verify') return hostedRestore.verify(request, env);   // the code lets this install take the data once
+  if (pathname === '/api/hosted/restore/take') return hostedRestore.take(request, env);   // the profile, search and boards, once
+  if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
   if (pathname.startsWith('/api/phone/') || pathname.startsWith('/api/app/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)

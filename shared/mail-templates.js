@@ -37,6 +37,8 @@ const askLines = ({days, away, pausesAt, search, locale} = {}) => {
   return [mailText(locale, 'askAway', {days: away}), said && mailText(locale, 'askSearch', {search: said}), mailText(locale, 'askWhat', {days, date: dayText(pausesAt, locale)})].filter(Boolean);
 };
 
+const restoredLine = (computer, locale) => (computer ? mailText(locale, 'restoredOn', {computer}) : mailText(locale, 'restoredBody'));
+
 export const TEMPLATES = {
   message: {list: 'service',
     subject: ({subject} = {}) => String(subject || 'Jobadabra').slice(0, 150),
@@ -66,6 +68,16 @@ export const TEMPLATES = {
     title: ({locale} = {}) => mailText(locale, 'codeTitle'),
     text: ({code, locale} = {}) => `${mailText(locale, 'codeLine', {code})}\n\n${mailText(locale, 'codeInstructions')}`,
     html: ({code, locale} = {}) => `${codeBox(code)}${muted(mailText(locale, 'codeInstructionsHtml'))}`},
+  'restore-code': {list: 'service', essential: true,
+    subject: ({locale} = {}) => mailText(locale, 'restoreCodeSubject'),
+    title: ({locale} = {}) => mailText(locale, 'restoreCodeTitle'),
+    text: ({code, locale} = {}) => `${mailText(locale, 'codeLine', {code})}\n\n${mailText(locale, 'restoreCodeBody')}`,
+    html: ({code, locale} = {}) => `${codeBox(code)}${muted(mailText(locale, 'restoreCodeBody'))}`},
+  'data-restored': {list: 'service', essential: true,
+    subject: ({locale} = {}) => mailText(locale, 'restoredSubject'),
+    title: ({locale} = {}) => mailText(locale, 'restoredTitle'),
+    text: ({computer, locale} = {}) => `${restoredLine(computer, locale)}\n\n${mailText(locale, 'restoredNotYou')}`,
+    html: ({computer, locale} = {}) => `<p>${esc(restoredLine(computer, locale))}</p><p>${esc(mailText(locale, 'restoredNotYou'))}</p>`},
   digest: {list: 'service',
     subject: ({total, matches = [], locale} = {}) => mailText(locale, 'digestSubject', {count: total ?? matches.length}),
     title: ({total, matches = [], locale} = {}) => mailText(locale, 'digestTitle', {count: total ?? matches.length}),

@@ -30,6 +30,14 @@ export const messages = {
   "codeLine": "Dein Jobadabra-Code lautet {code}.",
   "codeInstructions": "Gib ihn innerhalb von 10 Minuten in der App ein. Nicht angefordert? Ignoriere diese E-Mail; es ändert sich nichts.",
   "codeInstructionsHtml": "Gib ihn innerhalb von 10 Minuten in der App ein. Nicht angefordert? Ignoriere diese E-Mail; es ändert sich nichts.",
+  "restoreCodeSubject": "Dein Code zum Wiederherstellen von Jobadabra",
+  "restoreCodeTitle": "Stelle dein Profil wieder her",
+  "restoreCodeBody": "Gib ihn innerhalb von 10 Minuten in der App ein. Wer diesen Code hat, kann dein Profil, deine Sucheinstellungen und die gefundenen Jobs auf seinen Computer laden. Gib ihn nie weiter. Nicht angefordert? Ignoriere diese E-Mail; es ändert sich nichts.",
+  "restoredSubject": "Dein Jobadabra-Profil wurde wiederhergestellt",
+  "restoredTitle": "Dein Profil wurde wiederhergestellt",
+  "restoredOn": "Dein Profil, deine Sucheinstellungen und die gefundenen Jobs wurden auf {computer} wiederhergestellt, mit einem Code an diese Adresse.",
+  "restoredBody": "Dein Profil, deine Sucheinstellungen und die gefundenen Jobs wurden auf einem Computer wiederhergestellt, mit einem Code an diese Adresse.",
+  "restoredNotYou": "Warst du das, musst du nichts tun. Wenn nicht, ändere zuerst dein E-Mail-Passwort: Jemand hat einen Code in diesem Postfach gelesen. Antworte dann auf diese E-Mail, und wir entfernen den Computer aus deinem Konto.",
   "digestSubject": {
     "one": "{count} neue passende Stelle",
     "other": "{count} neue passende Stellen"

@@ -14,6 +14,8 @@ export const OWNERS = [
 /** Every template of shared/mail-templates.js, with its owner, then the app's own mails (`template: 'message'`). `locked`: no stop, because the person asked for it (a test fails if a template is missing here). */
 export const MAILS = [
   {id: 'account-code', owner: 'account', name: 'Sign-in code', when: 'the person asks to sign in', locked: true},
+  {id: 'restore-code', owner: 'account', name: 'Restore code', when: 'the person asks to restore their profile from Always on', locked: true},
+  {id: 'data-restored', owner: 'account', name: 'Profile restored', when: 'a computer took the profile with a restore code', locked: true},
   {id: 'welcome', owner: 'account', name: 'Confirm your address', when: 'the person gives an address', locked: true},
   {id: 'confirm-resend', owner: 'account', name: 'Confirm link, again', when: 'the person asks for it again', locked: true},
   {id: 'feedback-update', owner: 'account', name: 'About your feedback', when: 'a report the person sent changes'},

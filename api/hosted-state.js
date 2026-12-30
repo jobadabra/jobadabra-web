@@ -80,6 +80,7 @@ export async function wipe(env, account) {
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
+  await gone('hosted_restores').catch(error => { if (!/no such table/i.test(error.message)) throw error; });   // which computers restored it, and a permit not used yet (api/hosted-restore.js)
   return {objects, inbox, runs, schedules};
 }
 

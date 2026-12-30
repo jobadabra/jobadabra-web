@@ -25,6 +25,8 @@ export const COPY = {
   privacyApply: " The one exception is a form you have not sent, if you agreed in the app to keep it longer: your answers, the form's address, and the site's cookies and what it saved in the browser stay 7 more days. Not your CV or letter files, and no video. They are deleted earlier once your computer has them, once the application is confirmed as sent, or when you cancel it.",
   faqCv: ' If you agree to it in the app, your answers in a form you have not sent stay 7 more days.',
 };
+// Restore from Always on (HOSTED_RESTORE, api/hosted-restore.js). Owner, 30 Dec 2026: "I approve" to the design holding this text, all but its last sentence, which says what the code keeps (hosted_restores, LIST_DAYS): the owner reads it before the switch goes on.
+export const RESTORE = '<p><b>Restore from Always on:</b> if you lose your computer, you can restore your profile, search settings and found jobs from Always on with a code we send to your email. Anyone who can read that inbox could do the same. We email you each time it happens. Turning Always on off deletes this data. We keep the date of a restore and which computer it was for 30 days, so that your other computers can tell you.</p>';
 const DAY_ENDS = 'the videos, cookies and your Claude key included.';   // the sentence the exception follows
 const PAGES = {'/privacy': ['privacyCv', 'privacyApply'], '/faq': ['faqCv']};
 // What today's page says of a form opened from a phone, for the page whose paragraph the switch above replaces: with both features on, neither may drop the other's words (the two sentences are the page's own).
@@ -35,15 +37,17 @@ export const NET = " If you open a form in our iPhone app, the employer's site i
 const net = env => env.READY_PHONE === 'on' && env.READY_PHONE_NET === 'on';
 const telegram = env => env.READY_PHONE === 'on' && env.READY_PHONE_TELEGRAM === 'on';   // shared/phone-telegram.js telegramOn
 const open = env => env.READY_CLOUD === 'on' || anyInvited(env);   // one invited person is enough: the page must be true for them too
+const restore = env => env.HOSTED_RESTORE === 'on';
 /** Some words of a page follow a switch that is on. */
-export const wordsFollow = env => open(env) || telegram(env) || net(env);
+export const wordsFollow = env => open(env) || restore(env) || telegram(env) || net(env);
 
 /** The page's HTML with the new words in their marks. Throws when a mark is missing: a page that silently kept the old promise would be untrue. Pure. */
 export function withCloudWords(pathname, html, env = {READY_CLOUD: 'on'}) {
   const cloud = open(env), link = (telegram(env) ? WORDS.privacyPhone : MAIL_ONLY) + (net(env) ? NET : '');
   const copy = env.READY_HELD_COPY === 'on', apply = copy ? WORDS.privacyApply.replace(DAY_ENDS, said => said + COPY.privacyApply) : WORDS.privacyApply;
-  const words = {...WORDS, faqCv: WORDS.faqCv + (copy ? COPY.faqCv : ''), privacyPhone: link, privacyApply: apply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
-  const names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && (telegram(env) || net(env)) ? ['privacyPhone'] : [];
+  const words = {...WORDS, privacyRestore: restore(env) ? RESTORE : '', faqCv: WORDS.faqCv + (copy ? COPY.faqCv : ''), privacyPhone: link, privacyApply: apply + (env.READY_PHONE === 'on' ? `\n    ${PHONE[0]} ${link} ${PHONE[1]}` : '')};
+  let names = cloud ? PAGES[pathname] || [] : pathname === '/privacy' && (telegram(env) || net(env)) ? ['privacyPhone'] : [];
+  if (pathname === '/privacy' && wordsFollow(env)) names = [...names, 'privacyRestore'];   // off: its empty marks go
   for (const name of names) {
     const from = html.indexOf(`<!--cloud:${name}-->`), end = `<!--/cloud:${name}-->`, to = html.indexOf(end);
     if (from < 0 || to < from) throw new Error(`cloud words: no mark ${name} on ${pathname}`);

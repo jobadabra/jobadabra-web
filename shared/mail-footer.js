@@ -14,6 +14,8 @@ import {mailOf} from './mail-registry.js';
 const YOURS = 'footerYours';
 const ACCOUNT = {
   'account-code': 'footerSecurity',
+  'restore-code': 'footerSecurity',
+  'data-restored': 'footerSecurity',
   welcome: 'footerWelcome',
   'confirm-resend': 'footerResend',
   'feedback-update': 'footerFeedback',

@@ -1,7 +1,10 @@
 import {row} from './row.js';
+import {answer, list, maybe, number, object, text} from '../../shared/shape.js';
 
 const on = 'HOSTED_ALWAYS_ON';
 const at = (file, fn, takes, out, flag = on) => ({file, fn, in: takes, out, on: flag});
+const restore = (fn, takes, out, shape) => ({...at('api/hosted-restore.js', fn, takes, out, 'HOSTED_RESTORE'), shape});
+const profile = object({search: {type: 'object'}, profile: text, boards: list(object({url: text, name: text}))}, ['search', 'profile']);
 
 export const HOSTED = [
   row('GET PUT', '/api/hosted/schedule', 'app', 'desktop', ['Switches Always on (search while the computer is off) on or off, and how often.', {GET: 'Reads whether Always on is on, and how often it searches.', PUT: 'Switches Always on on or off, and sets how often.'}], at('shared/hosted.js', 'schedule', 'on, email?, marketing?, freqHours?', 'state, freqHours, nextRunAt, schedule')),
@@ -10,6 +13,13 @@ export const HOSTED = [
   row('GET PUT', '/api/hosted/state', 'app', 'cloud', ["A cloud search reads and keeps its state between runs.", {GET: 'A cloud search reads its state from the runs before.', PUT: 'A cloud search keeps its state for the next run.'}], at('api/hosted-state.js', 'state', 'a .tgz file', 'the .tgz file')),
   row('GET PUT', '/api/hosted/config', 'app', 'desktop cloud', ['The app sends the search and profile (no CV); the cloud run reads them.', {GET: 'The cloud run reads the search and profile.', PUT: 'The app sends the search and profile (no CV).'}], at('api/hosted-state.js', 'config', 'search, profile, boards?', 'search, profile, boards')),
   row('GET', '/api/hosted/export', 'app', 'desktop', '"Download my hosted data".', at('api/hosted-state.js', 'own', 'nothing', 'inbox, config, stateTgzBase64')),
+  row('POST', '/api/hosted/restore/start', 'app', 'desktop', 'Mails a code to get a lost computer\'s profile back.', restore('start', 'email, language?', 'ok, minutes', {POST: {in: object({email: text, language: text}, ['email']), out: answer({minutes: number})}})),
+  row('POST', '/api/hosted/restore/verify', 'app', 'desktop', 'The code lets this computer take the profile once.', restore('verify', 'email, code, stop?, remove?, profile?, computer?', 'ok, minutes',
+    {POST: {in: object({email: text, code: text, stop: list(text), remove: text, profile: text, computer: text}, ['email', 'code']), out: answer({minutes: number})}})),
+  row('POST', '/api/hosted/restore/take', 'app', 'desktop', 'Hands over the profile, search and added boards, once.', restore('take', 'nothing', 'found, copiedAt, config, jobs',
+    {POST: {out: answer({found: {type: 'boolean'}, copiedAt: maybe, config: {anyOf: [profile, {type: 'null'}]}, jobs: number}, ['found'])}})),
+  row('GET DELETE', '/api/hosted/restore', 'app', 'desktop', ["The account's restores, for its other computers.", {GET: 'Lists the restores of the last 30 days.', DELETE: 'Takes a computer that restored off the account.'}], restore('notices', 'id (DELETE)', 'restores [{id, computer, at}]',
+    {GET: {out: answer({restores: list(object({id: text, computer: text, at: text}))})}, DELETE: {in: object({id: text}), out: answer({})}})),
   row('DELETE', '/api/hosted/data', 'app', 'desktop', '"Delete everything" kept on our servers for Always on.', at('api/hosted-state.js', 'own', 'nothing', 'receipt')),
   row('GET POST', '/api/hosted/test', 'app', 'desktop', ['The Test button: one real cloud run now, with its steps in words.', {GET: 'Says how the test run is going, step by step.', POST: 'The Test button: starts one real cloud run now.'}], at('api/hosted-test.js', 'test', 'run (GET)', 'run, joined?, steps')),
   row('PUT DELETE', '/api/hosted/gmail', 'app', 'desktop', ['Lets cloud runs read Gmail, or takes that back.', {PUT: 'Lets cloud runs read Gmail.', DELETE: 'Takes that back; the connection and decisions not yet taken go.'}], at('api/hosted-gmail.js', 'connection', 'tenant, account, seen', 'ok')),

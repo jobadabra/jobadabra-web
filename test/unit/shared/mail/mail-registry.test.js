@@ -27,8 +27,8 @@ test('every template has exactly one entry and a known owner; sign-in and confir
   assert.deepEqual(MAILS.filter(mail => !mail.template).map(mail => mail.id).sort(), Object.keys(TEMPLATES).sort());
   assert.equal(new Set(MAILS.map(mail => mail.id)).size, MAILS.length, 'one entry per id');
   assert.ok(MAILS.every(mail => OWNERS.some(owner => owner.id === mail.owner) && mail.name && mail.when));
-  assert.deepEqual(MAILS.filter(mail => mail.locked).map(mail => mail.id).sort(), ['account-code', 'confirm-resend', 'welcome']);
-  for (const id of ['account-code', 'confirm-resend']) assert.equal(TEMPLATES[id].essential, true, `${id}: locked mail is the essential one`);
+  assert.deepEqual(MAILS.filter(mail => mail.locked).map(mail => mail.id).sort(), ['account-code', 'confirm-resend', 'data-restored', 'restore-code', 'welcome']);
+  for (const id of ['account-code', 'confirm-resend', 'data-restored', 'restore-code']) assert.equal(TEMPLATES[id].essential, true, `${id}: locked mail is the essential one`);
 });
 
 test('nothing pressed: every mail goes as its rules say', async () => {
