@@ -14,6 +14,7 @@ on:
       - 'shared/**'
       - 'workers/www/**'
       - 'ops/db/migrations/**'
+      - 'ops/db/record-migrations/**'
       - '.github/workflows/site.yml'
   workflow_dispatch:
 
@@ -66,6 +67,13 @@ jobs:
         run: |
           npx --yes wrangler@4 d1 migrations apply www-stats --remote \
             || { echo "::warning::D1 migrations not applied (the token needs D1 Edit). Apply: cd workers/www && npx wrangler@4 d1 migrations apply www-stats --remote"; exit 1; }
+      - name: "Database migrations (db/record-migrations: the server store's records, EU)"
+        if: env.CLOUDFLARE_API_TOKEN != ''
+        continue-on-error: true   # until it has its tables every read there fails, which counts as no consent and no claim
+        working-directory: workers/www
+        run: |
+          npx --yes wrangler@4 d1 migrations apply www-store-records --remote \
+            || { echo "::warning::Migrations of www-store-records not applied. Apply: cd workers/www && npx wrangler@4 d1 migrations apply www-store-records --remote"; exit 1; }
       - name: "R2 bucket of the Lab's fill videos (workers/www/wrangler.toml LAB_FILLS)"
         if: env.CLOUDFLARE_API_TOKEN != ''
         continue-on-error: true   # already there = fine; a token without R2 rights must not block the deploy, the warning says what to run

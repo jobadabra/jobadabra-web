@@ -16,7 +16,8 @@ No personal data goes into the store before the current account and restore chan
 
 | Place | Holds | Never holds |
 |---|---|---|
-| D1 `www-stats` | accounts, schedules, billing, consent records, the sent ledger (job hashes only) | CV, answers, job titles, companies or links |
+| D1 `www-stats` | accounts, schedules, billing | CV, answers, job titles, companies or links |
+| D1 `www-store-records` (new, EU; binding `RECORDS`, migrations `ops/db/record-migrations`) | consent records, the sent ledger (job numbers only) | the same |
 | Durable Object `AccountStore`, one per account | the records below, the vault table, the send claims | files, keys |
 | R2 `account-files` (new) | files, each encrypted | file names, keys |
 | R2 `account-keys` (new) | each account's two wrapped keys | data |
@@ -58,7 +59,9 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | What | Where |
 |---|---|
 | Durable Objects, `account-files`, `account-keys` | pinned to the EU from the first one made (`shared/store/place.js`; `jurisdiction = "eu"` on each bucket; guard `test/guards/store-eu.test.js`). It cannot be changed later |
-| D1 (accounts, consent records, `sent_jobs`) | the existing database runs in western Europe but has no EU pin, and D1 cannot add one to an existing database |
+| D1 `www-store-records` (consent records, `sent_jobs`) | made with the EU jurisdiction on 31 Dec 2026 (read back: `eu`, no tables). Owner's yes, 31 Dec 2026, relayed by the Coordinator session |
+| D1 `www-stats` (accounts, billing) | runs in western Europe, **not** pinned: a D1 jurisdiction can be set only when the database is made |
+| Staging | no records database yet (the owner is asked first): no consent and no claim there |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
 Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
@@ -88,7 +91,7 @@ Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the 
 | Deleting an account's store | Order |
 |---|---|
 | 1 | delete the two key objects (from here, no old copy of the database or of a file can be read) |
-| 2 | `deleteAll()` on the Durable Object (`sent_jobs` in D1 stays) |
+| 2 | `deleteAll()` on the Durable Object (`sent_jobs` in `www-store-records` stays) |
 | 3 | delete the account's R2 files |
 
 A step that fails answers an error, never "deleted"; asking again finishes it.
@@ -174,7 +177,7 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 
 One claim is one insert into `sends` inside the account's object, which handles one request at a time.
 
-**The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to D1 `sent_jobs` (account, job hash, state, date) **before** it is granted; a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and D1 could test whether a known job link was applied to; that is the price of never sending twice.
+**The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to `sent_jobs` in `www-store-records` (account, job hash, state, date) **before** it is granted (`shared/store/sent.js`); a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and that database could test whether a known job link was applied to; that is the price of never sending twice.
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
@@ -238,9 +241,11 @@ Sources: developers.cloudflare.com/durable-objects/platform/pricing, /durable-ob
 
 ## Consent record
 
-D1 table `store_consents`, append-only: account, kind (`store`, `sensitive`, `sending`), version of the words, agreed at, withdrawn at, install. No current yes = nothing of that kind is stored or done; a database that cannot answer counts as no. It outlives deletion, as proof. The consent for today's 24-hour application packets says "24 hours at most", so it does not cover the store: everyone is asked again.
+Table `store_consents` in `www-store-records`, append-only: account, kind (`store`, `sensitive`, `sending`), version of the words, agreed at, withdrawn at, install. No current yes = nothing of that kind is stored or done; a database that cannot answer counts as no. It outlives deletion, as proof. The consent for today's 24-hour application packets says "24 hours at most", so it does not cover the store: everyone is asked again.
 
-## Words for the owner to approve (publish nothing before the feature works)
+## The words (approved; publish nothing before the feature works)
+
+The owner approved the privacy page text and the **Store** and **Sensitive** consent texts on 31 Dec 2026 (relayed by the Coordinator session). A changed word goes back to the owner. The `store` and `sensitive` versions go from 0 to 1 only in the change that ships the screens showing these exact words; `sending` stays 0.
 
 **Privacy page.** The sentence "We keep no database of your job search" becomes, when the store opens:
 
@@ -272,6 +277,8 @@ D1 table `store_consents`, append-only: account, kind (`store`, `sensitive`, `se
 | # | Question |
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
-| 6 | The privacy page and consent words above: **publish nothing** |
+| 6 | The words of the **sending** consent (with question 2) |
+
+Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
 
 Also not given: any switch, any personal data in the store, creating the live buckets, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.

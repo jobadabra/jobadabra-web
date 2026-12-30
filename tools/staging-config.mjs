@@ -23,6 +23,9 @@ export function stagingToml(toml, name = 'www-staging') {
   toml = toml.replace(/^name = "www"/m, `name = "${name}"`);
   toml = toml.replace(/^routes = \[[\s\S]*?^\]\n/m, '');
   toml = toml.replace(/^crons = \[.*\]/m, 'crons = []');
+  // The store's records have no staging database yet, so a copy gets none: every read there fails, which counts as no consent and no claim (shared/store/).
+  toml = toml.replace(/^\[\[d1_databases\]\]\nbinding = "RECORDS"\n(?:[^\[\n].*\n)+/m, '');
+  if (/"www-store-records"|"RECORDS"/.test(toml)) throw new Error('staging config still has production\'s record database');
   if (name === 'www-staging') {
     toml = toml.replace(/^database_name = "www-stats"/m, `database_name = "${STAGING_DATA.d1.name}"`)
       .replace(`database_id = "${PRODUCTION.d1Id}"`, `database_id = "${STAGING_DATA.d1.id}"`)

@@ -46,7 +46,8 @@ test('an installation in use, by any of the tables, gets no second one; the answ
 });
 
 // Written without the AI key: shared finds, health reports, votes, feedback and its thanks, the owner's own marks. A row here says nothing about whether the key was given.
-const WITHOUT_KEY = ['telemetry', 'contributions', 'feedback', 'nofeed', 'board_reads', 'sitefacts', 'meaning_votes', 'host_uses', 'fill_cards', 'discovery_candidates', 'intel_facts', 'pool_served_total', 'trial_bonus', 'finder_reads', 'not_users', 'board_asks'];
+const WITHOUT_KEY = ['telemetry', 'contributions', 'feedback', 'nofeed', 'board_reads', 'sitefacts', 'meaning_votes', 'host_uses', 'fill_cards', 'discovery_candidates', 'intel_facts', 'pool_served_total', 'trial_bonus', 'finder_reads', 'not_users', 'board_asks',
+  'store_consents'];   // the old, empty table of www-stats: the records moved to their own database (RECORDS) on 31 Dec 2026; a later change drops it
 test('every table that names an installation is on one of the two lists', () => {
   const {db} = d1(), named = db.prepare("SELECT m.name AS name FROM sqlite_master m, pragma_table_info(m.name) c WHERE m.type = 'table' AND c.name = 'install'").all().map(row => row.name).sort();
   assert.deepEqual(named.filter(name => !IN_USE.includes(name) && !WITHOUT_KEY.includes(name)), [], 'a new table: IN_USE (shared/first-key.js) when only an app with its key writes it, else WITHOUT_KEY here');

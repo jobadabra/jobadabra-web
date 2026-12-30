@@ -69,3 +69,9 @@ test('staging\'s clock starts Apply runs and nothing else, before any mail switc
   const only = scheduled.indexOf("if (rawEnv.TICK_ONLY === 'ready') { await readyTick(rawEnv); await readySweep(rawEnv); return; }");
   assert.ok(only > 0 && only < scheduled.indexOf('withSwitches(rawEnv)'));
 });
+
+test('a staging copy never gets the store\'s record database', () => {
+  assert.match(toml, /binding = "RECORDS"/);
+  assert.doesNotMatch(staging, /"RECORDS"|www-store-records|ab7ea449/);
+  assert.match(staging, /binding = "STATS"/);
+});

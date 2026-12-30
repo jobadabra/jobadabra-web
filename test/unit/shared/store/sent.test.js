@@ -1,0 +1,47 @@
+// The sent ledger (shared/store/sent.js): one claim per account and job, and no claim when it cannot be written.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {claimJob, endJob} from '../../../../shared/store/sent.js';
+
+function env() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}), first: async () => db.prepare(text).get(...args) ?? null});
+  return {db, SENT_KEY: 'k'.repeat(32), RECORDS: {prepare: text => statement(text)}};
+}
+const link = 'https://jobs.example/acme/engineer';
+
+test('a job is claimed once, by number only, and each account has its own', async () => {
+  const e = env();
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: true});
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'claimed'});
+  assert.deepEqual(await claimJob(e, 'acc_b', link), {ok: true});
+  const rows = e.db.prepare('SELECT * FROM sent_jobs').all();
+  assert.ok(!JSON.stringify(rows).includes('acme'));
+  assert.notEqual(rows[0].job, rows[1].job);
+});
+
+test('sent and unknown are never claimed again; nothing pressed frees the job', async () => {
+  const e = env();
+  for (const state of ['sent', 'unknown']) {
+    await claimJob(e, 'acc_a', state);
+    await endJob(e, 'acc_a', state, state);
+    await endJob(e, 'acc_a', state, 'failed_before_send');   // a late word changes nothing
+    assert.deepEqual(await claimJob(e, 'acc_a', state), {ok: false, state});
+  }
+  await claimJob(e, 'acc_a', link);
+  await endJob(e, 'acc_a', link, 'failed_before_send');
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: true});
+});
+
+test('no database, no key or a failing one: no claim', async () => {
+  const no = {ok: false, error: 'unavailable'};
+  const e = env();
+  assert.deepEqual(await claimJob({...e, RECORDS: undefined}, 'acc_a', link), no);
+  assert.deepEqual(await claimJob({...e, SENT_KEY: undefined}, 'acc_a', link), no);
+  e.db.exec('DROP TABLE sent_jobs');
+  assert.deepEqual(await claimJob(e, 'acc_a', link), no);
+  await assert.rejects(() => endJob(e, 'acc_a', link, 'sent'));
+});
