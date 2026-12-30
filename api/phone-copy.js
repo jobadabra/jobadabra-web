@@ -1,4 +1,5 @@
 // The iPhone app's three lists (Focus, Jobs, Applying): the computer locks a copy of them and leaves it here for the phones its person allowed. This server passes on what it cannot open.
+// Beside the copy, an allowed phone may read what Always on itself found (api/phone-live.js).
 // Owner, 24 Dec 2026: "Locked copy (Recommended)", then "i approve" to the design. PHONE_COPY = the switch: off, owner or on. The steps, the limits and what deletes what: docs/superpowers/specs/2026-12-24-phone-copy-design.md.
 // Invariants: no key that opens the copy ever comes here; a phone nobody allowed gets nothing but its own request; one copy per computer, replaced each time; every way of deleting also works while the switch is off, and may be asked again;
 //   the computer's calls take only the computer that registered its secret (the key alone opens none of them), whatever PROOF_GATE says; deleting needs the key alone, so nobody is ever kept from it;
@@ -6,6 +7,7 @@
 import {equal} from '../shared/guard.js';
 import {installOf} from '../shared/hosted.js';
 import {mustProve} from '../shared/proof-gate.js';
+import {live} from './phone-live.js';
 import {isOwnInstall} from './ready-consent.js';
 
 export const WORDS_VERSION = 1, MAX_PHONES = 3;   // WORDS_VERSION: of the question the person said yes to on the computer (the app keeps the same number)
@@ -191,9 +193,9 @@ async function press(env, row, body, now) {
   return done || await first(env, 'SELECT 1 AS x FROM phone_presses WHERE phone = ? AND id = ?', row.id, body.id) ? json({ok: true}) : no('full', 429);
 }
 
-const COMPUTER = {link: ['POST'], phones: ['GET', 'PUT', 'DELETE'], copy: ['PUT'], presses: ['GET', 'POST'], all: ['DELETE']}, PHONE = {ask: ['POST'], me: ['GET', 'DELETE'], keys: ['POST'], lists: ['GET'], press: ['POST']};
+const COMPUTER = {link: ['POST'], phones: ['GET', 'PUT', 'DELETE'], copy: ['PUT'], presses: ['GET', 'POST'], all: ['DELETE']}, PHONE = {ask: ['POST'], me: ['GET', 'DELETE'], keys: ['POST'], lists: ['GET'], live: ['GET'], press: ['POST']};
 
-/** The computer: /api/app/phone/<link, phones, copy, presses, all>. The phone: /api/phone/<ask, me, keys, lists, press>. */
+/** The computer: /api/app/phone/<link, phones, copy, presses, all>. The phone: /api/phone/<ask, me, keys, lists, live, press>. */
 export async function phoneCopy(request, env, now = new Date()) {
   const url = new URL(request.url), computer = url.pathname.startsWith('/api/app/phone/'), sub = url.pathname.replace(computer ? '/api/app/phone/' : '/api/phone/', ''), table = computer ? COMPUTER : PHONE;
   const methods = Object.hasOwn(table, sub) ? table[sub] : null, deleting = request.method === 'DELETE';
@@ -220,5 +222,6 @@ export async function phoneCopy(request, env, now = new Date()) {
   if (sub === 'me') return me(row);
   if (sub === 'keys') return show(env, row, await given(request));
   if (!row.allowed_at) return no('not allowed', 403);
+  if (sub === 'live') return json({ok: true, ...await live(env, row.install, now)});
   return sub === 'lists' ? lists(env, row, url, now) : press(env, row, await given(request), now);
 }
