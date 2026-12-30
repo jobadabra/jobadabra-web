@@ -39,11 +39,12 @@ Tables follow the app's store (`jobadabra: src/stores/base.py`, `sqlite.py`), so
 | `employers` | id, hash of name, active | the whole record |
 | `agent_runs`, `cron_runs` | id, ats, kind, started at | the whole record |
 | `texts` | name (`profile`, `answers`, `knowledge`) | Markdown |
-| `settings` | name (`search`, `boards`, `preferences`, `sending`) | JSON |
+| `documents` | hash of name | the person's own files, of no job (`cv.pdf`, `cv/cv.json`, `cv/style.css`, `cv/assets/…`, `cover-letter/letter.json`): name, type, R2 id |
+| `settings` | name (`search`, `boards`, `preferences`, `sending`, `prepare_inputs`) | JSON |
 | `sends` | hash of job link | state, who, when |
 | `vault` | name (`gmail`, `notion`, `ai`) | the secret, under the **vault** key |
 
-Every record table also has `rev` (the account's change number) and `deleted` (tombstone: `data` emptied).
+Every record table also has `rev` (the account's change number), `by` (`mac`, `server` or `phone`: who wrote it last) and `deleted` (tombstone: `data` emptied).
 
 | Matter | Rule |
 |---|---|
@@ -56,7 +57,7 @@ Every record table also has `rev` (the account's change number) and `deleted` (t
 
 | Item | Name in `account-files` | Kept |
 |---|---|---|
-| CV (each version), photo, design | `<hash of account>/<random id>` | until replaced or deleted |
+| CV (each version), its data, photo, design | `<hash of account>/<random id>` | until replaced or deleted |
 | Tailored CV, cover letter | same | with its application |
 | Proof of a sent application | same | with its application |
 | Engine cache (`state.tgz` after the move) | `<hash of account>/engine-state` | rebuildable; replaced each run |
@@ -99,6 +100,8 @@ This is **not end-to-end encryption**: our server can read the data, because it 
 | Notion token | writing the optional copy |
 | The person's own AI key | AI calls for that account |
 
+A container never gets a secret. It asks the Worker with its one-run token, and the Worker makes the call (as Gmail reading works today). This holds for the AI key too.
+
 - Only `shared/store/vault.js` reads `VAULT_KEK`. No route returns a secret; a route can say only *connected or not, since when*. Guard tests check both.
 - The vault is never in sync, export or restore.
 - It shares the `www` Worker with every route, so this is a code rule, not a wall. A separate Worker holding `VAULT_KEK` would be a wall; decide before other people's Gmail goes in (step 3).
@@ -123,6 +126,14 @@ The computer that creates the store is trusted. A later one becomes trusted in o
 
 Each new trusted computer is mailed to the account and listed on the others, with Remove. With neither code nor phone: **start the vault over** (secrets deleted, connect again). A phone is linked to one computer today, not to the account; that change comes with step 3.
 
+## What the server prepares (step 4)
+
+| Read | Written on the application |
+|---|---|
+| `texts`, `matches`, `documents`, `settings.prepare_inputs` (made by the Mac whenever the facts change, so the server does not parse the CV again) | stage, next step, cost, readiness, the kit section, tailored CV and letter (same names as on the Mac) with their JSON, and `prepared`: state (`ready`, `waits`, `skipped`), reason, by, inputs version, when |
+
+`prepared` is a new application field: it goes into the app's `APPLICATION_FIELDS` and every adapter with step 4.
+
 ## Sync with an offline Mac
 
 | Step | Rule |
@@ -134,6 +145,7 @@ Each new trusted computer is mailed to the account and listed on the others, wit
 | Same field changed on both sides | the server's value stays; for texts and sections the losing version is kept as a conflict copy the person can read |
 | Delete against a newer edit | refused; the Mac gets the current record |
 | Two Macs | the same rules; each keeps its own N |
+| **The server never writes over the person** | a server write names the `rev` it was made from and is refused whole if the record has moved; it also leaves alone a letter or file the person wrote (`source: you`) |
 | **Sent is never undone** | while a job has a `sends` row that is not "failed before Send", no push may move it back to an earlier stage, clear its applied date or delete that row |
 
 The Mac keeps working without a connection and pushes when it has one.
