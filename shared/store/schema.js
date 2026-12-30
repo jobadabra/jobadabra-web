@@ -1,0 +1,59 @@
+// The tables of one account's database and their migrations (spec docs/superpowers/specs/2026-12-30-server-store-design.md).
+// Names follow the app's store (jobadabra src/stores/base.py and sqlite.py), so a record means the same on both sides.
+// Invariants: a shipped migration is never edited, a change is a new step; everything personal is inside the sealed `data`; a clear column holds only ids,
+// fixed words and times; `rev` is the account's change number; `writer` is who wrote the row last (`by` is an SQL word).
+
+/** Every column each record table needs beside its own: the sealed record, the change number, the last writer, the tombstone mark. */
+const COMMON = 'data BLOB, rev INTEGER NOT NULL, writer TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0';
+
+/**
+ * The record tables. `clear` copies these fields of the record into their own columns; `hashed` maps a column to the field whose keyed hash it holds;
+ * `unique` is a hashed column only one live record may hold; `idFrom` names what the id is made of when the caller gives none:
+ * 'key' (the job link's hash), 'name' (the name's hash), 'fixed' (the id is a fixed word), 'part' (the job's id and the name's hash).
+ */
+export const TABLES = {
+  applications: {clear: ['stage'], hashed: {url_hash: 'urlKey'}, unique: 'url_hash'},
+  sections: {clear: ['app_id'], hashed: {name_hash: 'name'}, idFrom: 'part'},
+  files: {clear: ['app_id'], hashed: {name_hash: 'name'}, idFrom: 'part'},
+  documents: {clear: [], hashed: {name_hash: 'name'}, idFrom: 'name'},
+  events: {clear: ['app_id', 'kind'], hashed: {source_hash: 'source_id'}},
+  matches: {clear: ['status'], hashed: {url_hash: 'urlKey'}, unique: 'url_hash', idFrom: 'key'},
+  interviews: {clear: ['app_id'], hashed: {}},
+  insights: {clear: ['day', 'category'], hashed: {}},
+  employers: {clear: ['active'], hashed: {name_hash: 'name'}, unique: 'name_hash'},
+  agent_runs: {clear: ['ats'], hashed: {}},
+  cron_runs: {clear: ['kind', 'started_at'], hashed: {}},
+  texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge']},
+  settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs']},
+};
+
+const columnsOf = table => [...table.clear, ...Object.keys(table.hashed)];
+const createRecordTable = (name, table) => `CREATE TABLE ${name} (id TEXT PRIMARY KEY, ${columnsOf(table).map(c => `${c} TEXT, `).join('')}${COMMON})`;
+
+/** The migration steps in order; step n+1 brings a database at version n up to date. */
+export const MIGRATIONS = [
+  [
+    ...Object.entries(TABLES).flatMap(([name, table]) => [
+      createRecordTable(name, table),
+      `CREATE INDEX ${name}_rev ON ${name}(rev)`,
+      ...(table.unique ? [`CREATE UNIQUE INDEX ${name}_live ON ${name}(${table.unique}) WHERE deleted = 0`] : []),
+    ]),
+    'CREATE TABLE sends (url_hash TEXT PRIMARY KEY, state TEXT NOT NULL, claim TEXT NOT NULL, rev INTEGER NOT NULL, writer TEXT NOT NULL, at TEXT NOT NULL)',
+    'CREATE INDEX sends_rev ON sends(rev)',
+    'CREATE TABLE vault (name TEXT PRIMARY KEY, data BLOB NOT NULL, at TEXT NOT NULL)',
+    'CREATE TABLE meta (name TEXT PRIMARY KEY, value INTEGER NOT NULL)',
+    "INSERT INTO meta (name, value) VALUES ('rev', 0)",
+  ],
+];
+
+/** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */
+export function migrate(storage, migrations = MIGRATIONS) {
+  storage.sql.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, at TEXT NOT NULL)');
+  const done = storage.sql.exec('SELECT COALESCE(MAX(version), 0) AS v FROM schema_migrations').toArray()[0].v;
+  if (done > migrations.length) throw new Error(`the database is at version ${done}, this code knows ${migrations.length}`);
+  for (let step = done; step < migrations.length; step++) storage.transactionSync(() => {
+    for (const statement of migrations[step]) storage.sql.exec(statement);
+    storage.sql.exec('INSERT INTO schema_migrations (version, at) VALUES (?, ?)', step + 1, new Date().toISOString());
+  });
+  return migrations.length;
+}
