@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {address, notify} from '../../../api/account-email.js';
 import {JOINS_PER_DAY, JOIN_ADDRESSES_PER_DAY, MAX_TRIES, joinStart, joinVerify, start} from '../../../api/pro-signin.js';
 import {tokenFor} from '../../../shared/guard.js';
+import {inbox, schedule} from '../../../shared/hosted.js';
 import {createAccount, link} from '../../../shared/pro.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
@@ -120,4 +121,27 @@ test('codes to one address stop after a few a day, and the app is told when none
 test('the Pro sign-in stays hidden while paying is off', async () => {
   const {e} = setup();
   assert.equal((await start(new Request('https://x/api', {method: 'POST', headers: {'x-api-key': await keyOf('install-new1')}, body: '{}'}), e, now)).status, 404);
+});
+
+test('Always on with a taken address: refused, then on once the code is entered', async () => {
+  const {e, sent} = setup(), id = await held(e), on = () => ask(schedule, e, 'install-new1', {on: true, email: ME}, {method: 'PUT'});
+  e.HOSTED_ALWAYS_ON = 'on';
+  e.STATS.db.exec(sql('0083_hosted.sql'));
+  assert.equal((await on()).code, 'taken');
+  assert.deepEqual(devices(e, id), ['install-old1']);
+  await ask(joinStart, e, 'install-new1', {email: ME});
+  assert.equal((await ask(joinVerify, e, 'install-new1', {email: ME, code: codeIn(sent)})).ok, true);
+  assert.equal((await on()).ok, true);
+});
+
+test('a changed address: the account keeps its Always on data, and a new account with the old address starts empty', async () => {
+  const {e} = setup(), on = (install, email) => ask(schedule, e, install, {on: true, email}, {method: 'PUT'});
+  e.HOSTED_ALWAYS_ON = 'on';
+  e.STATS.db.exec(sql('0083_hosted.sql'));
+  await on('install-old1', ME);
+  e.STATS.db.exec("INSERT INTO hosted_inbox (account, run, job, payload, at) SELECT id, 'r', 'j', '{}', 'x' FROM pro_accounts");
+  assert.equal((await ask(address, e, 'install-old1', {email: 'new@example.com'}, {method: 'PUT'})).ok, true);
+  assert.equal((await on('install-new1', ME)).ok, true, 'the old address is free again');
+  const seen = async install => (await (await inbox(new Request('https://x/i', {headers: {'x-api-key': await keyOf(install)}}), e, now)).json()).matches.length;
+  assert.deepEqual([await seen('install-old1'), await seen('install-new1')], [1, 0]);
 });

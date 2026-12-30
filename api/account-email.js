@@ -13,7 +13,7 @@ import {joinsDaily} from '../shared/daily-mail.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
 import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
-import {accountOf, createAccount, link} from '../shared/pro.js';
+import {accountOf, newAccount, link} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
 import {cleanPart} from '../shared/daily-mail.js';
 import {alertOwner} from '../shared/notify-send.js';
@@ -67,15 +67,13 @@ export async function address(request, env, now = new Date(), fetcher = fetch, c
   let fresh = false, changed = false;   // a new or changed address: welcomed with the confirm button and told to the owner
   if (account && account.email_hash !== hash) {
     if (holder) return json(409, {ok: false, error: 'taken'});
-    const id = `acc_${hash}`;   // a changed address is a new, unconfirmed one: same devices, same trial start
-    await env.STATS.prepare('UPDATE pro_accounts SET id = ?, email_hash = ?, email = ?, email_confirmed_at = NULL, service_mail_off_at = NULL WHERE id = ?').bind(id, hash, email, account.id).run();
-    await env.STATS.prepare('UPDATE pro_devices SET account = ? WHERE account = ?').bind(id, account.id).run();
-    changed = !!account.email_hash;   // read from the account as it was, before it is re-keyed
-    account = {...account, id};
+    // a changed address is a new, unconfirmed one: same account, so its devices, trial start and Always on data stay with it
+    await env.STATS.prepare('UPDATE pro_accounts SET email_hash = ?, email = ?, email_confirmed_at = NULL, service_mail_off_at = NULL WHERE id = ?').bind(hash, email, account.id).run();
+    changed = !!account.email_hash;
     fresh = true;
   } else if (!account) {
-    if (holder) return json(409, {ok: false, error: 'taken'});
-    const id = await createAccount(env, email, now, {plan: 'trial'});
+    const id = holder ? null : await newAccount(env, email, now);
+    if (!id) return json(409, {ok: false, error: 'taken'});
     const linked = await link(env, id, install, now);
     if (!linked.ok) return json(409, {ok: false, error: linked.error});
     account = {id};

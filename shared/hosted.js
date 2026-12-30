@@ -3,7 +3,7 @@
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
 import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
-import {accountOf, createAccount, link} from './pro.js';
+import {accountOf, newAccount, link} from './pro.js';
 import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from './pro-now.js';
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
@@ -55,6 +55,8 @@ export async function startRun(env, schedule, now = new Date(), slot = slotOf(Da
 
 // PUT /api/hosted/schedule {on, email?, marketing?}  and  GET: the install's schedule. A trial install needs an e-mail to switch on (no address, no hosted).
 // The first PUT makes the trial account (plan 'trial') and links the install; the account's own freq is fixed at once a day until Pro.
+// Shown as it is by every app version (desktop/lib/hosted-search.js call); the code field is there already (desktop/lib/email-join.js).
+export const TAKEN = 'Another install already uses that address. Enter it in Settings → Notifications: we send it a code. Then turn Always on on again.';
 export async function schedule(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
@@ -78,7 +80,8 @@ export async function schedule(request, env, now = new Date()) {
   if (!account) {
     const email = String(body.email || '').trim().toLowerCase();
     if (email.length > 254 || !EMAIL.test(email)) return Response.json({ok: false, error: 'Enter an email address like you@example.com.'}, {status: 400});
-    const id = await createAccount(env, email, now, {plan: 'trial'});
+    const id = await newAccount(env, email, now);
+    if (!id) return Response.json({ok: false, code: 'taken', error: TAKEN}, {status: 409});   // joined with the code we mail to it, never by typing it
     const linked = await link(env, id, install, now);
     if (!linked.ok) return Response.json({ok: false, error: linked.error}, {status: 409});
     account = await accountOf(env, install);

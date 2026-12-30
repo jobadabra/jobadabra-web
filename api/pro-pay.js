@@ -2,7 +2,7 @@
 // turns the provider's signed events into accounts, devices, purchases and credit (shared/pro.js), and takes the credit back on a refund or a dispute. The provider
 // is only reached through ./payments (one adapter, Stripe today). Replay-safe: an event id and a payment's ref are each handled once. Guards: test/unit/shared/pro/pro-stripe.test.js.
 import {authorize} from '../shared/guard.js';
-import {accountOf, addCredit, createAccount, link, makePro, planOn} from '../shared/pro.js';
+import {accountOf, addCredit, createAccount, link, makePro, newAccount, planOn} from '../shared/pro.js';
 import {CREDIT, PRO_KINDS, refusal} from '../shared/pro-packages.js';
 import {createCheckout, feeOf, keyMatchesMode, providerName, verifyEvent} from './payments/index.js';
 import {installHit} from '../shared/install-caps.js';
@@ -37,13 +37,14 @@ const changed = result => (result?.meta?.changes ?? result?.changes ?? 0) > 0;
 // A payment arrived: the e-mail's account (made on the first one), this device linked, the purchase kept, the credit added. A second delivery adds nothing.
 async function paid(env, event, fetcher, now) {
   if (!Object.hasOwn(CREDIT, event.kind) || !event.email || !event.ref) return;
-  const account = await createAccount(env, event.email, now);
+  const fresh = await newAccount(env, event.email, now), account = fresh || await createAccount(env, event.email, now);
   const fee = await feeOf(env, event.ref, fetcher);
   const made = await env.STATS.prepare(`INSERT OR IGNORE INTO pro_purchases (id, account, kind, amount_cents, currency, credit_micro, status, at, provider, provider_ref, country, tax_cents, fee_cents)
     VALUES (?, ?, ?, ?, ?, ?, 'paid', ?, ?, ?, ?, ?, ?)`).bind(`pur_${event.id}`, account, event.kind, event.amountCents, event.currency, CREDIT[event.kind], now.toISOString(), providerName(env), event.ref, event.country, event.taxCents, fee).run();
   if (!changed(made)) return;
   if (PRO_KINDS.includes(event.kind)) await makePro(env, account);   // a trial account (same e-mail) becomes Pro; a top-up or an upgrade alone never does
-  if (event.install) await link(env, account, event.install, now);   // refused when this account has 3 devices already: the credit is the account's anyway
+  // The e-mail typed at the payment page is no proof of whose it is: the paying install goes on an account this payment made, or stays on its own; on any other one the credit waits and the person signs in with the mailed code.
+  if (event.install && (fresh || (await accountOf(env, event.install))?.id === account)) await link(env, account, event.install, now);
   await env.STATS.prepare("UPDATE pro_accounts SET status = 'active' WHERE id = ? AND status = 'refunded'").bind(account).run();   // buying again after a refund
   if (CREDIT[event.kind] > 0) await addCredit(env, account, CREDIT[event.kind], 'purchase', event.ref, now);   // Pro alone has no credit
 }
