@@ -1,0 +1,57 @@
+// The consent record of the server store (shared/store/consent.js): no current yes, no store.
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {KINDS, VERSIONS, agree, agreed, withdraw} from '../../../../shared/store/consent.js';
+
+function env() {
+  const db = new DatabaseSync(':memory:');
+  db.exec(readFileSync(new URL('../../../../db/migrations/0197_store_consents.sql', import.meta.url), 'utf8'));
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => db.prepare(text).run(...args), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
+  return {db, STATS: {prepare: text => statement(text)}};
+}
+const words = {store: 2, sensitive: 1, sending: 1};
+const who = {account: 'acc_a', install: 'i1'};
+const now = new Date('2026-12-30T12:00:00Z');
+
+test('as shipped no words are approved, so nobody can say yes', async () => {
+  const e = env();
+  assert.deepEqual(VERSIONS, {store: 0, sensitive: 0, sending: 0});
+  for (const kind of KINDS) {
+    assert.deepEqual(await agree(e, {...who, kind, version: 0}, now), {ok: false, error: 'no words', version: 0});
+    assert.equal(await agreed(e, 'acc_a', kind), false);
+  }
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 0);
+});
+
+test('a yes counts for its own account, kind and words only', async () => {
+  const e = env();
+  assert.equal((await agree(e, {...who, kind: 'store', version: 1}, now, words)).error, 'other words');
+  assert.deepEqual(await agree(e, {...who, kind: 'store', version: 2}, now, words), {ok: true});
+  assert.equal(await agreed(e, 'acc_a', 'store', words), true);
+  assert.equal(await agreed(e, 'acc_b', 'store', words), false);
+  assert.equal(await agreed(e, 'acc_a', 'sensitive', words), false);   // off until its own yes
+  assert.equal(await agreed(e, 'acc_a', 'store', {...words, store: 3}), false);
+});
+
+test('sensitive answers and sending stand on the yes to the store, and go with it', async () => {
+  const e = env();
+  assert.equal((await agree(e, {...who, kind: 'sensitive', version: 1}, now, words)).error, 'store first');
+  await agree(e, {...who, kind: 'store', version: 2}, now, words);
+  await agree(e, {...who, kind: 'sensitive', version: 1}, now, words);
+  assert.equal(await agreed(e, 'acc_a', 'sensitive', words), true);
+  await withdraw(e, 'acc_a', 'sensitive', now);
+  assert.deepEqual([await agreed(e, 'acc_a', 'store', words), await agreed(e, 'acc_a', 'sensitive', words)], [true, false]);
+  await agree(e, {...who, kind: 'sensitive', version: 1}, now, words);
+  await withdraw(e, 'acc_a', 'store', now);
+  await agree(e, {...who, kind: 'store', version: 2}, now, words);
+  assert.equal(await agreed(e, 'acc_a', 'sensitive', words), false);   // saying yes to the store again does not bring it back
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 4);   // every yes is still on record
+});
+
+test('a database that cannot answer is a no, and a withdrawal that fails says so', async () => {
+  const broken = {STATS: {prepare: () => { const s = {bind: () => s, first: async () => { throw new Error('away'); }, run: async () => { throw new Error('away'); }}; return s; }}};
+  assert.equal(await agreed(broken, 'acc_a', 'store', words), false);
+  await assert.rejects(() => withdraw(broken, 'acc_a', 'store', now), /away/);
+});
