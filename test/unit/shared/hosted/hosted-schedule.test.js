@@ -90,7 +90,7 @@ test('the inbox gives the app its matches after an id, per account, newest 200 k
   const e = env();
   await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'});
   await put(e, 'install-bbbb2', {on: true, email: 'b@example.com'});
-  const [sa, sb] = rows(e, 'SELECT * FROM hosted_schedules ORDER BY created_at, account');
+  const [sa, sb] = rows(e, 'SELECT * FROM hosted_schedules ORDER BY install');
   const many = Array.from({length: 250}, (_, i) => ({job: `j${i}`, title: `T${i}`}));
   const a = await startRun(e, sa, now); await post(e, a.token, {matches: many});
   const b = await startRun(e, sb, now); await post(e, b.token, {matches: [{job: 'x', title: 'Other'}]});
