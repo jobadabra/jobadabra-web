@@ -35,6 +35,14 @@ export async function createAccount(env, email, now = new Date(), {plan = 'pro'}
   return (await env.STATS.prepare('SELECT id FROM pro_accounts WHERE email_hash = ?').bind(hash).first()).id;
 }
 
+// A new trial account for an e-mail nobody uses here yet -> its id, or null when the address has an account already. One statement decides, so two installs asking at once cannot both get it.
+// Why (30 Dec 2026): a typed address proves nothing about whose it is; joining an account that exists goes through the code mailed to it (api/pro-signin.js joinVerify, restoreVerify, verify).
+export async function newAccount(env, email, now = new Date()) {
+  const clean = String(email).trim().toLowerCase(), hash = await digestOf(clean);
+  const made = await env.STATS.prepare('INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, created_at, plan, trial_started_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id').bind(`acc_${hash}`, hash, clean, stamp(now), 'trial', stamp(now)).first();
+  return made?.id || null;
+}
+
 // A purchase of Pro (or a top-up) on a trial account makes it a Pro account, same e-mail, same devices.
 export async function makePro(env, account) {
   await env.STATS.prepare("UPDATE pro_accounts SET plan = 'pro' WHERE id = ? AND plan = 'trial'").bind(account).run();

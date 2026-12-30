@@ -13,7 +13,7 @@ import {joinsDaily} from '../shared/daily-mail.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
 import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
-import {accountOf, createAccount, link} from '../shared/pro.js';
+import {accountOf, newAccount, link} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
 import {cleanPart} from '../shared/daily-mail.js';
 import {alertOwner} from '../shared/notify-send.js';
@@ -74,8 +74,8 @@ export async function address(request, env, now = new Date(), fetcher = fetch, c
     account = {...account, id};
     fresh = true;
   } else if (!account) {
-    if (holder) return json(409, {ok: false, error: 'taken'});
-    const id = await createAccount(env, email, now, {plan: 'trial'});
+    const id = holder ? null : await newAccount(env, email, now);
+    if (!id) return json(409, {ok: false, error: 'taken'});
     const linked = await link(env, id, install, now);
     if (!linked.ok) return json(409, {ok: false, error: linked.error});
     account = {id};

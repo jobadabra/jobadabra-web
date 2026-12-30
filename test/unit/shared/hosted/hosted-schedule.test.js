@@ -158,3 +158,23 @@ test('the wizard\'s ticked box never lifts a stop: its copy in the app can be ol
   await put(e, 'install-aaaa1', {on: true, email: 'me@example.com', marketing: true});
   assert.deepEqual(rows(e, 'SELECT list, via FROM mail_on'), [{list: 'releases', via: 'old-box'}, {list: 'tips', via: 'old-box'}], 'with no stop on file the ticked box is a yes to both, on an existing account too');
 });
+
+test('an address that has an account already is joined with its mailed code, never by switching on with it', async () => {
+  const e = env();
+  assert.equal((await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'})).status, 200);
+  e.STATS.db.prepare("INSERT INTO hosted_inbox (account, run, job, payload, at) SELECT id, 'r', 'j', '{}', 'x' FROM pro_accounts").run();
+  const before = [rows(e, 'SELECT * FROM pro_devices'), rows(e, 'SELECT * FROM hosted_schedules')];
+  const refused = await put(e, 'install-bbbb1', {on: true, email: ' A@Example.com '}), said = await refused.json();
+  assert.equal(refused.status, 409);
+  assert.equal(said.code, 'taken');
+  assert.match(said.error, /Settings → Notifications: we send it a code/, 'the app shows this line as it is');
+  assert.deepEqual([rows(e, 'SELECT * FROM pro_devices'), rows(e, 'SELECT * FROM hosted_schedules')], before, 'nothing changed');
+  assert.deepEqual([(await getInbox(e, 'install-aaaa1')).length, (await getInbox(e, 'install-bbbb1')).length], [1, 0]);
+  assert.equal((await put(e, 'install-aaaa1', {on: true, email: 'a@example.com'})).status, 200, 'its own install switches on again as before');
+});
+
+test('two installs asking for one new address at the same moment: one gets it', async () => {
+  const e = env(), answers = await Promise.all(['install-aaaa1', 'install-bbbb1'].map(install => put(e, install, {on: true, email: 'a@example.com'})));
+  assert.deepEqual(answers.map(answer => answer.status).sort(), [200, 409]);
+  assert.equal(rows(e, 'SELECT * FROM pro_devices').length, 1);
+});

@@ -4,7 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
-import {status} from '../../../../shared/pro.js';
+import {createAccount, link, status} from '../../../../shared/pro.js';
 import {CREDIT, checkout, webhook} from '../../../../api/pro-pay.js';
 
 const SECRET = 'whsec_test_secret';
@@ -176,4 +176,15 @@ test('the payment layer is the only place that knows Stripe: no Stripe field or 
     assert.doesNotMatch(code, /stripe|cs_|pi_|checkout\.session|payment_intent|client_reference/i, `${file} stays provider-neutral`);
   }
   assert.ok(readdirSync(new URL('payments/', src)).includes('stripe.js'));
+});
+
+test('a payment with an address that has an account already: the credit goes there, the paying install only when it is on it', async () => {
+  for (const [mine, linked] of [[false, ['install-first-1']], [true, ['install-buyer-1', 'install-first-1']]]) {
+    const e = env(), id = await createAccount(e, 'buyer@example.com', now, {plan: 'trial'});
+    await link(e, id, 'install-first-1', now);
+    if (mine) await link(e, id, 'install-buyer-1', now);
+    assert.equal((await post(e, sessionEvent('evt_1', 'pro-ai'))).status, 200);
+    assert.deepEqual(rows(e, 'SELECT install FROM pro_devices WHERE account = ? ORDER BY install', id).map(row => row.install), linked);
+    assert.deepEqual(one(e, 'SELECT plan, credit_micro FROM pro_accounts'), {plan: 'pro', credit_micro: 10_000_000}, 'nothing paid is lost');
+  }
 });
