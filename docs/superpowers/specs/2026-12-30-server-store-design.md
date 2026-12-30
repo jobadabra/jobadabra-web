@@ -53,6 +53,16 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Found jobs | the newest and best 1,000, as today |
 | Size per account | about 20 MB; the object's limit is 10 GB |
 
+## In the EU
+
+| What | Where |
+|---|---|
+| Durable Objects, `account-files`, `account-keys` | pinned to the EU from the first one made (`shared/store/place.js`; `jurisdiction = "eu"` on each bucket; guard `test/guards/store-eu.test.js`). It cannot be changed later |
+| D1 (accounts, consent records, `sent_jobs`) | the existing database runs in western Europe but has no EU pin, and D1 cannot add one to an existing database |
+| Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
+
+Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
+
 ## Files in R2
 
 | Item | Name in `account-files` | Kept |
@@ -113,7 +123,7 @@ Using the store needs the install key **and** the computer's own secret (`shared
 
 | Computer | Can | Cannot |
 |---|---|---|
-| Signed in with an e-mailed code only | what the restore gives today (profile, search settings, found jobs) | the vault, sensitive answers, sending rules, sending, Gmail results |
+| Signed in with an e-mailed code only | restore of profile, search settings, found jobs, CV, letters, ordinary answers and history | the vault (Gmail, Notion, AI key), sensitive answers, sending rules, sending, Gmail results |
 | **Trusted** | all of the above | read a vault secret back |
 
 The computer that creates the store is trusted. A later one becomes trusted in one of two ways; the e-mailed code is always needed first.
@@ -186,7 +196,7 @@ One account moves at a time: copy, compare counts, switch its reads, delete the 
 |---|---|
 | Delete everything | the deletion order above, plus today's `wipe()`. The consent record stays (when, which words) |
 | Download my data | every record as JSON, every file, the list of connections (never a secret). Built, **off** (`HOSTED_EXPORT=off`, owner 24 Dec) |
-| Turn Always on off | proposed: the same as Delete everything, so today's sentence stays true (question 3) |
+| Turn Always on off | deletes everything stored, as Delete everything does; only `sent_jobs` stays |
 | Job numbers after deletion | `sent_jobs` stays: job hash, date, state, so no job is applied to twice ("Sent history by account") |
 
 ## Notion as an optional copy
@@ -201,7 +211,7 @@ This replaces two rules in `jobadabra: docs/rules/data-ownership.md` ("never a s
 |---|---|---|---|
 | A stolen install key | nothing in the store | anything without the computer's secret | |
 | Key **and** computer secret (the computer itself) | that account's records and files; can change them and use connections | read vault secrets; other accounts | Remove the computer from another one |
-| The person's mailbox | what an e-mail code restores today | vault, sensitive answers, trust, sending | mail notice, computer list. Widening what a code restores (CV, history) widens this (question 4) |
+| The person's mailbox | what an e-mailed code restores: profile, CV, letters, ordinary answers, jobs, history | vault, sensitive answers, trust, sending | mail notice, computer list |
 | A leaked database or file copy | ids, stages, dates, sizes | any content | |
 | That copy **and** `STORE_KEK` **and** the key bucket | records and files | the vault (needs `VAULT_KEK`) | |
 | A bug in one route | the account it authenticated | another account, if the rule "id only from the proof" holds (guard test) | |
@@ -246,13 +256,22 @@ D1 table `store_consents`, append-only: account, kind (`store`, `sensitive`, `se
 | Sensitive | "Also keep your answers about health, disability, ethnicity, religion, sexual orientation and criminal record? They are used only to fill forms that ask." | Yes, keep them / No |
 | Sending | written with step 5, after the rule below is decided | |
 
-## Questions for the owner
+## The owner's answers
 
-| # | Question | Recommended |
+30 Dec 2026, given to the Coordinator session and relayed by it.
+
+| # | Question | Answer |
 |---|---|---|
-| 1 | Sensitive answers: stored at all? | only with a separate yes, off by default, never restored by an e-mailed code |
-| 2 | Sending by itself: minimum fit, daily number, stop | the person chooses fit and number; Stop from phone and Mac; decide the defaults before step 5 |
-| 3 | Turning Always on off deletes the store? | yes, as the consent says today |
-| 4 | May an e-mailed code alone restore CV, answers and history? | CV, letters, ordinary answers, history: yes; a stolen mailbox then reaches them |
-| 5 | Keep the data in the EU? Cloudflare can pin the object and the buckets; **it cannot be moved afterwards** | yes, EU |
-| 6 | The words above | |
+| 1 | Sensitive answers stored? | only with a separate yes, off by default |
+| 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to |
+| 4 | May an e-mailed code alone restore CV, answers and history? | yes: CV, letters, ordinary answers, history; never Gmail, Notion, AI keys or sensitive answers |
+| 5 | Data in the EU? | yes, permanently, from the first creation |
+
+## Still open
+
+| # | Question |
+|---|---|
+| 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
+| 6 | The privacy page and consent words above: **publish nothing** |
+
+Also not given: any switch, any personal data in the store, creating the live buckets, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.
