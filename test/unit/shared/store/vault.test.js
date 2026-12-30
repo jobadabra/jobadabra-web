@@ -19,7 +19,7 @@ function storage() {
     transactionSync: work => work(), deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); }};
 }
 async function setup() {
-  const env = {STORE_KEYS: bucket(), STORE_FILES: bucket(), STORE_KEK: 's'.repeat(32), VAULT_KEK: 'v'.repeat(32)};
+  const env = {STORE_KEYS: bucket(), STORE_FILES: bucket(), STORE_KEK: 's'.repeat(32), VAULT_KEK: 'v'.repeat(32), STORE_SECRETS_SAVED: 'yes'};
   const kept = storage(), store = new AccountStore(kept, await codecFrom(await createKey(env, 'acc_a', 'data', env.STORE_KEK)));
   return {env, kept, store};
 }

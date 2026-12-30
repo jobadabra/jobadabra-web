@@ -43,10 +43,12 @@ export async function loadKey(env, account, purpose, kek) {
   return object ? openWith(await wrapper(kek), new Uint8Array(await object.arrayBuffer()), `${account}|${purpose}`) : null;
 }
 
-/** The account's key for a purpose, made if there is none. Two at once get the same one. */
+/** The account's key for a purpose, made if there is none. Two at once get the same one. None is made (so nothing is written) until the owner has confirmed the KEKs are saved. */
 export async function createKey(env, account, purpose, kek) {
   const held = await loadKey(env, account, purpose, kek);
   if (held) return held;
+  // A KEK that lives only in the Worker cannot be read back: losing it would make everything under it unreadable for good.
+  if (env.STORE_SECRETS_SAVED !== 'yes') throw new Error('the owner has not confirmed that the store secrets are saved');
   const key = crypto.getRandomValues(new Uint8Array(32));
   const wrapped = await sealWith(await wrapper(kek), key, `${account}|${purpose}`);
   // Written only if nothing is there: a second writer's put answers null and takes the first one's key.

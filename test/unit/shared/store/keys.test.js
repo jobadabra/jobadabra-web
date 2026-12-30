@@ -24,7 +24,7 @@ function storage(db = new DatabaseSync(':memory:')) {
     deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); }};
 }
 const KEK = 'k'.repeat(32);
-const env = () => ({STORE_KEYS: bucket(), STORE_FILES: bucket()});
+const env = () => ({STORE_KEYS: bucket(), STORE_FILES: bucket(), STORE_SECRETS_SAVED: 'yes'});
 const text = value => new TextEncoder().encode(value);
 
 test('a key is made once, comes back the same, and only the right secret, account and purpose open it', async () => {
@@ -87,4 +87,14 @@ test('a deletion that fails says so, and running it again finishes it', async ()
   await createKey(e, 'acc_a', 'data', KEK);
   e.STORE_KEYS.delete = async () => {};
   await assert.rejects(() => destroyKeys(e, 'acc_a'), /could not be deleted/);
+});
+
+test('no key is made until the owner has confirmed the secrets are saved; a made one still opens', async () => {
+  for (const said of [undefined, 'no', 'on', '']) {
+    const e = {...env(), STORE_SECRETS_SAVED: said};
+    await assert.rejects(() => createKey(e, 'acc_a', 'data', KEK), /not confirmed/);
+    assert.equal(e.STORE_KEYS.held.size, 0);
+  }
+  const e = env(), made = await createKey(e, 'acc_a', 'data', KEK);
+  assert.deepEqual(await createKey({...e, STORE_SECRETS_SAVED: 'no'}, 'acc_a', 'data', KEK), made);
 });

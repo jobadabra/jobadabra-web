@@ -46,6 +46,8 @@ id = "a871d4644b614266b5bfa7f1b5e811c1"
 # Notion URL for optional template) hold https://adaptable-bit-846.notion.site/Jobadabra-3e862be8fd868143b431df70d505ed7c,
 # so Notion's consent page offers "Use a template provided by the developer" and the token carries duplicated_template_id.
 [vars]
+# The server store (shared/store/keys.js): "yes" only after the owner said STORE_KEK and VAULT_KEK are saved outside Cloudflare. Until then no account key is made, so nothing is written.
+STORE_SECRETS_SAVED = "no"
 # Staged rollout of learned recipes, wording and page meanings (api/canary-reach.js). OFF for now (owner, 9 Oct 2026): with few installs a
 # learned item reaches every install at once, still validated and rolled back on failure. Set to "on" again once the user base is larger.
 LEARNING_CANARY = "off"
