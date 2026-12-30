@@ -16,7 +16,7 @@ No personal data goes into the store before the current account and restore chan
 
 | Place | Holds | Never holds |
 |---|---|---|
-| D1 `www-stats` | accounts, schedules, billing, consent records | CV, answers, job history |
+| D1 `www-stats` | accounts, schedules, billing, consent records, the sent ledger (job hashes only) | CV, answers, job titles, companies or links |
 | Durable Object `AccountStore`, one per account | the records below, the vault table, the send claims | files, keys |
 | R2 `account-files` (new) | files, each encrypted | file names, keys |
 | R2 `account-keys` (new) | each account's two wrapped keys | data |
@@ -44,7 +44,7 @@ Tables follow the app's store (`jobadabra: src/stores/base.py`, `sqlite.py`), so
 | `sends` | hash of job link | state, who, when |
 | `vault` | name (`gmail`, `notion`, `ai`) | the secret, under the **vault** key |
 
-Every record table also has `rev` (the account's change number), `by` (`mac`, `server` or `phone`: who wrote it last) and `deleted` (tombstone: `data` emptied).
+Every record table also has `rev` (the account's change number), `writer` (`mac`, `server` or `phone`: who wrote it last) and `deleted` (tombstone: `data` emptied).
 
 | Matter | Rule |
 |---|---|
@@ -68,6 +68,7 @@ Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the 
 
 | Key | What it is | Where |
 |---|---|---|
+| `SENT_KEY` | keys the sent ledger's job hashes (below) | Cloudflare secrets |
 | `STORE_KEK`, `VAULT_KEK` | Worker secrets (**the owner sets them**, 32 random bytes each) | Cloudflare secrets |
 | Data key, per account | random 256 bits: records, files, the lookup hashes | `account-keys/<hash of account>/data`, wrapped by `STORE_KEK` |
 | Vault key, per account | random 256 bits: the vault only | `account-keys/<hash of account>/vault`, wrapped by `VAULT_KEK` |
@@ -77,7 +78,7 @@ Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the 
 | Deleting an account's store | Order |
 |---|---|
 | 1 | delete the two key objects (from here, no old copy of the database or of a file can be read) |
-| 2 | `deleteAll()` on the Durable Object |
+| 2 | `deleteAll()` on the Durable Object (`sent_jobs` in D1 stays) |
 | 3 | delete the account's R2 files |
 
 A step that fails answers an error, never "deleted"; asking again finishes it.
@@ -100,7 +101,7 @@ This is **not end-to-end encryption**: our server can read the data, because it 
 | Notion token | writing the optional copy |
 | The person's own AI key | AI calls for that account |
 
-A container never gets a secret. It asks the Worker with its one-run token, and the Worker makes the call (as Gmail reading works today). This holds for the AI key too.
+A container never gets a secret. It asks the Worker with its one-run token, and the Worker makes the call (as Gmail reading works today). This holds for the AI key too. Each AI call carries its real step name (`kit`, `tailor`, `job_cover_letter`, …), so a Pro account gets the model chosen for that step.
 
 - Only `shared/store/vault.js` reads `VAULT_KEK`. No route returns a secret; a route can say only *connected or not, since when*. Guard tests check both.
 - The vault is never in sync, export or restore.
@@ -161,7 +162,11 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 | `unknown` | pressed, outcome not proven | never by itself; the person decides |
 | `failed_before_send` | nothing was pressed | yes |
 
-One claim is one insert into `sends` inside the account's object, which handles one request at a time. Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
+One claim is one insert into `sends` inside the account's object, which handles one request at a time.
+
+**The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to D1 `sent_jobs` (account, job hash, state, date) **before** it is granted; a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and D1 could test whether a known job link was applied to; that is the price of never sending twice.
+
+Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
 ## Moving today's copies in
 
@@ -182,7 +187,7 @@ One account moves at a time: copy, compare counts, switch its reads, delete the 
 | Delete everything | the deletion order above, plus today's `wipe()`. The consent record stays (when, which words) |
 | Download my data | every record as JSON, every file, the list of connections (never a secret). Built, **off** (`HOSTED_EXPORT=off`, owner 24 Dec) |
 | Turn Always on off | proposed: the same as Delete everything, so today's sentence stays true (question 3) |
-| Job numbers after deletion | as today: the number, when tried and whether sent stay, so no job is applied to twice |
+| Job numbers after deletion | `sent_jobs` stays: job hash, date, state, so no job is applied to twice ("Sent history by account") |
 
 ## Notion as an optional copy
 
