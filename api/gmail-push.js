@@ -1,9 +1,10 @@
 // Gmail push: Google tells Truto, and Truto tells this Worker, that a mailbox changed; the open app asks here every 30 seconds and then reads the new mail as it always did.
 // Why (owner, 23 Dec 2026, relayed by the coordinator: "we got an email from Truto that they enabled push emails.. Pleas let's implement it"): a reply shows in about a minute instead of at the next check.
 // This Worker reads no mail for it. While a renewed watch has sent nothing, it asks Gmail's list of what arrived (the list the app reads through `changes`: ids and tabs, never a mail) and keeps only times and a change number.
-// Why (30 Dec 2026): "no push 10 minutes after a renewal" alone told the owner about once a day that pushes had stopped, then that they worked again when the next mail came. Google does send one
-// notification for each watch (developers.google.com/workspace/gmail/api/guides/push), but what reaches us is Truto's event about records, and nothing shows it sends one when no mail arrived.
-// So silence alone is no proof: pushes stopped when mail arrived that no push announced, or when that cannot be looked up for UNCHECKED_MS.
+// With no number to ask from, its newest inbox mail passes through once in Gmail's minimal form (id, tabs, a short snippet) for that number and its arrival time; nothing else is used or kept.
+// Why (30 Dec 2026): "no push 10 minutes after a renewal" alone told the owner about once a day that pushes had stopped, then that they worked again. Google and Truto both say each watch sends a
+// first notification within about a minute (developers.google.com/workspace/gmail/api/guides/push, truto.one/docs/guides/integrations/google); why it did not come is not known.
+// So silence alone is no proof: pushes stopped when mail arrived that no push announced, or when that cannot be looked up.
 // Invariants:
 // - kept per mailbox: Truto's connection id, Gmail's change number and times. Never an address, a subject or a mail, here or in a log; gone when Gmail is disconnected (the words are on /privacy).
 // - an event counts only with Truto's signature (HMAC of the raw body); an unknown mailbox is answered like a known one, and nothing is kept.
@@ -25,7 +26,7 @@ export const EVENTS = '/api/gmail/push/event';
 export const ASK_EVERY_S = 30, READS_A_DAY = 60;
 const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 export const RENEW_MS = 23 * HOUR, QUIET_MS = 10 * MINUTE, RETRY_MS = HOUR, UNSEEN_MS = 14 * DAY, MODEL_WAIT_MS = 5 * MINUTE, READY_WAIT_MS = 2 * MINUTE;
-export const RECHECK_MS = 2 * HOUR, UNCHECKED_MS = 6 * HOUR;
+export const RECHECK_MS = 2 * HOUR, UNCHECKED_MS = 6 * HOUR, NO_NUMBER_MS = DAY;
 const A_TICK = 20, BODY_MAX = 256 * 1024;
 // Ids, not secrets: Truto's topic, our Production environment there, and its Emails model (Truto's mail of 23 Dec 2026).
 const TOPIC = 'projects/crack-fold-474117-s0/topics/gmail-push', ENVIRONMENT = '6aec1524-614c-4178-888b-8130e139b15b', MODEL = '30882964-167f-4e5c-91a2-a8221b8c955e';
@@ -48,8 +49,15 @@ const quiet = (row, now) => !!row.watched_at && (row.pushed_at || '') < row.watc
 // What a look found stays true until a push comes; a renewal does not clear it.
 const pending = (row, since) => !!since && (row.pushed_at || '') < since;
 const missed = (row, now) => pending(row, row.missed_at) && now - Date.parse(row.missed_at) >= QUIET_MS;   // the wait: that mail's push may be on its way
-const unchecked = (row, now) => pending(row, row.unread_at) && now - Date.parse(row.unread_at) >= UNCHECKED_MS;
-/** Pushes stopped for this mailbox, by evidence: new mail no push announced, or no way to look for UNCHECKED_MS. Pure. */
+// The newest change number a push, a watch or an earlier look gave, '' when none has: there is nothing to ask Gmail's list from yet.
+const startOf = row => {
+  const history = row.history || '', mark = row.mark || '';
+  return mark.length > history.length || (mark.length === history.length && mark > history) ? mark : history;
+};
+const numbered = row => HISTORY.test(startOf(row));
+// Without a number `unread_at` waits longer (NO_NUMBER_MS): the number is asked for another way first (look).
+const unchecked = (row, now) => pending(row, row.unread_at) && now - Date.parse(row.unread_at) >= (numbered(row) ? UNCHECKED_MS : NO_NUMBER_MS);
+/** Pushes stopped for this mailbox: new mail no push announced, a list unreadable for UNCHECKED_MS, or no number to read it from for NO_NUMBER_MS. Pure. */
 export const stopped = (row, now) => missed(row, now) || unchecked(row, now);
 
 /** Gmail's list of what arrived, as Truto hands it on (the app reads the same shapes, desktop lib/mail-push.js) -> {mail, history} or null for a shape we do not know. */
@@ -207,23 +215,41 @@ async function keepWatched(env, row, fetcher, now) {
   if (!truto.ok) return run(env, 'UPDATE gmail_push SET failed = ? WHERE account = ?', `watch ${why(truto)}`, row.account);
   const history = String(truto.data.historyId ?? truto.data.result?.historyId ?? '');
   await run(env, 'UPDATE gmail_push SET watched_at = ?, failed = NULL WHERE account = ?', at, row.account);
-  // A list that could not be read may be asked from a number Gmail no longer keeps: the next look starts at this watch's.
-  if (pending(row, row.unread_at) && HISTORY.test(history)) await run(env, 'UPDATE gmail_push SET mark = ? WHERE account = ?', history, row.account);
+  // A list that could not be read may be asked from a number Gmail no longer keeps: the next look starts at this watch's. A first number also ends the wait for one.
+  if (pending(row, row.unread_at) && HISTORY.test(history)) await run(env, `UPDATE gmail_push SET mark = ?, unread_at = ${numbered(row) ? 'unread_at' : 'NULL'} WHERE account = ?`, history, row.account);
   if (HISTORY.test(history)) await run(env, `UPDATE gmail_push SET history = ?2 WHERE account = ?1 AND history = ''`, row.account, history);   // where the app starts from
+}
+
+/**
+ * For a mailbox no watch or push has given a number: the newest inbox mail's own (Gmail's documented start for a sync, developers.google.com/workspace/gmail/api/guides/sync).
+ * The mail passes through; only its number and arrival time are used. -> {history, arrived ms} or null when none can be had (no mail, a failed or unknown answer).
+ */
+async function newestInInbox(env, row, fetcher) {
+  const get = (path, params) => askTruto(env, `/proxy/${path}?${new URLSearchParams({integrated_account_id: row.account, ...params})}`, undefined, fetcher, 'GET');
+  const list = await get('messages', {q: 'in:inbox', limit: '1'});
+  const id = list.ok ? [list.data.result, list.data.messages].find(Array.isArray)?.[0]?.id : '';
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(id || '')) return null;
+  const mail = await get(`messages/${id}`, {format: 'minimal'});
+  const said = mail.data.result ?? mail.data, history = String(said.historyId ?? '');
+  return mail.ok && HISTORY.test(history) ? {history, arrived: Number(said.internalDate) || 0} : null;
 }
 
 /** For a silent mailbox: did mail arrive that no push announced? Asked from the newest number a push or an earlier look accounts for. Writes what it found, nothing of the mail. */
 async function look(env, row, fetcher, now) {
-  const at = now.toISOString(), mark = row.mark || '';
-  const start = mark.length > row.history.length || (mark.length === row.history.length && mark > row.history) ? mark : row.history;
-  let found = null;
-  if (HISTORY.test(start)) {
-    const query = new URLSearchParams({integrated_account_id: row.account, startHistoryId: start, historyTypes: 'messageAdded', labelId: 'INBOX'});
-    const truto = await askTruto(env, `/proxy/history?${query}`, undefined, fetcher, 'GET');
-    found = truto.ok ? arrivedIn(truto.data) : null;
-    if (!found) console.error(`gmail push: the list was not read (${why(truto)})`);
+  const at = now.toISOString(), start = startOf(row);
+  const unread = () => run(env, 'UPDATE gmail_push SET checked_at = ?, unread_at = ? WHERE account = ?', at, pending(row, row.unread_at) ? row.unread_at : at, row.account);
+  if (!HISTORY.test(start)) {   // no number is not a failed read: it is fetched, and the list is read from it at the next look
+    const newest = await newestInInbox(env, row, fetcher);
+    if (!newest) return unread();
+    return run(env, 'UPDATE gmail_push SET checked_at = ?, unread_at = NULL, missed_at = ?, mark = ? WHERE account = ?', at, newest.arrived > Date.parse(row.watched_at) ? at : null, newest.history, row.account);
   }
-  if (!found) return run(env, 'UPDATE gmail_push SET checked_at = ?, unread_at = ? WHERE account = ?', at, pending(row, row.unread_at) ? row.unread_at : at, row.account);
+  const query = new URLSearchParams({integrated_account_id: row.account, startHistoryId: start, historyTypes: 'messageAdded', labelId: 'INBOX'});
+  const truto = await askTruto(env, `/proxy/history?${query}`, undefined, fetcher, 'GET');
+  const found = truto.ok ? arrivedIn(truto.data) : null;
+  if (!found) {
+    console.error(`gmail push: the list was not read (${why(truto)})`);
+    return unread();
+  }
   await run(env, 'UPDATE gmail_push SET checked_at = ?, unread_at = NULL, missed_at = ?, mark = ? WHERE account = ?', at, found.mail ? at : null, (!found.mail && found.history) || row.mark, row.account);
 }
 
@@ -245,7 +271,7 @@ export async function tick(env, {fetcher = fetch, now = new Date(), tell = alert
     const due = row.failed ? ago(row.tried_at, RETRY_MS) : !row.prepared_at || (!row.watched_at ? ago(row.prepared_at, READY_WAIT_MS) : ago(row.watched_at, RENEW_MS));
     if (due) { called++; await keepWatched(env, row, fetcher, now); continue; }
     const toLook = !row.failed && quiet(row, now) && !pending(row, row.missed_at)   // once found, only a push answers it
-      && ((row.checked_at || '') < row.watched_at || ago(row.checked_at, pending(row, row.unread_at) ? RETRY_MS : RECHECK_MS));
+      && ((row.checked_at || '') < row.watched_at || ago(row.checked_at, numbered(row) && pending(row, row.unread_at) ? RETRY_MS : RECHECK_MS));
     if (toLook) { called++; await look(env, row, fetcher, now); }
   }
   return {called, broken: await tellBroken(env, tell, now)};
@@ -253,12 +279,12 @@ export async function tick(env, {fetcher = fetch, now = new Date(), tell = alert
 
 /** One alert when the first mailbox stops getting pushes, one when all work again. Numbers only. */
 async function tellBroken(env, tell, now) {
-  const rows = (await env.STATS.prepare('SELECT install, watched_at, pushed_at, failed, missed_at, unread_at FROM gmail_push').all()).results.filter(row => pushOn(env, row.install));
-  const unannounced = rows.filter(row => missed(row, now)).length, unread = rows.filter(row => unchecked(row, now)).length, failed = rows.filter(row => row.failed).length;
+  const rows = (await env.STATS.prepare('SELECT install, watched_at, pushed_at, failed, missed_at, unread_at, history, mark FROM gmail_push').all()).results.filter(row => pushOn(env, row.install));
+  const unannounced = rows.filter(row => missed(row, now)).length, unread = rows.filter(row => unchecked(row, now) && numbered(row)).length, unnumbered = rows.filter(row => unchecked(row, now) && !numbered(row)).length, failed = rows.filter(row => row.failed).length;
   const broken = rows.filter(row => row.failed || stopped(row, now)).length;
   const last = (await step(env, 'alert'))?.value || 'ok', state = broken ? 'broken' : 'ok';
   if (state === last || (state === 'ok' && rows.some(row => !row.watched_at))) return broken;
-  const text = broken ? `📭 New-mail pushes stopped for ${broken} of ${rows.length} mailboxes (${unannounced} with new mail that no push announced, ${unread} that could not be checked, ${failed} not renewed). Their apps use the usual Gmail checks meanwhile.`
+  const text = broken ? `📭 New-mail pushes stopped for ${broken} of ${rows.length} mailboxes (${unannounced} with new mail that no push announced, ${unread} that could not be checked, ${unnumbered} with no change number from Gmail to check from, ${failed} not renewed). Their apps use the usual Gmail checks meanwhile.`
     : rows.length ? `📬 New-mail pushes work again for all ${rows.length} mailboxes.` : '📬 The mailboxes whose new-mail pushes had stopped are disconnected; none is waiting now.';
   const done = await tell(env, 'gmail-push', {text, link: '/admin/operations/gmail-push', state, level: broken ? 'problem' : 'ok'});
   if (done.sent || done.via === 'switchboard') await run(env, "INSERT INTO gmail_push_setup (name, value, at) VALUES ('alert', ?1, ?2) ON CONFLICT (name) DO UPDATE SET value = ?1, at = ?2", state, now.toISOString());

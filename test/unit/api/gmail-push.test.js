@@ -189,6 +189,65 @@ test('a list that cannot be read, or has a shape we do not know, is told after 6
   }
 });
 
+/** Set up and watched, by a watch that gave no change number. */
+async function unnumbered(answers = {}) {
+  const w = site(), account = newAccount();
+  Object.assign(w.answers, {'POST /proxy/watch': {expiration: '1'}}, answers);
+  await push.setUp(w.env, w.fetcher, T0);
+  await w.app('POST', {tenant: TENANT, account});
+  for (let at = 5; at <= 15; at += 5) await w.tick(after(at * MIN));
+  return Object.assign(w, {account, start: Date.parse(w.row(account).watched_at) - T0.getTime()});
+}
+const newest = arrived => ({'GET /proxy/messages': {result: [{id: 'm1'}]}, 'GET /proxy/messages/m1': {id: 'm1', historyId: '2000', internalDate: String(arrived)}});
+
+test('a watch that gave no change number: a quiet mailbox takes it from its newest mail, raises nothing, and is looked at from there', async () => {
+  const w = await unnumbered(newest(T0.getTime() - 60 * MIN));
+  w.answers['GET /proxy/history'] = {historyId: '2001'};
+  await run(w, 5, 3 * 24 * 60);
+  assert.deepEqual(w.told, []);
+  assert.match(w.calls.find(call => call.key === 'GET /proxy/messages').url, /q=in%3Ainbox&limit=1$/);
+  assert.match(w.calls.find(call => call.key === 'GET /proxy/messages/m1').url, /format=minimal$/);
+  assert.match(w.calls.find(call => call.key === 'GET /proxy/history').url, /startHistoryId=2000&/);
+  assert.equal(w.count('GET /proxy/messages'), 1, 'asked once: the number is kept');
+  assert.ok(!JSON.stringify(w.db.prepare('SELECT * FROM gmail_push').all()).includes('m1'), 'nothing of the mail is kept');
+  w.answers['GET /proxy/history'] = NEW_MAIL;
+  await run(w, 3 * 24 * 60 + 5, 3 * 24 * 60 + 3 * 60);
+  assert.deepEqual(w.told.map(each => each.state), ['broken'], 'mail that arrives later with no push is told');
+});
+
+test('a watch that gave no change number, and mail arrived after it with no push: told', async () => {
+  const w = await unnumbered(newest(T0.getTime() + 20 * MIN));
+  await run(w, 5, 30);
+  assert.deepEqual(w.told.map(each => each.state), ['broken']);
+  assert.match(w.told[0].text, /1 with new mail that no push announced/);
+  await w.event(said(w.account, '2005'), after(w.start + 35 * MIN)); await run(w, 40, 40);
+  assert.deepEqual(w.told.map(each => each.state), ['broken', 'ok']);
+});
+
+test('no change number can be had for a day: told once, in those words; a later number or push clears it', async () => {
+  for (const clear of ['number', 'push']) {
+    const w = await unnumbered({'GET /proxy/messages': {result: []}});
+    await run(w, 5, 23 * 60);
+    assert.deepEqual(w.told, [], 'not before a day');
+    assert.ok(w.count('GET /proxy/messages') <= 13, 'asked every 2 hours at most');
+    await run(w, 23 * 60 + 5, 3 * 24 * 60);
+    assert.deepEqual(w.told.map(each => each.state), ['broken']);
+    assert.match(w.told[0].text, /1 with no change number from Gmail to check from/);
+    assert.equal(w.count('GET /proxy/history'), 0);
+    if (clear === 'number') { delete w.answers['POST /proxy/watch']; await run(w, 3 * 24 * 60 + 5, 5 * 24 * 60); }
+    else { await w.event(said(w.account, '3000'), after(w.start + 3 * 24 * 60 * MIN + MIN)); await run(w, 3 * 24 * 60 + 5, 3 * 24 * 60 + 10); }
+    assert.deepEqual(w.told.map(each => each.state), ['broken', 'ok'], clear);
+  }
+});
+
+test('a number that arrives just before the wait is over ends it without an alarm', async () => {
+  const w = await unnumbered({'GET /proxy/messages': 500});
+  await run(w, 5, 12 * 60);
+  delete w.answers['POST /proxy/watch'];
+  await run(w, 12 * 60 + 5, 3 * 24 * 60);
+  assert.deepEqual(w.told, []);
+});
+
 test('the list in each shape Truto may hand it on', () => {
   const added = [{messagesAdded: [{message: {id: 'a'}}]}];
   for (const data of [{history: added, historyId: '7'}, {result: added}, {data: {history: added}}]) assert.equal(push.arrivedIn(data).mail, true);
