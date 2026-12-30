@@ -69,7 +69,7 @@ export async function report(db, now = new Date()) {
 
 export function page(data, who = {role: 'superadmin'}) {
   const attention = data.attention.filter(item => !item.superadmin || who.role === 'superadmin');
-  const cards = PAGES.filter(item => item.path !== '/admin' && !item.superadmin).map(item => {   // Access is not a dashboard
+  const cards = PAGES.filter(item => item.path !== '/admin' && !item.superadmin && (who.role === 'superadmin' || !item.owner)).map(item => {   // Access is not a dashboard
     const series = data.cards[item.path] || [];
     return `<a class="card dash" href="${item.path}"><h2>${item.icon} ${esc(item.title || item.name)}</h2>${series.map(s => {
       const known = s.values.filter(v => v != null), format = s.format || (v => String(Math.round(v)));

@@ -65,7 +65,7 @@ export const PAGES = [
   {path: '/admin/operations/notifications', group: 'Operations', question: 'What reaches me on Telegram, through which bot, and what do I want to be told?', name: 'Notifications', icon: '🔔'},
   {path: '/admin/operations/gmail-push', group: 'Operations', question: 'Does Google tell us in time when a mailbox changes, and is it set up?', name: 'Gmail push', icon: '📬'},
   {path: '/admin/operations/form-servers', group: 'Operations', question: 'Are our form servers working, and how do I stop everything at once?', name: 'Form servers', icon: '🛑'},
-  {path: '/admin/operations/endpoints', group: 'Operations', question: 'Which endpoints do we have, who calls them, and how is each one checked?', name: 'Endpoints', icon: '🔌'},
+  {path: '/admin/operations/endpoints', group: 'Operations', question: 'Which endpoints do we have, who calls them, and how is each one checked?', name: 'Endpoints', icon: '🔌', owner: true},
   {path: '/admin/agents/access', group: 'Agent Coding', question: 'Who can open these admin pages?', old: ['/admin/access', '/admin/operations/access'], name: 'Access', icon: '🔐', superadmin: true},
   {path: '/admin/feedback/inbox', group: 'Feedback', question: 'What are users telling us?', old: ['/admin/growth/feedback', '/feedback'], slug: 'inbox', name: 'Feedback', icon: '💬'},
 ];
@@ -146,7 +146,7 @@ export const NAV_STYLE = `.admin-nav{position:sticky;top:0;z-index:5;background:
 // it is a lock link beside "super admin" and only for the super admin.
 export function nav(active, who = {role: 'superadmin'}) {
   const isSuper = who.role === 'superadmin';
-  const shown = PAGES.filter(page => !page.superadmin);
+  const shown = PAGES.filter(page => !page.superadmin && (isSuper || !page.owner));   // `owner`: only the owner opens it (its view answers 404 to an invited admin), so the menu hides it for them
   const access = isSuper ? PAGES.find(page => page.superadmin) : null;
   const me = isSuper ? 'super admin' : `${who.name} · admin`;
   const open = PAGES.find(page => page.path === active)?.group;

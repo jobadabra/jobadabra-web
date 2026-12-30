@@ -7,7 +7,6 @@ import {PUBLIC_REPO} from './repos.js';
 
 export const RELIABILITY_KEPT = 'reliability', RELEASES_KEPT = 'reliability-releases';
 export const FIELDS_FROM = '2026-10-05';   // the first whole week of fill records
-export const PARTS = ['clean', 'person', 'ours', 'unknown'];
 
 // The app's reason words (public repo desktop/lib/application-report.js). A reason in neither list is "not known": a CAPTCHA is one until the app records whether the check was real.
 const PERSON = new Set(['account', 'sign-in-required', 'password', 'consent', 'required-question', 'statement-not-saved', 'by-email', 'told', 'linkedin-signin', 'linkedin-signed-out']);
