@@ -2,7 +2,8 @@
 // `storage` is a Durable Object's `ctx.storage` (sql.exec, transactionSync, deleteAll); `codec` is what keeps the content unreadable:
 //   seal(bytes, context) -> sealed bytes; open(sealed, context) -> bytes; hash(string) -> string (keyed, so it says nothing without the account's key).
 // Invariants: no codec, no store; content and lookup words are sealed or hashed before they reach the database; every await is done before the one
-// transaction that checks and writes (another request can run during an await, never inside the transaction); ids and clear columns cannot carry free text.
+// transaction that checks and writes (another request can run during an await, never inside the transaction). A column is readable only where the app writes an
+// id, a time or one of its own fixed words; the shape check below stops an address or a sentence there, not a short title: never list a typed field as clear.
 // Guard: test/unit/shared/store/account-store.test.js.
 import {MIGRATIONS, TABLES, migrate} from './schema.js';
 
@@ -10,7 +11,11 @@ export const RECORD_MAX = 1024 * 1024;   // Cloudflare refuses a value over 8 MB
 export const PAGE_MAX = 500;
 export const WRITERS = ['mac', 'server', 'phone'];
 const ID = /^[A-Za-z0-9_:-]{1,128}$/;
-const CLEAR = /^[\p{L}\p{N} _.:+-]{0,40}$/u;   // a fixed word, an id or a time; a title or an address does not fit
+const WORD = /^[\p{L}\p{N} _.+-]{0,30}$/u;   // one of the app's fixed words
+// The columns whose value has a narrower shape than a word; empty is always allowed.
+const SHAPES = {app_id: ID, active: /^[01]$/, day: /^\d{4}-\d{2}-\d{2}$/, started_at: /^\d{4}-\d{2}-\d{2}[T ][\d:.+Z-]{4,20}$/};
+// How a value stands in its column, when written and when asked for: the same both ways, or a filter finds nothing.
+const cell = value => (typeof value === 'boolean' ? String(Number(value)) : String(value ?? ''));
 const SEND_ENDS = ['sent', 'unknown', 'failed_before_send'];
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
@@ -38,9 +43,8 @@ export class AccountStore {
   async place(table, {id, urlKey, data}) {
     const spec = this.spec(table), columns = {};
     for (const column of spec.clear) {
-      const value = data?.[column] ?? '';
-      const word = typeof value === 'boolean' ? String(Number(value)) : String(value);
-      if (!CLEAR.test(word)) throw new Error(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
+      const word = cell(data?.[column]);
+      if (word && !(SHAPES[column] || WORD).test(word)) throw new Error(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
       columns[column] = word;
     }
     for (const [column, field] of Object.entries(spec.hashed)) {
@@ -71,6 +75,7 @@ export class AccountStore {
     if (!WRITERS.includes(writer)) throw new Error('who is writing?');
     if (writer === 'server' && !Number.isInteger(base)) throw new Error('the server writes from a rev it has read');
     const {id, columns} = await this.place(table, record);
+    if (JSON.stringify(record.data) === undefined) throw new Error(`${table}: a record needs data`);
     const sealed = await this.codec.seal(encode(record.data), `${table}/${id}`);
     if (sealed.byteLength > RECORD_MAX) throw new Error(`${table}: the record is over ${RECORD_MAX} bytes`);
     const names = Object.keys(columns);
@@ -100,7 +105,7 @@ export class AccountStore {
   async list(table, where = {}) {
     const spec = this.spec(table), names = Object.keys(where);
     if (names.some(n => !spec.clear.includes(n))) throw new Error(`${table} can only be narrowed by ${spec.clear.join(', ') || 'nothing'}`);
-    const rows = this.rows(`SELECT * FROM ${table} WHERE deleted = 0${names.map(n => ` AND ${n} = ?`).join('')} ORDER BY rev`, ...names.map(n => String(where[n])));
+    const rows = this.rows(`SELECT * FROM ${table} WHERE deleted = 0${names.map(n => ` AND ${n} = ?`).join('')} ORDER BY rev`, ...names.map(n => cell(where[n])));
     return Promise.all(rows.map(row => this.shown(table, row)));
   }
 

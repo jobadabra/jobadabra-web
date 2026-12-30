@@ -69,6 +69,24 @@ test('a clear column and an id take no free text', async () => {
   await assert.rejects(() => store.list('applications', {title: 'x'}), /narrowed/);
 });
 
+test('a filter finds a yes/no column as it was written', async () => {
+  const {store} = open();
+  await store.put('employers', {id: 'e1', data: {name: 'Example AG', active: true}}, {writer: 'mac'});
+  await store.put('employers', {id: 'e2', data: {name: 'Other AG', active: false}}, {writer: 'mac'});
+  assert.deepEqual((await store.list('employers', {active: true})).map(r => r.id), ['e1']);
+  assert.deepEqual((await store.list('employers', {active: false})).map(r => r.id), ['e2']);
+});
+
+test('a column with a shape refuses anything else, and a record needs data', async () => {
+  const {store} = open();
+  await assert.rejects(() => store.put('insights', {id: 'i1', data: {day: 'Example AG', category: 'tip'}}, {writer: 'mac'}), /kept readable/);
+  await assert.rejects(() => store.put('events', {id: 'v1', data: {app_id: 'Senior Engineer', kind: 'reply'}}, {writer: 'mac'}), /kept readable/);
+  await assert.rejects(() => store.put('interviews', {id: 'n1'}, {writer: 'mac'}), /needs data/);
+  await assert.rejects(() => store.put('texts', {id: 'profile', data: undefined}, {writer: 'mac'}), /needs data/);
+  assert.equal((await store.put('cron_runs', {id: 'r1', data: {kind: 'search', started_at: '2026-12-30T10:00:00.000Z'}}, {writer: 'mac'})).ok, true);
+  assert.deepEqual((await store.changes()).changes.map(c => c.id), ['r1']);
+});
+
 test('one live record per job link, and a record over the size limit is refused', async () => {
   const {store} = open();
   await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
