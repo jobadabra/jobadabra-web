@@ -47,6 +47,18 @@ test('the data key and its wrapping secret do not open the vault', async () => {
   await assert.rejects(() => secretFor({...env, VAULT_KEK: undefined}, 'acc_a', store, 'ai'), /not set/);
 });
 
+test('a start-over that stopped half way leaves nothing listed once a secret is kept again', async () => {
+  const {env, store} = await setup();
+  await keepSecret(env, 'acc_a', store, 'gmail', {tenant: 't'});
+  const drop = store.vaultDrop.bind(store);
+  store.vaultDrop = async () => { throw new Error('database away'); };
+  await assert.rejects(() => startOver(env, 'acc_a', store), /database away/);
+  store.vaultDrop = drop;
+  await keepSecret(env, 'acc_a', store, 'ai', {key: 'new'});
+  assert.deepEqual((await connections(store)).map(c => c.name), ['ai']);
+  assert.equal(await secretFor(env, 'acc_a', store, 'gmail'), null);
+});
+
 test('forgetting, starting over and deleting the store leave nothing that opens', async () => {
   const {env, store} = await setup();
   await keepSecret(env, 'acc_a', store, 'ai', {key: 'sk-test'});

@@ -10,6 +10,8 @@ const context = (account, name) => `${account}|vault/${name}`;
 
 /** Keeps one secret (a plain object), replacing the one before. `store` is the account's AccountStore. */
 export async function keepSecret(env, account, store, name, value) {
+  // No key means whatever is left in the table was sealed with a destroyed one (a start-over that stopped half way): it goes, or it would read as connected.
+  if (!(await loadKey(env, account, 'vault', env.VAULT_KEK))) await store.vaultDrop();
   const codec = await codecFrom(await createKey(env, account, 'vault', env.VAULT_KEK));
   await store.vaultPut(known(name), await codec.seal(new TextEncoder().encode(JSON.stringify(value)), context(account, name)));
 }
