@@ -1,0 +1,258 @@
+# Server store: one private database per account
+
+Owner approved the design on 30 Dec 2026: one SQLite Durable Object per person, files in R2, a separate key vault, Notion optional, the Mac syncs, the iPhone reads live. This spec is how. **Nothing here is live.** Questions only the owner can answer are in the last section.
+
+| Build step | What | Switch |
+|---|---|---|
+| 1 | Privacy words, consent, database, vault | all off |
+| 2 | Sync from the Mac, the owner's account first | `STORE=owner` |
+| 3 | Full restore, then the live iPhone | owner's word |
+| 4 | The server prepares, sends nothing, compared with the Mac | owner's word |
+| 5 | The server sends, the owner first | owner's word |
+
+No personal data goes into the store before the current account and restore changes are live.
+
+## Where data lives
+
+| Place | Holds | Never holds |
+|---|---|---|
+| D1 `www-stats` | accounts, schedules, billing, consent records, the sent ledger (job hashes only) | CV, answers, job titles, companies or links |
+| Durable Object `AccountStore`, one per account | the records below, the vault table, the send claims | files, keys |
+| R2 `account-files` (new) | files, each encrypted | file names, keys |
+| R2 `account-keys` (new) | each account's two wrapped keys | data |
+
+The object's name is the account id (`pro_accounts.id`). A route takes that id **only** from the sign-in proof, never from the request.
+
+## Database
+
+Tables follow the app's store (`jobadabra: src/stores/base.py`, `sqlite.py`), so one record means the same thing on both sides.
+
+| Table | Looked up by (not encrypted) | Encrypted `data` |
+|---|---|---|
+| `applications` | id, hash of job link, stage | the whole record |
+| `sections` | app id, hash of name | name, Markdown (kit, prep, answers for this job) |
+| `files` | app id, hash of name | name, content type, R2 id, size |
+| `events` | id, app id, kind, hash of source id | the whole record |
+| `matches` | hash of job link, status | the whole record |
+| `interviews` | id, app id | the whole record |
+| `insights` | id, day, category | the whole record |
+| `employers` | id, hash of name, active | the whole record |
+| `agent_runs`, `cron_runs` | id, ats, kind, started at | the whole record |
+| `texts` | name (`profile`, `answers`, `knowledge`) | Markdown |
+| `documents` | hash of name | the person's own files, of no job (`cv.pdf`, `cv/cv.json`, `cv/style.css`, `cv/assets/…`, `cover-letter/letter.json`): name, type, R2 id |
+| `settings` | name (`search`, `boards`, `preferences`, `sending`, `prepare_inputs`) | JSON |
+| `sends` | hash of job link | state, who, when |
+| `vault` | name (`gmail`, `notion`, `ai`) | the secret, under the **vault** key |
+
+Every record table also has `rev` (the account's change number), `writer` (`mac`, `server` or `phone`: who wrote it last) and `deleted` (tombstone: `data` emptied).
+
+| Matter | Rule |
+|---|---|
+| Migrations | a list, never edited once shipped, applied in one transaction when the object starts; version kept in `schema_migrations` (Durable Objects have no `PRAGMA user_version`) |
+| Value size | Cloudflare's limit for one value or row is **8 MB** (2 MB is D1's). We refuse a record over **1 MB**; longer text (a run's log) is cut, a larger thing goes to R2 |
+| Found jobs | the newest and best 1,000, as today |
+| Size per account | about 20 MB; the object's limit is 10 GB |
+
+## Files in R2
+
+| Item | Name in `account-files` | Kept |
+|---|---|---|
+| CV (each version), its data, photo, design | `<hash of account>/<random id>` | until replaced or deleted |
+| Tailored CV, cover letter | same | with its application |
+| Proof of a sent application | same | with its application |
+| Engine cache (`state.tgz` after the move) | `<hash of account>/engine-state` | rebuildable; replaced each run |
+
+Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the object name are bound in as additional data, so an object moved elsewhere does not open. At most 10 MB a file.
+
+## Keys
+
+| Key | What it is | Where |
+|---|---|---|
+| `SENT_KEY` | keys the sent ledger's job hashes (below) | Cloudflare secrets |
+| `STORE_KEK`, `VAULT_KEK` | Worker secrets (**the owner sets them**, 32 random bytes each) | Cloudflare secrets |
+| Data key, per account | random 256 bits: records, files, the lookup hashes | `account-keys/<hash of account>/data`, wrapped by `STORE_KEK` |
+| Vault key, per account | random 256 bits: the vault only | `account-keys/<hash of account>/vault`, wrapped by `VAULT_KEK` |
+
+**Why the wrapped keys sit in R2.** A Durable Object can be rewound 30 days (point-in-time recovery) and so can D1 (Time Travel). A wrapped key kept in either could be brought back after deletion. R2 has no versions and no rewind, so a deleted key object stays deleted.
+
+| Deleting an account's store | Order |
+|---|---|
+| 1 | delete the two key objects (from here, no old copy of the database or of a file can be read) |
+| 2 | `deleteAll()` on the Durable Object (`sent_jobs` in D1 stays) |
+| 3 | delete the account's R2 files |
+
+A step that fails answers an error, never "deleted"; asking again finishes it.
+
+| Cost of encrypting inside the database | Effect |
+|---|---|
+| No SQL search or sort by title, company, fit, date in `data` | the object decrypts and filters in memory; at a few thousand rows that is milliseconds |
+| Lookup by job link, name, source id | works through keyed hashes (HMAC with a key derived from the data key) |
+| Readable without a key | random ids, stage and status words, kind, day, change numbers, the number of rows and their sizes |
+
+Changing a KEK re-wraps the key objects; no record is rewritten. The wrapped key carries the KEK's version.
+
+This is **not end-to-end encryption**: our server can read the data, because it has to search, prepare and send with it. From step 3 the phone's locked copy (which our server cannot open) ends.
+
+## The vault
+
+| Secret | Used by |
+|---|---|
+| Gmail connection (Truto tenant and account) | reading mail on the server |
+| Notion token | writing the optional copy |
+| The person's own AI key | AI calls for that account |
+
+A container never gets a secret. It asks the Worker with its one-run token, and the Worker makes the call (as Gmail reading works today). This holds for the AI key too. Each AI call carries its real step name (`kit`, `tailor`, `job_cover_letter`, …), so a Pro account gets the model chosen for that step.
+
+- Only `shared/store/vault.js` reads `VAULT_KEK`. No route returns a secret; a route can say only *connected or not, since when*. Guard tests check both.
+- The vault is never in sync, export or restore.
+- It shares the `www` Worker with every route, so this is a code rule, not a wall. A separate Worker holding `VAULT_KEK` would be a wall; decide before other people's Gmail goes in (step 3).
+
+## Trusted computers
+
+Using the store needs the install key **and** the computer's own secret (`shared/install-proof.js`), whatever `PROOF_GATE` says.
+
+| Computer | Can | Cannot |
+|---|---|---|
+| Signed in with an e-mailed code only | what the restore gives today (profile, search settings, found jobs) | the vault, sensitive answers, sending rules, sending, Gmail results |
+| **Trusted** | all of the above | read a vault secret back |
+
+The computer that creates the store is trusted. A later one becomes trusted in one of two ways; the e-mailed code is always needed first.
+
+| Recovery code | Approval from the iPhone |
+|---|---|
+| 1. The first computer is shown a 24-letter code once; the server keeps only its hash. | 1. The new computer asks. It shows a 6-digit number. |
+| 2. The new computer signs in by e-mail, then types the code. | 2. A phone already linked to the account shows the request and the number. |
+| 3. Right: it is trusted, a new code is shown, the old one dies. | 3. The person compares and allows; the phone signs the request with its own key. |
+| 5 wrong tries: locked for a day, and a mail is sent. | The request dies after 10 minutes. |
+
+Each new trusted computer is mailed to the account and listed on the others, with Remove. With neither code nor phone: **start the vault over** (secrets deleted, connect again). A phone is linked to one computer today, not to the account; that change comes with step 3.
+
+## What the server prepares (step 4)
+
+| Read | Written on the application |
+|---|---|
+| `texts`, `matches`, `documents`, `settings.prepare_inputs` (made by the Mac whenever the facts change, so the server does not parse the CV again) | stage, next step, cost, readiness, the kit section, tailored CV and letter (same names as on the Mac) with their JSON, and `prepared`: state (`ready`, `waits`, `skipped`), reason, by, inputs version, when |
+
+`prepared` is a new application field: it goes into the app's `APPLICATION_FIELDS` and every adapter with step 4.
+
+## Sync with an offline Mac
+
+| Step | Rule |
+|---|---|
+| Change log | every write gets the next `rev`; a delete is a tombstone with a `rev` |
+| Pull | "everything after `rev` N", in pages; N = 0 is a full restore |
+| Push | changes with `opId`, the fields changed and the `rev` they were made from; a repeated `opId` does nothing |
+| Untouched field | merged |
+| Same field changed on both sides | the server's value stays; for texts and sections the losing version is kept as a conflict copy the person can read |
+| Delete against a newer edit | refused; the Mac gets the current record |
+| Two Macs | the same rules; each keeps its own N |
+| **The server never writes over the person** | a server write names the `rev` it was made from and is refused whole if the record has moved; it also leaves alone a letter or file the person wrote (`source: you`) |
+| **Sent is never undone** | while a job has a `sends` row that is not "failed before Send", no push may move it back to an earlier stage, clear its applied date or delete that row |
+
+The Mac keeps working without a connection and pushes when it has one.
+
+## Sent history by account
+
+Today the attempt record is per install. Here, **before any Send** (by the server or the Mac), the sender claims the job:
+
+| State | Meaning | Can another claim? |
+|---|---|---|
+| `claimed` | someone is about to press Send | no |
+| `sent` | proven sent | never |
+| `unknown` | pressed, outcome not proven | never by itself; the person decides |
+| `failed_before_send` | nothing was pressed | yes |
+
+One claim is one insert into `sends` inside the account's object, which handles one request at a time.
+
+**The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to D1 `sent_jobs` (account, job hash, state, date) **before** it is granted; a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and D1 could test whether a known job link was applied to; that is the price of never sending twice.
+
+Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
+
+## Moving today's copies in
+
+| Today | Becomes | Then |
+|---|---|---|
+| R2 `config.json` | `texts.profile`, `settings.search`, `settings.boards` | deleted |
+| R2 `state.tgz` | records into the tables; the rebuildable crawl cache stays in R2 under the data key | old object deleted |
+| D1 `hosted_inbox` | `matches` rows, pulled by sync | rows deleted |
+| R2 Gmail connection | `vault.gmail` | deleted |
+| Ready packets (24 h) | stay, only for people who did not agree to the store | |
+
+One account moves at a time: copy, compare counts, switch its reads, delete the old. Never two live copies; an app too old to sync keeps the old routes until it updates, and its account is not moved.
+
+## Deletion, download, Always on
+
+| Action | Effect |
+|---|---|
+| Delete everything | the deletion order above, plus today's `wipe()`. The consent record stays (when, which words) |
+| Download my data | every record as JSON, every file, the list of connections (never a secret). Built, **off** (`HOSTED_EXPORT=off`, owner 24 Dec) |
+| Turn Always on off | proposed: the same as Delete everything, so today's sentence stays true (question 3) |
+| Job numbers after deletion | `sent_jobs` stays: job hash, date, state, so no job is applied to twice ("Sent history by account") |
+
+## Notion as an optional copy
+
+For an account on our store: we write applications (company, role, stage, dates, link), interviews and insights to the person's Notion, one way. **Nothing reads from it.** Profile, CV, answers, sensitive answers and secrets are not written. An edit made in Notion is not taken back and may be overwritten; the settings screen says so.
+
+This replaces two rules in `jobadabra: docs/rules/data-ownership.md` ("never a sync", "Always on needs Notion") for these accounts; that file changes with step 2.
+
+## Threats
+
+| If someone has | They can reach | They cannot | Limit |
+|---|---|---|---|
+| A stolen install key | nothing in the store | anything without the computer's secret | |
+| Key **and** computer secret (the computer itself) | that account's records and files; can change them and use connections | read vault secrets; other accounts | Remove the computer from another one |
+| The person's mailbox | what an e-mail code restores today | vault, sensitive answers, trust, sending | mail notice, computer list. Widening what a code restores (CV, history) widens this (question 4) |
+| A leaked database or file copy | ids, stages, dates, sizes | any content | |
+| That copy **and** `STORE_KEK` **and** the key bucket | records and files | the vault (needs `VAULT_KEK`) | |
+| A bug in one route | the account it authenticated | another account, if the rule "id only from the proof" holds (guard test) | |
+| Our Cloudflare account or a bad deploy | everything | | two-factor sign-in; every merge is the owner's |
+
+## Cost per person per month
+
+One active person: 20 MB database, 60 MB files, 30,000 rows written, 1 million read, 5,000 requests of 50 ms and 20 ms CPU, 600 file writes, 1,500 reads. These are **assumptions, not measurements**; step 2 measures them on the owner's account.
+
+| Item | List price (30 Dec 2026) | Sum | USD |
+|---|---|---|---|
+| Database rows written | $1.00 / million | 0.03 M | 0.030 |
+| Database stored | $0.20 / GB-month | 0.02 GB | 0.004 |
+| R2 writes, reads | $4.50, $0.36 / million | 600, 1,500 | 0.0032 |
+| Worker CPU, requests | $0.02 / M ms, $0.30 / M | 0.1 M ms, 5,000 | 0.0035 |
+| R2 stored | $0.0185 / GB-month | 0.06 GB | 0.0011 |
+| Rows read | $0.001 / million | 1 M | 0.001 |
+| Object requests, duration | $0.15 / M, $12.50 / M GB-s | 5,000, 32 GB-s | 0.0012 |
+| **Total** | | | **about $0.044** (about $44 for 1,000 people) |
+
+The Workers Paid plan we already have ($5 a month) includes enough for the first hundred or so such people; what other features use comes out of the same allowances. AI and containers (searching, preparing, sending) are not in this number and are far larger.
+
+Sources: developers.cloudflare.com/durable-objects/platform/pricing, /durable-objects/platform/limits, /r2/pricing, /workers/platform/pricing.
+
+## Consent record
+
+D1 table `store_consents`, append-only: account, kind (`store`, `sensitive`, `sending`), version of the words, agreed at, withdrawn at, install. No current yes = nothing of that kind is stored or done; a database that cannot answer counts as no. It outlives deletion, as proof. The consent for today's 24-hour application packets says "24 hours at most", so it does not cover the store: everyone is asked again.
+
+## Words for the owner to approve (publish nothing before the feature works)
+
+**Privacy page.** The sentence "We keep no database of your job search" becomes, when the store opens:
+
+> **Your account's store** (optional): if you agree in the app, we keep your profile, CV, letters, saved answers, jobs and applications on our servers, in a database of your own, encrypted. Our server can read it: that is how it searches, fills and restores for you. We delete it when you ask, or when you turn Always on off; after that no copy of it can be read, backups included. We keep that you agreed, and for each job you applied to a number, the date and whether it was sent.
+
+> **Connections** (Gmail, Notion, your own AI key): kept under a separate key, used by our server, never shown again to anyone. A new computer needs your recovery code or your iPhone's approval before it can use them.
+
+**Consent in the app.**
+
+| Kind | Text | Buttons |
+|---|---|---|
+| Store | "Keep a copy on Jobadabra's servers? Your profile, CV, letters, answers, jobs and applications, encrypted. You get them back on a new computer, and we can work while this one is off. Our servers can read them. Delete any time." | Keep a copy / Not now |
+| Sensitive | "Also keep your answers about health, disability, ethnicity, religion, sexual orientation and criminal record? They are used only to fill forms that ask." | Yes, keep them / No |
+| Sending | written with step 5, after the rule below is decided | |
+
+## Questions for the owner
+
+| # | Question | Recommended |
+|---|---|---|
+| 1 | Sensitive answers: stored at all? | only with a separate yes, off by default, never restored by an e-mailed code |
+| 2 | Sending by itself: minimum fit, daily number, stop | the person chooses fit and number; Stop from phone and Mac; decide the defaults before step 5 |
+| 3 | Turning Always on off deletes the store? | yes, as the consent says today |
+| 4 | May an e-mailed code alone restore CV, answers and history? | CV, letters, ordinary answers, history: yes; a stolen mailbox then reaches them |
+| 5 | Keep the data in the EU? Cloudflare can pin the object and the buckets; **it cannot be moved afterwards** | yes, EU |
+| 6 | The words above | |
