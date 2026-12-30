@@ -175,6 +175,13 @@ async function show(env, row, body) {
   return done ? json({ok: true}) : no('not now', 409);
 }
 
+// GET live: what Always on holds (api/phone-live.js). The phone is looked up again after the reads: one disconnected meanwhile gets nothing.
+async function liveNow(env, request, row, now) {
+  const copy = await first(env, 'SELECT at FROM phone_copies WHERE install = ? AND at >= ?', row.install, before(now, COPY_DAYS * DAY));
+  const found = await live(env, row.install, copy?.at || '', now);
+  return await phoneOf(env, request, now) ? json({ok: true, ...found}) : no('disconnected', 410);
+}
+
 // GET lists[?after=n]: the locked copy, and the key's lock that belongs to it.
 async function lists(env, row, url, now) {
   const copy = await first(env, 'SELECT * FROM phone_copies WHERE install = ? AND at >= ?', row.install, before(now, COPY_DAYS * DAY));
@@ -222,6 +229,6 @@ export async function phoneCopy(request, env, now = new Date()) {
   if (sub === 'me') return me(row);
   if (sub === 'keys') return show(env, row, await given(request));
   if (!row.allowed_at) return no('not allowed', 403);
-  if (sub === 'live') return json({ok: true, ...await live(env, row.install, now)});
+  if (sub === 'live') return liveNow(env, request, row, now);
   return sub === 'lists' ? lists(env, row, url, now) : press(env, row, await given(request), now);
 }

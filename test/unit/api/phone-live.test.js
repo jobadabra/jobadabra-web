@@ -48,13 +48,14 @@ const decision = (id, more = {}) => ({id, from: 'Hana <hana@contoso.example>', s
 test('jobs that arrived after the computer\'s copy, newest first, only the named fields, only this account\'s', async () => {
   const w = await site();
   w.db.prepare('INSERT INTO phone_copies (install, n, lock_key, name, at) VALUES (?, 1, ?, ?, ?)').run(ME, 'key-0001', '1-x', '2026-12-30T08:00:00.000Z');
-  w.job('old', '2026-12-30T07:00:00.000Z');   // the copy may hold it already
+  w.job('old', '2026-12-30T07:00:00.000Z');   // the copy holds it
+  w.job('justbefore', '2026-12-30T07:45:00.000Z');   // the computer may not have pulled it before its copy
   w.job('new', '2026-12-30T09:00:00.000Z');
   w.job('newer', '2026-12-30T10:00:00.000Z', {url: 'javascript:alert(1)', fit: null});
   w.job('theirs', '2026-12-30T11:00:00.000Z', {}, 'acc_someone_else');
   const got = await w.get();
   assert.equal(got.on, true);
-  assert.deepEqual(got.jobs.map(j => [j.title, j.link, j.fit]), [['Role newer', '', null], ['Role new', 'https://example.com/1', 91]]);
+  assert.deepEqual(got.jobs.map(j => [j.title, j.link, j.fit]), [['Role newer', '', null], ['Role new', 'https://example.com/1', 91], ['Role justbefore', 'https://example.com/1', 91]]);
   assert.ok(!JSON.stringify(got).includes('SECRET'));
   assert.equal(got.mail, null, 'Gmail is not read on our servers');
 });
@@ -93,4 +94,26 @@ test('a phone not allowed, disconnected, or a switch turned off gets nothing', a
   w.env.PHONE_COPY = 'on';
   w.db.exec('DELETE FROM phones');
   assert.equal((await w.get()).status, 410);
+});
+
+test('an expired copy hides nothing; a disconnect or a switch-off during the read gives nothing; a failed lookup is not "off"', async () => {
+  const w = await site();
+  w.db.prepare('INSERT INTO phone_copies (install, n, lock_key, name, at) VALUES (?, 1, ?, ?, ?)').run(ME, 'key-0001', '1-x', '2026-11-01T08:00:00.000Z');
+  w.job('old', '2026-10-30T07:00:00.000Z');
+  assert.equal((await w.get()).jobs.length, 1);
+  await w.keep(NAME, {tenant: 't', account: 'a'});
+  await w.keep('gmail-decisions/20261230090000-aaaaaaaa1', decision('aaaaaaaa1'));
+  const read = w.env.HOSTED_STATE.get, during = sql => { w.env.HOSTED_STATE.get = async key => { w.db.exec(sql); return read(key); }; };
+  during("UPDATE hosted_schedules SET state = 'off'");
+  assert.deepEqual([(await w.get()).on], [false]);
+  w.db.exec("UPDATE hosted_schedules SET state = 'on'");
+  during('DELETE FROM phones');
+  const gone = await w.get();
+  assert.deepEqual([gone.status, gone.jobs], [410, undefined]);
+});
+
+test('a lookup that fails is an error, never "Always on is off"', async () => {
+  const w = await site(), prepare = w.env.STATS.prepare;
+  w.env.STATS.prepare = text => { if (/pro_(accounts|devices|installs)/.test(text)) throw new Error('D1 down'); return prepare(text); };
+  await assert.rejects(w.get(), /D1 down/);
 });

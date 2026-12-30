@@ -27,8 +27,8 @@ export const PHONE = [
   phone('POST', 'keys', 'The phone shows its keys so both screens show the same number.', 'keys', 'ok', {POST: {in: object({keys: text}), out: answer({})}}),
   phone('GET', 'lists', 'The locked copy of the three lists.', 'after?', 'n, key, at, lock, copy',
     {GET: {out: answer({n: number, same: {const: true}, key: text, at: text, lock: maybe, copy: text}, ['n'])}}),
-  phone('GET', 'live', 'The new jobs and e-mail meanings Always on holds, for while the computer is away.', 'nothing', 'on, at, searched, seen, paused, jobs, mail',
-    {GET: {out: answer({on: {type: 'boolean'}, at: text, searched: maybe, seen: text, paused: {type: 'boolean'}, jobs: list(object({id: text, title: text, company: text, place: text, mode: text, fit: {anyOf: [{type: 'null'}, number]}, link: text, at: text})),
+  phone('GET', 'live', 'The new jobs and e-mail meanings Always on holds, for while the computer is away.', 'nothing', 'on, at, searched, paused, jobs, mail',
+    {GET: {out: answer({on: {type: 'boolean'}, at: text, searched: maybe, paused: {type: 'boolean'}, jobs: list(object({id: text, title: text, company: text, place: text, mode: text, fit: {anyOf: [{type: 'null'}, number]}, link: text, at: text})),
       mail: {anyOf: [{type: 'null'}, list(object({id: text, kind: text, company: text, role: text, line: text, interview: text, zone: text, date: text}))]}}, ['on'])}}),
   phone('POST', 'press', 'One Save or Dismiss made on the phone.', 'id, body', 'ok', {POST: {in: object({id: text, body: text}), out: answer({})}}),
 ];

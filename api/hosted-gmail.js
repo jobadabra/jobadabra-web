@@ -137,8 +137,10 @@ async function openDecisions(env, account) {
 
 /** For the person's phone (api/phone-live.js), reading only: the decisions not yet taken, oldest first; null while Gmail is not read on our servers. */
 export async function waiting(env, account) {
-  if (!await env.HOSTED_STATE.head(keyOf(account, NAME))) return null;
-  return (await openDecisions(env, account)).map(([, one]) => one).filter(one => one !== DAMAGED);
+  const on = () => env.HOSTED_STATE.head(keyOf(account, NAME));
+  if (!await on()) return null;
+  const all = (await openDecisions(env, account)).map(([, one]) => one).filter(one => one !== DAMAGED);
+  return await on() ? all : null;   // Gmail disconnected while they were read: nothing goes
 }
 
 /**
