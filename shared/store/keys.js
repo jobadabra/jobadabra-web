@@ -54,13 +54,16 @@ export async function createKey(env, account, purpose, kek) {
   return written ? key : loadKey(env, account, purpose, kek);
 }
 
-/** Destroys both keys of an account; no secret is needed. Throws when one is still there, so nobody is told "deleted" too early. */
+/** Destroys one key; no secret is needed. Throws when it is still there. */
+export async function destroyKey(env, account, purpose) {
+  const name = await nameOf(account, purpose);
+  await env.STORE_KEYS.delete(name);
+  if (await env.STORE_KEYS.head(name)) throw new Error('a key could not be deleted');
+}
+
+/** Destroys every key of an account. Throws when one is still there, so nobody is told "deleted" too early. */
 export async function destroyKeys(env, account) {
-  for (const purpose of PURPOSES) {
-    const name = await nameOf(account, purpose);
-    await env.STORE_KEYS.delete(name);
-    if (await env.STORE_KEYS.head(name)) throw new Error('a key could not be deleted');
-  }
+  for (const purpose of PURPOSES) await destroyKey(env, account, purpose);
 }
 
 /** What AccountStore and the files need, from an account's data key: seal, open and a keyed hash for lookups. */
