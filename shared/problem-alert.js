@@ -61,7 +61,9 @@ const FIELDS = causeOf({}).split('|').length, anyVersion = cause => cause.split(
 
 /** The reports of our own computers: one event a cause in QUIET_DAYS, over all versions, of its own state, so none of it counts for a real person. `key` = what is kept of it. */
 function tellOurs(list, now, told) {
-  const ours = Object.fromEntries(Object.entries(told).filter(([, at]) => at > now - QUIET_DAYS * DAY).map(([cause, at]) => [anyVersion(cause), at])), events = [], byCause = new Map();
+  const ours = {};   // old per-version keys of one problem fold into one: the newest time wins
+  for (const [cause, at] of Object.entries(told)) if (at > now - QUIET_DAYS * DAY) ours[anyVersion(cause)] = Math.max(at, ours[anyVersion(cause)] ?? 0);
+  const events = [], byCause = new Map();
   for (const item of list.filter(item => Date.parse(item.at) > now - DAY)) { const key = anyVersion(causeOf(item)); byCause.set(key, [...(byCause.get(key) || []), item]); }
   for (const [key, items] of byCause) {
     if (ours[key]) continue;
