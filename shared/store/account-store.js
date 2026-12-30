@@ -1,0 +1,178 @@
+// One account's store: what a Durable Object holds for one person (spec docs/superpowers/specs/2026-12-30-server-store-design.md). Nothing binds it yet: no route, no Durable Object, no switch.
+// `storage` is a Durable Object's `ctx.storage` (sql.exec, transactionSync, deleteAll); `codec` is what keeps the content unreadable:
+//   seal(bytes, context) -> sealed bytes; open(sealed, context) -> bytes; hash(string) -> string (keyed, so it says nothing without the account's key).
+// Invariants: no codec, no store; content and lookup words are sealed or hashed before they reach the database; every await is done before the one
+// transaction that checks and writes (another request can run during an await, never inside the transaction); ids and clear columns cannot carry free text.
+// Guard: test/unit/shared/store/account-store.test.js.
+import {MIGRATIONS, TABLES, migrate} from './schema.js';
+
+export const RECORD_MAX = 1024 * 1024;   // Cloudflare refuses a value over 8 MB; a record stays far below it
+export const PAGE_MAX = 500;
+export const WRITERS = ['mac', 'server', 'phone'];
+const ID = /^[A-Za-z0-9_:-]{1,128}$/;
+const CLEAR = /^[\p{L}\p{N} _.:+-]{0,40}$/u;   // a fixed word, an id or a time; a title or an address does not fit
+const SEND_ENDS = ['sent', 'unknown', 'failed_before_send'];
+const encode = value => new TextEncoder().encode(JSON.stringify(value));
+const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
+
+export class AccountStore {
+  /** Opens (and migrates) the account's database. Throws without a codec. */
+  constructor(storage, codec, {now = () => new Date(), migrations = MIGRATIONS} = {}) {
+    if (!codec?.seal || !codec.open || !codec.hash) throw new Error('an account store needs a codec: nothing is kept readable');
+    this.storage = storage;
+    this.codec = codec;
+    this.now = now;
+    this.version = migrate(storage, migrations);
+  }
+
+  rows(query, ...values) { return this.storage.sql.exec(query, ...values).toArray(); }
+
+  nextRev() { return this.rows("UPDATE meta SET value = value + 1 WHERE name = 'rev' RETURNING value")[0].value; }
+
+  spec(table) {
+    if (!Object.hasOwn(TABLES, table)) throw new Error(`no table ${table}`);
+    return TABLES[table];
+  }
+
+  // The id and the columns of one record, hashed where the column says so.
+  async place(table, {id, urlKey, data}) {
+    const spec = this.spec(table), columns = {};
+    for (const column of spec.clear) {
+      const value = data?.[column] ?? '';
+      const word = typeof value === 'boolean' ? String(Number(value)) : String(value);
+      if (!CLEAR.test(word)) throw new Error(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
+      columns[column] = word;
+    }
+    for (const [column, field] of Object.entries(spec.hashed)) {
+      const value = field === 'urlKey' ? urlKey : data?.[field];
+      if (!value && (field === 'urlKey' || field === 'name')) throw new Error(`${table} needs ${field}`);
+      columns[column] = value ? await this.codec.hash(String(value)) : '';
+    }
+    let key = id;
+    if (spec.idFrom === 'key') key = columns.url_hash;
+    if (spec.idFrom === 'name') key = columns.name_hash;
+    if (spec.idFrom === 'part') key = `${columns.app_id}:${columns.name_hash}`;
+    if (!ID.test(String(key ?? '')) || (spec.ids && !spec.ids.includes(key))) throw new Error(`${table} takes no such id`);
+    return {id: String(key), columns};
+  }
+
+  async unseal(table, row) {
+    if (!row || row.deleted || !row.data) return null;
+    return decode(await this.codec.open(new Uint8Array(row.data), `${table}/${row.id}`));
+  }
+
+  async shown(table, row) { return {table, id: row.id, rev: row.rev, writer: row.writer, deleted: !!row.deleted, data: await this.unseal(table, row)}; }
+
+  /**
+   * Keeps one record. `base`: the rev the writer last saw (0 = there was none); when it no longer matches, nothing is written.
+   * The server must name its base, so it never writes over something newer. -> {ok, id, rev} | {ok: false, error: 'moved' | 'taken', current}.
+   */
+  async put(table, record, {writer, base} = {}) {
+    if (!WRITERS.includes(writer)) throw new Error('who is writing?');
+    if (writer === 'server' && !Number.isInteger(base)) throw new Error('the server writes from a rev it has read');
+    const {id, columns} = await this.place(table, record);
+    const sealed = await this.codec.seal(encode(record.data), `${table}/${id}`);
+    if (sealed.byteLength > RECORD_MAX) throw new Error(`${table}: the record is over ${RECORD_MAX} bytes`);
+    const names = Object.keys(columns);
+    const result = this.storage.transactionSync(() => {
+      const held = this.rows(`SELECT * FROM ${table} WHERE id = ?`, id)[0];
+      if (Number.isInteger(base) && base !== (held && !held.deleted ? held.rev : 0)) return {error: 'moved', row: held};
+      const unique = this.spec(table).unique;
+      const other = unique && this.rows(`SELECT * FROM ${table} WHERE ${unique} = ? AND deleted = 0 AND id != ?`, columns[unique], id)[0];
+      if (other) return {error: 'taken', row: other};
+      const rev = this.nextRev(), set = [...names, 'data', 'rev', 'writer', 'deleted'];
+      this.storage.sql.exec(`INSERT INTO ${table} (id, ${set.join(', ')}) VALUES (?, ${set.map(() => '?').join(', ')}) ON CONFLICT (id) DO UPDATE SET ${set.map(c => `${c} = excluded.${c}`).join(', ')}`,
+        id, ...names.map(n => columns[n]), sealed, rev, writer, 0);
+      return {rev};
+    });
+    if (result.error) return {ok: false, error: result.error, current: result.row ? await this.shown(table, result.row) : null};
+    return {ok: true, id, rev: result.rev};
+  }
+
+  /** One live record, or null. */
+  async get(table, id) {
+    this.spec(table);
+    const row = this.rows(`SELECT * FROM ${table} WHERE id = ? AND deleted = 0`, String(id))[0];
+    return row ? this.shown(table, row) : null;
+  }
+
+  /** The live records, oldest change first; `where` narrows by a clear column only (content is not searchable in the database). */
+  async list(table, where = {}) {
+    const spec = this.spec(table), names = Object.keys(where);
+    if (names.some(n => !spec.clear.includes(n))) throw new Error(`${table} can only be narrowed by ${spec.clear.join(', ') || 'nothing'}`);
+    const rows = this.rows(`SELECT * FROM ${table} WHERE deleted = 0${names.map(n => ` AND ${n} = ?`).join('')} ORDER BY rev`, ...names.map(n => String(where[n])));
+    return Promise.all(rows.map(row => this.shown(table, row)));
+  }
+
+  /** The job's record by its normalised link, or null. */
+  async byLink(table, urlKey) {
+    if (this.spec(table).unique !== 'url_hash') throw new Error(`${table} is not looked up by a job link`);
+    const row = this.rows(`SELECT * FROM ${table} WHERE url_hash = ? AND deleted = 0`, await this.codec.hash(urlKey))[0];
+    return row ? this.shown(table, row) : null;
+  }
+
+  /** Deletes one record: the content goes, the tombstone and its rev stay so another computer learns of it. -> {ok, rev} | {ok: false, error}. */
+  async remove(table, id, {writer, base} = {}) {
+    this.spec(table);
+    if (!WRITERS.includes(writer)) throw new Error('who is writing?');
+    if (writer === 'server' && !Number.isInteger(base)) throw new Error('the server writes from a rev it has read');
+    const result = this.storage.transactionSync(() => {
+      const held = this.rows(`SELECT * FROM ${table} WHERE id = ? AND deleted = 0`, String(id))[0];
+      if (!held) return {error: 'gone'};
+      if (Number.isInteger(base) && base !== held.rev) return {error: 'moved', row: held};
+      const rev = this.nextRev();
+      this.storage.sql.exec(`UPDATE ${table} SET data = NULL, deleted = 1, rev = ?, writer = ? WHERE id = ?`, rev, writer, held.id);
+      return {rev};
+    });
+    if (result.error) return {ok: false, error: result.error, current: result.row ? await this.shown(table, result.row) : null};
+    return {ok: true, rev: result.rev};
+  }
+
+  /**
+   * Everything after change `since`, tombstones and send claims included, oldest first. -> {changes, rev, more}; ask again from `rev` while `more`.
+   * From 0 it is the whole store (a restore). The vault is never part of it.
+   */
+  async changes(since = 0, limit = PAGE_MAX) {
+    const size = Math.max(1, Math.min(PAGE_MAX, Math.floor(limit) || PAGE_MAX)), from = Math.max(0, Math.floor(since) || 0);
+    const found = [];
+    for (const table of [...Object.keys(TABLES), 'sends']) for (const row of this.rows(`SELECT * FROM ${table} WHERE rev > ? ORDER BY rev LIMIT ?`, from, size + 1)) found.push({table, row});
+    found.sort((a, b) => a.row.rev - b.row.rev);
+    const page = found.slice(0, size);
+    const changes = await Promise.all(page.map(({table, row}) => (table === 'sends'
+      ? {table, id: row.url_hash, rev: row.rev, writer: row.writer, state: row.state, at: row.at}
+      : this.shown(table, row))));
+    return {changes, rev: page.length ? page.at(-1).row.rev : from, more: found.length > size};
+  }
+
+  /**
+   * Takes the one right to press Send for a job, before anything is pressed. -> {ok: true, claim} | {ok: false, state}.
+   * Only a claim that ended `failed_before_send` can be taken again.
+   * This covers the life of the store. TODO(AI): the D1 ledger that survives deletion, written before a claim is granted, comes with the first route that claims (30 Dec 2026)
+   */
+  async claimSend(urlKey, {writer} = {}) {
+    if (!urlKey || !WRITERS.includes(writer)) throw new Error('a claim needs the job and who asks');
+    const job = await this.codec.hash(urlKey), claim = crypto.randomUUID(), at = this.now().toISOString();
+    return this.storage.transactionSync(() => {
+      const held = this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0];
+      if (held && held.state !== 'failed_before_send') return {ok: false, state: held.state};
+      this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at',
+        job, 'claimed', claim, this.nextRev(), writer, at);
+      return {ok: true, claim};
+    });
+  }
+
+  /** How the claimed Send ended: 'sent', 'unknown' or 'failed_before_send'. Only the holder of the claim, and only once. -> {ok}. */
+  async finishSend(urlKey, claim, state) {
+    if (!SEND_ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
+    const job = await this.codec.hash(urlKey), at = this.now().toISOString();
+    return this.storage.transactionSync(() => {
+      const held = this.rows("SELECT claim FROM sends WHERE url_hash = ? AND state = 'claimed'", job)[0];
+      if (!held || held.claim !== claim) return {ok: false};
+      this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', state, this.nextRev(), at, job);
+      return {ok: true};
+    });
+  }
+
+  /** Empties the whole database. The key is destroyed first by the caller (spec "Keys"), or older copies would still open. */
+  async destroy() { await this.storage.deleteAll(); }
+}

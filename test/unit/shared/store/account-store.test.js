@@ -1,0 +1,129 @@
+// One account's store (shared/store/): its tables and migrations, records sealed at rest, the change log, and one claim per job before a Send.
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {AccountStore, RECORD_MAX} from '../../../../shared/store/account-store.js';
+import {MIGRATIONS, TABLES, migrate} from '../../../../shared/store/schema.js';
+
+// A Durable Object's ctx.storage over node's SQLite.
+function storage() {
+  const db = new DatabaseSync(':memory:');
+  return {
+    db,
+    sql: {exec: (query, ...values) => { const statement = db.prepare(query); const rows = statement.columns().length ? statement.all(...values) : (statement.run(...values), []); return {toArray: () => rows.map(r => ({...r}))}; }},
+    transactionSync: work => { db.exec('SAVEPOINT t'); try { const out = work(); db.exec('RELEASE t'); return out; } catch (error) { db.exec('ROLLBACK TO t; RELEASE t'); throw error; } },
+    deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); },
+  };
+}
+// Stands in for the keys (the next PR): XOR is not encryption, it only proves that nothing reaches the database as written.
+const flip = bytes => bytes.map(b => b ^ 0x5a);
+const codec = {seal: async (bytes, context) => flip(new Uint8Array([...new TextEncoder().encode(`${context}\n`), ...bytes])),
+  open: async (sealed, context) => { const plain = flip(sealed), head = new TextEncoder().encode(`${context}\n`); assert.deepEqual(plain.slice(0, head.length), head, 'sealed for another place'); return plain.slice(head.length); },
+  hash: async value => `h${Buffer.from(flip(Buffer.from(value))).toString('hex').slice(-60)}`};
+const open = (kept = storage()) => ({kept, store: new AccountStore(kept, codec)});
+const job = {urlKey: 'example.com/jobs/1', data: {stage: 'Saved', title: 'Secret Title', company: 'Secret Company'}};
+const readable = db => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()
+  .flatMap(({name}) => db.prepare(`SELECT * FROM ${name}`).all()).flatMap(row => Object.values(row).map(v => (v instanceof Uint8Array ? Buffer.from(v).toString('latin1') : String(v)))).join('\n');
+
+test('there is no store without a codec', () => {
+  assert.throws(() => new AccountStore(storage()), /codec/);
+  assert.throws(() => new AccountStore(storage(), {seal: codec.seal}), /codec/);
+});
+
+test('every record table exists, under the app store\'s names', () => {
+  const {kept} = open();
+  const tables = new Set(kept.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name));
+  for (const name of ['applications', 'sections', 'files', 'events', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'documents', 'sends', 'vault']) assert.ok(tables.has(name), name);
+});
+
+test('a migration runs once, the next step alone runs on an older database, a failed step leaves nothing, a newer database is refused', () => {
+  const kept = storage();
+  assert.equal(migrate(kept), MIGRATIONS.length);
+  assert.equal(migrate(kept), MIGRATIONS.length);
+  assert.equal(migrate(kept, [...MIGRATIONS, ['ALTER TABLE vault ADD COLUMN note TEXT']]), MIGRATIONS.length + 1);
+  assert.throws(() => migrate(kept, [...MIGRATIONS, ['x'], ['CREATE TABLE half (a)', 'not sql']]));
+  assert.equal(kept.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'half'").get().n, 0);
+  assert.throws(() => migrate(kept), /knows 1/);
+});
+
+test('nothing of the content or of the job link is readable in the database', async () => {
+  const {kept, store} = open();
+  const made = await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
+  await store.put('sections', {data: {app_id: 'a1', name: 'Application kit', markdown: 'Secret Kit'}}, {writer: 'mac'});
+  await store.put('texts', {id: 'profile', data: 'Secret Profile'}, {writer: 'mac'});
+  await store.put('documents', {data: {name: 'cv.pdf', r2: 'x1'}}, {writer: 'mac'});
+  await store.claimSend(job.urlKey, {writer: 'mac'});
+  assert.equal(made.ok, true);
+  const seen = readable(kept.db);
+  for (const word of ['Secret', 'example.com', 'Application kit', 'cv.pdf']) assert.ok(!seen.includes(word), word);
+  assert.equal((await store.byLink('applications', job.urlKey)).data.title, 'Secret Title');
+  assert.equal((await store.get('texts', 'profile')).data, 'Secret Profile');
+});
+
+test('a clear column and an id take no free text', async () => {
+  const {store} = open();
+  await assert.rejects(() => store.put('applications', {id: 'a1', urlKey: 'k', data: {stage: 'Senior engineer at Example AG, Zurich and more'}}, {writer: 'mac'}), /kept readable/);
+  await assert.rejects(() => store.put('applications', {id: 'https://example.com/1', ...job}, {writer: 'mac'}), /no such id/);
+  await assert.rejects(() => store.put('texts', {id: 'diary', data: 'x'}, {writer: 'mac'}), /no such id/);
+  await assert.rejects(() => store.put('vault', {id: 'gmail', data: 'x'}, {writer: 'mac'}), /no table/);
+  await assert.rejects(() => store.list('applications', {title: 'x'}), /narrowed/);
+});
+
+test('one live record per job link, and a record over the size limit is refused', async () => {
+  const {store} = open();
+  await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
+  const twice = await store.put('applications', {id: 'a2', ...job}, {writer: 'mac'});
+  assert.deepEqual([twice.ok, twice.error, twice.current.id], [false, 'taken', 'a1']);
+  await store.remove('applications', 'a1', {writer: 'mac'});
+  assert.equal((await store.put('applications', {id: 'a2', ...job}, {writer: 'mac'})).ok, true);
+  await assert.rejects(() => store.put('texts', {id: 'profile', data: 'x'.repeat(RECORD_MAX)}, {writer: 'mac'}), /over/);
+});
+
+test('the server never writes over a newer record', async () => {
+  const {store} = open();
+  const first = await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
+  await store.put('applications', {id: 'a1', ...job, data: {...job.data, notes: 'mine'}}, {writer: 'mac'});
+  await assert.rejects(() => store.put('applications', {id: 'a1', ...job}, {writer: 'server'}), /rev it has read/);
+  const late = await store.put('applications', {id: 'a1', ...job}, {writer: 'server', base: first.rev});
+  assert.deepEqual([late.ok, late.error, late.current.data.notes, late.current.writer], [false, 'moved', 'mine', 'mac']);
+  assert.equal((await store.remove('applications', 'a1', {writer: 'server', base: first.rev})).error, 'moved');
+  const fresh = await store.put('applications', {id: 'a1', ...job}, {writer: 'server', base: late.current.rev});
+  assert.equal(fresh.ok, true);
+  assert.equal((await store.put('applications', {id: 'a9', urlKey: 'k9', data: {}}, {writer: 'server', base: 0})).ok, true);
+});
+
+test('the change log pages through everything after a number, deletes and claims included, never the vault', async () => {
+  const {kept, store} = open();
+  await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
+  await store.put('texts', {id: 'profile', data: 'p'}, {writer: 'mac'});
+  await store.remove('applications', 'a1', {writer: 'mac'});
+  await store.claimSend(job.urlKey, {writer: 'server'});
+  kept.db.exec("INSERT INTO vault (name, data, at) VALUES ('gmail', x'00', 'now')");
+  const first = await store.changes(0, 2), rest = await store.changes(first.rev, 2);
+  assert.deepEqual([first.more, rest.more], [true, false]);
+  assert.deepEqual([...first.changes, ...rest.changes].map(c => [c.table, c.deleted ?? c.state]), [['texts', false], ['applications', true], ['sends', 'claimed']]);
+  assert.equal(first.changes[1].data, null);
+  assert.deepEqual(await store.changes(rest.rev), {changes: [], rev: rest.rev, more: false});
+});
+
+test('one claim per job: two cannot both send, only a failure before Send frees it', async () => {
+  const {store} = open();
+  const [a, b] = await Promise.all([store.claimSend('k', {writer: 'mac'}), store.claimSend('k', {writer: 'server'})]);
+  assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
+  const {claim} = a.ok ? a : b;
+  assert.equal((await store.finishSend('k', 'not-the-claim', 'sent')).ok, false);
+  assert.equal((await store.finishSend('k', claim, 'failed_before_send')).ok, true);
+  const again = await store.claimSend('k', {writer: 'mac'});
+  assert.equal(again.ok, true);
+  await store.finishSend('k', again.claim, 'unknown');
+  assert.deepEqual(await store.claimSend('k', {writer: 'server'}), {ok: false, state: 'unknown'});
+  assert.equal((await store.finishSend('k', again.claim, 'failed_before_send')).ok, false);
+});
+
+test('destroy leaves no table and no row', async () => {
+  const {kept, store} = open();
+  await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});
+  await store.destroy();
+  assert.equal(kept.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get().n, 0);
+  assert.ok(Object.keys(TABLES).length > 0);
+});
