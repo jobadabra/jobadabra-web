@@ -3,6 +3,8 @@
 // Invariants: the server's value wins a true conflict and the losing one is kept in `conflicts`; a delete against a newer edit is refused; a deleted record is not brought back;
 // while a job has a send claim that was not "nothing pressed", no push deletes it, moves it back to a stage before Send, clears applied_on or changes its link; a repeated opId does nothing.
 // Guard: test/unit/shared/store/sync.test.js.
+import {BadRecord} from './account-store.js';
+
 const PUSHERS = ['mac', 'phone'];
 // The app's stages before (or instead of) a Send; every other stage means it happened.
 const BEFORE_SEND = ['', 'Saved', 'Kit ready', 'Applying', 'Recruiter lead', 'Dismissed'];
@@ -64,10 +66,10 @@ export async function push(store, ops, {writer} = {}) {
   for (const op of ops) {
     let result;
     try {
-      if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new Error('bad op');
+      if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
       result = await one(store, op, writer);
-    } catch {
-      result = {status: 'invalid'};
+    } catch (error) {
+      result = {status: error instanceof BadRecord ? 'invalid' : 'busy'};   // 'busy' is not kept: the computer pushes it again
     }
     results.push({opId: op?.opId, ...result});
   }

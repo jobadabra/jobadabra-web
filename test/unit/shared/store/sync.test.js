@@ -66,6 +66,18 @@ test('Sent is never undone', async () => {
   assert.equal((await send(store, op({base: back.rev, set: {stage: 'Rejected'}, was: {stage: 'Applied'}}))).status, 'ok');
 });
 
+test('a store that fails asks for the change again; only a wrong one is invalid', async () => {
+  const {store, rev} = await seeded();
+  const change = op({base: rev, set: {notes: 'two'}, was: {notes: 'one'}});
+  const put = store.put.bind(store);
+  store.put = async () => { throw new Error('database away'); };
+  assert.equal((await send(store, change)).status, 'busy');
+  store.put = put;
+  assert.equal((await send(store, change)).status, 'ok');
+  assert.equal((await data(store)).notes, 'two');
+  assert.equal((await send(store, op({base: 0, id: 'a9', urlKey: 'k9', set: {notes: 'x'.repeat(1100000)}}))).status, 'invalid');
+});
+
 test('a Send that pressed nothing locks nothing; bad ops are turned away one by one', async () => {
   const {store, rev} = await seeded();
   const {claim} = await store.claimSend(link, {writer: 'mac'});
