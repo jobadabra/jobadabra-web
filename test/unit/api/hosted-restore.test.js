@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {LIST_DAYS, PERMIT_MINUTES, notices, start, take, verify} from '../../../api/hosted-restore.js';
+import {wipe} from '../../../api/hosted-state.js';
 import {JOINS_PER_DAY, JOIN_ADDRESSES_PER_DAY, joinStart, joinVerify} from '../../../api/pro-signin.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {read, write} from '../../../shared/hosted-storage.js';
@@ -24,7 +25,7 @@ function d1() {
   return {db, prepare: text => statement(text)};
 }
 const COPIED = new Date('2026-12-24T18:06:00Z');
-const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).slice().buffer} : null), head: async k => (m.has(k) ? {uploaded: COPIED} : null)}; };
+const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => m.get(k).slice().buffer} : null), head: async k => (m.has(k) ? {uploaded: COPIED} : null), delete: async k => { m.delete(k); }, list: async () => ({objects: [], truncated: false})}; };
 const now = new Date('2026-12-30T10:00:00Z'), ME = 'me@example.com', NEW = 'install-new1', OLD = 'install-old1';
 const later = minutes => new Date(now.getTime() + minutes * 60000);
 const CONFIG = {search: {target_roles: ['Nurse']}, profile: 'Demo profile', boards: [{url: 'https://jobs.example.com/', name: 'Demo'}]};
@@ -136,4 +137,13 @@ test('off by default, and an old restore is forgotten', async () => {
   await enter(e, sent);
   await ask(take, e, NEW);
   assert.deepEqual((await ask(notices, e, OLD, null, {method: 'GET', at: later(LIST_DAYS * 1440 + 1)})).restores, []);
+});
+
+test('"Delete everything" takes the restore rows of that account too, and ends a permit not used yet', async () => {
+  const {e, id, sent} = await setup(), rows = () => e.STATS.db.prepare('SELECT account FROM hosted_restores').all().map(row => row.account);
+  await enter(e, sent);
+  e.STATS.db.prepare("INSERT INTO hosted_restores (id, account, install, at, until) VALUES ('x', 'acc_other', 'install-other', ?, ?)").run(now.toISOString(), now.toISOString());
+  await wipe(e, id);
+  assert.deepEqual(rows(), ['acc_other']);
+  assert.equal((await ask(take, e, NEW)).status, 409);
 });

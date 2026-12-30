@@ -3,7 +3,7 @@
 // Design: start mails a code of its own kind (api/pro-signin.js, held by the asking install), verify links the install to the account and writes a permit, take hands the data over once. The found jobs come by the usual
 //   GET /api/hosted/inbox, which any computer of the account reads. HOSTED_RESTORE = the switch, off by default; the privacy page's words follow it (shared/cloud-words.js).
 // Invariants: start answers the same for a known and an unknown address; a join or sign-in code restores nothing; one permit, one hand-over, within PERMIT_MINUTES; every hand-over is mailed and listed to the account's other
-//   computers; nothing here writes to the stored data. Guard: test/unit/api/hosted-restore.test.js.
+//   computers; "Delete everything" (api/hosted-state.js wipe) takes these rows too, the mail stays; nothing here writes to the stored data. Guard: test/unit/api/hosted-restore.test.js.
 import {hostedOn, installOf} from '../shared/hosted.js';
 import {keyOf, read} from '../shared/hosted-storage.js';
 import {computerOf, dropInstall} from '../shared/install-names.js';
