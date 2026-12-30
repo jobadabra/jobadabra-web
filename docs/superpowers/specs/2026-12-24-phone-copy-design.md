@@ -27,6 +27,24 @@ Owner, 24 Dec 2026: "Locked copy (Recommended)", "Both" (QR code and e-mail link
 - "Delete everything" in the desktop app calls `DELETE /api/app/phone/all`. **Always on off does not**: the copy is the computer's own (owner, 24 Dec 2026). `DELETE /api/hosted/data` serves both buttons, so it leaves the copy alone.
 - No title, company or description in a log, an error report or a push message, in either app or here.
 
+## Live from Always on
+Owner-approved design, 30 Dec 2026: the phone shows live only what our servers already know. `GET /api/phone/live` (allowed phone only, same switch), code `api/phone-live.js`. It writes nothing about the search or the mail (only, as every phone call does, when the phone was last seen).
+
+| Part | What goes | When |
+|---|---|---|
+| `jobs` | at most 100 found jobs that arrived after the computer's last copy, or up to 30 minutes before it (the phone drops one whose link its copy holds); an expired copy counts as none: title, company, place, work mode, fit, posting link | Always on is on |
+| `mail` | at most 50 meanings not yet taken by the computer: kind, company, role, the short line, interview time | Gmail is read on our servers; else `null` |
+| `searched`, `paused` | last successful search, whether the search is paused (how old the computer's lists are is the copy's own date) | with the above |
+
+- `{on: false}` when Always on is off or was never on. The locked copy stays.
+- Never a mail's sender or subject, a lead's contacts, or a job's description.
+- The phone and the account are checked again after the reads, so a disconnect or a switch-off meanwhile gives nothing.
+- The phone's read is not app contact: it does not keep the 14-day pause away.
+
+## Progress
+- [ ] 1/2 The site route (`api/phone-live.js`).
+- [ ] 2/2 The iPhone app (`jobadabra-phone`): "New from Always on" in Jobs and Focus, the Mac-away note in Applying. Screens need the owner's yes.
+
 ## Which computer
 - Every call of the computer needs its install key **and** the secret it registered (`shared/install-proof.js`), whatever `PROOF_GATE` says: `mustProve` in `shared/proof-gate.js`.
 - `403 register`: the app registers and asks once more. `403 other-computer`: another computer registered this install, so asking again does not help and the app must say so. `503 later`: we could not check just now.

@@ -118,12 +118,29 @@ export async function decisions(request, env) {
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   const all = [];
-  for (const key of (await decisionKeys(env, account.id)).slice(0, DECISIONS_MAX)) {
-    const one = await sealedJson(env, account.id, key.slice(keyOf(account.id, '').length));
+  for (const [key, one] of await openDecisions(env, account.id)) {
     if (one === DAMAGED) await env.HOSTED_STATE.delete(key);   // one that cannot be read is dropped, never handed over half
-    else if (one) all.push(one);
+    else all.push(one);
   }
   return Response.json({ok: true, decisions: all});
+}
+
+/** The decisions not yet taken, oldest first, as [key, decision or DAMAGED]. */
+async function openDecisions(env, account) {
+  const all = [];
+  for (const key of (await decisionKeys(env, account)).slice(0, DECISIONS_MAX)) {
+    const one = await sealedJson(env, account, key.slice(keyOf(account, '').length));
+    if (one) all.push([key, one]);
+  }
+  return all;
+}
+
+/** For the person's phone (api/phone-live.js), reading only: the decisions not yet taken, oldest first; null while Gmail is not read on our servers. */
+export async function waiting(env, account) {
+  const on = () => env.HOSTED_STATE.head(keyOf(account, NAME));
+  if (!await on()) return null;
+  const all = (await openDecisions(env, account)).map(([, one]) => one).filter(one => one !== DAMAGED);
+  return await on() ? all : null;   // Gmail disconnected while they were read: nothing goes
 }
 
 /**
