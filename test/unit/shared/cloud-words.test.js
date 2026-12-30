@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {LEFT, WORDS, cloudPage, withCloudWords, wordsFollow} from '../../../shared/cloud-words.js';
+import {LEFT, RESTORE, WORDS, cloudPage, withCloudWords, wordsFollow} from '../../../shared/cloud-words.js';
 
 const page = name => readFileSync(new URL(`../../../web/public/${name}.html`, import.meta.url), 'utf8');
 const visit = (path, env) => cloudPage(new Request(`https://x${path}`), env, new Response(page(path.slice(1)), {headers: {etag: 'old', 'content-type': 'text/html'}}));
@@ -65,4 +65,10 @@ test('the 7 more days of an unsent form are said on both pages only while that s
 
 test('that the text of empty questions is kept 30 days is said once on /privacy, with the servers open or not', () => {
   for (const env of [{}, {READY_CLOUD: 'on'}, {READY_CLOUD: 'on', READY_PHONE: 'on', READY_HELD_COPY: 'on'}]) assert.equal(withCloudWords('/privacy', page('privacy'), env).split(LEFT).length, 2, JSON.stringify(env));
+});
+
+test('Restore from Always on is on /privacy only while its switch is on, beside the others\' words', async () => {
+  for (const env of [{}, {HOSTED_RESTORE: 'off'}, {READY_CLOUD: 'on'}]) assert.doesNotMatch(await (await visit('/privacy', env)).text(), /Restore from Always on/, JSON.stringify(env));
+  for (const env of [{HOSTED_RESTORE: 'on'}, {HOSTED_RESTORE: 'on', READY_CLOUD: 'on'}, {HOSTED_RESTORE: 'on', READY_PHONE: 'on', READY_PHONE_NET: 'on'}]) assert.equal((await (await visit('/privacy', env)).text()).split(RESTORE).length, 2, JSON.stringify(env));
+  assert.equal(await (await visit('/faq', {HOSTED_RESTORE: 'on'})).text(), page('faq'));
 });

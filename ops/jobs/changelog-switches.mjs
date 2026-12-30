@@ -27,6 +27,8 @@ export const SWITCHES = {
     announce: {emoji: '📬', lead: 'Replies show up sooner', text: 'With Gmail connected and the app open, a new reply shows up shortly after it arrives.'}},
   READY_PHONE_NET: {named: true, covers: 'a form kept open on Jobadabra\'s own servers (the cloud) reaching the employer through the person\'s own phone and its mobile data', floor: SERVERS,
     announce: {emoji: '📶', lead: 'Send through your phone\'s network', text: 'While you watch a waiting form on your phone, it can reach the employer through your own mobile network.'}},
+  HOSTED_RESTORE: {covers: 'getting the profile, search settings and found jobs back on a new computer from Always on, with a code sent by e-mail', floor: /\brestor(e|es|ed|ing)\b.*\balways on\b|\balways on\b.*\brestor(e|es|ed|ing)\b/i,
+    announce: {emoji: '🛟', lead: 'Get your profile back after losing a computer', text: 'With Always on, restore your profile, search and found jobs on a new computer with a code we e-mail you.'}},
   PHONE_COPY: {covers: 'seeing Focus, Jobs and Applying in Jobadabra\'s iPhone app: connecting an iPhone to the computer, the locked copy of the lists, and saving or dismissing a job on the phone', floor: /\biphones?\b|\bphones?\b/i,
     announce: {emoji: '📱', lead: 'Your lists on your iPhone', text: 'Connect your iPhone in Settings to see Focus, Jobs and Applying on it.'}},
 };

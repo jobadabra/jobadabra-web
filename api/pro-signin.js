@@ -4,7 +4,7 @@
 // The answer to "start" is the same whether or not the address has Pro, so it cannot be used to look addresses up. Hidden (404) while PRO_PLAN is off. Guard: test/unit/api/pro-signin.test.js.
 import {NOTIFICATION_LANGUAGES} from '../shared/notification-language.js';
 import {authorize, digestOf, equal} from '../shared/guard.js';
-import {addrOf, clean, send} from '../shared/mail.js';
+import {addrOf, clean, send, validAddress} from '../shared/mail.js';
 import {DEVICES_PER_ACCOUNT, accountOf, link, planOn} from '../shared/pro.js';
 import {installHit} from '../shared/install-caps.js';
 import {dropInstall, forgetNames, keepNames, otherInstalls} from '../shared/install-names.js';
@@ -30,15 +30,18 @@ const heldAccount = (env, hash) => env.STATS.prepare('SELECT * FROM pro_accounts
 
 const dayBefore = now => new Date(now.getTime() - 24 * 3600000).toISOString();
 
+// A code mailed for a restore is held by another name than a join's, so neither opens the other: the mail said what its code gives away.
+const holderOf = (install, restore) => (restore ? `restore:${install}` : install);
+
 // Mails a fresh code bound to the asking install and keeps its digest; a refused mail leaves the older code the live one. -> send()'s answer, or {ok: false, reason: 'locked'}.
 // Why (Gitar on #716): the wrong tries belong to the address for a day, not to one code: with a fresh count per code, whoever can ask for codes gets 5 more guesses with each. A locked address is mailed no code it could not use.
-async function mailCode(env, {email, hash, install, locale}, now) {
+async function mailCode(env, {email, hash, install, locale, restore = false}, now) {
   const last = await env.STATS.prepare('SELECT tries FROM pro_codes WHERE email_hash = ? AND created_at > ?').bind(hash, dayBefore(now)).first(), tries = last?.tries || 0;
   if (tries >= MAX_TRIES) return {ok: false, reason: 'locked'};
-  const code = newCode(), sent = await send(env, 'account-code', email, {code}, {now, locale});
+  const code = newCode(), sent = await send(env, restore ? 'restore-code' : 'account-code', email, {code}, {now, locale});
   if (sent.ok) {
     await env.STATS.prepare('INSERT OR REPLACE INTO pro_codes (email_hash, code_hash, install, expires_at, tries, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .bind(hash, await codeHash(env, hash, code), install, new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), tries, now.toISOString()).run();
+      .bind(hash, await codeHash(env, hash, code), holderOf(install, restore), new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), tries, now.toISOString()).run();
   }
   return sent;
 }
@@ -68,16 +71,40 @@ export async function joinStart(request, env, now = new Date()) {
   if (asked.body.language !== undefined && !NOTIFICATION_LANGUAGES.includes(asked.body.language)) return json(400, {ok: false, error: 'unsupported_language'});
   const email = clean(asked.body.email), hash = await addrOf(email);
   if (!await heldAccount(env, hash)) return json(200, {ok: false, error: 'not_sent'});   // nobody holds it any more: the app saves it the normal way
+  if (!await mayAsk(env, asked.install, hash, now)) return json(200, {ok: false, error: 'wait'});
+  const sent = await codeWithinDay(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
+  return json(200, sent.ok ? {ok: true, minutes: CODE_MINUTES} : {ok: false, error: {rate: 'wait', locked: 'locked'}[sent.reason] || 'not_sent'});
+}
+
+// May this install ask for a code to this address today? Counts it.
+async function mayAsk(env, install, hash, now) {
   const since = dayBefore(now);
   // One install never mails a list of people. Its own table, written before the mail: pro_codes holds one row per address, which the next install to ask takes over (Gitar on #717).
   await env.STATS.prepare('DELETE FROM join_asks WHERE at <= ?').bind(since).run();
-  const asks = await env.STATS.prepare('INSERT INTO join_asks (install, email_hash, at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM join_asks WHERE install = ?1 AND email_hash != ?2) < ?4 ON CONFLICT (install, email_hash) DO UPDATE SET at = excluded.at RETURNING at')
-    .bind(asked.install, hash, now.toISOString(), JOIN_ADDRESSES_PER_DAY).first();
-  if (!asks) return json(200, {ok: false, error: 'wait'});
-  const {n} = await env.STATS.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE addr = ? AND template = 'account-code' AND status = 'sent' AND at >= ?").bind(hash, since).first();
-  if (n >= JOINS_PER_DAY) return json(200, {ok: false, error: 'wait'});
-  const sent = await mailCode(env, {email, hash, install: asked.install, locale: asked.body.language}, now);
-  return json(200, sent.ok ? {ok: true, minutes: CODE_MINUTES} : {ok: false, error: {rate: 'wait', locked: 'locked'}[sent.reason] || 'not_sent'});
+  return !!await env.STATS.prepare('INSERT INTO join_asks (install, email_hash, at) SELECT ?1, ?2, ?3 WHERE (SELECT COUNT(*) FROM join_asks WHERE install = ?1 AND email_hash != ?2) < ?4 ON CONFLICT (install, email_hash) DO UPDATE SET at = excluded.at RETURNING at')
+    .bind(install, hash, now.toISOString(), JOIN_ADDRESSES_PER_DAY).first();
+}
+
+// Mails the code unless the address had its JOINS_PER_DAY, both kinds together. -> mailCode's answer, or {ok: false, reason: 'rate'}.
+async function codeWithinDay(env, given, now) {
+  const {n} = await env.STATS.prepare("SELECT COUNT(*) AS n FROM mail_log WHERE addr = ? AND template IN ('account-code', 'restore-code') AND status = 'sent' AND at >= ?").bind(given.hash, dayBefore(now)).first();
+  return n >= JOINS_PER_DAY ? {ok: false, reason: 'rate'} : mailCode(env, given, now);
+}
+
+/** The code for a restore (api/hosted-restore.js start). The answer never says whether the address is known, nor that its codes are used up; `wait` is about this install alone. */
+export async function restoreStart(request, env, now = new Date()) {
+  if (request.method !== 'POST') return json(405, {ok: false});
+  const asked = await who(request, env, true);
+  if (asked.response) return asked.response;
+  if (asked.body.language !== undefined && !NOTIFICATION_LANGUAGES.includes(asked.body.language)) return json(400, {ok: false, error: 'unsupported_language'});
+  const email = clean(asked.body.email), hash = await addrOf(email);
+  if (!validAddress(email)) return json(400, {ok: false, error: 'bad_address'});
+  if (!await mayAsk(env, asked.install, hash, now)) return json(200, {ok: false, error: 'wait'});
+  if (await heldAccount(env, hash)) {
+    const sent = await codeWithinDay(env, {email, hash, install: asked.install, locale: asked.body.language, restore: true}, now);
+    if (!sent.ok) console.error(`restore code not sent: ${sent.reason}`);
+  }
+  return json(200, {ok: true, minutes: CODE_MINUTES});
 }
 
 // The device of a full account that reported longest ago (its health reports; one that never reported counts from when it was added).
@@ -103,13 +130,16 @@ export const verify = (request, env, now = new Date()) => check(request, env, no
 // code travels with the choice, so a press alone stops nobody. A full address must stop one; an app that does not ask keeps the old way (longestUnseen). A Pro account keeps `remove`: a computer there carries its credit.
 export const joinVerify = (request, env, now = new Date()) => check(request, env, now, true);
 
-async function check(request, env, now, join) {
+/** The same check for a restore's own code: it asks which computer to take off only when the account is full, and never drops one unasked. `granted(account, install)` runs once the install is on the account; its answer joins {ok: true}. */
+export const restoreVerify = (request, env, now, granted) => check(request, env, now, true, granted);
+
+async function check(request, env, now, join, restore = null) {
   if (request.method !== 'POST') return json(405, {ok: false});
   const asked = await who(request, env, join);
   if (asked.response) return asked.response;
   const email = clean(asked.body.email), code = String(asked.body.code || '').replace(/\s+/g, '');
   const hash = await addrOf(email), row = await env.STATS.prepare('SELECT * FROM pro_codes WHERE email_hash = ?').bind(hash).first();
-  if (!row || row.install !== asked.install || Date.parse(row.expires_at) < now.getTime()) return json(400, {ok: false, error: 'expired'});
+  if (!row || row.install !== holderOf(asked.install, !!restore) || Date.parse(row.expires_at) < now.getTime()) return json(400, {ok: false, error: 'expired'});
   // The try is taken before the code is compared, in one statement: guesses sent at the same moment cannot share one. A right code gives it back (a full Pro account sends the same code again with `remove`).
   const taken = await env.STATS.prepare('UPDATE pro_codes SET tries = tries + 1 WHERE email_hash = ? AND tries < ? RETURNING tries').bind(hash, MAX_TRIES).first(), full = !taken;
   await installHit(env, 'signin-tries', asked.install, taken?.tries ?? MAX_TRIES, MAX_TRIES, {now, reached: full});   // 🟠 at 80%, 🔴 when refused: the hourly card (shared/install-caps.js; owner 13 Nov 2026, "Grouped hourly (Recommended)")
@@ -123,8 +153,8 @@ async function check(request, env, now, join) {
   const mine = await accountOf(env, asked.install);
   if (mine && mine.id !== account.id && mine.plan === 'pro') return json(409, {ok: false, error: 'other'});   // this computer already belongs to another Pro account
   let stop = [];
-  const others = join && asked.body.ask === true && account.plan !== 'pro' ? await otherInstalls(env, account.id, asked.install) : [];
-  if (others.length) {
+  const others = join && (restore || asked.body.ask === true) && account.plan !== 'pro' ? await otherInstalls(env, account.id, asked.install) : [];
+  if (others.length && (!restore || others.length >= DEVICES_PER_ACCOUNT)) {
     stop = Array.isArray(asked.body.stop) ? others.filter(other => asked.body.stop.includes(other.id)) : null;
     const noRoom = others.length >= DEVICES_PER_ACCOUNT;
     if (!stop || stop.length !== asked.body.stop.length || (noRoom && !stop.length)) return json(409, {ok: false, error: 'choose', full: noRoom, installs: others.map(({id, profile, computer, lastSeen}) => ({id, profile, computer, lastSeen}))});
@@ -135,7 +165,7 @@ async function check(request, env, now, join) {
   if (mine && mine.id !== account.id) await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to this account
   const devices = await devicesOf(env, account.id);
   if (!devices.some(device => device.install === asked.install) && devices.length >= DEVICES_PER_ACCOUNT) {
-    const oldest = join && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
+    const oldest = join && !restore && account.plan !== 'pro' ? await longestUnseen(env, account.id) : '';
     const gone = devices.find(device => (oldest ? device.install === oldest : device.id === asked.body.remove));
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
     await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();   // nobody chose this one, so its waiting mails still go out
@@ -149,5 +179,5 @@ async function check(request, env, now, join) {
     await env.STATS.prepare('UPDATE pro_accounts SET email_confirmed_at = ? WHERE id = ? AND email_confirmed_at IS NULL').bind(now.toISOString(), account.id).run();
     await env.STATS.prepare("DELETE FROM mail_off WHERE addr = ? AND list = 'service' AND reason = 'unconfirmed'").bind(hash).run();
   }
-  return json(200, {ok: true});
+  return json(200, {ok: true, ...await restore?.(account, asked.install)});
 }

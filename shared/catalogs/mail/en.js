@@ -30,6 +30,14 @@ export const messages = {
   "codeLine": "Your Jobadabra code is {code}.",
   "codeInstructions": "Type it in the app within 10 minutes. If you did not ask for it, ignore this email; nothing changes.",
   "codeInstructionsHtml": "Type it in the app within 10 minutes. If you didn't ask for it, ignore this email; nothing changes.",
+  "restoreCodeSubject": "Your code to restore Jobadabra",
+  "restoreCodeTitle": "Restore your profile",
+  "restoreCodeBody": "Type it in the app within 10 minutes. Whoever has this code can load your profile, search settings and found jobs on their computer. Never share it. If you did not ask for it, ignore this e-mail; nothing changes.",
+  "restoredSubject": "Your Jobadabra profile was restored",
+  "restoredTitle": "Your profile was restored",
+  "restoredOn": "Your profile, search settings and found jobs were restored on {computer}, with a code sent to this address.",
+  "restoredBody": "Your profile, search settings and found jobs were restored on a computer, with a code sent to this address.",
+  "restoredNotYou": "If this was you, there is nothing to do. If not, change your e-mail password first: someone read a code in this inbox. Then reply to this e-mail and we will take that computer off your account.",
   "digestSubject": {
     "one": "{count} new job match",
     "other": "{count} new job matches"
