@@ -7,6 +7,7 @@
 import {hostedOn, installOf} from '../shared/hosted.js';
 import {keyOf, read} from '../shared/hosted-storage.js';
 import {computerOf, dropInstall} from '../shared/install-names.js';
+import {writerOf} from './store-sync.js';
 import {send} from '../shared/mail.js';
 import {accountOf} from '../shared/pro.js';
 import {restoreStart, restoreVerify} from './pro-signin.js';
@@ -23,11 +24,12 @@ export const start = async (request, env, now = new Date()) => (on(env) ? restor
 /** POST /api/hosted/restore/verify {email, code, stop?, remove?, profile?, computer?} -> {ok: true, minutes}: this install is on the account and may take the data once. Errors as api/pro-signin.js joinVerify. */
 export async function verify(request, env, now = new Date()) {
   if (!on(env)) return json(404, {ok: false});
+  const writer = await writerOf(request);   // the store's writer this permit may make (api/store-takeover.js); read before the body is
   return restoreVerify(request, env, now, async (account, install) => {
     await env.STATS.prepare('DELETE FROM hosted_restores WHERE at <= ?').bind(ago(now, LIST_DAYS * DAY)).run();
     await env.STATS.prepare('DELETE FROM hosted_restores WHERE install = ? AND taken_at IS NULL').bind(install).run();   // a second code replaces the first permit, never adds one
-    await env.STATS.prepare('INSERT INTO hosted_restores (id, account, install, at, until) VALUES (?, ?, ?, ?, ?)')
-      .bind(crypto.randomUUID(), account.id, install, now.toISOString(), new Date(now.getTime() + PERMIT_MINUTES * 60000).toISOString()).run();
+    await env.STATS.prepare('INSERT INTO hosted_restores (id, account, install, at, until, writer) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(crypto.randomUUID(), account.id, install, now.toISOString(), new Date(now.getTime() + PERMIT_MINUTES * 60000).toISOString(), writer ? `${writer.id}:${writer.secret}` : null).run();
     return {minutes: PERMIT_MINUTES};
   });
 }

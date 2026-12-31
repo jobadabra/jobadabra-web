@@ -116,7 +116,7 @@ For the security review, before anyone but the owner gets the store. No new mech
 | Can | Limits and notices |
 |---|---|
 | Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes; up to 5 codes a day to the address. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
-| Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
+| Delete the whole store, from any computer signed in by a mailed code | mailed to that same mailbox |
 | Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `taken`); nothing of theirs flows into it |
 
 They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
@@ -203,7 +203,7 @@ An export "with keys" moves the install number and the device secret to a second
 | Kept | the id and the secret's hash, in the account's store |
 | Becomes the writer | the first computer to sync after the yes |
 | Another computer, a wrong or missing header | 409 `{ok: false, error: "taken"}`: nothing is read or written |
-| Changes only by | takeover with the mailed code (its own PR: restore's verify takes the same headers, and the permit is that writer's alone) |
+| Changes only by | takeover with the mailed code (restore's verify takes the same two headers, and the permit is that writer's alone) |
 | Needs no writer | taking the yes back (`DELETE /api/store/consent`), "Delete everything" and turning Always on off (`DELETE /api/hosted/data`), removing a phone, a phone's own read, the server's own writes |
 | Needs the writer | also the store's own erase, `POST /api/store/sync {erase: true}`: a second computer deletes through the two routes above |
 | Two copies before either syncs | the first to sync wins; the other one gets `taken` and can take over |
@@ -260,6 +260,8 @@ The computer makes the removed things again where it can.
 |---|---|---|
 | The store is deleted, also by the person's own "Delete everything" or turning Always on off | Your copy on Jobadabra was deleted | "The copy of your data on our servers was just deleted, from {computer}. If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected." |
 | Taken over | Another computer now uses your copy on Jobadabra | "{computer} now uses your copy on our servers, after a code sent to this address. Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer." |
+
+No computer name known: "from one of your computers" / "A computer now uses…". A copy no computer ever wrote to is not mailed about.
 
 The words go to the owner before they ship. Sign-in by mailed code gets its own security review before anyone but the owner gets the store.
 

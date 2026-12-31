@@ -9,15 +9,15 @@ import {frameHtml,frameText} from '../../../../shared/mail-frame.js';
 import {NOTIFICATION_LANGUAGES} from '../../../../shared/notification-language.js';
 import {ENGLISH_BASELINES} from './mail-english-baseline.js';
 import {mailFixture,RAW,URL} from './mail-locale-fixtures.js';
-const IDS=['message','welcome','confirm-resend','feedback-update','account-code','restore-code','data-restored','digest','trial-left','trial-ending','always-on-ask','always-on-paused','always-on-test','pro-launch','release'];
+const IDS=['message','welcome','confirm-resend','feedback-update','account-code','restore-code','data-restored','store-deleted','store-taken','digest','trial-left','trial-ending','always-on-ask','always-on-paused','always-on-test','pro-launch','release'];
 function parts(name,data,locale) {
   const spec=TEMPLATES[name],given={...data,...(locale?{locale}:{})};
   const options={title:spec.title(given),body:spec.html(given),button:spec.button?.(given)||null,why:footerOf(name,'fallback',locale).why,links:{stop:'https://fictional.test/stop',settings:'https://fictional.test/settings'},trust:true,download:true,...(locale?{locale}:{})};
   return{subject:spec.subject(given),title:spec.title(given),text:spec.text(given),html:spec.html(given),button:options.button,footer:footerOf(name,'fallback',locale),frameHtml:frameHtml(options),frameText:frameText({...options,body:spec.text(given)})};
 }
 const hash=value=>createHash('sha256').update(JSON.stringify(value)).digest('hex');
-test('all fifteen templates retain frozen default English bytes across counts and app versions',()=>{
-  assert.deepEqual(Object.keys(TEMPLATES).sort(),IDS.slice().sort());assert.equal(Object.keys(ENGLISH_BASELINES).length,150);
+test('all seventeen templates retain frozen default English bytes across counts and app versions',()=>{
+  assert.deepEqual(Object.keys(TEMPLATES).sort(),IDS.slice().sort());assert.equal(Object.keys(ENGLISH_BASELINES).length,170);
   for(const name of IDS)for(const count of [0,1,2,5,20])for(const version of ['0.9.6','0.9.99']){
     const data=mailFixture(count,version),expected=ENGLISH_BASELINES[name+':'+count+':'+version];
     assert.equal(hash(parts(name,data)),expected,name+':'+count+':'+version);
@@ -25,7 +25,7 @@ test('all fifteen templates retain frozen default English bytes across counts an
     for(const locale of ['system','unknown','<script>'])assert.equal(hash(parts(name,data,locale)),expected,name+' fallback '+locale);
   }
 });
-test('all fifteen actual components render independently in all seven languages',async()=>{
+test('all seventeen actual components render independently in all seven languages',async()=>{
   for(const name of IDS)for(const count of [0,1,2,5,20]){
     const data=mailFixture(count),en=parts(name,data,'en');
     const rendered=await Promise.all(NOTIFICATION_LANGUAGES.map(async locale=>({locale,value:parts(name,data,locale)})));

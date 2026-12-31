@@ -38,11 +38,14 @@ const words = {store: 1, sending: 0};
 const sha = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const A = {account: 'acc_a', install: '11111111-2222-4333-8444-555555555555', secret: 'a'.repeat(64), phone: 'p'.repeat(22), key: 's'.repeat(43), word: 'ALPHA'};
 const C = {account: 'acc_a', install: '99999999-2222-4333-8444-555555555555', secret: 'b'.repeat(64), word: 'INTRUDER'};
-const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret});
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
+const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret, ...writerHeaders(who.install)});
 const answer = async response => ({status: response.status, text: await response.text()});
 const computer = async (env, who, {path, method = 'POST', body, fn, more = {}, secret, gate = who.account}) => {
   const lifted = {...env, STORE_OWNER_ACCOUNT: gate};
-  return answer(await fn(new Request(`https://x${path}`, {method, headers: {...await headers(env, who, secret), ...more}, body: body && JSON.stringify(body)}), lifted, new Date(), words));
+  const made = new Request(`https://x${path}`, {method, headers: {...await headers(env, who, secret), ...more}, body: body && JSON.stringify(body)});
+  return answer(await fn(made, lifted, new Date(), words));
 };
 const syncAs = (env, who, body, more = {}) => computer(env, who, {path: '/api/store/sync', body, fn: (request, e) => sync(request, e, words), ...more});
 const give = (env, who, body, more = {}) => computer(env, who, {path: '/api/app/phone/store', method: 'PUT', body, fn: phoneStore, ...more});
@@ -63,8 +66,11 @@ async function world() {
     assert.equal((await register(new Request('https://x/api/install-proof', {method: 'POST', headers: await headers(env, who)}), env)).status, 200);
   }
   env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES (?, ?, ?, 'iPhone', 'x', 'x', 'x', '2999', 'x')").run(A.phone, A.install, await sha(A.key));
-  return {env, objects};
+  const sent = [];
+  Object.assign(env, {MAIL: 'on', EMAIL: {send: async mail => { sent.push(mail); return {messageId: `m${sent.length}`}; }}});
+  return {env, objects, sent};
 }
+const lines = mail => [mail.subject, ...mail.text.split('\n\n').slice(1, 3)];
 
 const yes = (env, who) => computer(env, who, {path: '/api/store/consent', method: 'PUT', body: {kind: 'store', version: 1}, fn: consent, gate: 'acc_a'});
 const back = (env, who) => computer(env, who, {path: '/api/store/consent', method: 'DELETE', body: {kind: 'store'}, fn: consent, gate: 'acc_a'});
@@ -72,38 +78,35 @@ const note = who => ({opId: `op-${who.word}-1`, table: 'texts', id: 'profile', b
 const run = async (env, who, body) => { const got = await syncAs(env, who, body, {gate: 'acc_a'}); return {...JSON.parse(got.text), status: got.status, text: got.text}; };
 const read = env => phone(env, bearer(A.phone, A.key), {gate: 'acc_a'});
 
-const take = async (env, who, mails = 1) => {
-  const got = await computer(env, who, {path: '/api/store/takeover', body: {}, fn: (request, e) => takeoverStore(request, e, new Date(), words, mails), gate: 'acc_a'});
+const take = async (env, who) => {
+  const got = await computer(env, who, {path: '/api/store/takeover', body: {}, fn: (request, e) => takeoverStore(request, e, new Date(), words), gate: 'acc_a'});
   return {status: got.status, ...JSON.parse(got.text)};
 };
-const mailed = (env, who, minutesAgo = 0) => env.STATS.db.prepare('INSERT INTO hosted_restores (id, account, install, at, until) VALUES (?, ?, ?, ?, ?)')
-  .run(crypto.randomUUID(), who.account, who.install, new Date(Date.now() - minutesAgo * 60000).toISOString(), 'x');
+const mailed = async (env, who, minutesAgo = 0, writer = who) => {
+  const {'x-store-writer': id, 'x-store-writer-secret': secret} = writerHeaders(writer.install);
+  env.STATS.db.prepare('INSERT INTO hosted_restores (id, account, install, at, until, writer) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(crypto.randomUUID(), who.account, who.install, new Date(Date.now() - minutesAgo * 60000).toISOString(), 'x', `${id}:${await sha(secret)}`);
+};
 
 // A has the store, allows its phone and holds something of every removed kind.
 async function held() {
-  const {env, objects} = await world();
+  const {env, objects, sent} = await world();
   await yes(env, A);
   const {store} = await run(env, A, {ops: [note(A)]});
   assert.equal((await give(env, A, {id: A.phone, allow: true}, {gate: 'acc_a'})).status, 200);
   const db = [...objects.values()][0].state.storage.db;
   db.exec("INSERT INTO vault (name, data, at) VALUES ('gmail', x'00', 'x')");
   await env.STORE_KEYS.put(`${await folderOf('acc_a')}/vault`, new Uint8Array([1]));
-  return {env, db, store};
+  return {env, db, store, sent};
 }
 const count = (db, table) => db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
-
-test('closed until its mail exists', async () => {
-  const {env} = await held();
-  mailed(env, C);
-  assert.equal((await take(env, C, 0)).status, 404);
-});
 
 test('a fresh mailed code moves the store: new id, old computer and phone out, the vault and its key gone, the rest kept', async () => {
   const {env, db, store} = await held();
   assert.equal((await take(env, C)).error, 'sign in');
-  mailed(env, C, 16);
+  await mailed(env, C, 16);
   assert.equal((await take(env, C)).error, 'sign in');
-  mailed(env, C);
+  await mailed(env, C);
   const got = await take(env, C);
   assert.ok(got.status === 200 && got.store !== store);
   for (const table of REMOVED.tables) assert.equal(count(db, table), 0, table);
@@ -117,12 +120,46 @@ test('a fresh mailed code moves the store: new id, old computer and phone out, t
 
 test('one takeover per mailed code, both ways; nothing to take where there is no store', async () => {
   const {env} = await held();
-  mailed(env, C);
+  await mailed(env, C);
   await take(env, C);
-  mailed(env, A);
+  await mailed(env, A);
   assert.equal((await take(env, A)).status, 200);
   assert.equal((await take(env, C)).error, 'sign in', 'its code was used');
   await back(env, A);
   await yes(env, A);
   assert.equal((await take(env, C)).error, 'no store');
+});
+
+test('only the writer that entered the code may use it, even with the same install number and secret', async () => {
+  const {env, sent} = await held();
+  await mailed(env, C, 0, A);   // the permit of another writer, on C's install
+  assert.equal((await take(env, C)).error, 'sign in');
+  assert.equal(sent.length, 0);
+});
+
+test('taking over mails the person once, naming the computer', async () => {
+  const {env, sent} = await held();
+  await mailed(env, C);
+  await take(env, C);
+  await take(env, C);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(lines(sent[0]), ['Another computer now uses your copy on Jobadabra', 'A computer now uses your copy on our servers, after a code sent to this address.',
+    'Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer.']);
+  assert.equal(sent[0].to, 'a@example.com');
+});
+
+test('every way of deleting a copy mails the person, and only when there was a copy', async () => {
+  const gone = ['Your copy on Jobadabra was deleted', 'The copy of your data on our servers was just deleted, from one of your computers.',
+    'If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected.'];
+  for (const [how, remove] of [['the yes taken back', env => back(env, A)], ['the writer erasing', env => syncAs(env, A, {erase: true}, {gate: 'acc_a'})]]) {
+    const {env, sent} = await held();
+    assert.equal((await remove(env)).status, 200, how);
+    assert.deepEqual(sent.map(lines), [gone], how);
+    await back(env, A);
+    assert.equal(sent.length, 1, `${how}: a second time there is nothing to tell`);
+  }
+  const {env, sent} = await world();
+  await yes(env, A);
+  await back(env, A);
+  assert.equal(sent.length, 0, 'a yes with nothing ever stored');
 });

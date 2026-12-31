@@ -10,6 +10,7 @@ import {AccountStore, BadRecord} from './account-store.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
+import {tellOwner} from './notice.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
@@ -80,8 +81,11 @@ export class AccountStoreObject {
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.
-  async close(account) {
+  async close(account, install) {
+    const rows = query => this.state.storage.sql.exec(query).toArray();
+    const held = rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length;   // no computer ever wrote: there was no copy to tell of
     const {files} = await eraseStore(this.env, account, () => this.state.storage.deleteAll());
+    if (held) await tellOwner(this.env, 'store-deleted', install);
     return json(200, {ok: true, files});
   }
 
@@ -99,13 +103,14 @@ export class AccountStoreObject {
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
-  async erase(account, writer) {
+  async erase(account, writer, install) {
     const storage = this.state.storage;
     migrate(storage);
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
     if (any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
     const {files} = await eraseStore(this.env, account, () => storage.deleteAll());
+    if (any.length) await tellOwner(this.env, 'store-deleted', install);
     return json(200, {ok: true, files});
   }
 }
