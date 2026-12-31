@@ -5,8 +5,6 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
-import {dropInstall} from '../../../shared/install-names.js';
-import {link} from '../../../shared/pro.js';
 import {EXPORT_PAUSED, config, own, state} from '../../../api/hosted-state.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
@@ -122,13 +120,6 @@ test("the app's own update of the hours is not the person turning it on; turning
   assert.deepEqual((await (await own(removal(again.app, 600), again.e, after(65))).json()).kept, ['alwaysOn']);
 });
 
-test('a 401 says whether this computer has no account or its key was not accepted', async () => {
-  const {e} = await setup();
-  const code = async key => (await (await own(req('DELETE', undefined, {'x-api-key': key}), e)).json()).code;
-  assert.equal(await code(await keyOf('install-zzzz9')), 'no_account');
-  assert.equal(await code('JPF1.install-aaaa1.bad'), 'key');
-});
-
 test('an age that is no number of seconds deletes nothing; a huge one counts as very old, so what is newer stays', async () => {
   for (const age of [-600, '600', true]) {
     const {e, app} = await setup();
@@ -136,17 +127,4 @@ test('an age that is no number of seconds deletes nothing; a huge one counts as 
   }
   const {e, app} = await setup();
   assert.deepEqual((await (await own(removal(app, 1e12), e, after(65))).json()).kept, ['alwaysOn']);
-});
-
-test('a computer taken off the account is never told "deleted", and the account\'s delete forgets the removal', async () => {
-  const {e, app} = await setup();
-  const account = e.STATS.db.prepare('SELECT account FROM pro_devices').get().account;
-  await link(e, account, 'install-bbbb2', now);
-  await dropInstall(e, account, 'install-bbbb2');
-  const second = {'x-api-key': await keyOf('install-bbbb2')};
-  const answer = await own(req('DELETE', undefined, second), e);
-  assert.deepEqual([answer.status, (await answer.json()).code, schedules(e)], [401, 'removed', 1]);
-  assert.equal((await own(removal(app), e)).status, 200);
-  assert.equal(e.STATS.db.prepare('SELECT COUNT(*) AS n FROM removed_installs').get().n, 0);
-  assert.equal((await (await own(req('DELETE', undefined, second), e)).json()).code, 'no_account');
 });

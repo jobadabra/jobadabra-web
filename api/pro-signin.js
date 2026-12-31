@@ -8,7 +8,7 @@ import {addrOf, clean, send, validAddress} from '../shared/mail.js';
 import {DEVICES_PER_ACCOUNT, accountOf, link, planOn} from '../shared/pro.js';
 import {remember} from '../shared/address-history.js';
 import {installHit} from '../shared/install-caps.js';
-import {dropInstall, forgetNames, keepNames, markRemoved, otherInstalls} from '../shared/install-names.js';
+import {dropInstall, forgetNames, keepNames, otherInstalls} from '../shared/install-names.js';
 
 export const CODE_MINUTES = 10, MAX_TRIES = 5;
 const parseKey = key => { const [tag, install, token] = String(key || '').split('.'); return tag === 'JPF1' && install && token ? {install, token} : null; };
@@ -172,7 +172,6 @@ async function check(request, env, now, join, restore = null) {
     if (!gone) return json(409, {ok: false, error: 'devices', devices: devices.map(({id, added, lastSeen}) => ({id, added, lastSeen}))});
     await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account.id, gone.install).run();   // nobody chose this one, so its waiting mails still go out
     await forgetNames(env, gone.install);
-    await markRemoved(env, account.id, gone.install, now);
   }
   const linked = await link(env, account.id, asked.install, now);
   if (!linked.ok) return json(409, {ok: false, error: 'devices', message: linked.error});

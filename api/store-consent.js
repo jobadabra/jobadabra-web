@@ -5,7 +5,6 @@
 // A delete that reaches us late says how long ago it was asked (`age`, seconds): a yes given after that stays, with its copy, and the answer says `kept`.
 // Guard: test/unit/api/store-consent.test.js.
 import {proofOf} from '../shared/install-proof.js';
-import {wasRemoved} from '../shared/install-names.js';
 import {accountOf} from '../shared/pro.js';
 import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
@@ -18,10 +17,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
   if (!env.RECORDS || !env.STATS) return json(404, {ok: false});
   const {install, state} = await proofOf(request, env);
   const account = state === 'proven' && await accountOf(env, install);
-  if (!account) {   // `code`, told to the holder of this computer's own secret only: 'removed' = taken off an account, so it cannot finish a delete there
-    const code = state !== 'proven' ? 'key' : await wasRemoved(env, install).then(removed => (removed ? 'removed' : 'no_account'), () => undefined);
-    return json(401, {ok: false, error: 'unauthorized', ...(code ? {code} : {})});
-  }
+  if (!account) return json(401, {ok: false, error: 'unauthorized'});
   const open = env.STORE === 'owner' && account.id === env.STORE_OWNER_ACCOUNT;
   try {
     if (request.method === 'GET') {

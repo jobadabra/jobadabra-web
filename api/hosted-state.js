@@ -8,7 +8,6 @@ import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
 import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
-import {wasRemoved} from '../shared/install-names.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
 export {EXPORT_PAUSED};
@@ -105,7 +104,6 @@ export async function wipe(env, account, now = new Date()) {
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
   await gone('hosted_restores').catch(error => { if (!/no such table/i.test(error.message)) throw error; });   // which computers restored it, and a permit not used yet (api/hosted-restore.js)
-  await gone('removed_installs').catch(error => { if (!/no such table/i.test(error.message)) throw error; });   // computers once taken off (shared/install-names.js)
   return {objects, inbox, runs, schedules};
 }
 
@@ -144,14 +142,8 @@ export async function own(request, env, now = new Date()) {
   const account = install && await readAccount(env, install).catch(() => { unread = true; return null; });
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
     const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install, now, asked) : null;
-    let removed = false;
-    if (install && !unread) removed = await wasRemoved(env, install).catch(() => { unread = true; return false; });
-    // Taken off an account: its own application data is gone above, the account's data is not this computer's to delete, so never "deleted".
-    if (removed) return Response.json({ok: false, error: 'unauthorized', code: 'removed'}, {status: 401});
     if (applications) return Response.json({ok: true, ...(unread ? {} : {everything: true}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}});
-    if (unread && request.method === 'DELETE') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});   // never a 401 here: the app reads it as "nothing held"
-    // `code`: only 'no_account' means nothing is held for this computer. Told to the holder of an accepted key only, about itself.
-    return Response.json({ok: false, error: 'unauthorized', code: install ? 'no_account' : 'key'}, {status: 401});
+    return unread && request.method === 'DELETE' ? Response.json({ok: false, error: DELETE_LATER}, {status: 503}) : deny();   // never a 401 here: the app reads it as "nothing held"
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
