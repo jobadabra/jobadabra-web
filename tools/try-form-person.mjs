@@ -45,7 +45,7 @@ const EXPECT = [
   [/linkedin/i, /alex-example-made-up/i],
   [/website|portfolio/i, /alex\.example\.com/i],
   [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
-  [/how did you (hear|learn|find)/i, /company|website|careers/i],
+  [/how did you (hear|learn|find)/i, /company('s)? (web ?site|careers? (page|site))|^\s*(corporate )?(web ?site|careers? (page|site))\s*$/i],
   [/notice period/i, /\b(3|three)\b(?!\s*(weeks?|days?|years?))/i],
   [/current (company|employer)/i, /northwind/i],
   [/current (job )?title|current role/i, /senior software engineer/i],
