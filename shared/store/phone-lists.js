@@ -49,7 +49,7 @@ async function jobsOf(matches, applications, found) {
   return Promise.all(rows.filter(row => row.url).slice(0, LIMITS.jobs).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
 }
 
-function applyingOf(applications, pushed, now) {
+async function applyingOf(applications, pushed, now) {
   const rows = [];
   for (const {id, data} of applications) {
     const state = pushed.get(`applying:${id}`), stage = data.stage ?? '';
@@ -58,11 +58,12 @@ function applyingOf(applications, pushed, now) {
     // Once sent, the record says so and the computer's older step no longer counts.
     const step = gone ? (recent ? 'sent' : '') : STEPS.includes(state?.step) && state.step !== 'sent' ? state.step : '';
     if (!step) continue;
-    rows.push({at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: number(data.fit), step,
+    rows.push({url: data.url, at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: number(data.fit), step,
       section: gone ? '' : text(state?.section, 20), mark: gone ? '' : text(state?.mark), sent: step === 'sent' ? day(data.applied_on) : '', form: gone ? '' : text(state?.form, 60)}});
   }
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
-  return rows.slice(0, LIMITS.applying).map((row, order) => ({list: 'applying', order, ...row.item}));
+  // The id is the job's code, as the locked copy gives its sent and not-started applications, so the phone can match the two.
+  return Promise.all(rows.slice(0, LIMITS.applying).map(async (row, order) => ({list: 'applying', order, ...row.item, id: row.url ? await jobCode(row.url) : row.item.id})));
 }
 
 /** -> {rev, made, language, items}. `found`: Always on's finds no record may hold yet. `rev` names this exact answer, so an unchanged one is not sent again. */
@@ -71,6 +72,6 @@ export async function phoneLists(store, found = [], now = Date.now()) {
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.id.slice('focus:'.length), ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...applyingOf(applications, pushed, now)]};
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...await applyingOf(applications, pushed, now)]};
   return {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
 }

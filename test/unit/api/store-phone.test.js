@@ -4,6 +4,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {phoneStore} from '../../../api/store-phone.js';
+import {jobCode} from '../../../shared/store/phone-lists.js';
 import {sync} from '../../../api/store-sync.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
@@ -109,7 +110,7 @@ test('Jobs and Applying come from the records, Focus and the steps from the comp
   const of = list => first.items.filter(one => one.list === list);
   assert.deepEqual(of('jobs').map(one => [one.role, one.saved]).sort(), [['Role 1', false], ['Role 2', true], ['Role 3', true]]);
   assert.match(of('jobs')[0].id, /^[0-9a-f]{8}$/);
-  assert.deepEqual(of('applying').map(one => [one.id, one.step, one.mark]), [['a3', 'needs', '2 answers needed'], ['a4', 'sent', '']]);
+  assert.deepEqual(of('applying').map(one => [one.id, one.step, one.mark]), [[await jobCode('https://jobs.example/3'), 'needs', '2 answers needed'], [await jobCode('https://jobs.example/4'), 'sent', '']]);
   assert.deepEqual(of('focus').map(one => [one.id, one.title]), [['f1', 'Prepare']]);
   assert.deepEqual([first.full, first.language, first.made], [true, 'en', '2026-12-31T08:00:00Z']);
   assert.ok(!/private note|secret/.test(JSON.stringify(first)));
