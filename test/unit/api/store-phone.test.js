@@ -1,0 +1,140 @@
+// An allowed phone reading its account's lists (api/store-phone.js), with the real object and the computer's push behind it.
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {phoneStore} from '../../../api/store-phone.js';
+import {jobCode} from '../../../shared/store/phone-lists.js';
+import {sync} from '../../../api/store-sync.js';
+import {tokenFor} from '../../../shared/guard.js';
+import {register} from '../../../shared/install-proof.js';
+import {agree, VERSIONS} from '../../../shared/store/consent.js';
+import {AccountStoreObject} from '../../../shared/store/object.js';
+
+const ROOT = new URL('../../../', import.meta.url);
+function d1(folder) {
+  const db = new DatabaseSync(':memory:');
+  for (const file of readdirSync(new URL(`${folder}/`, ROOT)).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(`${folder}/${file}`, ROOT), 'utf8'));
+  const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => ({meta: {changes: Number(db.prepare(sql).run(...args).changes)}}),
+    all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args) ?? null});
+  return {db, prepare: sql => statement(sql)};
+}
+function bucket() {
+  const held = new Map();
+  return {held, get: async n => (held.has(n) ? {arrayBuffer: async () => held.get(n).slice().buffer} : null),
+    put: async (n, bytes, {onlyIf} = {}) => { if (onlyIf && held.has(n)) return null; held.set(n, new Uint8Array(bytes)); return {}; },
+    head: async n => (held.has(n) ? {} : null), delete: async n => { held.delete(n); }, list: async () => ({objects: []})};
+}
+function storage() {
+  const db = new DatabaseSync(':memory:');
+  return {db, sql: {exec: (q, ...v) => { const s = db.prepare(q); const rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return {toArray: () => rows.map(r => ({...r}))}; }},
+    transactionSync: work => work(), deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); }};
+}
+const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); }}; };
+const ONE = '11111111-2222-4333-8444-555555555555', TWO = '99999999-2222-4333-8444-555555555555';
+const SECRET = 'a'.repeat(64), words = {store: 1, sensitive: 1, sending: 0};
+
+async function world() {
+  const env = {STORE: 'owner', STORE_OWNER_ACCOUNT: 'acc_a', STORE_SECRETS_SAVED: 'yes', STORE_KEK: 'k'.repeat(32), STATS_SALT: 'salt', WAITLIST: kv(),
+    STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
+  const objects = new Map();
+  env.ACCOUNT_STORE = {jurisdiction: where => { assert.equal(where, 'eu'); return {idFromName: name => name, get: id => {
+    if (!objects.has(id)) objects.set(id, new AccountStoreObject({storage: storage()}, env));
+    return {fetch: (url, init) => objects.get(id).fetch(new Request(url, init))};
+  }}; }};
+  env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('acc_a', 'h', 'a@example.com', 'x', 'pro')").run();
+  for (const install of [ONE, TWO]) {
+    env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
+    assert.equal((await register(await request(env, install, null, '/api/install-proof'), env)).status, 200);
+  }
+  return {env, objects};
+}
+async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+}
+const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
+  const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
+  return {status: answer.status, ...await answer.json()};
+};
+const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);
+const screen = {v: 1, at: '2026-12-31', flagged: 0, stored: false};
+const op = {opId: 'op-000001', table: 'texts', id: 'profile', base: 0, set: {markdown: 'Secret Profile', screen}};
+
+const PHONE = 'p'.repeat(22), KEY = 's'.repeat(43);
+const sha = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function phoneWorld() {
+  const made = await world(), {env} = made;
+  env.PHONE_COPY = 'on';
+  env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES (?, ?, ?, 'iPhone', 'x', 'x', 'x', '2999', 'x')").run(PHONE, ONE, await sha(KEY));
+  return made;
+}
+const read = async (env, after = '') => {
+  const answer = await phoneStore(new Request(`https://x/api/phone/store?after=${after}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);
+  return {status: answer.status, ...await answer.json()};
+};
+const give = async (env, allow, install = ONE) => {
+  const base = await request(env, install, null, '/api/app/phone/store');
+  const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow})}), env, new Date(), words);
+  return {status: answer.status, ...await answer.json()};
+};
+let n = 0;
+const push = (table, id, set, urlKey) => ({opId: `op-l${String(n += 1).padStart(6, '0')}`, table, id, urlKey, base: 0, set});
+const job = (i, stage) => [push('matches', undefined, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', status: 'Open', fit: 80, first_seen: '2026-12-30', notes: 'a private note'}, `k${i}`),
+  ...(stage ? [push('applications', `a${i}`, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', stage, notes: 'a private note', applied_on: stage === 'Applied' ? new Date().toISOString().slice(0, 10) : ''}, `k${i}`)] : [])];
+
+test('off, then only a phone a trusted computer gave the lists to reads them', async () => {
+  const {env} = await phoneWorld();
+  assert.equal((await read({...env, STORE: 'off'})).status, 404);
+  assert.equal((await read({...env, PHONE_COPY: 'off'})).status, 404);
+  assert.equal((await read(env)).error, 'no consent');
+  await yes(env);
+  await call(env, {});
+  assert.equal((await read(env)).error, 'not allowed');
+  assert.equal((await give(env, true, TWO)).error, 'not connected', 'a phone is given by the computer it is connected to');
+  env.STATS.db.prepare('UPDATE phones SET install = ?').run(TWO);
+  assert.equal((await give(env, true, TWO)).status, 403, 'connected, but not a trusted computer');
+  env.STATS.db.prepare('UPDATE phones SET install = ?').run(ONE);
+  assert.equal((await give(env, true)).status, 200);
+  assert.equal((await read(env)).status, 200);
+});
+
+test('Jobs and Applying come from the records, Focus and the steps from the computer, and nothing private rides along', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const done = await call(env, {ops: [...job(1), ...job(2, 'Saved'), ...job(3, 'Kit ready'), ...job(4, 'Applied'), ...job(5, 'Dismissed'),
+    push('texts', 'answers', {salary: 'secret'}), push('lists', 'applying:a3', {step: 'needs', mark: '2 answers needed', order: 0}),
+    push('lists', 'focus:f1', {title: 'Prepare', kind: 'interview', order: 0}), push('lists', 'lists:meta', {made: '2026-12-31T08:00:00Z', language: 'en', version: 1})]});
+  assert.ok(done.results.every(one => one.status === 'ok'), JSON.stringify(done.results));
+  await give(env, true);
+  const first = await read(env);
+  const of = list => first.items.filter(one => one.list === list);
+  assert.deepEqual(of('jobs').map(one => [one.role, one.saved]).sort(), [['Role 1', false], ['Role 2', true], ['Role 3', true]]);
+  assert.match(of('jobs')[0].id, /^[0-9a-f]{8}$/);
+  assert.deepEqual(of('applying').map(one => [one.id, one.step, one.mark]), [[await jobCode('https://jobs.example/3'), 'needs', '2 answers needed'], [await jobCode('https://jobs.example/4'), 'sent', '']]);
+  assert.deepEqual(of('focus').map(one => [one.id, one.title]), [['f1', 'Prepare']]);
+  assert.deepEqual([first.full, first.language, first.made], [true, 'en', '2026-12-31T08:00:00Z']);
+  assert.ok(!/private note|secret/.test(JSON.stringify(first)));
+  const again = await read(env, first.rev);
+  assert.deepEqual([again.full, again.items, again.rev], [false, [], first.rev]);
+});
+
+test('a list record holds only what the phone was approved to see', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const bad = [push('lists', 'jobs:1', {role: 'x'}), push('lists', 'focus:1', {title: 'x', salary: '1'}), push('lists', 'applying:1', {mark: 'x'.repeat(301)}), push('lists', 'focus:2', {title: {cv: 'x'}})];
+  assert.deepEqual((await call(env, {ops: bad})).results.map(one => one.why), Array(4).fill('not for the phone'));
+});
+
+test('taking the view back, taking the yes back, and disconnecting each end the reading', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  await call(env, {});
+  await give(env, true);
+  assert.equal((await give(env, false)).status, 200);
+  assert.equal((await read(env)).error, 'not allowed');
+  await give(env, true);
+  await call(env, {erase: true});
+  assert.equal((await read(env)).error, 'no consent');
+  env.STATS.db.exec('DELETE FROM phones');
+  assert.equal((await read(env)).status, 410);
+});

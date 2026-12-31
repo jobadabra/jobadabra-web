@@ -10,6 +10,7 @@ import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
 import {migrate} from './schema.js';
+import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
 
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
@@ -29,15 +30,20 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, close, forget, drop, ops = [], since = 0, versions}) {
+  async answer({account, install, erase, close, forget, drop, ops = [], since = 0, versions, phone, allow, read}) {
     try {
+      if (read) return await this.read(account, read, versions);
       if (drop) return await this.drop(account);
       if (close) return await this.close(account);
       if (erase) return await this.erase(account, install);
-      if (!forget && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      if (!forget && !(phone && allow === false) && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
+      if (phone) {
+        store.phone(phone, allow);
+        return json(200, {ok: true});
+      }
       if (forget) {
         await withdraw(this.env, account, 'sensitive');   // first, so nothing is stored again; a failure here removes nothing and says so
         return json(200, {ok: true, removed: await store.dropSensitive()});
@@ -48,6 +54,17 @@ export class AccountStoreObject {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});
     }
+  }
+
+  // An allowed phone's read. It makes no key, trusts no computer and hands out the three lists only.
+  async read(account, {phone, after, found}, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(403, {ok: false, error: 'no consent'});
+    const store = new AccountStore(this.state.storage, await codecFrom(key));
+    if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
+    const {rev, made, language, items} = await phoneLists(store, found);
+    return json(200, {ok: true, rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
 
   // The yes to sensitive details was taken back (api/store-consent.js): removing needs no trust and makes no key.
