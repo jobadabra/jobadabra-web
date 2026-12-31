@@ -85,13 +85,23 @@ test('the day has its own limit, per computer and phone, and starts again the ne
   assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:computer:%'").toArray()[0].n, 1, 'old days are dropped');
 }));
 
-test('a full database takes nothing new, and still reads and deletes', async () => {
+test('a full database takes nothing new, and still reads and deletes, also in one mixed push', async () => {
   const {env, held} = await world();
   const first = await call(env, {ops: [text('op-000001', 'one')]});
   held.sql.databaseSize = LIMITS.databaseBytes;
-  assert.deepEqual([(await call(env, {ops: [text('op-000002', 'two', first.results[0].rev)]})).error, (await call(env)).status], ['full', 200]);
-  assert.equal((await call(env, {ops: [{opId: 'op-000003', table: 'texts', id: 'profile', base: first.results[0].rev, delete: true}]})).results[0].status, 'ok');
+  const mixed = await call(env, {ops: [text('op-000002', 'two', first.results[0].rev), {opId: 'op-000003', table: 'texts', id: 'profile', base: first.results[0].rev, delete: true}, text('op-000001', 'one')]});
+  assert.deepEqual([mixed.status, mixed.results.map(one => one.why ?? one.status)], [200, ['full', 'ok', 'ok']], 'a push already applied is answered as before');
+  assert.ok(mixed.changes.length, 'and what is there is still read');
+  assert.deepEqual([(await upload(env, 'cv', '1')).error, env.STORE_FILES.held.size], ['full', 0]);
 });
+
+test('a request that only deletes is not counted', () => lowered({perMinute: 1}, async () => {
+  const {env} = await world();
+  const first = await call(env, {ops: [text('op-000001', 'one')]});
+  assert.equal((await call(env)).status, 429);
+  assert.equal((await call(env, {ops: [{opId: 'op-000002', table: 'texts', id: 'profile', base: first.results[0].rev, delete: true}]})).results[0].status, 'ok');
+  assert.equal((await answered(await file(await request(env, ONE, '/api/store/file', JSON.stringify({action: 'delete', id: 'none'})), env, words))).status, 404);
+}));
 
 test('files are limited by number and by bytes; replacing one counts it once, and nothing refused is left behind', async () => {
   const {env} = await world();

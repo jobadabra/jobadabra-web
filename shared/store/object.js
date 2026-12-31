@@ -52,15 +52,15 @@ export class AccountStoreObject {
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
       if (!revoke && !(await store.trust(writer))) return taken();
-      const wait = revoke ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
+      const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
+      const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
       if (wait) return tooMany(wait);
       if (file) return await this.file(account, codec, store, {...file, bytes}, id);
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      if (ops.some(op => !op?.delete) && databaseFull(this.state.storage)) return full();
-      const results = await push(store, ops, {writer: 'mac'});
+      const results = await push(store, ops, {writer: 'mac', full: databaseFull(this.state.storage)});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -92,6 +92,7 @@ export class AccountStoreObject {
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
     try {
       const done = made => (made.full ? full() : made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
+      if (action === 'put' && databaseFull(this.state.storage)) return full();
       if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: 'mac'}));
       if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: 'mac', base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
       const held = await readFile(this.env, account, codec, store, id);
