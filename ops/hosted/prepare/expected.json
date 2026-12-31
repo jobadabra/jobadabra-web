@@ -1,0 +1,74 @@
+{
+  "asked": [
+    {
+      "step": "tailor",
+      "request": "8282849dbcdfd93f"
+    },
+    {
+      "step": "letter",
+      "request": "97868a4a80f0ec74"
+    }
+  ],
+  "cv": {
+    "name": "Ada Example",
+    "title": "Backend Engineer",
+    "summary": "Builds billing systems in Go and runs them on Kubernetes.",
+    "skills": "Go, SQL, Kubernetes",
+    "location": "Lisbon",
+    "jobs": [
+      {
+        "company": "Northwind",
+        "roles": [
+          {
+            "title": "Backend Engineer",
+            "period": "2021 - 2025",
+            "bullets": [
+              "Ran the on-call rota for 3 teams",
+              "Built the billing service in Go",
+              "Cut report time from 10 hours to 1"
+            ]
+          }
+        ]
+      },
+      {
+        "company": "Fabrikam",
+        "roles": [
+          {
+            "title": "Developer",
+            "period": "2018 - 2021",
+            "bullets": [
+              "Moved the app to Kubernetes",
+              "Wrote SQL reports"
+            ]
+          }
+        ]
+      }
+    ],
+    "education": [
+      {
+        "school": "Example University",
+        "degree": "BSc Computer Science",
+        "period": "2014 - 2018"
+      }
+    ]
+  },
+  "changes": [
+    {
+      "where": "Summary",
+      "change": "Kubernetes first",
+      "why": "the posting asks for it"
+    }
+  ],
+  "warnings": [
+    "Summary: the new wording is longer than its lines; kept your original wording"
+  ],
+  "template": "",
+  "inPlace": true,
+  "letter": "Dear Contoso team,\n\nAt Northwind I built the billing service in Go and ran the on-call rota for 3 teams.\n\nI would be glad to bring that to your platform.\n\nAda Example",
+  "cvPages": [
+    "Ada Example Lisbon Summary Builds billing systems in Go. Experience Backend Engineer Northwind 2021 - 2025 Developer Fabrikam 2018 - 2021 Education Example University 2014 - 2018 BSc Computer Science Skills Go, SQL, Kubernetes Ran the on-call rota for 3 teams • Built the billing service in Go • Cut report time from 10 hours to 1 • Moved the app to Kubernetes • Wrote SQL reports •"
+  ],
+  "letterPages": [
+    "Ada Example ada@example.com · Lisbon Dear Contoso team, At Northwind I built the billing service in Go and ran the on-call rota for 3 teams. I would be glad to bring that to your platform. Ada Example"
+  ]
+}
