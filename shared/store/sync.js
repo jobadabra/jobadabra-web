@@ -7,6 +7,7 @@
 // while a job has a send claim that was not "nothing pressed", no push deletes it, moves it back to a stage before Send, clears applied_on or changes its link; a repeated opId does nothing.
 // Guard: test/unit/shared/store/sync.test.js.
 import {BadRecord} from './account-store.js';
+import {listItem} from './phone-lists.js';
 
 const PUSHERS = ['mac', 'phone'];
 // The app's stages before (or instead of) a Send; every other stage means it happened.
@@ -23,6 +24,7 @@ const marked = mark => !!mark && typeof mark === 'object' && Object.keys(mark).s
 /** Why this op may not be kept: 'not checked', 'no consent' or null. A delete keeps nothing, so it always may. */
 function barred(op, sensitive) {
   if (op.delete) return null;
+  if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
   if (op.table === 'texts' && op.id === 'sensitive') return sensitive ? null : 'no consent';
   if (!screened(op)) return null;
   if (!marked(op.set.screen)) return 'not checked';
@@ -43,10 +45,10 @@ async function remove(store, op, writer, held) {
 
 async function change(store, op, writer, id, held) {
   if (!held && op.base > 0) {
-    await keepLost(store, op, writer, id, op.set);
+    if (op.table !== 'lists') await keepLost(store, op, writer, id, op.set);   // worked out again by the computer, never something to read back
     return {status: 'gone'};
   }
-  const whole = op.table === 'settings' && op.id === 'prepare_inputs';
+  const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs');
   const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
   const locked = held && await sent(store, op.table, held.id);
   for (const [field, value] of whole ? [] : Object.entries(op.set)) {

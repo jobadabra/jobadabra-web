@@ -145,7 +145,7 @@ async function pressesDone(env, install, body) {
 // ---- The phone (its own secret: "Bearer JPH1.<id>.<secret>")
 
 /** The phone that asks, or null: unknown, disconnected, or its request has ended. */
-async function phoneOf(env, request, now) {
+export async function phoneOf(env, request, now) {
   const [tag, id = '', secret = ''] = (request.headers.get('authorization') || '').replace(/^Bearer /, '').split('.');
   if (tag !== 'JPH1' || !ID.test(id) || !SECRET.test(secret)) return null;
   const row = await first(env, 'SELECT * FROM phones WHERE id = ?', id);

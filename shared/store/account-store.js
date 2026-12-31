@@ -205,6 +205,14 @@ export class AccountStore {
   async opResult(opId) { const row = this.rows('SELECT result FROM ops WHERE id = ?', opId)[0]; return row ? JSON.parse(row.result) : null; }
   async keepOp(opId, result) { this.storage.sql.exec('INSERT OR IGNORE INTO ops (id, result, at) VALUES (?, ?, ?)', opId, JSON.stringify(result), this.now().toISOString()); }
 
+  /** Gives or takes back a phone's view of the account's lists. */
+  phone(id, allow) {
+    if (allow) this.storage.sql.exec('INSERT INTO phones (id, at) VALUES (?, ?) ON CONFLICT (id) DO NOTHING', id, this.now().toISOString());
+    else this.storage.sql.exec('DELETE FROM phones WHERE id = ?', id);
+  }
+
+  phoneAllowed(id) { return !!this.rows('SELECT 1 AS x FROM phones WHERE id = ?', id)[0]; }
+
   /** True when this computer is trusted. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
   async trust(install) {
     return this.storage.transactionSync(() => {

@@ -157,6 +157,7 @@ import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
 import * as hostedRestore from '../../api/hosted-restore.js';
 import {sync as storeSync} from '../../api/store-sync.js';
+import {phoneStore} from '../../api/store-phone.js';
 import {consent as storeConsent} from '../../api/store-consent.js';
 export {AccountStoreObject} from '../../shared/store/object.js';   // the server store's Durable Object (wrangler.toml; reached only through shared/store/place.js)
 import * as hostedGmail from '../../api/hosted-gmail.js';
@@ -404,6 +405,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
+  if (pathname === '/api/phone/store' || pathname === '/api/app/phone/store') return phoneStore(request, env);   // the account's lists for an allowed phone (api/store-phone.js; 404 while STORE is off)
   if (pathname.startsWith('/api/phone/') || pathname.startsWith('/api/app/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)
   if (pathname === '/api/hosted/gmail/read') return hostedGmail.cloudRead(request, env);   // the cloud run's Gmail reads, through the app's relay (run token)
   if (pathname === '/api/hosted/gmail/run') return hostedGmail.forRun(request, env);   // the cloud run: the switch and the handled ids; its decisions in (run token)

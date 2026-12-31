@@ -26,6 +26,7 @@ export const TABLES = {
   texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge', 'sensitive']},
   settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs']},
   conflicts: {clear: [], hashed: {}},   // the losing side of a sync conflict, kept for the person to read (shared/store/sync.js)
+  lists: {clear: [], hashed: {}},   // what only the computer can work out for the phone: Focus, and each application's step (phone-lists.js)
 };
 
 const columnsOf = table => [...table.clear, ...Object.keys(table.hashed)];
@@ -34,7 +35,7 @@ const createRecordTable = (name, table) => `CREATE TABLE ${name} (id TEXT PRIMAR
 /** The migration steps in order; step n+1 brings a database at version n up to date. */
 export const MIGRATIONS = [
   [
-    ...Object.entries(TABLES).filter(([name]) => name !== 'conflicts').flatMap(([name, table]) => [
+    ...Object.entries(TABLES).filter(([name]) => !['conflicts', 'lists'].includes(name)).flatMap(([name, table]) => [
       createRecordTable(name, table),
       `CREATE INDEX ${name}_rev ON ${name}(rev)`,
       ...(table.unique ? [`CREATE UNIQUE INDEX ${name}_live ON ${name}(${table.unique}) WHERE deleted = 0`] : []),
@@ -51,6 +52,11 @@ export const MIGRATIONS = [
     'CREATE TABLE ops (id TEXT PRIMARY KEY, result TEXT NOT NULL, at TEXT NOT NULL)',   // pushes already applied; `result` holds ids, revs and field names only
   ],
   ['CREATE TABLE trusted (install TEXT PRIMARY KEY, at TEXT NOT NULL)'],   // the computers that may read and write this store; never synced
+  [
+    createRecordTable('lists', TABLES.lists),
+    'CREATE INDEX lists_rev ON lists(rev)',
+    'CREATE TABLE phones (id TEXT PRIMARY KEY, at TEXT NOT NULL)',   // the phones a trusted computer gave the account's lists to; never synced
+  ],
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */
