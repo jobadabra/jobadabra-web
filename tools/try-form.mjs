@@ -90,10 +90,10 @@ try {
 }
 const got = results[0] || {};
 // Right or wrong, field by field, from what the run hands back for the morning; no hand-off (nothing filled, or the run failed) means nothing was checked. Labels stay in the artifact.
-const handed = path.join(out, 'handoff.json'), judged = fs.existsSync(handed) ? check(JSON.parse(fs.readFileSync(handed, 'utf8'))) : {right: 0, wrong: 0, unchecked: 0, requiredWrong: 0, requiredUnread: 0, fields: []};
+const handed = path.join(out, 'handoff.json'), judged = fs.existsSync(handed) ? check(JSON.parse(fs.readFileSync(handed, 'utf8'))) : {right: 0, wrong: 0, unchecked: 0, requiredWrong: 0, requiredUnread: 0, origins: {}, fields: []};
 if (fs.existsSync(handed)) fs.writeFileSync(path.join(out, 'sheet.md'), sheet(JSON.parse(fs.readFileSync(handed, 'utf8'))));
 fs.writeFileSync(path.join(out, 'check.json'), JSON.stringify(judged.fields, null, 2));
-const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck, gaps: got.gaps || [], requiredWrong: judged.requiredWrong, requiredUnread: judged.requiredUnread, right: judged.right, wrong: judged.wrong, unchecked: judged.unchecked,
+const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck, gaps: got.gaps || [], requiredWrong: judged.requiredWrong, requiredUnread: judged.requiredUnread, origins: judged.origins, right: judged.right, wrong: judged.wrong, unchecked: judged.unchecked,
   seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)],
   submitted: address ? 'not measured: a real site\'s Submit would not reach this script (the fill task presses none)' : submitted};
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));

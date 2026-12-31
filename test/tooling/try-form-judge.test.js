@@ -33,7 +33,7 @@ test('a hand-off is judged on the fields the fill put there, by what the page sh
   const radios = check({snapshot: {fields: ['Yes', 'No'].map(value => field('Do you agree?', {type: 'radio', value}))}});
   assert.equal(radios.unchecked, 1, 'one question, however many options it shows');
   assert.equal(check({snapshot: {fields: [field('Country', {value: 'CH', shown: 'Switzerland'})]}}).right, 1, 'a dropdown is judged by what it shows, not its code');
-  assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, requiredWrong: 0, requiredUnread: 0, fields: []});
+  assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, requiredWrong: 0, requiredUnread: 0, origins: {}, fields: []});
 });
 
 test("the made-up person sends the work table in the shape the site keeps, as the app does", async () => {
@@ -51,6 +51,9 @@ test('required fields are counted apart, and what the judge leaves goes on the s
     night: {answers: [{label: 'Why us?', answer: {value: 'Because.', source: 'nine years of platform work', origin: 'written'}}, {label: 'First name', answer: {value: 'Alex', source: 'Preferred name: Alex.'}}]}};
   const got = check(handoff);
   assert.deepEqual([got.requiredWrong, got.requiredUnread], [1, 1]);
+  const filled = check({snapshot: {fields: [field('Current company', 'Northwind Labs', {required: true}), field('Email', 'x@else.example', {required: true}), field('Why us? *', 'Because.')]},
+    night: {answers: [{label: 'Why us?', answer: {value: 'Because.', origin: 'written'}}]}});
+  assert.deepEqual(filled.origins, {kit: 1, page: 1, written: 1}, 'a drafted answer the page filled alone is counted as kit');
   const rows = sheet(handoff).split('\n');
   assert.ok(rows.includes('| yes | Why us? | nine years of platform work | Because. | written | |') && rows.includes('|  | Nickname | nothing named | Al |  | |'));
   assert.ok(rows.includes('|  | First name | Preferred name: Alex. | Alex |  | |'), 'a quoted line is read beside its question even when the value is judged right');

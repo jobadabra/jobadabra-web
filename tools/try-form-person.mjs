@@ -89,6 +89,23 @@ const valueOf = (field, given) => field.shown || field.value || given.get(name(f
 const ticks = field => field.type === 'checkbox' || field.type === 'radio';
 
 /**
+ * Where each required filled field's value came from, counted: the run's own word for an answer the AI gave; "kit" for a drafted answer the page filled with no AI call, so with no source kept;
+ * "page" for the rest (contact details, what the form held). -> {<word>: n}.
+ */
+function originsOf(mine, answers, values) {
+  const drafted = new Set(KIT.map(each => each.value)), counts = {};
+  const seen = new Set();
+  for (const field of mine.filter(needed)) {
+    const label = name(field), value = valueOf(field, values);
+    if (seen.has(label) || !value) continue;
+    seen.add(label);
+    const word = (answers.get(label) || answers.get(field.label))?.origin || (drafted.has(String(value)) ? 'kit' : 'page');
+    counts[word] = (counts[word] || 0) + 1;
+  }
+  return counts;
+}
+
+/**
  * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`), ticks and radios as not checked; its value is what the page shows (a dropdown's text, not its code), else its value, else the answer it was given.
  * A field is required when the page says so or its label ends in a star.
  * -> {right, wrong, unchecked, requiredWrong, requiredUnread, fields: [{label, result, required}]}; no value leaves this function.
@@ -104,7 +121,7 @@ export function check(handoff) {
   fields.push(...[...new Set(mine.filter(ticks).map(name))].map(label => ({label, result: 'unchecked', required: mine.some(field => ticks(field) && name(field) === label && needed(field))})));
   const count = result => fields.filter(field => field.result === result).length;
   const owed = result => fields.filter(field => field.required && field.result === result).length;
-  return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), requiredWrong: owed('wrong'), requiredUnread: owed('unchecked'), fields};
+  return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), requiredWrong: owed('wrong'), requiredUnread: owed('unchecked'), origins: originsOf(mine, new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer])), given), fields};
 }
 
 /**
