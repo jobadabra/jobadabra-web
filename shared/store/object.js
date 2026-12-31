@@ -30,7 +30,7 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read}) {
+  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known}) {
     try {
       if (read) return await this.read(account, read, versions);
       if (close) return await this.close(account);
@@ -38,13 +38,16 @@ export class AccountStoreObject {
       if (!(phone && allow === false) && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
+      const id = store.storeId();
+      // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
+      if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
       const results = await push(store, ops, {writer: 'mac'});
-      return json(200, {ok: true, results, ...await store.changes(since, PAGE)});
+      return json(200, {ok: true, store: id, results, ...await store.changes(since, PAGE)});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});
@@ -59,7 +62,7 @@ export class AccountStoreObject {
     const store = new AccountStore(this.state.storage, await codecFrom(key));
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const {rev, made, language, items} = await phoneLists(store, found);
-    return json(200, {ok: true, rev, full: rev !== after, made, language, items: rev === after ? [] : items});
+    return json(200, {ok: true, store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.

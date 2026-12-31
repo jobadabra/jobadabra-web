@@ -86,6 +86,27 @@ Answers to private form questions are never stored (below).
 | The words | the `store` words and the privacy page need the sentence about the Profile and search settings; the owner approves them before they ship |
 | A separate security review | no opening to other people without one |
 
+## A store started again
+
+Taking the yes back deletes the store; saying yes again makes a new one, with a new random id (`store`, in every sync and phone answer).
+
+| | Rule |
+|---|---|
+| A computer | remembers the id it said yes to and sends it with each sync. Another id: `409 {error: "store changed", store}`, nothing is taken in or handed out. The app then says "The copy on our servers was started again from another computer" and lets the person choose |
+| A phone | remembers it too; its permission is deleted with the store, and only a trusted computer it is connected to can give it again |
+
+## What someone with only the person's mailbox can do today
+
+For the security review, before anyone but the owner gets the store. No new mechanism now.
+
+| Can | Limits and notices |
+|---|---|
+| Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
+| Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
+| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `not trusted`); nothing of theirs flows into it |
+
+They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
+
 ## Files in R2
 
 | Item | Name in `account-files` | Kept |
