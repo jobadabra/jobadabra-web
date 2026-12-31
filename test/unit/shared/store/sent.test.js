@@ -76,3 +76,13 @@ test('"not sent" opens the job to the person\'s own Send only, also after a pres
   assert.deepEqual(await person(), {ok: false, state: 'sent'});
   assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false});
 });
+
+test('a claim that cannot be made says why in the log, without the job, the account or the key', async t => {
+  const said = t.mock.method(console, 'error', () => {}), e = env();
+  await claimJob(e, 'acc_a', link);
+  e.db.exec('DROP TABLE sent_key');
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, error: 'unavailable'});
+  const line = said.mock.calls.at(-1).arguments.join(' ');
+  assert.match(line, /^send not claimed: .*sent_key/);
+  for (const secret of [e.SENT_KEY, 'acc_a', link]) assert.ok(!line.includes(secret));
+});

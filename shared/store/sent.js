@@ -33,7 +33,8 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
     }
     const held = await env.RECORDS.prepare('SELECT state FROM sent_jobs WHERE account = ? AND job = ?').bind(account, job).first();
     return {ok: false, state: held?.state ?? 'claimed'};
-  } catch {
+  } catch (error) {
+    console.error(`send not claimed: ${error.message}`);   // else a wrong SENT_KEY or a missing table refuses every Send as "later" without a trace
     return {ok: false, error: 'unavailable'};
   }
 }
