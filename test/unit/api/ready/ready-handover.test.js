@@ -744,3 +744,53 @@ test('a late "Yes" after deletion leaves the link in no log and no database row'
   assert.ok(said.length, 'the failed write is said');
   assert.doesNotMatch(JSON.stringify([said, tables(w.e.STATS.db), tables(w.records.db), store.state()]), /SECRET-7f3/);
 }));
+
+// A press in the person's own Chrome asks for no permit: its word is how the account learns of it (Coordinator, 31 Dec 2026, from Scout's two computers).
+const press0 = (w, attempt, more = {}, at = now, install = ME) => mac(w, {do: 'told', attempt, ended: 'no_word', urlKey: URL_KEY, ...more}, at, install);
+const no = (w, at, install = ME, more = {}) => mac(w, {do: 'answer', sent: false, urlKey: URL_KEY, ...more}, at, install);
+const elsewhere = async (w, at) => { const {turn} = await mac(w, {do: 'take'}, at, MY_SECOND); return mac(w, {do: 'send', turn, attempt: C, urlKey: URL_KEY}, at, MY_SECOND); };
+
+test('a press whose outcome is open claims the job: another computer cannot send it, saying it again changes nothing, and their "No" frees it for their own Send', () => withRealStore(async (w, store) => {
+  assert.equal((await press0(w, A)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+  assert.equal((await press0(w, A, {}, later(1))).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+  assert.equal((await elsewhere(w, later(2))).status, 409);
+  assert.equal((await no(w, later(3))).status, 200);   // the form refused it: their "No", with no attempt named
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+  assert.equal((await press0(w, A, {}, later(4))).status, 200);
+  assert.deepEqual(ledger(w), ['not_sent'], 'the old word, said again, takes nothing back');
+  assert.equal((await press0(w, B, {}, later(5))).status, 200);
+  assert.deepEqual(ledger(w), ['unknown'], 'their next press is a new one');
+}));
+
+test('the "No" frees the press also when this computer had an older, unnamed Send noted for the job', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A})).status, 200);
+  assert.equal((await press0(w, B, {}, later(1))).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+  assert.equal((await no(w, later(2))).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+test('a press is not claimed without the link, without the standing yes, or when it cannot be written; then it is said again', () => withRealStore(async (w, store) => {
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'no_word'})).status, 200);
+  assert.deepEqual(ledger(w), []);
+  const prepare = w.records.prepare;
+  w.records.prepare = () => { throw new Error('no database'); };
+  assert.equal((await press0(w, A, {}, later(1))).status, 503);
+  w.records.prepare = prepare;
+  await takenBack(w);
+  assert.equal((await press0(w, A, {}, later(2))).status, 200);
+  assert.deepEqual(rows(w), []);
+}));
+
+test('asked about another computer\'s Send: "No", and later "Yes, it was sent" closes the job for both', () => withRealStore(async (w, store) => {
+  assert.equal((await press0(w, A, {}, minutes(0))).status, 200);
+  const refused = await elsewhere(w, minutes(5));
+  assert.deepEqual([refused.sent.other, refused.sent.attempt], [true, A]);
+  assert.equal((await no(w, minutes(6), MY_SECOND, {attempt: A})).status, 200);
+  assert.equal((await mac(w, {do: 'answer', sent: true, attempt: A, urlKey: URL_KEY}, minutes(7), MY_SECOND)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['sent'], ['sent']]);
+  assert.equal((await elsewhere(w, minutes(20))).status, 409);
+}));

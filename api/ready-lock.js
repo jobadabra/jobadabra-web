@@ -114,19 +114,30 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
 
 /**
  * How a Send ended (`ended`, with its attempt), or that the person sent it in their own browser (`chrome`). No turn is asked: what happened, happened. A confirmation settles any word before it, and nothing unsettles one.
- * A new Send (another attempt) replaces only one known not to have gone out: the person's "No", or a page that took nothing. The same attempt never unsettles their answer, and nothing but a confirmation follows their "Yes".
+ * With the job's link, an end nobody could prove claims the job too, when nothing had: that is a press in the person's own browser. A new Send (another attempt) replaces only one known not to have gone out, or unclaimed beside a claimed press: the person's "No", or a page that took nothing. The same attempt never unsettles their answer, and nothing but a confirmation follows their "Yes".
  */
 async function told(env, install, job, given, now) {
   const done = await record(env, install, job, given, now), {chrome, ended, claim, urlKey, attempt} = given;
   const account = done.status === 200 && urlKey ? (await accountOf(env, install))?.id : '';
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
-  // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again.
-  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) ?? {} : {claim};
+  // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again. So too a press there whose outcome is open: it asked for no permit, and its word is the first the site hears of it.
+  const pressed = chrome !== true && !claim && end === 'unknown' && !(await answeredAlready(env, install, job, attempt));
+  const own = chrome === true || pressed ? await claimForComputer(env, account, key, {person: true, install, ...(pressed ? {attempt} : {})}, now) ?? {} : {claim};
+  if (pressed && own.refused === 'later') return reply(503, {error: 'later'});
+  // The claimed press is the Send their "No" is about, also when an older one of this computer is still noted for the job.
+  if (pressed && own.claim) await env.STATS.prepare("UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, state = 'unknown', ended = ? WHERE install = ? AND job = ? AND attempt != ? AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent') AND COALESCE(state, '') != 'submitted'")
+    .bind(attempt, now.toISOString(), ended, install, job, attempt).run();
   let written = true;
   if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
   return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
+}
+
+/** Whether this very attempt was already settled (the person's answer, a confirmation, a form that took nothing): a word about its press that is said again takes nothing back. */
+async function answeredAlready(env, install, job, attempt) {
+  const row = await attemptOf(env, install, job);
+  return row?.attempt === attempt && ['person_not_sent', 'person_sent', 'confirmed', 'not_taken'].includes(row.ended);
 }
 
 async function record(env, install, job, {attempt, ended, chrome}, now) {
