@@ -171,10 +171,10 @@ test('the handover asks of the object: a claim, its end, "not sent" and when a c
   await yes(env);
   assert.equal((await ask({away: true})).lastSeen, '');
   assert.ok((await ask({here: ONE})).lastSeen);
-  const got = await ask({claim: {urlKey: 'k', writer: 'server'}});
+  const got = await ask({claim: {urlKey: 'k', writer: 'server', attempt: 'one'}});
   assert.equal(got.ok, true);
   assert.equal((await ask({finish: {urlKey: 'k', claim: got.claim, state: 'unknown'}})).ok, true);
-  assert.equal((await ask({notSent: {urlKey: 'k'}})).ok, true);
+  assert.equal((await ask({notSent: {urlKey: 'k', attempt: 'one'}})).ok, true);
   assert.equal((await ask({claim: {urlKey: 'k', writer: 'mac', by: 'person'}})).ok, true);
   // A server run keeps the store it started on: another one here stops its next step and its claim, but how a Send ended is still recorded.
   const {store} = await ask({away: true});

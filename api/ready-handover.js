@@ -57,9 +57,9 @@ export async function sendJob(env, account, job, {turn, store, urlKey, attempt},
   const no = why => ({press: false, why});
   if (!handoverOn(env, account) || !store || !urlKey || !ATTEMPT.test(String(attempt || ''))) return no('unknown');
   if (!(await renew(env, account, job, turn, now))) return no('lost');   // a hold that ran out during the last step, renewed now or no press
-  const sent = await ledger.claimJob(env, account, urlKey, now);
+  const sent = await ledger.claimJob(env, account, urlKey, now, {attempt});
   if (!sent.ok) return no(sent.state ? 'claimed' : 'unknown');
-  const got = await ask(env, account, {claim: {urlKey, writer: 'server'}, known: store});
+  const got = await ask(env, account, {claim: {urlKey, writer: 'server', attempt}, known: store});
   const undo = async why => {
     if (got.ok && got.claim) await ask(env, account, {finish: {urlKey, claim: got.claim, state: 'failed_before_send'}});
     await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
@@ -86,21 +86,21 @@ export async function finishJob(env, account, job, {turn, attempt, claim, urlKey
 }
 
 /** The person answered "No, it was not sent" about a Send of our server: from now only their own Send may claim the job. */
-export async function notSent(env, account, urlKey, now = new Date()) {
+export async function notSent(env, account, urlKey, attempt, now = new Date()) {
   if (!handoverOn(env, account) || !urlKey) return;
-  await ledger.answerNotSent?.(env, account, urlKey, now).catch(error => console.error(`answer not written: ${error.message}`));   // arrives with the store's claims; without it the ledger keeps refusing, which is the safe side
-  await ask(env, account, {notSent: {urlKey}});
+  await ledger.answerNotSent(env, account, urlKey, attempt, now).catch(error => console.error(`answer not written: ${error.message}`));   // unwritten, the ledger keeps refusing, which is the safe side
+  await ask(env, account, {notSent: {urlKey, attempt}});
 }
 
 // A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".
 const appWord = state => (state === 'not_sent' ? 'not_submitted' : state);
 
 /** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
-export async function claimForComputer(env, account, urlKey, {person}, now = new Date()) {
+export async function claimForComputer(env, account, urlKey, {person, attempt}, now = new Date()) {
   const by = person ? 'person' : undefined;
-  const sent = await ledger.claimJob(env, account, urlKey, now, {by});
+  const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt});
   if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
-  const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by}});
+  const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by, attempt}});
   if (got.status === 200 && got.ok && got.claim) return {claim: got.claim};
   await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
   return got.status === 200 ? {refused: 'already', state: appWord(got.state)} : {refused: 'later'};

@@ -76,8 +76,8 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
   if (handoverOn(env, account) && held?.owner === 'computer' && held.turn === turn) {
     const mine_ = await attemptOf(env, install, job);
     if (mine_?.attempt !== attempt) {
-      if (person === true && mine_ && (mine_.ended === 'person_not_sent' || mine_.ended === 'not_taken' || mine_.state === 'not_submitted')) await notSent(env, account, String(urlKey), now);
-      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true}, now);
+      if (person === true && mine_ && (mine_.ended === 'person_not_sent' || mine_.ended === 'not_taken' || mine_.state === 'not_submitted')) await notSent(env, account, String(urlKey), mine_.attempt, now);
+      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt}, now);
       if (claimed.refused) return claimed.refused === 'later' ? reply(503, {error: 'later'}) : reply(409, {error: 'already', sent: {state: claimed.state || 'unknown', ended: ''}});
     }
   }
@@ -149,7 +149,7 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
   const row = accountRow(account);
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)`).bind(STATE[word], word, row, job, row, job, now.toISOString()).run();
   if (!done.meta?.changes) { const have = await attemptOf(env, row, job); return have?.ended && (have.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: have?.ended ? 'settled' : 'sending'}); }   // still on its way: nothing was recorded
-  if (!sent) await notSent(env, account, String(urlKey || ''), now);
+  if (!sent) await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now);
   await count(env, 'asked', now);
   return reply(200, {});
 }

@@ -9,6 +9,7 @@ function env() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
   db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}), first: async () => db.prepare(text).get(...args) ?? null});
   return {db, SENT_KEY: 'k'.repeat(32), RECORDS: {prepare: text => statement(text)}};
 }
@@ -59,18 +60,19 @@ test('another SENT_KEY than the ledger was made with claims and ends nothing: a 
 });
 
 test('"not sent" opens the job to the person\'s own Send only, also after a press that did not happen', async () => {
-  const e = env(), person = () => claimJob(e, 'acc_a', link, new Date(), {by: 'person'});
-  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: false}, 'nothing was open');
-  await claimJob(e, 'acc_a', link);
+  const e = env(), person = () => claimJob(e, 'acc_a', link, new Date(), {by: 'person', attempt: 'two'});
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false}, 'nothing was open');
+  await claimJob(e, 'acc_a', link, new Date(), {attempt: 'one'});
   await endJob(e, 'acc_a', link, 'unknown');
   assert.deepEqual(await person(), {ok: false, state: 'unknown'}, 'not before the answer');
-  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: true});
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: true});
   assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'});
   assert.deepEqual(await person(), {ok: true});
   await endJob(e, 'acc_a', link, 'failed_before_send');
   assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'}, 'still theirs');
   await person();
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false}, 'the old answer again frees nothing of the newer claim');
   await endJob(e, 'acc_a', link, 'sent');
   assert.deepEqual(await person(), {ok: false, state: 'sent'});
-  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: false});
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false});
 });

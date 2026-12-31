@@ -140,11 +140,12 @@ test('one claim per job: two cannot both send, only a failure before Send frees 
 
 test('in the account store too, "not sent" is for the person\'s own Send; computers seen keep the newest', async () => {
   const {store} = open();
-  const first = await store.claimSend('n', {writer: 'server'});
+  const first = await store.claimSend('n', {writer: 'server', attempt: 'one'});
   await store.finishSend('n', first.claim, 'unknown');
-  assert.deepEqual(await store.answerNotSent('n'), {ok: true});
+  assert.deepEqual(await store.answerNotSent('n', 'one'), {ok: true});
   assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
-  const own = await store.claimSend('n', {writer: 'mac', by: 'person'});
+  const own = await store.claimSend('n', {writer: 'mac', by: 'person', attempt: 'two'});
+  assert.deepEqual(await store.answerNotSent('n', 'one'), {ok: false}, 'the old answer again frees nothing of the newer claim');
   assert.equal((await store.finishSend('n', own.claim, 'failed_before_send')).ok, true);
   assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
   assert.equal(store.lastSeen(), '');

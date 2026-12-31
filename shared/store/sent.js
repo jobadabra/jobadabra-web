@@ -21,14 +21,14 @@ async function sameKey(env) {
 }
 
 /** Takes the job for one Send; `by` 'person' is the person's own press. -> {ok} | {ok: false, state} when it is held | {ok: false, error: 'unavailable'}. Never throws. */
-export async function claimJob(env, account, urlKey, now = new Date(), {by} = {}) {
+export async function claimJob(env, account, urlKey, now = new Date(), {by, attempt = null} = {}) {
   try {
     await sameKey(env);
     const job = await jobNumber(env, account, urlKey);
-    const made = await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_jobs (account, job, state, at) VALUES (?, ?, ?, ?)').bind(account, job, 'claimed', now.toISOString()).run();
+    const made = await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_jobs (account, job, state, at, attempt) VALUES (?, ?, ?, ?, ?)').bind(account, job, 'claimed', now.toISOString(), attempt).run();
     if (made.meta.changes === 1) return {ok: true};
     if (by === 'person') {
-      const again = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'claimed_by_person', at = ? WHERE account = ? AND job = ? AND state = 'not_sent'").bind(now.toISOString(), account, job).run();
+      const again = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'claimed_by_person', at = ?, attempt = ? WHERE account = ? AND job = ? AND state = 'not_sent'").bind(now.toISOString(), attempt, account, job).run();
       if (again.meta.changes === 1) return {ok: true};
     }
     const held = await env.RECORDS.prepare('SELECT state FROM sent_jobs WHERE account = ? AND job = ?').bind(account, job).first();
@@ -49,10 +49,11 @@ export async function endJob(env, account, urlKey, state, now = new Date()) {
   } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person')").bind(state, now.toISOString(), account, job).run();
 }
 
-/** The person answered "No, it was not sent": from now only their own Send may claim the job. -> {ok}; false when no Send was open or unproven. Throws when it could not be written. */
-export async function answerNotSent(env, account, urlKey, now = new Date()) {
+/** The person answered "No, it was not sent" about `attempt`: from now only their own Send may claim the job. -> {ok}; false when that attempt's claim is not open or unproven (an answer
+ *  repeated after a newer claim frees nothing). Throws when it could not be written. */
+export async function answerNotSent(env, account, urlKey, attempt, now = new Date()) {
   await sameKey(env);
   const job = await jobNumber(env, account, urlKey);
-  const done = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(now.toISOString(), account, job).run();
+  const done = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(now.toISOString(), account, job, String(attempt || '')).run();
   return {ok: done.meta.changes === 1};
 }

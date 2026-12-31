@@ -166,15 +166,15 @@ export class AccountStore {
    * Only a claim that ended `failed_before_send` can be taken again, or, by the person's own press (`by` 'person'), one they answered "not sent".
    * This covers the life of the store. TODO(AI): the D1 ledger that survives deletion, written before a claim is granted, comes with the first route that claims (30 Dec 2026)
    */
-  async claimSend(urlKey, {writer, by} = {}) {
+  async claimSend(urlKey, {writer, by, attempt = null} = {}) {
     if (!urlKey || !WRITERS.includes(writer)) throw new Error('a claim needs the job and who asks');
     const job = await this.codec.hash(urlKey), claim = crypto.randomUUID(), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
       const held = this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0];
       const again = by === 'person' && held?.state === 'not_sent';
       if (held && held.state !== 'failed_before_send' && !again) return {ok: false, state: held.state};
-      this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at',
-        job, again ? 'claimed_by_person' : 'claimed', claim, this.nextRev(), writer, at);
+      this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at, attempt) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at, attempt = excluded.attempt',
+        job, again ? 'claimed_by_person' : 'claimed', claim, this.nextRev(), writer, at, attempt);
       return {ok: true, claim};
     });
   }
@@ -193,11 +193,11 @@ export class AccountStore {
     });
   }
 
-  /** The person answered "No, it was not sent". -> {ok}; false when no Send was open or unproven. */
-  async answerNotSent(urlKey) {
+  /** The person answered "No, it was not sent" about `attempt`. -> {ok}; false when that attempt's claim is not open or unproven: an answer repeated later frees no newer claim. */
+  async answerNotSent(urlKey, attempt) {
     const job = await this.codec.hash(urlKey), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows("SELECT state FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job)[0];
+      const held = this.rows("SELECT state FROM sends WHERE url_hash = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job, String(attempt || ''))[0];
       if (!held) return {ok: false};
       this.storage.sql.exec("UPDATE sends SET state = 'not_sent', rev = ?, at = ? WHERE url_hash = ?", this.nextRev(), at, job);
       return {ok: true};

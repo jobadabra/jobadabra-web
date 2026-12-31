@@ -85,9 +85,9 @@ export class AccountStoreObject {
     // Every answer names the store. A server run passes the one it started on (`known`) at each step and with its claim, in the same turn: another store here (taken over, or started again) and it stops.
     const id = store.storeId(), say = got => json(200, {...got, store: id});
     if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
-    if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by}));
+    if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by, attempt: claim.attempt}));
     if (finish) return say(await store.finishSend(finish.urlKey, finish.claim, finish.state));
-    if (notSent) return say(await store.answerNotSent(notSent.urlKey));
+    if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt));
     if (here) store.computerSeen(here);
     return say({ok: true, lastSeen: store.lastSeen()});
   }
