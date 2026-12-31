@@ -10,6 +10,7 @@ import {AccountStore, BadRecord} from './account-store.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
+import {databaseFull, overLimit} from './limits.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
@@ -18,11 +19,14 @@ export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
 
 const taken = () => json(409, {ok: false, error: 'taken'});   // another computer is the writer, or none was named
+const tooMany = seconds => Response.json({ok: false, error: 'too many'}, {status: 429, headers: {'retry-after': String(seconds)}});
+const full = () => json(507, {ok: false, error: 'full'});
 export class AccountStoreObject {
   constructor(state, env) {
     this.state = state;
     this.env = env;
     this.last = Promise.resolve();
+    this.minutes = new Map();
   }
 
   async fetch(request) {
@@ -48,11 +52,14 @@ export class AccountStoreObject {
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
       if (!revoke && !(await store.trust(writer))) return taken();
+      const wait = revoke ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
+      if (wait) return tooMany(wait);
       if (file) return await this.file(account, codec, store, {...file, bytes}, id);
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
+      if (ops.some(op => !op?.delete) && databaseFull(this.state.storage)) return full();
       const results = await push(store, ops, {writer: 'mac'});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
@@ -70,6 +77,8 @@ export class AccountStoreObject {
     if (!key) return json(403, {ok: false, error: 'no consent'});
     const store = new AccountStore(this.state.storage, await codecFrom(key));
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
+    const wait = overLimit(this.state.storage, this.minutes, 'phone');
+    if (wait) return tooMany(wait);
     const {rev, made, language, items} = await phoneLists(store, found);
     return json(200, {ok: true, store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
@@ -82,7 +91,7 @@ export class AccountStoreObject {
 
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
     try {
-      const done = made => (made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
+      const done = made => (made.full ? full() : made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
       if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: 'mac'}));
       if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: 'mac', base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
       const held = await readFile(this.env, account, codec, store, id);
