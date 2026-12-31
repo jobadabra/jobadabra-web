@@ -129,7 +129,9 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 
 The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. A Profile text and its mark never merge apart: on a conflict the whole change is set aside. Taking the consent back: `POST /api/store/sync` with `{withdraw: "sensitive"}` from a trusted computer; the records become tombstones, which **the app must not treat as "delete my local text"**.
 
-Not built: removing those lines from `config.json` (it has no mark yet); `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
+`GET/PUT/DELETE /api/store/consent` records and takes back the yes (install key and computer secret). *Assumed while the owner was away:* `sensitive` stands alone, so someone on Always on with no account copy can give it; taking it back empties the whole Profile in `config.json`, since which lines were sensitive is not known, and the app sends the checked text again.
+
+Not built: `config.json` carries no screen mark yet.
 
 ### The words (approved 31 Dec 2026; shown only once the feature works)
 

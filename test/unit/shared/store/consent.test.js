@@ -35,19 +35,20 @@ test('a yes counts for its own account, kind and words only', async () => {
   assert.equal(await agreed(e, 'acc_a', 'store', {...words, store: 3}), false);
 });
 
-test('sensitive answers and sending stand on the yes to the store, and go with it', async () => {
-  const e = env();
-  assert.equal((await agree(e, {...who, kind: 'sensitive', version: 1}, now, words)).error, 'store first');
-  await agree(e, {...who, kind: 'store', version: 2}, now, words);
-  await agree(e, {...who, kind: 'sensitive', version: 1}, now, words);
-  assert.equal(await agreed(e, 'acc_a', 'sensitive', words), true);
+test('sending stands on the yes to the store; sensitive stands alone; taking the store back takes both', async () => {
+  const e = env(), sends = {...words, sending: 1};
+  assert.equal((await agree(e, {...who, kind: 'sending', version: 1}, now, sends)).error, 'store first');
+  assert.deepEqual(await agree(e, {...who, kind: 'sensitive', version: 1}, now, sends), {ok: true}, 'someone on Always on with no account copy');
+  await agree(e, {...who, kind: 'store', version: 2}, now, sends);
+  await agree(e, {...who, kind: 'sending', version: 1}, now, sends);
+  assert.equal(await agreed(e, 'acc_a', 'sending', sends), true);
   await withdraw(e, 'acc_a', 'sensitive', now);
-  assert.deepEqual([await agreed(e, 'acc_a', 'store', words), await agreed(e, 'acc_a', 'sensitive', words)], [true, false]);
-  await agree(e, {...who, kind: 'sensitive', version: 1}, now, words);
+  assert.deepEqual([await agreed(e, 'acc_a', 'store', sends), await agreed(e, 'acc_a', 'sensitive', sends)], [true, false]);
+  await agree(e, {...who, kind: 'sensitive', version: 1}, now, sends);
   await withdraw(e, 'acc_a', 'store', now);
-  await agree(e, {...who, kind: 'store', version: 2}, now, words);
-  assert.equal(await agreed(e, 'acc_a', 'sensitive', words), false);   // saying yes to the store again does not bring it back
-  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 4);   // every yes is still on record
+  await agree(e, {...who, kind: 'store', version: 2}, now, sends);
+  assert.deepEqual([await agreed(e, 'acc_a', 'sensitive', sends), await agreed(e, 'acc_a', 'sending', sends)], [false, false]);   // saying yes to the store again brings neither back
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 5);   // every yes is still on record
 });
 
 test('a database that cannot answer is a no, and a withdrawal that fails says so', async () => {

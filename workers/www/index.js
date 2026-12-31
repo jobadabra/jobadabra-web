@@ -157,6 +157,7 @@ import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
 import * as hostedRestore from '../../api/hosted-restore.js';
 import {sync as storeSync} from '../../api/store-sync.js';
+import {consent as storeConsent} from '../../api/store-consent.js';
 export {AccountStoreObject} from '../../shared/store/object.js';   // the server store's Durable Object (wrangler.toml; reached only through shared/store/place.js)
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
@@ -399,6 +400,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/restore/verify') return hostedRestore.verify(request, env);   // the code lets this install take the data once
   if (pathname === '/api/hosted/restore/take') return hostedRestore.take(request, env);   // the profile, search and boards, once
   if (pathname === '/api/store/sync') return storeSync(request, env);   // the account's server store: push and pull (api/store-sync.js; 404 while STORE is off)
+  if (pathname === '/api/store/consent') return storeConsent(request, env);   // the person's yes to that store and to sensitive details (api/store-consent.js; nothing open while STORE is off)
   if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
