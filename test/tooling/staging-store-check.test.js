@@ -53,10 +53,12 @@ test('the check passes on an EU object, and leaves no account behind', async () 
   assert.deepEqual(left(env), [0, 0, 0]);
 });
 
-test('the check fails on an object that is not in the EU, and still cleans up', async () => {
-  const {env, send, sql} = world(undefined);
-  await assert.rejects(check({send, sql}), /the running object says it is in: null/);
-  assert.deepEqual(left(env), [0, 0, 0]);
+test('a failed check says which of the two it is, and still cleans up', async () => {
+  for (const [where, said] of [[undefined, /reported no jurisdiction/], ['fedramp', /not in the EU: it reports "fedramp"/]]) {
+    const {env, send, sql} = world(where);
+    await assert.rejects(check({send, sql}), said);
+    assert.deepEqual(left(env), [0, 0, 0]);
+  }
 });
 
 test('the staging copy opens the store only when asked, for the made-up account, and never another copy', () => {

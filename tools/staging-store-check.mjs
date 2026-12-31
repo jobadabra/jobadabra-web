@@ -31,7 +31,8 @@ export async function check({send, sql, words = 2}) {
     const first = await store('/api/store/sync', 'POST', {ops: [job]});
     assert.equal(first.status, 200, `no store: ${first.status} ${first.error}`);
     assert.equal(first.results[0].status, 'ok', 'the made-up job was not kept');
-    assert.equal(first.where, 'eu', `the running object says it is in: ${first.where}`);
+    assert.ok(first.where, 'the runtime reported no jurisdiction for the running object: nothing is proved, whether or not it is in the EU');
+    assert.equal(first.where, 'eu', `the running object is not in the EU: it reports "${first.where}"`);
     lines.push('Made: one store with one made-up job.', `Where: the running object reports jurisdiction "${first.where}".`);
     assert.equal((await forget()).status, 200, 'the store was not deleted');
     assert.equal((await store('/api/store/sync', 'POST', {})).error, 'no consent', 'a deleted store still answered');
@@ -42,7 +43,8 @@ export async function check({send, sql, words = 2}) {
     assert.deepEqual(again.changes.filter(one => one.table === 'matches'), [], 'the made-up job is still there');
     lines.push('Deleted: the yes was taken back and the store no longer answered.', 'Gone: the next store has a new id and no job in it.');
   } finally {
-    await forget().catch(() => {});
+    const left = await forget().then(answer => answer.status, error => error.message);   // a store that could not be removed is said, not hidden
+    if (left !== 200) console.error(`the staging store of ${ACCOUNT} was not removed (${left}): run the check again`);
     await sql(`DELETE FROM pro_devices WHERE account = '${ACCOUNT}'; DELETE FROM pro_accounts WHERE id = '${ACCOUNT}'; DELETE FROM install_proof WHERE install = '${install}'`);
   }
   return lines;

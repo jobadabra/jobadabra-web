@@ -78,9 +78,8 @@ jobs:
       - name: "Server store: one store made in the EU, deleted and gone"
         if: ${{ inputs.store_check }}
         run: |
-          set -o pipefail
           sleep 20
-          node tools/staging-store-check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          node tools/staging-store-check.mjs
       - name: Ask every route on staging and on production
         if: ${{ !inputs.store_check }}
         run: |
