@@ -17,6 +17,7 @@ test('a value is right, wrong or not checked; a label that fits none is never co
     ['Are you open to relocation outside Switzerland?', 'No', 'unchecked'], ['Current location', 'Zurich', 'right'],
     ['First and last name', 'Alex Example', 'right'], ['First and last name', 'Example', 'wrong'], ['Do you have at least 5 years of experience?', 'Yes', 'unchecked'], ['How many years of experience do you have?', '9', 'right'],
     ['Do you require a work permit to work in Switzerland?', 'No', 'right'], ['Do you require a work permit to work in Switzerland?', 'Yes', 'wrong'], ['Do you need a visa to work in the United States?', 'Yes', 'right'],
+    ['Will you require sponsorship to work with us in Switzerland?', 'No', 'right'], ['Are you authorized to work for us in Switzerland?', 'Yes', 'right'], ['Will you require sponsorship to work in the USA?', 'Yes', 'right'],
     ['Are you fluent in Dutch?', 'Yes', 'unchecked'],
   ];
   assert.deepEqual(said.map(([label, value]) => [label, value, judge(label, value)]), said);
