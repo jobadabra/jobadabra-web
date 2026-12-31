@@ -62,6 +62,9 @@ export class AccountStore {
       columns[column] = value ? await this.codec.hash(String(value)) : '';
     }
     let key = id;
+    // A list row's own id can be a plain hash of a job's link (the computer's Focus step ids), which a copy of the database could be matched against public adverts. Only its keyed hash is kept.
+    const listed = table === 'lists' && /^(focus|applying):(.+)$/.exec(String(id));
+    if (listed) key = `${listed[1]}:${await this.codec.hash(listed[2])}`;
     if (spec.idFrom === 'key') key = columns.url_hash;
     if (spec.idFrom === 'name') key = columns.name_hash;
     if (spec.idFrom === 'part') key = `${columns.app_id}:${columns.name_hash}`;
@@ -203,12 +206,13 @@ export class AccountStore {
 
   phoneAllowed(id) { return !!this.rows('SELECT 1 AS x FROM phones WHERE id = ?', id)[0]; }
 
-  /** True when this computer is trusted. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
-  async trust(install) {
+  /** True when this is the computer that writes. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
+  async trust({id, secret}) {
     return this.storage.transactionSync(() => {
-      if (this.rows('SELECT 1 AS x FROM trusted WHERE install = ?', install)[0]) return true;
+      const held = this.rows('SELECT secret FROM trusted WHERE writer = ?', id)[0];
+      if (held) return held.secret === secret;
       if (this.rows('SELECT 1 AS x FROM trusted LIMIT 1')[0]) return false;
-      this.storage.sql.exec('INSERT INTO trusted (install, at) VALUES (?, ?)', install, this.now().toISOString());
+      this.storage.sql.exec('INSERT INTO trusted (writer, secret, at) VALUES (?, ?, ?)', id, secret, this.now().toISOString());
       return true;
     });
   }

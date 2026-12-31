@@ -49,8 +49,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -92,7 +94,7 @@ test('off, then only a phone a trusted computer gave the lists to reads them', a
   assert.equal((await read(env)).error, 'not allowed');
   assert.equal((await give(env, true, TWO)).error, 'not connected', 'a phone is given by the computer it is connected to');
   env.STATS.db.prepare('UPDATE phones SET install = ?').run(TWO);
-  assert.equal((await give(env, true, TWO)).status, 403, 'connected, but not a trusted computer');
+  assert.equal((await give(env, true, TWO)).status, 409, 'connected, but not the computer that writes');
   env.STATS.db.prepare('UPDATE phones SET install = ?').run(ONE);
   assert.equal((await give(env, true)).status, 200);
   assert.equal((await read(env)).status, 200);
@@ -117,6 +119,25 @@ test('Jobs and Applying come from the records, Focus and the steps from the comp
   assert.ok(!/private note|secret/.test(JSON.stringify(first)));
   const again = await read(env, first.rev);
   assert.deepEqual([again.full, again.items, again.rev], [false, [], first.rev]);
+});
+
+test('no list row is kept under its own id: a plain hash of a job link there could be matched against public adverts', async () => {
+  const {env, objects} = await phoneWorld();
+  await yes(env);
+  const weak = `focus:${(await sha('followup|https://jobs.example/3')).slice(0, 16)}`, set = {title: 'Follow up', order: 0};
+  const first = await call(env, {ops: [push('lists', weak, set), push('lists', 'applying:session-7', {urlKey: 'k3', step: 'needs', order: 0})]});
+  assert.deepEqual(first.results.map(one => [one.status, one.id]), [['ok', weak], ['ok', 'applying:session-7']], 'the computer goes on calling a row by its own id');
+  const db = [...objects.values()][0].state.storage.db;
+  const held = () => db.prepare('SELECT id, deleted FROM lists ORDER BY id').all();
+  assert.ok(held().every(row => /^(focus|applying):[0-9a-f]{64}$/.test(row.id)), JSON.stringify(held()));
+  const again = await call(env, {ops: [{...push('lists', weak, {...set, title: 'Follow up today'}), base: first.results[0].rev}]});
+  assert.equal(again.results[0].status, 'ok');
+  assert.equal(held().length, 2, 'the same row, not a second one');
+  await give(env, true);
+  assert.deepEqual((await read(env)).items.filter(one => one.list === 'focus').map(one => [one.id, one.title]), [[weak.slice('focus:'.length), 'Follow up today']]);
+  const gone = await call(env, {ops: [{opId: 'op-delete01', table: 'lists', id: weak, base: again.results[0].rev, delete: true}]});
+  assert.equal(gone.results[0].status, 'ok');
+  assert.equal(held().filter(row => row.deleted).length, 1);
 });
 
 test('a list record holds only what the phone was approved to see', async () => {

@@ -64,6 +64,20 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging`, `account-files-staging`, `account-keys-staging` (owner's yes, relayed by the Coordinator session) |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
+### The EU check
+
+Done once before the owner's own data goes in. Actions → Release · Website staging → Run workflow, tick `store_check`. It uses a made-up account, computer and job on staging, and sets no secret by hand.
+
+| Step | Proves |
+|---|---|
+| One store is made with one made-up job | staging can make one |
+| The running object reports its own jurisdiction (`ctx.id.jurisdiction`) | it is `eu`, read from the object, not from the code that asked |
+| The yes is taken back | the store is deleted and no longer answers |
+| A yes again | a new store id, no job: the old one is gone |
+| The two staging buckets are listed with `--jurisdiction eu` | files and keys are in the EU |
+
+The records database reports `eu` by itself (Cloudflare, read 31 Dec 2026). Run the staging workflow once more without the tick to shut the store there again.
+
 Answers to private form questions are never stored (below).
 
 ## Sensitive details: one yes, no check
@@ -103,7 +117,7 @@ For the security review, before anyone but the owner gets the store. No new mech
 |---|---|
 | Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes; up to 5 codes a day to the address. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
 | Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
-| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `not trusted`); nothing of theirs flows into it |
+| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `taken`); nothing of theirs flows into it |
 
 They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
 
@@ -178,6 +192,22 @@ A container never gets a secret. It asks the Worker with its one-run token, and 
 - It shares the `www` Worker with every route, so this is a code rule, not a wall. A separate Worker holding `VAULT_KEK` would be a wall; decide before other people's Gmail goes in (step 3).
 
 ## Trusted computers
+
+### Which computer is writing (31 Dec 2026)
+
+An export "with keys" moves the install number and the device secret to a second computer, so those two cannot say which computer is calling. The store therefore knows the one writer by **its own id and secret**, made on each computer for the store only and never exported.
+
+| | |
+|---|---|
+| Sent on | `POST /api/store/sync`, `POST /api/store/file`, `PUT /api/app/phone/store` with `allow: true`: `x-store-writer` (32 hex) and `x-store-writer-secret` (64 hex) |
+| Kept | the id and the secret's hash, in the account's store |
+| Becomes the writer | the first computer to sync after the yes |
+| Another computer, a wrong or missing header | 409 `{ok: false, error: "taken"}`: nothing is read or written |
+| Changes only by | takeover with the mailed code (its own PR: restore's verify takes the same headers, and the permit is that writer's alone) |
+| Needs no writer | taking the yes back (`DELETE /api/store/consent`), "Delete everything" and turning Always on off (`DELETE /api/hosted/data`), removing a phone, a phone's own read, the server's own writes |
+| Needs the writer | also the store's own erase, `POST /api/store/sync {erase: true}`: a second computer deletes through the two routes above |
+| Two copies before either syncs | the first to sync wins; the other one gets `taken` and can take over |
+
 
 Using the store needs the install key **and** the computer's own secret (`shared/install-proof.js`), whatever `PROOF_GATE` says.
 
@@ -264,7 +294,7 @@ A brief night wake may send a signal; the server then waits 3 minutes more, noth
 | Lapse | 3 minutes without a renewal (the Mac every minute, on its own timer, not held back after a wake; a server run at every step) |
 | What the server may take | only while the Mac is away, only a job with no live lock and no Send claim, and never one that waits for the person on the Mac (a filled form to check or send) |
 | Mac falls asleep halfway | its lock lapses; the server starts that job again from what is saved in the store, in a new page. Unsaved work is done again, not merged |
-| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. The person's own Send still closes our server's form first, as today |
+| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. One exception (accepted 31 Dec 2026), after `old_turn`: the Mac may take the job again and keep the filled form only if (1) the take answers 200 with nothing sent, (2) it syncs first, and (3) before Send the form still matches the job after that sync: same job, still open, no newer answer for a filled field. If any fails, it stops and closes. The person's own Send still closes our server's form first, as today |
 | Both wake together | one database statement decides the take; the loser gets a refusal, not a second turn |
 
 ### Send
@@ -288,6 +318,9 @@ LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) 
 | Sleep or lost network between permit and press | no second permit, for either side; "Was it sent?" |
 | No network at Send | no permit, no press; the Send waits |
 | Mac online again with a stale turn | its Send is refused (`old_turn`) and it does not retake a job the server finished sending |
+| Take again after `old_turn`, something was sent | the take reports it (or is refused): the form is closed |
+| Take again after `old_turn`, sync not done | no Send until the sync has run |
+| Take again after `old_turn`, the job changed | another job, closed, or a newer answer for a filled field: the form is closed, nothing pressed |
 | Mac's clock a day wrong, either way | the same outcome: only the site's clock is compared |
 | App open, network down, so the server takes over | at most one Send; the duplicated fill is thrown away |
 
@@ -341,7 +374,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Connect | the existing QR code and 6-digit number, unchanged |
 | Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true}`; the store keeps the list of allowed phones. One yes per phone, never automatic |
 | Then | the phone stays allowed for the account, whichever computer is on |
-| Remove | any trusted computer (`allow: false`), or the phone's own disconnect |
+| Remove | any computer of the account (`allow: false`), or the phone's own disconnect |
 | Disconnect, removal, "Delete everything" | `410`; the phone's row goes from the account's list |
 | Consent taken back, store erased | `403 no consent`; the list of allowed phones is emptied with the store |
 | Today's lists | unchanged: still per computer, still locked |
@@ -357,6 +390,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store. Pushed whenever any of the lists changed; when the Mac makes the locked copy and these together, both carry the same `made` |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
+| Row ids | a list row is kept under the keyed hash of the computer's id (its own id stays sealed inside): a Focus step's id is a plain hash of a job's link. No unsealed field holds a plain hash of a link, title or company |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
 
 Example for a test on each side: a match `{url: "https://jobs.example/3", title: "Role 3", company: "Example"}` pushed with `urlKey: "https://jobs.example/3"`, then `{table: "lists", id: "applying:session-7", base: 0, set: {urlKey: "https://jobs.example/3", step: "needs", section: "", mark: "2 answers needed", form: "", order: 0}}`. The phone gets one Applying item with `step: "needs"` and the job's code as its `id`.

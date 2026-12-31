@@ -49,8 +49,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -88,7 +90,7 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   assert.equal(second.id, first.id);
   assert.equal(env.STORE_FILES.held.size, 1, 'the old object went');
   assert.equal((await send(env, {action: 'get', id: first.id})).bytes, 'CV two');
-  assert.equal((await send(env, {action: 'get', id: first.id}, TWO)).status, 403, 'only a trusted computer');
+  assert.equal((await send(env, {action: 'get', id: first.id}, TWO)).status, 409, 'only the computer that writes');
   assert.match(first.store, /^[0-9a-f-]{36}$/);
   assert.equal((await send(env, {action: 'get', id: first.id, store: 'another'})).error, 'store changed');
   assert.equal((await send(env, {action: 'get', id: first.id, store: first.store})).status, 200);
