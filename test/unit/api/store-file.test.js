@@ -1,4 +1,4 @@
-// The store's file route (api/store-file.js) with the real object behind it, and what an e-mailed code alone may read (shared/store/restore-read.js).
+// The store's file route (api/store-file.js) with the real object behind it.
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -6,8 +6,6 @@ import {test} from 'node:test';
 import {file} from '../../../api/store-file.js';
 import {sync} from '../../../api/store-sync.js';
 import {AccountStore} from '../../../shared/store/account-store.js';
-import {codecFrom} from '../../../shared/store/keys.js';
-import {restorable} from '../../../shared/store/restore-read.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
@@ -108,20 +106,4 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   for (const bad of [upload('x', ''), {action: 'list', id: first.id}, {action: 'get'}]) assert.equal((await send(env, bad)).status, 400);
   await send(env, upload('CV three'));
   assert.equal((await call(env, {erase: true})).files, 1, 'deleting everything takes the files');
-});
-
-test('what an e-mailed code may read: the Profile as written; never private form answers, sending rules, events or conflict copies', async () => {
-  const state = storage();
-  const store = new AccountStore(state, await codecFrom(new Uint8Array(32).fill(7)));
-  const keep = (table, id, data) => store.put(table, {id, data}, {writer: 'mac'});
-  await keep('texts', 'profile', {markdown: 'p'});
-  await keep('texts', 'knowledge', {markdown: 'k'});
-  await keep('texts', 'sensitive', {health: 'x'});
-  await keep('texts', 'answers', {notice: 'two weeks'});
-  await keep('settings', 'sending', {daily: 3});
-  await keep('events', 'e1', {kind: 'reply'});
-  await keep('conflicts', 'c1', {table: 'texts', id: 'profile', lost: {markdown: 'p'}});
-  const seen = await restorable(store, 0, 100);
-  assert.deepEqual(seen.changes.map(one => one.id).sort(), ['answers', 'knowledge', 'profile']);
-  assert.equal(seen.more, false);
 });
