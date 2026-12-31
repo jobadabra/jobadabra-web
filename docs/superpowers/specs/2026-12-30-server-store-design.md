@@ -318,6 +318,7 @@ The words go to the owner before they ship. Sign-in by mailed code gets its own 
 | Untouched field | merged: the server's value still equals `was`, so no per-field history is kept |
 | Same field changed on both sides | the server's value stays; the losing value is kept in `conflicts`, which the person can read |
 | Edit of a record deleted meanwhile | not brought back; the edit is kept in `conflicts` |
+| Which change is newer (a job's stage, a match's status) | an op may say how long ago the person set it (`age`); a kept one is answered with `theirs` and its age, `null` when no person's time is known, `locked` when it would undo a Send. The computer decides whether to push again; no two clocks are compared |
 | Delete against a newer edit | refused; the Mac gets the current record |
 | Two Macs | the same rules; each keeps its own N |
 | **The server never writes over the person** | a server write names the `rev` it was made from and is refused whole if the record has moved; it also leaves alone a letter or file the person wrote (`source: you`) |
