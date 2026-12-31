@@ -4,7 +4,7 @@
 import {hostOf} from '../shared/added-boards.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
-import {accountOf} from '../shared/pro.js';
+import {accountOf, readAccount} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {withdrawAccount} from './ready-consent.js';
@@ -86,7 +86,7 @@ export async function wipe(env, account) {
   return {objects, inbox, runs, schedules};
 }
 
-// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). For "Delete everything" and for turning Always on off alike (design 2026-12-30, "Turn Always on off": deletes everything stored; sent_jobs and the consent record stay).
+// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; sent_jobs and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
 async function eraseAccountStore(env, account) {
   if (!env.RECORDS) return false;
@@ -104,10 +104,13 @@ export const EXPORT_PAUSED = 'This download is paused for now. Write to us with 
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
 export async function own(request, env) {
   if (!hostedOn(env)) return notFound();
-  const install = await installOf(request, env), account = install && await accountOf(env, install);
+  const install = await installOf(request, env);
+  let unread = false;   // a lookup that failed is not "no account": nothing is then said to be gone
+  const account = install && await readAccount(env, install).catch(() => { unread = true; return null; });
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
     const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install) : null;
-    return applications ? Response.json({ok: true, everything: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
+    if (applications) return Response.json({ok: true, ...(unread ? {} : {everything: true}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}});
+    return unread && request.method === 'DELETE' ? Response.json({ok: false, error: DELETE_LATER}, {status: 503}) : deny();   // never a 401 here: the app reads it as "nothing held"
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".

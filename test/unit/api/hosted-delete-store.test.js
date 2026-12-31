@@ -107,3 +107,13 @@ test('with no yes ever given, the store is not touched: deleting works as before
   env.HOSTED_STATE.list = async () => ({objects: [], truncated: false});
   assert.equal((await remove(env)).status, 200);
 });
+
+test('an account that cannot be read is never "deleted" or "nothing held": later, and the store is untouched', async () => {
+  const {env} = await filled();
+  const real = env.STATS;
+  env.STATS = {...real, prepare: sql => (/FROM pro_devices d JOIN/.test(sql) ? {bind: () => ({first: async () => { throw new Error('down'); }})} : real.prepare(sql))};
+  const answer = await remove(env);
+  assert.deepEqual([answer.status, answer.everything], [503, undefined]);
+  env.STATS = real;
+  assert.equal(await records(env), 1);
+});
