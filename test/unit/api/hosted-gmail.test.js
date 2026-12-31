@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
 import {own} from '../../../api/hosted-state.js';
-import {cloudRead, connection, decisions, forRun} from '../../../api/hosted-gmail.js';
+import {cloudRead, connection, decisions, forRun, sweepDecisions} from '../../../api/hosted-gmail.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
@@ -102,14 +102,14 @@ test('the cloud run reads the handled ids (never the tenant), posts decisions on
   assert.equal((await forRun(req('POST', JSON.stringify(posted), headers), e, now)).status, 200);
   const stored = new TextDecoder().decode([...e.HOSTED_STATE.m.entries()].find(([k]) => k.includes('/gmail-decisions/'))[1]);
   assert.ok(!stored.includes('Zeta'), 'sealed at rest');
-  const taken = (await (await decisions(req('GET', undefined, app), e)).json()).decisions;
+  const taken = (await (await decisions(req('GET', undefined, app), e, now)).json()).decisions;
   assert.equal(taken.length, 1);
   assert.equal(taken[0].summary.length, 120);
   assert.ok(!JSON.stringify(taken).includes('MAIL-TEXT-SECRET'), 'no mail text is kept');
   assert.equal((await forRun(req('GET', undefined, app), e, now)).status, 401, 'the install key is not a run token');
-  assert.equal((await decisions(req('GET', undefined, headers), e)).status, 401, 'a run token cannot take the decisions');
+  assert.equal((await decisions(req('GET', undefined, headers), e, now)).status, 401, 'a run token cannot take the decisions');
   await decisions(req('DELETE', JSON.stringify({ids: ['1111222233334444']}), app), e);
-  assert.deepEqual((await (await decisions(req('GET', undefined, app), e)).json()).decisions, []);
+  assert.deepEqual((await (await decisions(req('GET', undefined, app), e, now)).json()).decisions, []);
   await forRun(req('POST', JSON.stringify(posted), headers), e, now);
   await connection(req('DELETE', undefined, app), e);
   assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), 'the switch off drops the connection and every decision');
@@ -142,7 +142,7 @@ test('two cloud runs writing at once and the Mac taking decisions meanwhile lose
   await post(['1111111111111111']);
   // Run A and run B post together while the Mac DELETEs the one it applied.
   await Promise.all([post(['2222222222222222', '3333333333333333']), post(['4444444444444444']), decisions(req('DELETE', JSON.stringify({ids: ['1111111111111111']}), app), e)]);
-  const left = (await (await decisions(req('GET', undefined, app), e)).json()).decisions.map(d => d.id).sort();
+  const left = (await (await decisions(req('GET', undefined, app), e, now)).json()).decisions.map(d => d.id).sort();
   assert.deepEqual(left, ['2222222222222222', '3333333333333333', '4444444444444444']);
   await own(req('DELETE', undefined, app), e);
   assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), '"Delete everything" takes the decisions too');
@@ -168,4 +168,26 @@ test('the stored decisions never grow past the cap (the oldest go), and the firs
     await wipeIt();
     assert.ok(![...e.HOSTED_STATE.m.keys()].some(k => k.includes('gmail')), 'nothing of Gmail is left, the old one-list object included');
   }
+});
+
+test('a decision no Mac collects is removed within 30 days: by the daily sweep and by a read, for every account', async () => {
+  const {e, headers, app} = await setup();
+  await connection(req('PUT', JSON.stringify({tenant: TENANT, account: ACCOUNT_ID}), app), e);
+  const day = 86400000, at = days => new Date(now.getTime() + days * day);
+  const post = (id, when) => forRun(req('POST', JSON.stringify({decisions: [{id, kind: 'Reply received', summary: 's'}]}), headers), e, when);
+  const kept = () => [...e.HOSTED_STATE.m.keys()].filter(k => k.includes('/gmail-decisions/')).map(k => k.slice(-16)).sort();
+  await post('1111111111111111', now);
+  await post('2222222222222222', new Date(now.getTime() + 60000));
+  const account = [...e.HOSTED_STATE.m.keys()].find(k => k.endsWith('/gmail.json')).split('/')[1];
+  e.HOSTED_STATE.m.set('hosted/another-account/gmail-decisions/20261001000000000-3333333333333333', new Uint8Array(40));
+  e.HOSTED_STATE.m.set(`hosted/${account}/gmail-decisions.json`, new Uint8Array(40));
+  assert.equal(await sweepDecisions(e, at(28)), 2, 'only the other account\'s old one and the first version\'s list, which carries no date');
+  assert.deepEqual(kept(), ['1111111111111111', '2222222222222222']);
+  const read30 = await (await decisions(req('GET', undefined, app), e, new Date(at(29).getTime() + 30000))).json();
+  assert.deepEqual(read30.decisions.map(d => d.id), ['2222222222222222'], 'one past its age is never handed over');
+  assert.deepEqual(kept(), ['2222222222222222']);
+  assert.equal(await sweepDecisions(e, at(30)), 1);
+  assert.deepEqual(kept(), []);
+  assert.ok(e.HOSTED_STATE.m.has(`hosted/${account}/gmail.json`), 'the connection stays');
+  assert.match(readFileSync(new URL('../../../workers/www/index.js', import.meta.url), 'utf8'), /hostedGmail\.sweepDecisions\(env\)/, 'the daily run calls the sweep');
 });

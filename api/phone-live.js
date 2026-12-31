@@ -31,7 +31,7 @@ export async function live(env, install, copyAt, now = new Date()) {
   const since = copyAt ? new Date(Date.parse(copyAt) - PULL_MS).toISOString() : '';
   const {results} = await env.STATS.prepare('SELECT id, payload, at FROM hosted_inbox WHERE account = ? AND at > ? ORDER BY at DESC, id DESC LIMIT ?').bind(account.id, since, JOBS_MAX).all();
   const ran = await env.STATS.prepare("SELECT MAX(finished_at) AS at FROM hosted_runs WHERE account = ? AND status = 'ok'").bind(account.id).first();
-  const decisions = await waiting(env, account.id);
+  const decisions = await waiting(env, account.id, now);
   const mail = decisions && decisions.filter(one => one.relevant && !one.not_hiring && !SILENT.has(one.kind)).slice(-MAIL_MAX).reverse().map(mailOf);
   const schedule = await scheduleNow();   // asked after the reads: Always on turned off meanwhile gives nothing
   if (!schedule || schedule.state === 'off') return off;
