@@ -214,6 +214,6 @@ test('a job the person said was not sent refuses an automatic press in the word 
   const w = world(), got = await mac(w, {do: 'take'});
   await sent.claimJob(w.e, ACC, URL_KEY);
   w.records.db.prepare("UPDATE sent_jobs SET state = 'not_sent'").run();
-  const refused = await mac(w, {do: 'send', turn: got.turn, attempt: B});
+  const refused = await mac(w, {do: 'send', turn: got.turn, attempt: B, urlKey: URL_KEY});
   assert.deepEqual([refused.status, refused.sent], [409, {state: 'not_submitted', ended: ''}]);
 });
