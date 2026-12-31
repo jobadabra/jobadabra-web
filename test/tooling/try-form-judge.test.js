@@ -1,7 +1,7 @@
 // Guard: release — the judge decides whether a measured fill meets the bar for general use; a wrong rule would count a wrong value as right.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {check, judge} from '../../../tools/try-form-person.mjs';
+import {check, judge} from '../../tools/try-form-person.mjs';
 
 test('a value is right, wrong or not checked; a label that fits none is never counted right', () => {
   const said = [
