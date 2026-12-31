@@ -59,13 +59,13 @@ const upload = async (env, name, text) => {
 };
 /** Runs `work` with some limits lowered. */
 async function lowered(limits, work) {
-  const before = {...LIMITS};
+  const before = structuredClone(LIMITS);
   Object.assign(LIMITS, limits);
   try { await work(); } finally { Object.assign(LIMITS, before); }
 }
 const text = (opId, markdown, base = 0) => ({opId, table: 'texts', id: 'profile', base, set: {markdown, screen: {v: 1, at: '2026-12-31', flagged: 0, stored: false}}});
 
-test('too many requests are told to wait, and another computer of the account cannot use up the writer\'s allowance', () => lowered({perMinute: 3}, async () => {
+test('too many requests are told to wait, and another computer of the account cannot use up the writer\'s allowance', () => lowered({computer: {perMinute: 3, perDay: 100}}, async () => {
   const {env} = await world();
   assert.equal((await call(env)).status, 200);
   for (let i = 0; i < 5; i++) assert.equal((await call(env, {}, TWO)).error, 'taken');
@@ -77,12 +77,12 @@ test('too many requests are told to wait, and another computer of the account ca
   assert.equal((await call(env, {erase: true})).status, 200, 'deleting is never limited');
 }));
 
-test('the day has its own limit, per computer and phone, and starts again the next day', () => lowered({perDay: 2}, async () => {
+test('the day has its own limit, per computer and phone, and starts again the next day', () => lowered({computer: {perMinute: 100, perDay: 2}, phone: {perMinute: 100, perDay: 2}}, async () => {
   const {env, held} = await world();
   await call(env);
   const day = Date.parse('2027-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
-  assert.deepEqual([count('computer', day), count('computer', day), count('computer', day) > 0, count('phone', day), count('computer', day + 86_400_000)], [0, 0, true, 0, 0]);
-  assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:computer:%'").toArray()[0].n, 1, 'old days are dropped');
+  assert.deepEqual([count('computer', day), count('computer', day), count('computer', day) > 0, count('phone:a', day), count('phone:b', day), count('phone:a', day), count('phone:b', day), count('computer', day + 86_400_000)], [0, 0, true, 0, 0, 0, 0, 0]);
+  assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:%'").toArray()[0].n, 1, 'old days are dropped');
 }));
 
 test('a full database takes nothing new, and still reads and deletes, also in one mixed push', async () => {
@@ -95,7 +95,7 @@ test('a full database takes nothing new, and still reads and deletes, also in on
   assert.deepEqual([(await upload(env, 'cv', '1')).error, env.STORE_FILES.held.size], ['full', 0]);
 });
 
-test('a request that only deletes is not counted', () => lowered({perMinute: 1}, async () => {
+test('a request that only deletes is not counted', () => lowered({computer: {perMinute: 1, perDay: 100}}, async () => {
   const {env} = await world();
   const first = await call(env, {ops: [text('op-000001', 'one')]});
   assert.equal((await call(env)).status, 429);
@@ -120,3 +120,13 @@ test('a yes that already stands adds no row', async () => {
   await agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);
   assert.equal(env.RECORDS.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 1);
 });
+
+test('over the request limit and full, taking a phone\'s view away and deleting the copy still go through', () => lowered({computer: {perMinute: 1, perDay: 1}}, async () => {
+  const {env, held} = await world();
+  await call(env);
+  assert.equal((await call(env)).status, 429);
+  held.sql.databaseSize = LIMITS.databaseBytes;
+  const ask = async body => answered(await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})}));
+  assert.equal((await ask({phone: 'p'.repeat(22), allow: false})).status, 200);
+  assert.equal((await call(env, {erase: true})).status, 200);
+}));

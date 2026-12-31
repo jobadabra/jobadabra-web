@@ -77,7 +77,7 @@ export class AccountStoreObject {
     if (!key) return json(403, {ok: false, error: 'no consent'});
     const store = new AccountStore(this.state.storage, await codecFrom(key));
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
-    const wait = overLimit(this.state.storage, this.minutes, 'phone');
+    const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
     const {rev, made, language, items} = await phoneLists(store, found);
     return json(200, {ok: true, store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
