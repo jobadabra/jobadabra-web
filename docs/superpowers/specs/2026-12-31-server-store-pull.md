@@ -36,6 +36,8 @@ A record is matched by `id`; for applications and matches also by the normalised
 | 3 | the server refuses (`409 {error: "not fetched", rev}`) when it wrote something after `upto`, unless `anyway: true` |
 | `anyway` | only from the person's own press of "Delete anyway", after being told what cannot be fetched (offline, a failed pull) |
 
+**The server erases by itself:** `PUT /api/hosted/schedule {on: false}` erases the store too, so no way of turning Always on off leaves it behind (**not built**; today only the app's own delete calls do).
+
 **Not built:** the `upto` check. Taking the yes back (`DELETE /api/store/consent`) is never refused: the app pulls first, then asks.
 
 ## Until the pull is built

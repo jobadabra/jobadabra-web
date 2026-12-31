@@ -11,6 +11,7 @@ Written 31 Dec 2026. **Nobody runs any of this without the owner's word, and onl
 | "Delete everything" in the app also deletes the store | otherwise it says "deleted" and is wrong |
 | The consent screens exist in the app, showing the approved words | nothing can be stored without a recorded yes |
 | The PRs for refusals and consent, and for the phone read (if the phone is wanted), are merged | the routes |
+| **Hard condition:** the server writes nothing of its own into the store (no finds, no results) until the computer's pull is released (`2026-12-31-server-store-pull.md`) | what only the store holds cannot be fetched before an erase |
 
 ## Steps
 
