@@ -13,6 +13,7 @@ import {codecFrom, createKey, loadKey} from './keys.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
+import {takeover} from './takeover.js';
 
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
@@ -33,11 +34,15 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes, takeover: take}) {
     try {
       if (read) return await this.read(account, read, versions);
-      if (close) return await this.close(account);
-      if (erase) return await this.erase(account, writer);
+      if (close) return await this.close(account, install);
+      if (take) {
+        if (!writer) return taken();
+        return (await agreed(this.env, account, 'store', versions)) ? await takeover(this.env, this.state.storage, {account, writer, install, ...take}) : json(403, {ok: false, error: 'no consent'});
+      }
+      if (erase) return await this.erase(account, writer, install);
       // Taking a phone's access away is open to any computer of the account; everything else is the one writer's (no writer headers: nobody's).
       const revoke = !!phone && allow === false;
       if (!revoke && !writer) return taken();

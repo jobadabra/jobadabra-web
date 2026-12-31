@@ -27,6 +27,8 @@ export const ACCOUNT = [
     shape: {GET: {out: answer({store: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text})})}, PUT: {in: object({kind: text, version: number}), out: answer({agreedAt: text})}, DELETE: {in: object({kind: text}), out: answer({})}}}),
   row('POST', '/api/store/file', 'app', 'desktop', "Keeps, sends back or deletes a file of the account's copy (a CV, a letter).", {file: 'api/store-file.js', fn: 'file', in: 'form {app?, name, file, store?, base?} | action, id, store?, base?', out: 'store, id, rev, size | the file', on: 'STORE',
     shape: {POST: {in: object({action: text, id: text, store: text, base: number}, []), out: answer({store: text, id: text, rev: number, size: number}, [])}}}),
+  row('POST', '/api/store/takeover', 'app', 'desktop', "Moves the account's copy to this computer, after a restore.", {file: 'api/store-takeover.js', fn: 'takeoverStore', out: 'ok, store',
+    shape: {POST: {out: answer({store: text})}}}),
 ];
 
 export const MAIL = [
