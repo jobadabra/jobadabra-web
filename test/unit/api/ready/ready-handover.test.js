@@ -194,3 +194,17 @@ test('an app that sends no link key works as before, and nothing is asked of the
   assert.equal((await mac(w, {do: 'send', turn, attempt: A})).status, 200);
   assert.deepEqual([ledger(w), w.store.asked], [[], []]);
 });
+
+test('taking a job again after `old_turn`: the take says whether anything was sent, so a computer keeps its filled form only when nothing was', async () => {
+  const clean = world(), mine = await mac(clean, {do: 'take'}), hold = await held(clean);
+  await stepJob(clean.e, ACC, 'j1', hold, hold.at);
+  assert.equal((await mac(clean, {do: 'renew', turn: mine.turn}, hold.at)).error, 'old_turn');
+  const again = await mac(clean, {do: 'take'}, later(9));
+  assert.deepEqual([again.status, again.sent], [200, null]);
+  const w = world(), old = await mac(w, {do: 'take'}), other = await held(w);
+  await send(w, other);
+  assert.equal((await mac(w, {do: 'renew', turn: old.turn}, other.at)).error, 'old_turn');
+  assert.equal((await mac(w, {do: 'take'}, other.at)).status, 409);   // still being pressed
+  const after = await mac(w, {do: 'take'}, later(30));
+  assert.deepEqual([after.status, after.sent], [200, {state: 'unknown', ended: ''}]);
+});
