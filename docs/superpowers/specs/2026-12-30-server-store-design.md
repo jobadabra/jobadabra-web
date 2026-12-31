@@ -6,7 +6,7 @@ Owner approved the design on 30 Dec 2026: one SQLite Durable Object per person, 
 |---|---|---|
 | 1 | Privacy words, consent, database, vault | all off |
 | 2 | Sync from the Mac, the owner's account first | `STORE=owner` |
-| 3 | Full restore, then the live iPhone | owner's word |
+| 3 | The live iPhone, read only, then the files and the full restore (order changed by the owner, 31 Dec 2026, relayed by the Coordinator session) | owner's word |
 | 4 | The server prepares, sends nothing, compared with the Mac | owner's word |
 | 5 | The server sends, the owner first | owner's word |
 
@@ -254,6 +254,67 @@ One claim is one insert into `sends` inside the account's object, which handles 
 **The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to `sent_jobs` in `www-store-records` (account, job hash, state, date) **before** it is granted (`shared/store/sent.js`); a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and that database could test whether a known job link was applied to; that is the price of never sending twice.
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
+
+## The phone's read path (step 3; not built)
+
+An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, read only. The locked copy (`api/phone-copy.js`) and `GET /api/phone/live` keep working until the owner switches over. Unlike the locked copy, **our server can read this**, as it can the rest of the store.
+
+The computer still works the three lists out (Focus and Applying's stages are the app's own logic), and pushes them as records of a `lists` table: one per item, with the same approved fields as the locked copy. The phone's route reads that table and nothing else.
+
+### `GET /api/phone/store?after=<rev>`
+
+`Authorization: Bearer JPH1.<id>.<secret>` (the phone's own secret, as today). `after=0` or left out = everything.
+
+```json
+{"ok": true, "store": "k3Jd9QmZ2rTa", "rev": 41, "more": false, "made": "2026-12-31T08:00:00.000Z", "language": "en",
+ "items": [
+  {"list": "focus", "id": "f-9c1e", "rev": 37, "order": 0, "kind": "interview", "title": "Prepare for the interview", "company": "Example Robotics", "line": "Platform Engineer", "due": "Tomorrow 10:00", "tone": "soon", "button": "Open the posting", "link": "https://example.com/meet", "job": "https://example.com/jobs/1"},
+  {"list": "jobs", "id": "EXR-101", "rev": 39, "order": 0, "role": "Site Reliability Engineer", "company": "Example Robotics", "place": "Geneva", "mode": "Hybrid", "fit": 82, "reason": "Matches the on-call work you described.", "fits": ["Kubernetes"], "check": ["French B2"], "found": "2026-12-30", "posted": "2026-12-28", "link": "https://example.com/jobs/1", "about": "Made-up posting text.", "saved": true},
+  {"list": "applying", "id": "app-7", "rev": 40, "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "mode": "", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""},
+  {"list": "jobs", "id": "EXR-090", "rev": 41, "gone": true}
+ ]}
+```
+
+| Field | Rule |
+|---|---|
+| `store` | which store this is. **Changed = drop what was read and ask from 0** (the store was deleted and made again) |
+| `rev` | send it as the next `after`. While `more` is true, ask again at once; a page has at most 100 items |
+| `items` | a changed or new item replaces the one with the same `list` + `id`; `gone: true` removes it; inside a list sort by `order`, then `id` |
+| `made`, `language` | when the computer last worked the lists out, and its language; show the age |
+| Item fields | exactly those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. `mode` is not in Applying today and stays `""` |
+
+| Answer | Means | The phone |
+|---|---|---|
+| `404 {"ok": false, "error": "not found"}` | switched off (`STORE` or `PHONE_COPY`) | keeps what it has, shows the locked copy, asks again later |
+| `403 {"ok": false, "error": "not allowed"}` | connected to a computer, not given the account's copy | drops store-read items, shows the locked copy |
+| `403 {"ok": false, "error": "no consent"}` | the yes was taken back, or the store deleted | drops store-read items |
+| `410 {"ok": false, "error": "disconnected"}` | removed or disconnected | deletes its key and every list, as today |
+| `503 {"ok": false, "error": "later"}` | we could not look just now | keeps what it has, asks again |
+
+### Linking a phone to the account
+
+| Step | Rule |
+|---|---|
+| Connect | the existing QR code and 6-digit number, unchanged |
+| Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true}`; the store keeps the list of allowed phones. One yes per phone, never automatic |
+| Then | the phone stays allowed for the account, whichever computer is on |
+| Remove | any trusted computer (`allow: false`), or the phone's own disconnect |
+| Disconnect, removal, "Delete everything" | `410`; the phone's row goes from the account's list |
+| Consent taken back, store erased | `403 no consent`; the list of allowed phones is emptied with the store |
+| Today's lists | unchanged: still per computer, still locked |
+
+### What the computer must push (table `lists`, through `POST /api/store/sync`)
+
+| Point | Rule |
+|---|---|
+| Only after | the person's yes to the store (the approved text), recorded for the account |
+| Record | `table: "lists"`, `id: "<list>:<item id>"`, `set`: the item's approved fields plus `order`; `"lists:meta"` = `{made, language, version: 1}` |
+| Item ids | stable across pushes: a job's code, an application's id; a Focus step needs an id of its own that does not change while the step stays |
+| First upload | every item with `base: 0`, at most 200 changes a request, then `meta` |
+| Later | only items that changed, the whole item, with the `rev` last seen; an item that left its list: `delete: true` |
+| Conflicts | one computer writes its lists. An item is replaced whole. Two computers: the last push wins; decide before a second computer is supported |
+| Opids | a new `opId` per change; a retry of the same change reuses it |
+| Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
 
 ## Moving today's copies in
 
