@@ -16,7 +16,9 @@ const STATE = {confirmed: 'submitted', person_sent: 'submitted', not_taken: null
 const MAX_ROWS = 5000;   // jobs one install may have here: far above a real person's, a line for a loop
 const JOB = /^[\w.:-]{1,64}$/, ATTEMPT = /^[0-9a-f-]{36}$/;
 const SENDING = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND j.job = ? AND j.attempt IS NOT NULL AND j.cleared_at IS NULL AND j.state IN ${LIVE})`;
-const HELD_BY_COMPUTER = "EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?)";
+// Our server's own hold of the job for this install's account (api/ready-reserve.js), checked in the computer's statements: a lapsed lock is its owner's only while the server has not taken the job. Binds: install, job, now.
+const NOT_OUR_SERVERS = "NOT EXISTS (SELECT 1 FROM ready_locks s WHERE s.install = (SELECT '@' || account FROM pro_devices WHERE install = ?) AND s.job = ? AND s.until > ?)";
+const HELD_BY_COMPUTER = `EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?) AND ${NOT_OUR_SERVERS}`;
 
 const reply = (status, body) => ({status, body: {ok: status === 200, ...body}});
 const attemptOf = (env, install, job) => env.STATS.prepare('SELECT session, attempt, batch, state, ended FROM ready_attempts WHERE install = ? AND job = ?').bind(install, job).first();
@@ -54,7 +56,7 @@ async function dropServerRows(env, install, job, now) {
 /** Renew (`give` false) or give back. An expired lock nobody took is still its owner's. */
 async function keep(env, install, job, turn, give, now) {
   const end = give ? '' : until(now);
-  const done = await env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(end, now.toISOString(), install, job, turn).run();
+  const done = await env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(end, now.toISOString(), install, job, turn, install, job, now.toISOString()).run();
   return done.meta?.changes ? reply(200, {turn, until: end}) : oldTurn(env, now);
 }
 
@@ -64,7 +66,7 @@ async function keep(env, install, job, turn, give, now) {
  */
 async function permit(env, install, job, {turn, attempt, person}, now) {
   if (!ATTEMPT.test(String(attempt || ''))) return reply(400, {error: 'bad attempt'});
-  const at = now.toISOString(), mine = [install, job, turn];
+  const at = now.toISOString(), mine = [install, job, turn, install, job, at];
   // Our server recorded it was about to press: no Send of this computer until the person answered "No", and then only their own. A turn that is still this computer's means our server can write no new attempt.
   const held = await lockOf(env, install, job), theirs = await serverSend(env, install, job);
   if (theirs && held?.owner === 'computer' && held.turn === turn && !(person === true && (theirs.ended === 'person_not_sent' || theirs.ended === 'not_taken'))) return reply(409, {error: 'already', sent: {state: theirs.state || 'unknown', ended: theirs.ended || ''}});
@@ -73,9 +75,9 @@ async function permit(env, install, job, {turn, attempt, person}, now) {
     env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
     ...(person === true ? [env.STATS.prepare(`UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, ended = NULL, state = NULL WHERE install = ? AND job = ? AND attempt != ? AND ${HELD_BY_COMPUTER} AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent')
       AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted' OR EXISTS (SELECT 1 FROM ready_held_press p WHERE p.install = ready_attempts.install AND p.job = ready_attempts.job AND p.batch = ready_attempts.batch AND p.state = 'idle' AND p.reason = 'not_taken'))`).bind(attempt, at, install, job, attempt, ...mine)] : []),
-    env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(until(now), at, ...mine)]);
+    env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(until(now), at, ...mine)]);
   const lock = await lockOf(env, install, job), sent = await attemptOf(env, install, job);
-  if (lock?.owner !== 'computer' || lock.turn !== turn) return oldTurn(env, now);
+  if (lock?.owner !== 'computer' || lock.turn !== turn || !(await env.STATS.prepare(`SELECT 1 WHERE ${NOT_OUR_SERVERS}`).bind(install, job, at).first())) return oldTurn(env, now);
   return sent?.attempt === attempt && !sent.ended ? reply(200, {attempt, until: lock.until}) : reply(409, {error: 'already', sent: {state: sent?.state || 'unknown', ended: sent?.ended || ''}});
 }
 
@@ -121,7 +123,7 @@ async function answered(env, install, job, {sent, urlKey}, now) {
 async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
   const row = accountRow(account);
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)`).bind(STATE[word], word, row, job, row, job, now.toISOString()).run();
-  if (!done.meta?.changes) { const have = await attemptOf(env, row, job); return have && (have.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: 'settled'}); }
+  if (!done.meta?.changes) { const have = await attemptOf(env, row, job); return have?.ended && (have.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: have?.ended ? 'settled' : 'sending'}); }   // still on its way: nothing was recorded
   if (!sent) await notSent(env, account, String(urlKey || ''), now);
   await count(env, 'asked', now);
   return reply(200, {});

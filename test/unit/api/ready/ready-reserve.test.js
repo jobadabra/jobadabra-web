@@ -54,6 +54,13 @@ test('one computer taking twice at once: each answer carries its own turn, so th
   assert.equal((await mac(w, {do: 'renew', turn: old.turn})).error, 'old_turn');
 });
 
+test('even before its turn is ended, a computer with a lapsed lock neither renews nor sends while the server holds the job', async () => {
+  const w = world(), before = await mac(w, {do: 'take'});
+  w.e.STATS.db.prepare("INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) VALUES (?, 'j1', 'server', ?, 'run-1', ?, ?)").run(`@${ACC}`, 9, later(7).toISOString(), later(4).toISOString());   // the server's take, its second statement not yet run
+  for (const body of [{do: 'renew'}, {do: 'give'}, {do: 'send', attempt: A}]) assert.equal((await mac(w, {turn: before.turn, ...body}, later(4))).status, 409, body.do);
+  assert.equal(w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n, 0);
+});
+
 test('the computer wakes while the server works: its old turn renews and sends nothing, and it cannot take the job back', async () => {
   const w = world(), before = await mac(w, {do: 'take'}), server = await take(w, later(4));
   assert.ok(server.turn > 0);
