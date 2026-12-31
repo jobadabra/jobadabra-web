@@ -102,7 +102,8 @@ test('Jobs and Applying come from the records, Focus and the steps from the comp
   const {env} = await phoneWorld();
   await yes(env);
   const done = await call(env, {ops: [...job(1), ...job(2, 'Saved'), ...job(3, 'Kit ready'), ...job(4, 'Applied'), ...job(5, 'Dismissed'),
-    push('texts', 'answers', {salary: 'secret'}), push('lists', 'applying:a3', {step: 'needs', mark: '2 answers needed', order: 0}),
+    push('texts', 'answers', {salary: 'secret'}), push('lists', 'applying:session-7', {urlKey: 'k3', step: 'needs', mark: '2 answers needed', order: 0}),
+    push('lists', 'applying:no-such-job', {urlKey: 'k99', step: 'ready', order: 1}),
     push('lists', 'focus:f1', {title: 'Prepare', kind: 'interview', order: 0}), push('lists', 'lists:meta', {made: '2026-12-31T08:00:00Z', language: 'en', version: 1})]});
   assert.ok(done.results.every(one => one.status === 'ok'), JSON.stringify(done.results));
   await give(env, true);
@@ -121,8 +122,8 @@ test('Jobs and Applying come from the records, Focus and the steps from the comp
 test('a list record holds only what the phone was approved to see', async () => {
   const {env} = await phoneWorld();
   await yes(env);
-  const bad = [push('lists', 'jobs:1', {role: 'x'}), push('lists', 'focus:1', {title: 'x', salary: '1'}), push('lists', 'applying:1', {mark: 'x'.repeat(301)}), push('lists', 'focus:2', {title: {cv: 'x'}})];
-  assert.deepEqual((await call(env, {ops: bad})).results.map(one => one.why), Array(4).fill('not for the phone'));
+  const bad = [push('lists', 'jobs:1', {role: 'x'}), push('lists', 'focus:1', {title: 'x', salary: '1'}), push('lists', 'applying:1', {mark: 'x'.repeat(301)}), push('lists', 'applying:2', {urlKey: 'x'.repeat(2001)}), push('lists', 'focus:2', {title: {cv: 'x'}})];
+  assert.deepEqual((await call(env, {ops: bad})).results.map(one => one.why), Array(5).fill('not for the phone'));
 });
 
 test('taking the view back, taking the yes back, and disconnecting each end the reading', async () => {
