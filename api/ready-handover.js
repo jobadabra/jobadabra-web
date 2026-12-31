@@ -5,7 +5,7 @@
 import {accountOf} from '../shared/pro.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
-import {accountRow, release, renew, reserve} from './ready-reserve.js';
+import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
 import {LOCK_MS} from './ready-turn.js';
 
 const ATTEMPT = /^[0-9a-f-]{36}$/;
@@ -69,8 +69,8 @@ export async function sendJob(env, account, job, {turn, store, urlKey, attempt},
   if (got.status !== 200) return undo(refusal(got));
   if (!got.ok || !got.claim) return undo('claimed');
   // The attempt is written only while the hold is still this run's, in one statement: a computer that took the job just now ended the turn.
-  const made = await env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'server', ?, ?, '', ? WHERE EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'server' AND turn = ? AND until > ?)
-    ON CONFLICT DO NOTHING`).bind(accountRow(account), job, attempt, now.toISOString(), accountRow(account), job, turn, now.toISOString()).run();
+  const made = await env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'server', ?, ?, '', ? WHERE EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'server' AND turn = ? AND until > ?) AND NOT EXISTS (${HELD_BY_A_COMPUTER})
+    ON CONFLICT DO NOTHING`).bind(accountRow(account), job, attempt, now.toISOString(), accountRow(account), job, turn, now.toISOString(), job, now.toISOString(), account).run();
   return made.meta?.changes ? {press: true, claim: got.claim} : undo('lost');
 }
 
