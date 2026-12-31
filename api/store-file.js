@@ -12,7 +12,7 @@ const json = (status, body) => Response.json(body, {status, headers: {'cache-con
 const revision = value => { if (!Number.isInteger(value) || value < 0) throw new Error('bad base'); return value; };
 
 export async function file(request, env, versions = VERSIONS) {
-  const {account, install, refused} = await caller(request, env);
+  const {account, writer, refused} = await caller(request, env);
   if (refused) return refused;
   if (Number(request.headers.get('content-length')) > FILE_MAX + 64 * 1024) return json(413, {ok: false, error: 'too large'});
   if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
@@ -32,6 +32,6 @@ export async function file(request, env, versions = VERSIONS) {
       asked = {action, id, ...(base === undefined ? {} : {base: revision(base)})};
     }
   } catch { return json(400, {ok: false, error: 'bad body'}); }
-  const about = encodeURIComponent(JSON.stringify({account: account.id, install, versions, known, file: asked}));
+  const about = encodeURIComponent(JSON.stringify({account: account.id, writer, versions, known, file: asked}));
   return storeOf(env, account.id).fetch('https://store/file', {method: 'POST', headers: {'x-file': about}, body: bytes});
 }

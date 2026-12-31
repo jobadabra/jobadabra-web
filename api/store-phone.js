@@ -37,7 +37,7 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
 }
 
 async function give(request, env, versions) {
-  const {account, install, refused} = await caller(request, env, 'PUT');
+  const {account, install, writer, refused} = await caller(request, env, 'PUT');
   if (refused) return refused;
   if (!copyOn(env, install)) return json(404, {ok: false});
   const {id, allow} = await request.json().catch(() => ({})) || {};
@@ -47,5 +47,5 @@ async function give(request, env, versions) {
     if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     if (!await env.STATS.prepare('SELECT 1 AS x FROM phones WHERE id = ? AND install = ? AND allowed_at IS NOT NULL').bind(id, install).first()) return json(409, {ok: false, error: 'not connected'});
   }
-  return ask(env, account.id, {install, phone: id, allow, versions});
+  return ask(env, account.id, {writer, phone: id, allow, versions});
 }

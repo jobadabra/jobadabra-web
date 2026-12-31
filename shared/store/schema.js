@@ -57,6 +57,8 @@ export const MIGRATIONS = [
     'CREATE INDEX lists_rev ON lists(rev)',
     'CREATE TABLE phones (id TEXT PRIMARY KEY, at TEXT NOT NULL)',   // the phones a trusted computer gave the account's lists to; never synced
   ],
+  // The one computer that writes is known by its own writer id and the hash of its own secret, not by the install number, which a copy of the app's data carries along.
+  ['DROP TABLE trusted', 'CREATE TABLE trusted (writer TEXT PRIMARY KEY, secret TEXT NOT NULL, at TEXT NOT NULL)'],
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

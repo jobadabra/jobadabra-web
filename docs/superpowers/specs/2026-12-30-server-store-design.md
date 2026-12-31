@@ -117,7 +117,7 @@ For the security review, before anyone but the owner gets the store. No new mech
 |---|---|
 | Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes; up to 5 codes a day to the address. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
 | Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
-| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `not trusted`); nothing of theirs flows into it |
+| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `taken`); nothing of theirs flows into it |
 
 They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
 
@@ -192,6 +192,21 @@ A container never gets a secret. It asks the Worker with its one-run token, and 
 - It shares the `www` Worker with every route, so this is a code rule, not a wall. A separate Worker holding `VAULT_KEK` would be a wall; decide before other people's Gmail goes in (step 3).
 
 ## Trusted computers
+
+### Which computer is writing (31 Dec 2026)
+
+An export "with keys" moves the install number and the device secret to a second computer, so those two cannot say which computer is calling. The store therefore knows the one writer by **its own id and secret**, made on each computer for the store only and never exported.
+
+| | |
+|---|---|
+| Sent on | `POST /api/store/sync`, `POST /api/store/file`, `PUT /api/app/phone/store` with `allow: true`: `x-store-writer` (32 hex) and `x-store-writer-secret` (64 hex) |
+| Kept | the id and the secret's hash, in the account's store |
+| Becomes the writer | the first computer to sync after the yes |
+| Another computer, a wrong or missing header | 409 `{ok: false, error: "taken"}`: nothing is read or written |
+| Changes only by | takeover with the mailed code (its own PR: restore's verify takes the same headers, and the permit is that writer's alone) |
+| Needs no writer | taking the yes back, "Delete everything", removing a phone, a phone's own read, the server's own writes |
+| Two copies before either syncs | the first to sync wins; the other one gets `taken` and can take over |
+
 
 Using the store needs the install key **and** the computer's own secret (`shared/install-proof.js`), whatever `PROOF_GATE` says.
 
@@ -358,7 +373,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Connect | the existing QR code and 6-digit number, unchanged |
 | Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true}`; the store keeps the list of allowed phones. One yes per phone, never automatic |
 | Then | the phone stays allowed for the account, whichever computer is on |
-| Remove | any trusted computer (`allow: false`), or the phone's own disconnect |
+| Remove | any computer of the account (`allow: false`), or the phone's own disconnect |
 | Disconnect, removal, "Delete everything" | `410`; the phone's row goes from the account's list |
 | Consent taken back, store erased | `403 no consent`; the list of allowed phones is emptied with the store |
 | Today's lists | unchanged: still per computer, still locked |

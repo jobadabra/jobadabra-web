@@ -49,8 +49,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -92,7 +94,7 @@ test('off, then only a phone a trusted computer gave the lists to reads them', a
   assert.equal((await read(env)).error, 'not allowed');
   assert.equal((await give(env, true, TWO)).error, 'not connected', 'a phone is given by the computer it is connected to');
   env.STATS.db.prepare('UPDATE phones SET install = ?').run(TWO);
-  assert.equal((await give(env, true, TWO)).status, 403, 'connected, but not a trusted computer');
+  assert.equal((await give(env, true, TWO)).status, 409, 'connected, but not the computer that writes');
   env.STATS.db.prepare('UPDATE phones SET install = ?').run(ONE);
   assert.equal((await give(env, true)).status, 200);
   assert.equal((await read(env)).status, 200);
