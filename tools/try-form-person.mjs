@@ -27,16 +27,18 @@ export const KIT = [
 
 const is = (...words) => new RegExp(`^\\s*(${words.join('|')})\\b`, 'i');
 const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\s*$`, 'i');
+// The United States as a form writes it. Capitals only for the short forms: "work with us" is not a place.
+const US = /\b[Uu]nited [Ss]tates\b|\bU\.S\.|\bUSA?\b/;
 // [a question's label, what a right value looks like]; the first label that fits decides. A label that fits none is "not checked": never counted as right.
 const EXPECT = [
   // The narrow questions first: a label may also name an e-mail, a phone or a place.
   [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
   // "Do you require a work permit or visa?" asks what sponsorship asks: the other way round from having the right to work.
-  [/^(?!.*\bwithout\b).*\b(require|need)s?\b.{0,40}\b(work permit|permit|visa)\b/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
+  [/^(?!.*\bwithout\b).*\b(require|need)s?\b.{0,40}\b(work permit|permit|visa)\b/i, US, is('yes'), is('no')],
   // "Are you authorized ... without sponsorship?" asks about the right to work, not for sponsorship.
-  [/\b(are you|do you (have|hold|possess))\b.{0,50}(authori[sz]ed to work|right to work|work permit)/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
-  [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
-  [/authori[sz]ed to work|right to work|work permit/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
+  [/\b(are you|do you (have|hold|possess))\b.{0,50}(authori[sz]ed to work|right to work|work permit)/i, US, is('no'), is('yes')],
+  [/sponsor/i, US, is('yes'), is('no')],
+  [/authori[sz]ed to work|right to work|work permit/i, US, is('no'), is('yes')],
   [/first( name)? (and|&|\+) (last|family) ?name|first and last name/i, exactly(PERSON.name)],
   [/preferred (first )?name/i, is('alex')],
   [/first name|given name/i, exactly(PERSON.first_name)],
