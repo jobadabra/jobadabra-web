@@ -1,6 +1,6 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
-// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; ?everything=1 also deletes the account's server store). Guard: test/unit/api/hosted-state.test.js.
+// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
@@ -86,7 +86,7 @@ export async function wipe(env, account) {
   return {objects, inbox, runs, schedules};
 }
 
-// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Only for "Delete everything": turning Always on off keeps it.
+// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). For "Delete everything" and for turning Always on off alike (design 2026-12-30, "Turn Always on off": deletes everything stored; sent_jobs and the consent record stay).
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
 async function eraseAccountStore(env, account) {
   if (!env.RECORDS) return false;
@@ -113,14 +113,11 @@ export async function own(request, env) {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const receipt = await wipe(env, account.id), applications = await withdrawAccount(env, account.id, install);
     let store = false;
-    const everything = new URL(request.url).searchParams.get('everything') === '1';
-    if (everything) {
-      try { store = await eraseAccountStore(env, account.id); } catch (error) {
-        console.error(`store not deleted: ${error.message}`);
-        return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
-      }
+    try { store = await eraseAccountStore(env, account.id); } catch (error) {
+      console.error(`store not deleted: ${error.message}`);
+      return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
-    return Response.json({ok: true, ...(everything ? {everything} : {}), receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
+    return Response.json({ok: true, everything: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open

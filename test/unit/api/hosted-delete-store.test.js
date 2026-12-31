@@ -1,4 +1,4 @@
-// "Delete everything" (DELETE /api/hosted/data?everything=1) also empties the account's server store; turning Always on off does not; the sent-jobs record stays. Made-up data only.
+// DELETE /api/hosted/data ("Delete everything" and turning Always on off) also empties the account's server store; the sent-jobs record and the consent record stay. Made-up data only.
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -68,17 +68,17 @@ async function filled() {
   env.RECORDS.db.prepare("INSERT INTO sent_jobs (account, job, state, at) VALUES ('acc_a', 'coded-job', 'sent', 'x')").run();
   return made;
 }
-const remove = async (env, query) => {
+const remove = async env => {
   const base = await request(env, ONE, null, '/api/hosted/data');
-  const answer = await own(new Request(`${base.url}${query}`, {method: 'DELETE', headers: base.headers}), env);
+  const answer = await own(new Request(base.url, {method: 'DELETE', headers: base.headers}), env);
   return {status: answer.status, ...await answer.json()};
 };
 const records = async env => (await call(env, {since: 0})).changes?.length ?? 0;
 const sentJobs = env => env.RECORDS.db.prepare('SELECT COUNT(*) AS n FROM sent_jobs').get().n;
 
-test('"Delete everything" empties the store and takes the yes back; the coded sent-jobs record stays', async () => {
+test('deleting empties the store and takes the yes back; the coded sent-jobs record and the consent record stay', async () => {
   const {env} = await filled();
-  const answer = await remove(env, '?everything=1');
+  const answer = await remove(env);
   assert.equal(answer.status, 200);
   assert.equal(answer.receipt.store, true);
   assert.equal(answer.everything, true);   // the app says "deleted" only on this
@@ -86,31 +86,24 @@ test('"Delete everything" empties the store and takes the yes back; the coded se
   await yes(env);   // a new yes finds nothing left
   assert.equal(await records(env), 0);
   assert.equal(sentJobs(env), 1);
-});
-
-test('turning Always on off (no "everything") keeps the store and the yes', async () => {
-  const {env} = await filled();
-  const answer = await remove(env, '');
-  assert.equal(answer.status, 200);
-  assert.equal(answer.receipt.store, undefined);
-  assert.equal(await records(env), 1);
+  assert.ok(env.RECORDS.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n >= 1);
 });
 
 test('a store that does not empty is "later", never "deleted"; the next try finishes it', async () => {
   const {env} = await filled();
   const real = env.ACCOUNT_STORE;
   env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => Response.json({ok: false}, {status: 503})})})};
-  const first = await remove(env, '?everything=1');
+  const first = await remove(env);
   assert.deepEqual([first.status, first.ok, first.error], [503, false, DELETE_LATER]);
   env.ACCOUNT_STORE = undefined;
-  assert.equal((await remove(env, '?everything=1')).status, 503, 'a yes was given and the store cannot be reached');
+  assert.equal((await remove(env)).status, 503, 'a yes was given and the store cannot be reached');
   env.ACCOUNT_STORE = real;
-  assert.equal((await remove(env, '?everything=1')).receipt.store, true);
+  assert.equal((await remove(env)).receipt.store, true);
 });
 
 test('with no yes ever given, the store is not touched: deleting works as before', async () => {
   const {env} = await world();
   Object.assign(env, {HOSTED_STATE: bucket(), HOSTED_ALWAYS_ON: 'on', ACCOUNT_STORE: {jurisdiction: () => { throw new Error('not to be reached'); }}});
   env.HOSTED_STATE.list = async () => ({objects: [], truncated: false});
-  assert.equal((await remove(env, '?everything=1')).status, 200);
+  assert.equal((await remove(env)).status, 200);
 });
