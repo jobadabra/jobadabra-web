@@ -19,13 +19,14 @@ const A = '11111111-aaaa-4bbb-8ccc-000000000001', B = '11111111-aaaa-4bbb-8ccc-0
 function storeObject() {
   const s = {id: 'store-1', seen: '', claims: new Map(), holders: new Map(), consent: true, down: false, asked: []};
   const reply = (status, body) => new Response(JSON.stringify(body), {status});
-  const handover = ({claim, finish, notSent, here, known}, at) => {
+  const handover = ({claim, finish, notSent, held, here, known}, at) => {
     if (!s.consent) return reply(403, {ok: false, error: 'no consent'});
     const say = got => reply(200, {...got, store: s.id});
     if (known && known !== s.id && !finish && !notSent) return reply(409, {ok: false, error: 'store changed', store: s.id});
     if (claim) { const who = `${claim.writer} ${claim.attempt}`; if (s.claims.has(claim.urlKey) && !(claim.by === 'person' && s.claims.get(claim.urlKey) === 'not_sent') && !(s.holders.get(claim.urlKey) === who && s.claims.get(claim.urlKey) === 'claimed')) return say({ok: false, state: s.claims.get(claim.urlKey)}); s.claims.set(claim.urlKey, 'claimed'); s.holders.set(claim.urlKey, who); return say({ok: true, claim: 'claim-1'}); }
     if (finish) { if (finish.state === 'failed_before_send') s.claims.delete(finish.urlKey); else s.claims.set(finish.urlKey, finish.state); return say({ok: true}); }
     if (notSent) { s.claims.set(notSent.urlKey, 'not_sent'); return say({ok: true}); }
+    if (held) return say({ok: true, held: null});
     if (here) s.seen = at;
     return say({ok: true, lastSeen: s.seen});
   };
@@ -43,6 +44,7 @@ function world() {
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
+  records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
   const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
@@ -329,10 +331,16 @@ test('the store\'s answer to a claim is lost: the same attempt gets through when
   assert.deepEqual([ledger(w), store.state(), (await press(w, ME, A)).claim], [['claimed'], ['claimed'], again.claim]);
 }));
 
-test('the claim could not be taken back at all: the same attempt still gets it, in the store too', () => withRealStore(async (w, store) => {
-  store.lose('claim'); store.finishDown = true;
+/** Every `finish` from here fails before the store sees it. */
+function finishDown(w) {
   const real = w.e.ACCOUNT_STORE.jurisdiction;
   w.e.ACCOUNT_STORE.jurisdiction = () => { const space = real(); return {...space, get: id => { const stub = space.get(id); return {fetch: (url, init) => (JSON.parse(init.body).finish ? Promise.reject(new Error('down')) : stub.fetch(url, init))}; }}; };
+  return () => { w.e.ACCOUNT_STORE.jurisdiction = real; };
+}
+
+test('the claim could not be taken back at all: the same attempt still gets it, in the store too', () => withRealStore(async (w, store) => {
+  store.lose('claim');
+  finishDown(w);
   assert.equal((await press(w, ME, A)).status, 503);
   assert.deepEqual(store.state(), ['claimed']);
   assert.equal((await press(w, ME, A)).status, 200);
@@ -404,7 +412,7 @@ test('the same about our server\'s Send', () => withRealStore(async (w, store) =
   assert.equal((await mac(w, {do: 'send', turn, attempt: B, urlKey: URL_KEY, person: true}, minutes(31))).error, 'already');
 }));
 
-test('"I submitted it" about an older Send leaves the newer one\'s row and still closes the job; an older "No" changes nothing', () => withRealStore(async (w, store) => {
+test('"I submitted it" about an older Send closes the job and the newer one\'s row; an older "No" changes nothing', () => withRealStore(async (w, store) => {
   const first = await press(w, ME, A);
   await mac(w, {do: 'told', attempt: A, ended: 'no_word', claim: first.claim, urlKey: URL_KEY});
   await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY});
@@ -415,11 +423,114 @@ test('"I submitted it" about an older Send leaves the newer one\'s row and still
   assert.deepEqual(all(w, store), [['claimed_by_person'], ['claimed_by_person'], [['computer', null, null]]]);
   assert.equal((await say(true)).status, 200);
   assert.equal((await say(true)).status, 200);   // the same message twice
-  assert.deepEqual(all(w, store), [['sent'], ['sent'], [['computer', null, null]]]);
+  assert.deepEqual(all(w, store), [['sent'], ['sent'], [['computer', 'submitted', 'person_sent']]]);
 }));
 
 test('"I submitted it" from their own browser, with nothing recorded before, closes the job', () => withRealStore(async (w, store) => {
   assert.equal((await mac(w, {do: 'answer', sent: true, chrome: true, urlKey: URL_KEY})).status, 200);
   assert.deepEqual(all(w, store), [['sent'], ['sent'], [['computer', 'submitted', 'confirmed']]]);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
+}));
+
+/** Holds the answer of the next store claim back until `fail()`: the store has the claim, the first call does not know yet. */
+function slowClaim(w) {
+  const real = w.e.ACCOUNT_STORE.jurisdiction;
+  let held = false, fail, reached;
+  const arrived = new Promise(done => { reached = done; });
+  w.e.ACCOUNT_STORE.jurisdiction = () => { const space = real(); return {...space, get: id => { const stub = space.get(id); return {fetch: async (url, init) => {
+    const answer = await stub.fetch(url, init);
+    if (held || !JSON.parse(init.body).claim) return answer;
+    held = true;
+    reached();
+    return new Promise((_, reject) => { fail = () => reject(new Error('timed out')); });
+  }}; }}; };
+  return {arrived, fail: () => fail()};
+}
+
+test('a first call that fails after its retry got through takes nothing back: the store\'s slow answer', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'}), slow = slowClaim(w), ask = {do: 'send', turn, attempt: A, urlKey: URL_KEY};
+  const first = mac(w, ask);
+  await slow.arrived;
+  assert.equal((await mac(w, ask)).status, 200);
+  slow.fail();
+  assert.equal((await first).status, 503);
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409);
+}));
+
+test('a first call that fails after its retry got through takes nothing back: its own permit write', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'}), ask = {do: 'send', turn, attempt: A, urlKey: URL_KEY}, batch = w.e.STATS.batch;
+  let fail, reached;
+  const arrived = new Promise(done => { reached = done; });
+  w.e.STATS.batch = () => { w.e.STATS.batch = batch; reached(); return new Promise((_, reject) => { fail = reject; }); };
+  const first = mac(w, ask);
+  await arrived;
+  assert.equal((await mac(w, ask)).status, 200);
+  fail(new Error('no database'));
+  await assert.rejects(first);
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
+}));
+
+test('a claim left with no permit: the person\'s "No" frees it for their own Send, once it is older than a lock', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  store.lose('claim');
+  const up = finishDown(w);
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 503);
+  up();
+  assert.deepEqual(store.state(), ['claimed']);   // the store kept it, the ledger did not
+  const b = {do: 'send', turn, attempt: B, urlKey: URL_KEY, person: true}, no = at => mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, at);
+  assert.equal((await mac(w, b)).error, 'already');
+  assert.equal((await no(new Date())).error, 'sending');
+  assert.equal((await no(minutes(4))).status, 200);
+  assert.equal((await mac(w, {...b, person: false}, minutes(4))).error, 'already');
+  assert.equal((await mac(w, b, minutes(4))).status, 200);
+}));
+
+test('a claim left by a server that died after it: the person\'s "No" frees it; a permitted claim of another computer it does not', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w), prepare = w.e.STATS.prepare;
+  w.e.STATS.prepare = text => { if (text.includes("SELECT ?, 'server', ?, ?")) throw new Error('the worker died'); return prepare(text); };
+  await assert.rejects(() => send(w, hold));
+  w.e.STATS.prepare = prepare;
+  const {turn} = await mac(w, {do: 'take'}, minutes(8));
+  assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(8))).status, 200);
+  assert.equal((await mac(w, {do: 'send', turn, attempt: B, urlKey: URL_KEY, person: true}, minutes(8))).status, 200);
+  await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(20), MY_SECOND);
+  assert.deepEqual([ledger(w), store.state()], [['claimed_by_person'], ['claimed_by_person']]);
+}));
+
+test('two computers with one attempt id (copied app data) are not both permitted', () => withRealStore(async w => {
+  assert.equal((await press(w, ME, A)).status, 200);
+  assert.equal((await press(w, MY_SECOND, A)).status, 409);
+}));
+
+test('a proof that cannot be written is reported, and saying it again writes it', () => withRealStore(async (w, store) => {
+  const first = await press(w, ME, A), say = () => mac(w, {do: 'told', attempt: A, ended: 'confirmed', claim: first.claim, urlKey: URL_KEY});
+  store.lose('finish');
+  assert.equal((await say()).status, 503);
+  const key = w.e.SENT_KEY;
+  delete w.e.SENT_KEY;
+  assert.equal((await say()).status, 503);
+  w.e.SENT_KEY = key;
+  assert.equal((await say()).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['sent'], ['sent']]);
+  const two = await heldNow(w);
+  assert.equal(two.refused, 'sent');
+}));
+
+test('the server\'s proof that cannot be written is not reported as recorded', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w), {claim} = await send(w, hold), finish = () => finishJob(w.e, ACC, 'j1', {turn: hold.turn, attempt: A, claim, urlKey: URL_KEY, ended: 'no_word'}, hold.at);
+  store.lose('finish');
+  assert.equal(await finish(), false);
+  assert.equal(await finish(), true);
+}));
+
+test('their "No" about a computer\'s own Send reaches the ledger and the store at once; "Yes" naming another attempt counts with the store off too', () => withRealStore(async (w, store) => {
+  const first = await press(w, ME, A);
+  await mac(w, {do: 'told', attempt: A, ended: 'no_word', claim: first.claim, urlKey: URL_KEY});
+  await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY});
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+  delete w.e.STORE;
+  assert.equal((await mac(w, {do: 'answer', sent: true, attempt: B})).status, 200);
+  assert.deepEqual(stats(w), [['computer', 'submitted', 'person_sent']]);
 }));

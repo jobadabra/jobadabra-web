@@ -5,7 +5,7 @@
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
-import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent} from './ready-handover.js';
+import {claimEnd, claimForComputer, endClaim, freeUnwritten, handoverOn, here, notSent} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -80,13 +80,13 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
     for (const one of over) await notSent(env, account, String(urlKey), one.attempt, now);
     // Asked again, the same attempt gets its own claim back. One that has ended is answered from its row below.
     if (!(mine_?.attempt === attempt && mine_.ended && mine_.ended !== 'not_taken')) {
-      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt}, now);
+      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt, install}, now);
       if (claimed.refused) return claimed.refused === 'later' ? reply(503, {error: 'later'}) : reply(409, {error: 'already', sent: {state: claimed.state || 'unknown', ended: ''}});
     }
   }
-  // A claim this attempt held before is kept once its row is written: that permit may have been used.
+  // Only the request that made a claim takes it back, and not once another has asked for it: that one may have been permitted.
   const unclaim = async () => {
-    if (claimed && !(claimed.again && (await attemptOf(env, install, job))?.attempt === attempt)) await endClaim(env, account, String(urlKey), claimed.claim, 'failed_before_send', now, {attempt, writer: 'mac'});
+    if (claimed && !claimed.again) await endClaim(env, account, String(urlKey), claimed.claim, 'failed_before_send', now, {attempt, writer: 'mac', call: claimed.call});
   };
   try {
     await env.STATS.batch([
@@ -116,10 +116,11 @@ async function told(env, install, job, given, now) {
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
   // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again.
-  const own = chrome === true ? await claimForComputer(env, account, key, {person: true}, now) : {claim};
-  if (end && !own.refused) await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
-  else if (end === 'sent') await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
-  return done;
+  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) : {claim};
+  let written = true;
+  if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
+  else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
+  return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
 }
 
 async function record(env, install, job, {attempt, ended, chrome}, now) {
@@ -145,29 +146,29 @@ async function serverSend(env, install, job) {
   return account ? attemptOf(env, accountRow(account), job) : null;
 }
 
-/** The person's answer to "Was it sent?", or later "I submitted it". `attempt`: the Send it is about; an answer about an older one leaves the newer one's row. It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
+/** The person's answer to "Was it sent?", or later "I submitted it". `attempt`: the Send it is about; a "No" about an older one changes nothing, a "Yes" counts whichever it names. It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
 async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now) {
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
-  const own = await attemptOf(env, install, job);
+  const own = await attemptOf(env, install, job), account = urlKey ? (await accountOf(env, install))?.id : '';
+  const freed = !sent && handoverOn(env, account) ? await freeUnwritten(env, account, String(urlKey), now) : '';
+  if (freed === 'young') return reply(409, {error: 'sending'});
   if (!own && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
   if (!own && sent && chrome === true) return told(env, install, job, {chrome: true, urlKey}, now);   // sent in their own browser, nothing recorded yet
-  if (own && attempt && own.attempt !== attempt) {   // their "Yes" about an older Send still closes the job
-    if (!sent) return reply(409, {error: 'settled'});
-    await closeSent(env, (await accountOf(env, install))?.id, urlKey, now);
-    return reply(200, {});
-  }
+  if (freed && (!own || (attempt && own.attempt !== attempt))) return reply(200, {});
+  if (!sent && own && attempt && own.attempt !== attempt) return reply(409, {error: 'settled'});
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
   if (done.meta?.changes) await count(env, 'asked', now);
   const now_ = done.meta?.changes ? null : await attemptOf(env, install, job);
   if (!done.meta?.changes && !(now_ && (now_.state === 'submitted') === sent)) return reply(409, {error: now_ ? 'settled' : 'no send'});
-  if (sent) await closeSent(env, (await accountOf(env, install))?.id, urlKey, now);
+  if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
+  if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);
   return reply(200, {});
 }
 
 /** Their "Yes, it was sent" is a proof too, also after their "No": the ledger and the store close the job, so no computer of the account sends it. Said again, it writes what was missed. */
 async function closeSent(env, account, urlKey, now) {
-  if (urlKey && handoverOn(env, account)) await endClaim(env, account, String(urlKey), null, 'sent', now, {writer: 'mac'});
+  return !urlKey || !handoverOn(env, account) || endClaim(env, account, String(urlKey), null, 'sent', now, {writer: 'mac'});
 }
 
 /** The same answer about our server's Send: refused while it still holds the job. */
@@ -181,8 +182,7 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
     if (!sent) await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now);
     await count(env, 'asked', now);
   }
-  if (sent) await closeSent(env, account, urlKey, now);
-  return reply(200, {});
+  return !sent || (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
 }
 
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */

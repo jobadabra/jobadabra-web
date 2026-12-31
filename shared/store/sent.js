@@ -1,7 +1,7 @@
 // The sent ledger that survives deleting the store (spec "Sent history by account"): one row per account and job in the EU database (RECORDS), so no job is applied to twice.
 // The job is a number made with SENT_KEY (the owner sets it, never changed): no link, title or company is stored. The account is part of it, so two accounts' rows for one job do not match.
-// Invariants: a proof of sending always wins: it is written over any other word, and nothing afterwards changes it. Every other end touches only the claim of its own attempt. The attempt that holds an open claim gets it back when it asks again
-// (its answer was lost). A claim is written BEFORE anyone may press Send; a database that cannot answer, is not bound, or has no SENT_KEY means no claim; only "nothing was pressed" removes a row;
+// Invariants: a proof of sending always wins: it is written over any other word, and nothing afterwards changes it. Every other end touches only the claim of its own attempt. The attempt that holds an open claim gets it back when the same computer asks again
+// (its answer was lost). `call` names the request (`<install or 'server'>/<random>`): only the request that made a claim can take it back, and not once another has asked. A claim is written BEFORE anyone may press Send; a database that cannot answer, is not bound, or has no SENT_KEY means no claim; only "nothing was pressed" removes a row;
 // 'sent' and 'unknown' are never claimed again, unless the person says it was not sent: then only the person's own Send may claim it, also after one that pressed nothing. Never read from STATS. With another
 // SENT_KEY than the one the ledger was made with, every job would look new: then nothing is claimed, ended or answered. Guard: test/unit/shared/store/sent.test.js, test/guards/store-eu.test.js.
 const ENDS = ['sent', 'unknown', 'failed_before_send'];
@@ -22,18 +22,22 @@ async function sameKey(env) {
 }
 
 /** Takes the job for one Send; `by` 'person' is the person's own press. -> {ok} | {ok, again} when this attempt already holds it | {ok: false, state} when it is held | {ok: false, error: 'unavailable'}. Never throws. */
-export async function claimJob(env, account, urlKey, now = new Date(), {by, attempt = null} = {}) {
+export async function claimJob(env, account, urlKey, now = new Date(), {by, attempt = null, call = null} = {}) {
   try {
     await sameKey(env);
     const job = await jobNumber(env, account, urlKey);
-    const made = await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_jobs (account, job, state, at, attempt) VALUES (?, ?, ?, ?, ?)').bind(account, job, 'claimed', now.toISOString(), attempt).run();
+    const made = await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_jobs (account, job, state, at, attempt, call) VALUES (?, ?, ?, ?, ?, ?)').bind(account, job, 'claimed', now.toISOString(), attempt, call).run();
     if (made.meta.changes === 1) return {ok: true};
     if (by === 'person') {
-      const again = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'claimed_by_person', at = ?, attempt = ? WHERE account = ? AND job = ? AND state = 'not_sent'").bind(now.toISOString(), attempt, account, job).run();
+      const again = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'claimed_by_person', at = ?, attempt = ?, call = ? WHERE account = ? AND job = ? AND state = 'not_sent'").bind(now.toISOString(), attempt, call, account, job).run();
       if (again.meta.changes === 1) return {ok: true};
     }
-    const held = await env.RECORDS.prepare('SELECT state, attempt FROM sent_jobs WHERE account = ? AND job = ?').bind(account, job).first();
-    if (attempt && held?.attempt === attempt && (held.state === 'claimed' || held.state === 'claimed_by_person')) return {ok: true, again: true};
+    const holder = call ? call.slice(0, call.indexOf('/') + 1) : '';
+    if (attempt) {
+      const back = await env.RECORDS.prepare("UPDATE sent_jobs SET call = ?, at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person') AND substr(COALESCE(call, ''), 1, ?) = ?").bind(call, now.toISOString(), account, job, attempt, holder.length, holder).run();
+      if (back.meta.changes === 1) return {ok: true, again: true};
+    }
+    const held = await env.RECORDS.prepare('SELECT state FROM sent_jobs WHERE account = ? AND job = ?').bind(account, job).first();
     return {ok: false, state: held?.state ?? 'claimed'};
   } catch (error) {
     console.error(`send not claimed: ${error.message}`);   // else a wrong SENT_KEY or a missing table refuses every Send as "later" without a trace
@@ -41,17 +45,23 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
   }
 }
 
-/** How the Send of `attempt` ended. 'sent' is a proof: it is written whatever is there (no claim, "not sent", another attempt's claim). Every other end changes only this attempt's open claim.
+/** How the Send of `attempt` ended. 'sent' is a proof: it is written whatever is there (no claim, "not sent", another attempt's claim). Every other end changes only this attempt's open claim, and 'failed_before_send' only while `call` is still its own.
  *  Throws when it could not be written: the row then stays 'claimed', which only the same attempt gets back. */
-export async function endJob(env, account, urlKey, state, now = new Date(), attempt = null) {
+export async function endJob(env, account, urlKey, state, now = new Date(), attempt = null, call = null) {
   if (!ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
   await sameKey(env);
   const job = await jobNumber(env, account, urlKey), at = now.toISOString();
   if (state === 'sent') await env.RECORDS.prepare("INSERT INTO sent_jobs (account, job, state, at, attempt) VALUES (?, ?, 'sent', ?, ?) ON CONFLICT (account, job) DO UPDATE SET state = 'sent', at = excluded.at, attempt = excluded.attempt WHERE state != 'sent'").bind(account, job, at, attempt).run();
   else if (state === 'failed_before_send') {
-    await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND state = 'claimed'").bind(account, job, attempt).run();
-    await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state = 'claimed_by_person'").bind(at, account, job, attempt).run();
+    await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed'").bind(account, job, attempt, call).run();
+    await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person'").bind(at, account, job, attempt, call).run();
   } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
+}
+
+/** The open or unproven claim of the job: {attempt, at} or null. */
+export async function openClaim(env, account, urlKey) {
+  await sameKey(env);
+  return env.RECORDS.prepare("SELECT attempt, at FROM sent_jobs WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(account, await jobNumber(env, account, urlKey)).first();
 }
 
 /** The person answered "No, it was not sent" about `attempt`: from now only their own Send may claim the job. -> {ok}; false when that attempt's claim is not open or unproven (an answer

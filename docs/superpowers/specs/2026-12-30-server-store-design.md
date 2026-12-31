@@ -360,7 +360,7 @@ LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) 
 
 **A proof of sending always wins (31 Dec 2026).** A confirmed Send, or the person's own "I submitted it" (also after their "No"), is written in the sent ledger, the store and the attempt's row whatever stood there: the person's "No", "unknown", a newer claim of another attempt. Nothing afterwards ("No", "nothing pressed", "no word") changes it. A press that already began cannot be stopped; the next one is refused. Every other end changes only the claim of its own attempt.
 
-**A lost answer does not lock the person out.** The attempt that holds an open claim gets it back when the same writer asks again. A claim is taken back only by the call that made it, and never once another call may have pressed (our server: once the attempt's row is written it presses nothing and takes nothing back).
+**A lost answer does not lock the person out.** The attempt that holds an open claim gets it back when the same computer asks again. A claim is taken back only by the request that made it, and not once another has asked for it (our server also takes nothing back once the attempt's row is written). A claim that was left with no attempt's row is freed by the person's "No", for their own Send, once it is 3 minutes old. A proof that could not be written is answered "later", and said again.
 
 ## The phone's read path (step 3; not built)
 

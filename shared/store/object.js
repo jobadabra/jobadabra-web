@@ -41,10 +41,10 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, here, away, file, bytes}) {
+  async answer({account, writer, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes}) {
     try {
       if (read) return await this.read(account, read, versions);
-      if (claim || finish || notSent || here || away) return await this.handover(account, {claim, finish, notSent, here, away, known}, versions);
+      if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account);
       if (erase) return await this.erase(account, writer);
       // Taking a phone's access away is open to any computer of the account; everything else is the one writer's (no writer headers: nobody's).
@@ -79,15 +79,16 @@ export class AccountStoreObject {
   }
 
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
-  async handover(account, {claim, finish, notSent, here, away, known}, versions) {
+  async handover(account, {claim, finish, notSent, held, here, away, known}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const store = new AccountStore(this.state.storage, await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)));
     // Every answer names the store. A server run passes the one it started on (`known`) at each step and with its claim, in the same turn: another store here (taken over, or started again) and it stops.
     const id = store.storeId(), say = got => json(200, {...got, store: id});
     if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
-    if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by, attempt: claim.attempt}));
-    if (finish) return say(await store.finishSend(finish.urlKey, finish.claim, finish.state, {attempt: finish.attempt, writer: finish.writer}));
+    if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by, attempt: claim.attempt, call: claim.call}));
+    if (finish) return say(await store.finishSend(finish.urlKey, finish.claim, finish.state, {attempt: finish.attempt, writer: finish.writer, call: finish.call}));
     if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt));
+    if (held) return say({ok: true, held: await store.heldClaim(held)});
     if (here) store.computerSeen(here);
     return say({ok: true, lastSeen: store.lastSeen()});
   }
