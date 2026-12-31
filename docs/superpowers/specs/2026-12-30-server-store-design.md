@@ -240,7 +240,7 @@ Offered after a restore. **Not built; built switched off.**
 | A repeat by the computer that already holds it | `{ok, store}` with the same id; nothing removed, no mail |
 | Nothing to take (no store yet) | refused; the first sync makes the store |
 
-**What it keeps and removes.** It may reach nothing a restore does not already give a person with only the mailbox. One list in the code names every table and key as *handed over* or *removed*; a test fails on any new one until someone decides.
+**What it keeps and removes.** It reaches nothing a restore does not already give. One list in the code names every table and key as *handed over* or *removed*; a test fails on any new one until someone decides.
 
 | Kept | Removed in the same turn |
 |---|---|
@@ -261,7 +261,7 @@ The computer makes the removed things again where it can.
 | The store is deleted, also by the person's own "Delete everything" or turning Always on off | Your copy on Jobadabra was deleted | "The copy of your data on our servers was just deleted, from {computer}. If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected." |
 | Taken over | Another computer now uses your copy on Jobadabra | "{computer} now uses your copy on our servers, after a code sent to this address. Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer." |
 
-The words go to the owner before they ship. The mails go to the mailbox an intruder may hold: notice of last resort, for the security review.
+The words go to the owner before they ship. Sign-in by mailed code gets its own security review before anyone but the owner gets the store.
 
 ## What the server prepares (step 4)
 
