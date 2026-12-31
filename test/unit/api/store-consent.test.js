@@ -1,11 +1,10 @@
-// The consent route (api/store-consent.js): closed by default, one yes per kind, and taking it back removes what was kept on it.
+// The consent route (api/store-consent.js): closed by default, one yes (to the store), and taking it back deletes the store.
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {consent} from '../../../api/store-consent.js';
 import {sync} from '../../../api/store-sync.js';
-import {read, write} from '../../../shared/hosted-storage.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
@@ -65,50 +64,24 @@ const ask = async (env, method, body, versions = words, secret = SECRET) => {
   const answer = await consent(new Request(base.url, {method, headers: base.headers, body: body && JSON.stringify(body)}), env, new Date(), versions);
   return {status: answer.status, ...await answer.json()};
 };
-async function consentWorld() {
-  const made = await world(), {env} = made;
-  env.HOSTED_STATE = bucket();
-  env.HOSTED_KEK = 'h'.repeat(64);
-  await write(env, 'acc_a', 'config.json', new TextEncoder().encode(JSON.stringify({search: {role: 'sre'}, profile: 'with a health line'})));
-  return made;
-}
-const hosted = async env => JSON.parse(new TextDecoder().decode(await read(env, 'acc_a', 'config.json')));
+async function consentWorld() { return world(); }
 
-test('closed by default; a proven computer only; a yes to the words shown only', async () => {
+test('closed by default; a proven computer only; a yes to the words shown only, and to the store only', async () => {
   const {env} = await consentWorld();
   const closed = await ask({...env, STORE: 'off'}, 'GET');
-  assert.deepEqual(closed.sensitive, {open: false, version: 0, agreed: false, agreedAt: ''});
-  assert.equal((await ask({...env, STORE: 'off'}, 'PUT', {kind: 'sensitive', version: 1})).status, 404);
+  assert.deepEqual(closed.store, {open: false, version: 0, agreed: false, agreedAt: ''});
+  assert.equal(closed.sensitive, undefined);
+  assert.equal((await ask({...env, STORE: 'off'}, 'PUT', {kind: 'store', version: 1})).status, 404);
   assert.equal((await ask(env, 'GET', null, VERSIONS)).store.open, false, 'as shipped no words are shown');
   assert.equal((await ask(env, 'GET', null, words, 'b'.repeat(64))).status, 401);
-  assert.deepEqual([(await ask(env, 'PUT', {kind: 'sensitive', version: 9})).status, (await ask(env, 'PUT', {kind: 'sending', version: 1})).status], [409, 400]);
+  assert.equal((await ask(env, 'PUT', {kind: 'store', version: 9})).status, 409);
+  for (const kind of ['sensitive', 'sending']) assert.equal((await ask(env, 'PUT', {kind, version: 1})).status, 400, kind);
 });
 
-test('sensitive stands alone, and taking it back removes the stored records and the hosted Profile, whatever the switch says', async () => {
-  const {env} = await consentWorld();
-  assert.equal((await ask(env, 'PUT', {kind: 'sensitive', version: 1})).status, 200, 'no yes to the store needed');
-  assert.equal((await ask(env, 'GET')).sensitive.agreed, true);
-  await ask(env, 'PUT', {kind: 'store', version: 1});
-  await call(env, {ops: [{opId: 'op-c000001', table: 'texts', id: 'sensitive', base: 0, set: {health: 'x'}}]});
-  assert.equal((await ask({...env, STORE: 'off'}, 'DELETE', {kind: 'sensitive'})).status, 200);
-  assert.deepEqual(await hosted(env), {search: {role: 'sre'}, profile: ''});
-  const left = await call(env, {});
-  assert.deepEqual(left.changes.map(one => [one.id, one.deleted]), [['sensitive', true]]);
-  assert.equal((await ask(env, 'GET')).sensitive.agreed, false);
-});
-
-test('a Profile is left alone when there was never a yes to sensitive details', async () => {
+test('taking the yes back deletes the whole store in the same request, and a second try finishes a failed one', async () => {
   const {env} = await consentWorld();
   await ask(env, 'PUT', {kind: 'store', version: 1});
-  assert.equal((await ask(env, 'DELETE', {kind: 'store'})).status, 200);
-  assert.equal((await hosted(env)).profile, 'with a health line');
-});
-
-test('taking the yes to the store back deletes the whole store in the same request, and a second try finishes a failed one', async () => {
-  const {env} = await consentWorld();
-  await ask(env, 'PUT', {kind: 'sensitive', version: 1});
-  await ask(env, 'PUT', {kind: 'store', version: 1});
-  await call(env, {ops: [{opId: 'op-c000002', table: 'texts', id: 'knowledge', base: 0, set: {markdown: 'made-up answer', screen}}]});
+  await call(env, {ops: [{opId: 'op-c000002', table: 'texts', id: 'knowledge', base: 0, set: {markdown: 'made-up answer'}}]});
   assert.equal(env.STORE_KEYS.held.size > 0, true);
   const remove = env.STORE_KEYS.delete;
   env.STORE_KEYS.delete = async () => { throw new Error('bucket down'); };
@@ -117,8 +90,6 @@ test('taking the yes to the store back deletes the whole store in the same reque
   env.STORE_KEYS.delete = remove;
   assert.equal((await ask({...env, STORE: 'off'}, 'DELETE', {kind: 'store'})).status, 200);
   assert.equal(env.STORE_KEYS.held.size, 0);
-  assert.equal((await ask(env, 'GET')).sensitive.agreed, false, 'taking back the store takes back that yes too');
-  assert.equal((await hosted(env)).profile, '');
   await ask(env, 'PUT', {kind: 'store', version: 1});
   assert.deepEqual((await call(env, {})).changes, []);
 });

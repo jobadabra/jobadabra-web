@@ -1,6 +1,5 @@
 // How a computer's or phone's changes enter the account's store (spec "Sync with an offline Mac"). Pull is AccountStore.changes(since). Nothing calls this yet.
-// Sensitive details (spec "Sensitive details in the Profile"): a Profile text or prepare_inputs comes only with the app's `screen` mark, and lines marked sensitive or the texts/sensitive record only with that consent.
-// The server cannot read for meaning: it holds the app to having checked. Text and mark never merge apart: a conflict on such a record loses the whole op.
+// The Profile and search settings are kept as written (owner, 31 Dec 2026). Answers to private form questions stay on the computer: the texts/sensitive record is never kept.
 // One record is replaced whole, not merged: settings/prepare_inputs, which one computer derives from the facts, so its parts must never be mixed.
 // Design: an op names the fields it changed (`set`) and their old values (`was`); a field is merged when the server still holds `was`, so no per-field history is kept.
 // Invariants: the server's value wins a true conflict and the losing one is kept in `conflicts`; a delete against a newer edit is refused; a deleted record is not brought back;
@@ -16,19 +15,11 @@ const sorted = value => (value && typeof value === 'object' && !Array.isArray(va
 const same = (a, b) => JSON.stringify(sorted(a ?? '')) === JSON.stringify(sorted(b ?? ''));
 const sent = async (store, table, id) => table === 'applications' && !['failed_before_send', null].includes(await store.sendState(id));
 
-const screened = op => (op.table === 'texts' && ['profile', 'knowledge'].includes(op.id)) || (op.table === 'settings' && op.id === 'prepare_inputs');
-// `flagged` is a count, never the lines: the mark must not carry what was kept back.
-const marked = mark => !!mark && typeof mark === 'object' && Object.keys(mark).sort().join() === 'at,flagged,stored,v'
-  && Number.isInteger(mark.v) && mark.v >= 1 && Number.isInteger(mark.flagged) && mark.flagged >= 0 && typeof mark.stored === 'boolean' && typeof mark.at === 'string' && mark.at.length <= 40;
-
-/** Why this op may not be kept: 'not checked', 'no consent' or null. A delete keeps nothing, so it always may. */
-function barred(op, sensitive) {
+/** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
+function barred(op) {
   if (op.delete) return null;
   if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
-  if (op.table === 'texts' && op.id === 'sensitive') return sensitive ? null : 'no consent';
-  if (!screened(op)) return null;
-  if (!marked(op.set.screen)) return 'not checked';
-  return op.set.screen.stored && !sensitive ? 'no consent' : null;
+  return op.table === 'texts' && op.id === 'sensitive' ? 'not kept' : null;
 }
 
 async function keepLost(store, op, writer, id, lost) {
@@ -58,12 +49,6 @@ async function change(store, op, writer, id, held) {
     else if (held && held.rev !== op.base && !(op.was && Object.hasOwn(op.was, field) && same(data[field], op.was[field]))) { lost[field] = value; kept.push(field); }
     else data[field] = value;
   }
-  if (screened(op) && !whole && kept.length) {   // all or nothing: the mark speaks for exactly the text it came with
-    Object.assign(lost, op.set);
-    kept.splice(0, kept.length, ...Object.keys(op.set));
-    Object.assign(data, held?.data);
-    for (const field of Object.keys(data)) if (!Object.hasOwn(held?.data ?? {}, field)) delete data[field];
-  }
   const done = await store.put(op.table, {id: op.id, urlKey: op.urlKey, data}, {writer, base: held?.rev ?? 0});
   if (!done.ok) return done.error === 'taken' ? {status: 'taken', id: done.current.id, rev: done.current.rev} : null;
   await keepLost(store, op, writer, done.id, lost);
@@ -86,15 +71,15 @@ async function one(store, op, writer) {
 }
 
 /** Applies one push, op by op in order. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
-export async function push(store, ops, {writer, sensitive = false} = {}) {
+export async function push(store, ops, {writer} = {}) {
   if (!PUSHERS.includes(writer)) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
     let result;
     try {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
-      const why = barred(op, sensitive);
-      // Not kept under the opId: the same op may be allowed after the check or the yes.
+      const why = barred(op);
+      // Not kept under the opId: a later version of the site may take it.
       result = why ? {status: 'refused', why} : await one(store, op, writer);
     } catch (error) {
       result = {status: error instanceof BadRecord ? 'invalid' : 'busy'};   // 'busy' is not kept: the computer pushes it again

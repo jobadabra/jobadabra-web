@@ -119,28 +119,11 @@ test('prepare_inputs is replaced whole, never merged', async () => {
   assert.deepEqual(after.changes.find(c => c.table === 'settings').data, {cv: 'two', cvHash: 'h2', screen});
 });
 
-test('sensitive details: nothing unchecked, nothing flagged without the separate yes, and taking it back removes what was stored', async () => {
+test('the Profile is kept as written, with no mark; private form answers never', async () => {
   const {env} = await world();
   await yes(env);
-  const text = (n, id, set, table = 'texts') => ({opId: `op-s${String(n).padStart(6, '0')}`, table, id, base: 0, set});
-  const marked = {...screen, flagged: 2, stored: true};
-  const refused = [
-    text(1, 'profile', {markdown: 'x'}), text(2, 'knowledge', {markdown: 'x', screen: {...screen, v: 0}}), text(3, 'prepare_inputs', {about: 'x'}, 'settings'),
-    text(4, 'profile', {markdown: 'x', screen: {...screen, flagged: ['a health line']}}), text(5, 'profile', {markdown: 'x', screen: {...screen, lines: 'a health line'}}),
-    text(6, 'profile', {markdown: 'x', screen: marked}), text(7, 'sensitive', {health: 'x'}),
-  ];
-  const first = await call(env, {ops: refused});
-  assert.deepEqual(first.results.map(r => r.why), ['not checked', 'not checked', 'not checked', 'not checked', 'not checked', 'no consent', 'no consent']);
-  assert.deepEqual(first.changes, []);
-  assert.deepEqual(await agree(env, {account: 'acc_a', install: ONE, kind: 'sensitive', version: 1}, new Date(), words), {ok: true});
-  const after = await call(env, {ops: [refused[5], refused[6], text(8, 'knowledge', {markdown: 'Plain', screen}), text(9, 'answers', {notice: 'two weeks'})]});
-  assert.deepEqual(after.results.map(r => r.status), ['ok', 'ok', 'ok', 'ok'], 'the same ops pass after the yes');
-  const gone = await call(env, {withdraw: 'sensitive'});
-  assert.deepEqual([gone.status, gone.removed], [200, 2]);
-  const left = await call(env, {});
-  assert.deepEqual(left.changes.filter(c => !c.deleted).map(c => c.id).sort(), ['answers', 'knowledge']);
-  assert.deepEqual(left.changes.filter(c => c.deleted).map(c => [c.id, c.data]).sort(), [['profile', null], ['sensitive', null]]);
-  assert.equal((await call(env, {ops: [{...refused[6], opId: 'op-s000010'}]})).results[0].why, 'no consent');
-  assert.equal((await call(env, {withdraw: 'store'})).status, 400);
-  assert.equal((await call(env, {withdraw: 'sensitive'}, TWO)).status, 403, 'only a trusted computer');
+  const text = (n, id, set) => ({opId: `op-s${String(n).padStart(6, '0')}`, table: 'texts', id, base: 0, set});
+  const {results, changes} = await call(env, {ops: [text(1, 'profile', {markdown: 'x'}), text(2, 'sensitive', {health: 'x'})]});
+  assert.deepEqual(results.map(r => [r.status, r.why]), [['ok', undefined], ['refused', 'not kept']]);
+  assert.deepEqual(changes.map(c => c.id), ['profile']);
 });
