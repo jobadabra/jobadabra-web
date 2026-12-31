@@ -56,7 +56,7 @@ export function stagingToml(toml, name = 'www-staging', {openStore = false} = {}
   // Only for the EU check (tools/staging-store-check.mjs): the store opens for its made-up account, on staging's own databases and buckets.
   if (openStore) {
     if (name !== 'www-staging') throw new Error('staging config: the store opens on www-staging only');
-    toml = toml.replace(/^STORE_OWNER_ACCOUNT = .*\n/m, '').replace(/^STORE = "\w+"/m, `STORE = "owner"\nSTORE_OWNER_ACCOUNT = "${ACCOUNT}"`).replace(/^STORE_SECRETS_SAVED = "\w+"/m, 'STORE_SECRETS_SAVED = "yes"');
+    toml = toml.replace(/^STORE_OWNER_ACCOUNT = .*\n/m, '').replace(/^STORE = "\w+"/m, `STORE = "owner"\nSTORE_OWNER_ACCOUNT = "${ACCOUNT}"\nSTORE_SAYS_WHERE = "yes"`).replace(/^STORE_SECRETS_SAVED = "\w+"/m, 'STORE_SECRETS_SAVED = "yes"');
     if (!/^STORE = "owner"/m.test(toml) || !/^STORE_SECRETS_SAVED = "yes"/m.test(toml)) throw new Error('staging config: the store was not opened');
   }
   if (/custom_domain/.test(toml) || !new RegExp(`^name = "${name}"`, 'm').test(toml) || toml.match(/^crons = \[[^\]]*\]/m)?.[0] !== (name === 'www-staging' ? 'crons = ["*/5 * * * *"]' : 'crons = []')) throw new Error('staging config still has production routes, cron or name');

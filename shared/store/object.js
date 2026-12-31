@@ -50,8 +50,9 @@ export class AccountStoreObject {
         return json(200, {ok: true});
       }
       const results = await push(store, ops, {writer: 'mac'});
-      // `where`: the jurisdiction the running object itself reports, not what the caller asked for (the staging check reads it).
-      return json(200, {ok: true, store: id, where: this.state.id?.jurisdiction ?? null, results, ...await store.changes(since, PAGE)});
+      // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
+      // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
+      return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});

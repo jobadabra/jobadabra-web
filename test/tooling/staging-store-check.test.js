@@ -34,7 +34,7 @@ const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null
 
 const words = {store: 2, sending: 0};
 function world(jurisdiction) {
-  const env = {STORE: 'owner', STORE_OWNER_ACCOUNT: ACCOUNT, STORE_SECRETS_SAVED: 'yes', STORE_KEK: 'k'.repeat(32), STATS_SALT: 'salt', WAITLIST: kv(),
+  const env = {STORE: 'owner', STORE_OWNER_ACCOUNT: ACCOUNT, STORE_SECRETS_SAVED: 'yes', STORE_SAYS_WHERE: 'yes', STORE_KEK: 'k'.repeat(32), STATS_SALT: 'salt', WAITLIST: kv(),
     STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
   const objects = new Map();
   env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: id => {
@@ -67,6 +67,8 @@ test('the staging copy opens the store only when asked, for the made-up account,
   assert.match(open, /^STORE = "owner"\nSTORE_OWNER_ACCOUNT = "acc_staging_store_check"$/m);
   assert.match(open, /^STORE_SECRETS_SAVED = "yes"$/m);
   assert.doesNotMatch(open, /ab7ea449|"account-(files|keys)"/);
+  assert.match(open, /^STORE_SAYS_WHERE = "yes"$/m);
+  assert.doesNotMatch(toml + stagingToml(toml), /STORE_SAYS_WHERE/, 'no other copy of the site says where');
   assert.throws(() => stagingToml(toml, 'www-other', {openStore: true}), /www-staging only/);
   assert.match(openWords(readFileSync(new URL('shared/store/consent.js', ROOT), 'utf8')), /VERSIONS = \{store: 2,/);
   assert.throws(() => openWords('nothing'), /not found/);
