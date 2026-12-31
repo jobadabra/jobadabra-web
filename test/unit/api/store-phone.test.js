@@ -160,3 +160,26 @@ test('taking the view back, taking the yes back, and disconnecting each end the 
   env.STATS.db.exec('DELETE FROM phones');
   assert.equal((await read(env)).status, 410);
 });
+
+test('giving a phone the view never lets a computer claim a store it does not name', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const turnOn = async (allow, store) => {
+    const base = await request(env, ONE, null, '/api/app/phone/store');
+    const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow, store})}), env, new Date(), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await turnOn(true)).error, 'taken', 'no writer yet, no id: the place is not claimed');
+  assert.equal((await turnOn(true, 'the-deleted-one')).error, 'store changed');
+  const {store} = await call(env, {}, TWO);
+  assert.equal((await turnOn(true, store)).error, 'taken', 'the writer is the other computer');
+  assert.equal((await turnOn(false, 'the-deleted-one')).status, 200, 'taking back is never refused for an old id');
+});
+
+test('with the store named, the first computer may turn a phone on before it has sent anything; without it, only the writer', async () => {
+  const {env, objects} = await phoneWorld();
+  await yes(env);
+  assert.equal((await give(env, true)).error, 'taken');
+  await call(env, {});
+  assert.equal((await give(env, true)).status, 200, 'the writer needs no id');
+});
