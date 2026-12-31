@@ -300,7 +300,8 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | `full` | `true`: `items` is everything, replace what you hold. `false` (nothing changed): `items` is empty, keep it |
 | Size of a full read | at the limits about 0.5 MB of JSON for Latin text (mostly the 100 jobs' `about`), up to about 1.5 MB in other scripts, less compressed; most reads are `full: false` |
 | `items` | inside a list sort by `order` |
-| `made`, `language` | when the Mac last worked Focus out (show its age), and its language |
+| `made`, `language` | when the Mac last made the lists (show its age), and its language |
+| Store or locked copy | the phone shows the store once it is offered and the Mac has pushed to it (`made` set), unless the locked copy is clearly newer |
 | Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. A job's `id` is the app's job code |
 
 | Answer | Means | The phone |
@@ -331,7 +332,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Records | `applications` and `matches` as step 2 needs anyway, with the app's own field names (`src/stores/base.py`); a match may also carry `about` |
 | Focus | `table: "lists"`, `id: "focus:<id>"`, `set`: the step's approved fields plus `order`; the id does not change while the step stays |
 | Applying state | `id: "applying:<application id>"`, `set`: `step`, `section`, `mark`, `form`, `order` |
-| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store |
+| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store. Pushed whenever any of the lists changed; when the Mac makes the locked copy and these together, both carry the same `made` |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
