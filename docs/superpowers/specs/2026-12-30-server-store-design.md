@@ -68,24 +68,38 @@ Sensitive answers are kept in a record of their own (`texts.sensitive`), written
 
 ## Sensitive details in the Profile
 
-Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details **on the person's own computer** and asks before storing them. It must be in place (in the app, `jobadabra`) before any real data is stored.
+Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details on the person's own computer and asks before storing them; they remove them or agree. It must be in the app (`jobadabra`) before any real data is stored.
 
-| Rule | |
+### What the app must do
+
+| Point | Definition |
 |---|---|
-| Where | on the person's computer, before anything is sent; the server does not judge text and cannot enforce this |
-| Choice | remove the text, or agree to store it |
-| Consent | agreeing uses the separate `sensitive` consent, off by default |
-| Before the answer | nothing flagged is stored |
-| Honesty | the screen says plainly that the check can miss things |
-| Scope | everything typed free-hand that would be stored: `texts.profile`, and the Profile's text inside `settings.prepare_inputs` (`known`, `about`) |
+| Checked text | everything free-hand that would be stored: `texts.profile`, `texts.knowledge`, and in `settings.prepare_inputs` the `known` and `about` parts. Again whenever that text changes |
+| Flagged | a line that states or plainly implies the person's health, disability, ethnicity or race, religion, sexual orientation or criminal record. Unsure, or the check failed, counts as flagged; a check that did not run means nothing is sent |
+| Method | the app's choice. If it asks an AI, the screen and the privacy page say so |
+| Choice | **Keep only on this computer** (the lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
+| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out (the app keeps its own lines when it pulls) |
+| After a restore | the app says how many lines were not stored |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each record sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when flagged lines are included>}` inside its data |
+| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent |
 
-**Proposed words, not approved** (the approved ones above stay until the owner says):
+### What the server refuses (not built yet; must be, before any real data)
 
-| Where | Now | Proposed |
+| Push | Answer |
+|---|---|
+| `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
+| `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
+| Consent for `sensitive` taken back | records with `screen.stored` true, and `texts.sensitive`, are deleted |
+
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right.
+
+### Proposed words, not approved (the approved ones stay until the owner says)
+
+| | Where | Proposed |
 |---|---|---|
-| Sensitive consent | "Also keep your answers about health, disability, ethnicity, religion, sexual orientation and criminal record? They are used only to fill forms that ask." | "Also keep what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? Answers are used only to fill forms that ask. Profile text is used wherever your profile is used." |
-| Screen for a flagged Profile (new) | | "Your profile may contain sensitive details: {the lines found}. Remove them, or agree to store them. This check can miss things, so read your profile yourself too." Buttons: **Remove them** / **Store them** |
-| Privacy page, added after "Your account's store" (new) | | "Before your profile is stored, the app checks it on your computer for sensitive details and asks you first. The check can miss things." |
+| A | Sensitive consent, replacing the approved text | "Also keep on our servers what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? We use it to restore it to you, match jobs, write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to the AI you chose in Settings." (buttons unchanged) |
+| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is, and the app still uses it here, with the AI you chose. If you keep these lines only here, they are not restored on another computer, and what we prepare on our servers does not use them. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
+| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, the app on your computer checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things." (the AI clause goes if the check uses none) |
 
 ## Files in R2
 
