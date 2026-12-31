@@ -17,7 +17,7 @@ Written 31 Dec 2026. **Nobody runs any of this without the owner's word, and onl
 | An up-to-date `jobadabra-web` checkout; in `workers/www`, `npx wrangler@4 whoami` names your account (else `npx wrangler@4 login`) | every step below runs from there |
 | `npx wrangler@4 r2 bucket list --jurisdiction eu` shows `account-files` and `account-keys` | the store's EU buckets |
 | **Hard condition:** the server writes nothing of its own into the store (no finds, no results) until the computer's pull is released (`2026-12-31-server-store-pull.md`) | what only the store holds cannot be fetched before an erase |
-| The test `test/unit/api/store-two-accounts.test.js` is green (two accounts never reach each other's store) | checked on the code that is deployed |
+| The two-account test (`test/unit/api/store-two-accounts.test.js`, added by #900, which must be merged) is green: two accounts never reach each other's store | checked on the code that is deployed |
 | **No opening to anyone but the owner without a separate security review** | one person must never reach another's data |
 | Before others: people on Always on who never update have their Profile stored already; and a lawyer looks at the one consent | open points in the design |
 

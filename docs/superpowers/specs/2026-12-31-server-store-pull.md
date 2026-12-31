@@ -37,7 +37,7 @@ A record is matched by `id`; for applications and matches also by the normalised
 
 **The server erases by itself:** `PUT /api/hosted/schedule {on: false}` erases the store too, so no way of turning Always on off leaves it behind (**not built**; today only the app's own delete calls do).
 
-**Not built:** the `upto` check. Taking the yes back (`DELETE /api/store/consent`) is never refused: the app pulls first, then asks.
+**Not built:** the `upto` check, and the file route `POST /api/store/file` (its own PR; without it no file can be fetched, so no step that saves "every file named" can run). Taking the yes back (`DELETE /api/store/consent`) is never refused: the app pulls first, then asks.
 
 ## Until the pull is built
 
