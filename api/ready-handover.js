@@ -1,8 +1,10 @@
 // Our server's side of the handover with the person's computer: start a job only while the computer is away, stop at any step when the job or the store is no longer ours, and claim before Send (design: docs/superpowers/specs/2026-12-30-server-store-design.md
 // "Handover between the Mac and the server"). Nothing calls this yet, and it answers only for the store owner's account while STORE is "owner".
 // Invariants: every question a database or the store cannot answer means no; the store's id from the start is checked at every step and in the same turn as the claim; the claim is written before the press,
-// never after: a fresh hold, then the sent ledger, then the store's claim, then the attempt the computer is refused by. Guard: test/unit/api/ready/ready-handover.test.js.
+// never after: a fresh hold, then the sent ledger, then the store's claim, then the attempt the computer is refused by. Without the account's standing yes to the store nothing new is written about a job,
+// whatever an app sends: a late word only closes a claim that is there. Guard: test/unit/api/ready/ready-handover.test.js.
 import {accountOf} from '../shared/pro.js';
+import {VERSIONS, agreed, answered} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
 import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
@@ -14,6 +16,12 @@ const callOf = holder => `${holder}/${crypto.randomUUID()}`;
 const ENDS = {confirmed: ['submitted', 'sent'], moved_on: ['unknown', 'unknown'], form_open: ['unknown', 'unknown'], no_word: ['unknown', 'unknown'], not_taken: [null, '']};   // ready_attempts.state, the claim's end ('' keeps it)
 
 export const handoverOn = (env, account) => !!account && env.STORE === 'owner' && account === env.STORE_OWNER_ACCOUNT && hasStore(env);
+
+/** Whether the account's yes to the store stands now. Throws when the database cannot answer. */
+async function standing(env, account) {
+  await answered(env, account, 'store');   // agreed() alone reads a failing database as "no"
+  return agreed(env, account, 'store');
+}
 
 /** One `handover` call on the account's store object. -> its answer with `status`; 503 when it could not be asked. */
 async function ask(env, account, body) {
@@ -62,8 +70,10 @@ export async function sendJob(env, account, job, {turn, store, urlKey, attempt},
   // The attempt's row is what a press needs: once it is written, asking again presses nothing and takes nothing back.
   const written = () => env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE install = ? AND job = ?').bind(accountRow(account), job).first();
   if (await written()) return no('claimed');
+  const yes = await standing(env, account).catch(() => null);
+  if (!yes) return no(yes === null ? 'unknown' : 'consent');
   const call = callOf('server');
-  const sent = await ledger.claimJob(env, account, urlKey, now, {attempt, call});
+  const sent = await ledger.claimJob(env, account, urlKey, now, {attempt, call, yes: VERSIONS.store});
   if (!sent.ok) return no(sent.state ? 'claimed' : 'unknown');
   const got = await ask(env, account, {claim: {urlKey, writer: 'server', attempt, call}, known: store});
   const undo = async why => {
@@ -163,10 +173,17 @@ export async function notSent(env, account, urlKey, attempt, now = new Date()) {
 // A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".
 const appWord = state => (state === 'not_sent' ? 'not_submitted' : state);
 
-/** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
+/** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused.
+ *  null: no standing yes, so nothing is claimed and the computer goes on as one without a copy. A job already proven sent is still refused. */
 export async function claimForComputer(env, account, urlKey, {person, attempt, install}, now = new Date()) {
   const by = person ? 'person' : undefined, call = callOf(install);
-  const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt, call});
+  try {
+    if (!(await standing(env, account))) return (await ledger.provenSent(env, account, urlKey)) ? {refused: 'already', state: 'sent'} : null;
+  } catch (error) {
+    console.error(`send not claimed: ${error.message}`);
+    return {refused: 'later'};
+  }
+  const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt, call, yes: VERSIONS.store});
   if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
   const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by, attempt, call}});
   if (got.status === 200 && got.ok && got.claim) return {claim: got.claim, again: !!sent.again, call};
@@ -178,7 +195,7 @@ export async function claimForComputer(env, account, urlKey, {person, attempt, i
 /** How the Send of `attempt` ended: `end` is 'sent', 'unknown' or 'failed_before_send'. 'sent' needs no claim id. -> false when the ledger or the store could not be written; the claim then stays, nobody sends by itself. */
 export async function endClaim(env, account, urlKey, claim, end, now = new Date(), {attempt = null, writer, call = null} = {}) {
   const got = claim || end === 'sent' || attempt ? await ask(env, account, {finish: {urlKey, claim, state: end, attempt, writer, call}}) : {status: 200};
-  const wrote = await ledger.endJob(env, account, urlKey, end, now, attempt, call).then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
+  const wrote = await ledger.endJob(env, account, urlKey, end, now, attempt, call, {yes: VERSIONS.store}).then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
   return wrote && got.status !== 503;
 }
 

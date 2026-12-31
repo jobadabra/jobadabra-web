@@ -339,6 +339,8 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 
 One claim is one insert into `sends` inside the account's object, which handles one request at a time.
 
+**Without a standing yes nothing new is written about a job (31 Dec 2026),** whatever an app sends: after the copy was deleted, a late word only closes a claim that is there, a new Send claims nothing and is not held up, and a job proven sent is still refused. The lock's own row for each computer (the app's job id, no link) is written as for everyone.
+
 **The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to `sent_jobs` in `www-store-records` (account, job hash, state, date) **before** it is granted (`shared/store/sent.js`); a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and that database could test whether a known job link was applied to; that is the price of never sending twice.
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.

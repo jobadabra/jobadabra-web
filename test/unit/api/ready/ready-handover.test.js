@@ -8,10 +8,11 @@ import {ready} from '../../../../api/ready.js';
 import {claimForComputer, finishJob, settleElsewhere, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
 import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
 import * as sent from '../../../../shared/store/sent.js';
-import {agree, VERSIONS} from '../../../../shared/store/consent.js';
+import {agree, VERSIONS, withdraw} from '../../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../../shared/store/object.js';
 import {d1} from './ready-world.js';
 
+VERSIONS.store = 1;   // the words are shown in this file: without a standing yes the site writes nothing about a job (nobody can say yes while the version is 0)
 const ACC = 'acc_me', URL_KEY = 'jobs.example/1', MY_SECOND = '33333333-2222-4333-8444-555555555555';
 const A = '11111111-aaaa-4bbb-8ccc-000000000001', B = '11111111-aaaa-4bbb-8ccc-000000000002';
 
@@ -49,6 +50,7 @@ function world() {
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
   for (const install of [ME, MY_SECOND]) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(install, ACC);
+  records.db.prepare("INSERT INTO store_consents (account, kind, version, agreed_at, install) VALUES (?, 'store', 1, 'x', ?)").run(ACC, ME);
   return Object.assign(w, {store, records});
 }
 const mac = async (w, body, at = now, install = ME) => {
@@ -680,4 +682,45 @@ test('a "No" that does not reach the ledger is answered "later", and saying it a
   w.e.RECORDS.prepare = prepare;
   assert.equal((await no()).status, 200);
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+// Coordinator, 31 Dec 2026: a "Yes" that arrives after the copy was deleted (or Always on turned off, which deletes it) stores neither the job nor the link again, whatever the app sends.
+const takenBack = w => withdraw(w.e, ACC, 'store');
+const rows = w => w.records.db.prepare('SELECT job, state FROM sent_jobs').all().map(each => [each.job, each.state]);
+
+test('named, then deleted, then a late "Yes": the claim that is there is closed, and nothing else is written', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  const [[job]] = rows(w);
+  await takenBack(w);
+  const before = store.state();
+  assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: URL_KEY}, later(5))).status, 200);
+  assert.deepEqual([rows(w), store.state()], [[[job, 'sent']], before], 'the same row, closed; nothing into the store');
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY}, later(6))).status, 200);
+  assert.deepEqual(rows(w), [[job, 'sent']]);
+}));
+
+test('deleted with no claim left: a late "Yes", a confirmation and a Send in their own browser store nothing', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  await takenBack(w);
+  w.records.db.prepare('DELETE FROM sent_jobs').run();
+  const before = store.state();
+  assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: URL_KEY}, later(5))).status, 200);
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY}, later(6))).status, 200);
+  assert.equal((await mac(w, {do: 'told', chrome: true, job: 'j2', urlKey: 'jobs.example/2'}, later(7))).status, 200);
+  assert.deepEqual([rows(w), store.state()], [[], before]);
+}));
+
+test('after deletion a Send that names its job is not held up and claims nothing; a job proven sent is still refused', () => withRealStore(async (w, store) => {
+  assert.equal((await mac(w, {do: 'told', chrome: true, urlKey: URL_KEY})).status, 200);
+  await takenBack(w);
+  const kept = rows(w);
+  assert.equal(kept[0][1], 'sent');
+  const other = await mac(w, {do: 'take', job: 'j2'}, later(1));
+  assert.equal((await mac(w, {do: 'send', job: 'j2', turn: other.turn, attempt: B, urlKey: 'jobs.example/2'}, later(1))).status, 200);
+  assert.deepEqual(rows(w), kept);
+  const again = await mac(w, {do: 'take', job: 'j3'}, later(2), MY_SECOND);
+  const refused = await mac(w, {do: 'send', job: 'j3', turn: again.turn, attempt: C, urlKey: URL_KEY}, later(2), MY_SECOND);
+  assert.deepEqual([refused.status, refused.error, refused.sent.state], [409, 'already', 'sent']);
 }));

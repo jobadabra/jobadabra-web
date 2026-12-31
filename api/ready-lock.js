@@ -83,8 +83,8 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
     // Asked again, the same attempt gets its own claim back. One that has ended is answered from its row below.
     if (!(mine_?.attempt === attempt && mine_.ended && mine_.ended !== 'not_taken')) {
       claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt, install}, now);
-      if (claimed.refused === 'later') return reply(503, {error: 'later'});
-      if (claimed.refused) {   // another computer's Send that was never proven: the app asks about that attempt and answers with it
+      if (claimed?.refused === 'later') return reply(503, {error: 'later'});
+      if (claimed?.refused) {   // another computer's Send that was never proven: the app asks about that attempt and answers with it
         const other = await othersClaim(env, account, install, String(urlKey), now);
         return reply(409, {error: 'already', sent: other ? {state: 'unknown', ended: '', attempt: other, other: true} : {state: claimed.state || 'unknown', ended: ''}});
       }
@@ -122,7 +122,7 @@ async function told(env, install, job, given, now) {
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
   // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again.
-  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) : {claim};
+  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) ?? {} : {claim};
   let written = true;
   if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
