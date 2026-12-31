@@ -50,7 +50,10 @@ export class AccountStoreObject {
       const revoke = !!phone && allow === false;
       if (!revoke && !writer) return taken();
       if (!revoke && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-      const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
+      // A take-back never makes a key: with none there is nothing held to remove.
+      const key = revoke ? await loadKey(this.env, account, 'data', this.env.STORE_KEK) : await createKey(this.env, account, 'data', this.env.STORE_KEK);
+      if (!key) return json(200, {ok: true});
+      const codec = await codecFrom(key);
       const store = new AccountStore(this.state.storage, codec);
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
