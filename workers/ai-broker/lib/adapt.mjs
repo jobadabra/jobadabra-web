@@ -22,8 +22,10 @@ export async function demotedNow(storage, env, now = Date.now()) {
   return Object.entries(state.demoted || {}).filter(([, until]) => until > now).map(([engine]) => engine);
 }
 
+const FORBIDDEN = 2;   // in the window: 1 answered, 0 failed, 2 failed because ChatGPT answered 403
+
 /** Records one real outcome of a subscription engine (ok = answered, !ok = failed) and demotes it when its recent window is bad. Other engines and other outcomes are ignored. */
-export async function recordPerf(storage, env, engine, ok, now = Date.now(), {stalled = false, ms = 0} = {}) {
+export async function recordPerf(storage, env, engine, ok, now = Date.now(), {stalled = false, ms = 0, forbidden = false} = {}) {
   if (off(env) || !SUBS.includes(engine)) return;
   const verdict = await storage.transaction(async tx => {
     const state = await tx.get('adapt') || {};
@@ -36,21 +38,21 @@ export async function recordPerf(storage, env, engine, ok, now = Date.now(), {st
       state.stalls[engine] = {start, end: now};
     }
     if (!ok) state.lastFail[engine] = now;
-    ring.push(ok ? 1 : 0);
+    ring.push(ok ? 1 : forbidden ? FORBIDDEN : 0);
     if (ring.length > WINDOW) ring.shift();
-    const failed = ring.filter(result => !result).length;
+    const failed = ring.filter(result => result !== 1).length, turnedAway = ring.filter(result => result === FORBIDDEN).length;
     let demoted = null;
     if (ring.length >= MIN_RECORDED && failed / ring.length >= FAIL_SHARE && !(state.demoted[engine] > now)) {
       state.demoted[engine] = now + DEMOTE_MS;
       state.rings[engine] = [];   // a fresh window when it comes back
-      demoted = {failed, of: ring.length};
+      demoted = {failed, of: ring.length, turnedAway};
     }
     await tx.put('adapt', state);
     return demoted;
   });
   if (verdict) {
     const message = card({level: 'orange', headline: `AI broker: ${engine} failed ${verdict.failed} of its last ${verdict.of} calls`,
-      verdict: {ok: false, text: 'The other subscription answers first for 30 minutes (if it is configured). /health shows it.'},
+      verdict: {ok: false, text: `${verdict.turnedAway ? `ChatGPT refused ${verdict.turnedAway} of them with "403 Forbidden". This is not a used-up limit, so there is no reset time. ` : ''}The other subscription answers first for 30 minutes (if it is configured). /health shows it.`},
       link: {text: 'Open AI costs', url: ADMIN_COSTS}});
     await noteOnce(storage, env, new Date(now).toISOString().slice(0, 10), `adapt-${engine}-${Math.floor(now / DEMOTE_MS)}`, 'ai-broker-engine',
       message.text, '', {state: engine, level: 'problem', html: true});
