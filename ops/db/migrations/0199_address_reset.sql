@@ -1,0 +1,5 @@
+-- The addresses an installation's account had lately, so a way back goes to the one from before a change (shared/address-history.js). Rows older than 30 days are deleted.
+CREATE TABLE IF NOT EXISTS install_addresses (install TEXT NOT NULL, account TEXT NOT NULL, email_hash TEXT NOT NULL, email TEXT NOT NULL, confirmed INTEGER NOT NULL, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS install_addresses_install ON install_addresses (install, at);
+-- Codes mailed to reconnect a computer or to change an address (shared/address-codes.js). Kept apart from sign-in codes, so neither uses up the other's tries.
+CREATE TABLE IF NOT EXISTS address_codes (addr TEXT NOT NULL, purpose TEXT NOT NULL, install TEXT NOT NULL, bound TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, tries INTEGER NOT NULL, sent INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (addr, purpose));

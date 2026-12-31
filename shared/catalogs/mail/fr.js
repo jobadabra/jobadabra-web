@@ -27,6 +27,8 @@ export const messages = {
   "feedbackFixedTitle": "Le problème signalé est corrigé",
   "feedbackThanksTitle": "Merci pour votre retour",
   "feedbackQuoted": "Vous avez écrit le {on} : « {excerpt} »",
+  "exportCodeSubject": "Votre code pour télécharger vos données",
+  "exportCodeBody": "Saisissez-le dans l’application dans les 10 minutes. Il télécharge sur l’ordinateur qui l’a demandé ce que nous conservons pour Always on. Ne le partagez jamais. Si vous ne l’avez pas demandé, ignorez cet e-mail : rien n’est téléchargé sans le code.",
   "codeSubject": "Votre code Jobadabra",
   "codeTitle": "Votre code de connexion",
   "codeLine": "Votre code Jobadabra est {code}.",

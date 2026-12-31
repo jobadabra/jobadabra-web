@@ -25,6 +25,8 @@ export const messages = {
   "feedbackFixedTitle": "Your feedback is fixed",
   "feedbackThanksTitle": "Thanks for your feedback",
   "feedbackQuoted": "You wrote on {on}: \"{excerpt}\"",
+  "exportCodeSubject": "Your code to download your data",
+  "exportCodeBody": "Type it in the app within 10 minutes. It downloads what we keep for Always on to the computer that asked. Never share it. If you did not ask for it, ignore this email; nothing is downloaded without the code.",
   "codeSubject": "Your Jobadabra code",
   "codeTitle": "Your sign-in code",
   "codeLine": "Your Jobadabra code is {code}.",

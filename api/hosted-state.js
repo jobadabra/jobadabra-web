@@ -1,12 +1,14 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
-// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
+// PUT /api/hosted/config, DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
+import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
+export {EXPORT_PAUSED};
 import {withdrawAccount} from './ready-consent.js';
 import {answered, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
@@ -100,7 +102,6 @@ async function eraseAccountStore(env, account) {
 }
 
 export const DELETE_LATER = 'Not everything is deleted yet. It is tried again; you can also press Delete again in a few minutes.';
-export const EXPORT_PAUSED = 'This download is paused for now. Write to us with Send feedback and we will e-mail you your data.';
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
 export async function own(request, env) {
   if (!hostedOn(env)) return notFound();
@@ -123,11 +124,5 @@ export async function own(request, env) {
     return Response.json({ok: true, everything: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
-  if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open
-  const {results} = await env.STATS.prepare('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id').bind(account.id).all();
-  const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
-  const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
-  const b64 = array => { let s = ''; for (const b of array) s += String.fromCharCode(b); return btoa(s); };
-  return new Response(JSON.stringify({ok: true, inbox: results.map(r => ({job: r.job, at: r.at, ...JSON.parse(r.payload)})),
-    config: config ? JSON.parse(new TextDecoder().decode(config)) : null, stateTgzBase64: bytes ? b64(bytes) : null}, null, 1), {headers: {'content-type': 'application/json', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
+  return oldDownload(env, account);   // the download itself takes a mailed code now (api/hosted-export.js)
 }
