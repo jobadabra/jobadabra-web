@@ -109,6 +109,16 @@ Chosen over "the search reads the stored copy": it covers everyone on Always on,
 
 The same rule applies to the feedback snapshot (flagged lines left out) and to Ready to send before it is offered.
 
+### The free text in Always on's search settings
+
+*Assumed while the owner was away (31 Dec 2026, decided by the Coordinator session):* checked too, as its own part, **off until the owner approves words for it**.
+
+| Point | Rule |
+|---|---|
+| Judged | whether an entry says something about **the person**. A role, employer type, place or skill wanted is not sensitive by itself ("nurse", "trade union organiser", "Catholic school"), or the search would break for whole professions. Unsure counts as flagged |
+| Flagged entry | not sent, and shown to the person. Never dropped silently: a missing exclusion brings unwanted jobs; the Mac filters those again when it takes the finds, where it can |
+| Words, **proposed, not approved** | B's first two sentences: "Your profile or search settings may contain sensitive details: {the lines found}. Your profile and search settings on this computer stay as they are." C's first: "Before your profile and search settings are stored on our servers, ..." |
+
 ### What the server refuses (not built yet; must be, before any real data in the account's copy)
 
 | Push | Answer |
@@ -284,6 +294,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 |---|---|
 | `rev` | an opaque string: send it back as `after` |
 | `full` | `true`: `items` is everything, replace what you hold. `false` (nothing changed): `items` is empty, keep it |
+| Size of a full read | at the limits about 0.5 MB of JSON for Latin text (mostly the 100 jobs' `about`), up to about 1.5 MB in other scripts, less compressed; most reads are `full: false` |
 | `items` | inside a list sort by `order` |
 | `made`, `language` | when the Mac last worked Focus out (show its age), and its language |
 | Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. A job's `id` is the app's job code |
