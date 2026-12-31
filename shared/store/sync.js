@@ -42,6 +42,7 @@ async function change(store, op, writer, id, held) {
   }
   const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs');
   const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
+  if (op.table === 'lists') data.rowId = String(op.id).replace(/^\w+:/, '');
   const locked = held && await sent(store, op.table, held.id);
   for (const [field, value] of whole ? [] : Object.entries(op.set)) {
     if (same(data[field], value)) continue;
@@ -82,6 +83,8 @@ export async function push(store, ops, {writer} = {}) {
       const why = barred(op);
       // Not kept under the opId: a later version of the site may take it.
       result = why ? {status: 'refused', why} : await one(store, op, writer);
+      // A list row is kept under a keyed id (account-store.js place()); the computer goes on calling it by its own, sealed inside the record for the phone.
+      if (op.table === 'lists' && result.id) result = {...result, id: op.id};
     } catch (error) {
       result = {status: error instanceof BadRecord ? 'invalid' : 'busy'};   // 'busy' is not kept: the computer pushes it again
     }

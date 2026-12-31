@@ -360,6 +360,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store. Pushed whenever any of the lists changed; when the Mac makes the locked copy and these together, both carry the same `made` |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
+| Row ids | a list row is kept under the keyed hash of the computer's id (its own id stays sealed inside): a Focus step's id is a plain hash of a job's link. No unsealed field holds a plain hash of a link, title or company |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
 
 Example for a test on each side: a match `{url: "https://jobs.example/3", title: "Role 3", company: "Example"}` pushed with `urlKey: "https://jobs.example/3"`, then `{table: "lists", id: "applying:session-7", base: 0, set: {urlKey: "https://jobs.example/3", step: "needs", section: "", mark: "2 answers needed", form: "", order: 0}}`. The phone gets one Applying item with `step: "needs"` and the job's code as its `id`.
