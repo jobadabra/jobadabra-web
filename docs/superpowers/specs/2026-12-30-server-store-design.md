@@ -92,7 +92,7 @@ Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Prof
 | Choice | **Keep only on this computer** (flagged lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
 | Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
 | After a restore | the app says how many lines were not stored |
-| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when they are included>}` |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <how many lines were found, never the lines>, stored: <true when they are included>}` |
 | Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above. **Not so today:** the app's judgment (`jobadabra: desktop/lib/question-reuse.js`) does not name religion, sex life, political opinions, trade-union membership, genetic or biometric data. Must be closed before real data |
 
 ### Always on: `pushConfig` sends the screened text
@@ -119,7 +119,7 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 | Flagged entry | not sent, and shown to the person. Never dropped silently: a missing exclusion brings unwanted jobs; the Mac filters those again when it takes the finds, where it can |
 | Words, **proposed, not approved** | B's first two sentences: "Your profile or search settings may contain sensitive details: {the lines found}. Your profile and search settings on this computer stay as they are." C's first: "Before your profile and search settings are stored on our servers, ..." |
 
-### What the server refuses (not built yet; must be, before any real data in the account's copy)
+### What the server refuses (`shared/store/sync.js`, off with the store)
 
 | Push | Answer |
 |---|---|
@@ -127,7 +127,9 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 | `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
 | Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
 
-The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. Also to change: `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. A Profile text and its mark never merge apart: on a conflict the whole change is set aside. Taking the consent back: `POST /api/store/sync` with `{withdraw: "sensitive"}` from a trusted computer; the records become tombstones, which **the app must not treat as "delete my local text"**.
+
+Not built: removing those lines from `config.json` (it has no mark yet); `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
 
 ### The words (approved 31 Dec 2026; shown only once the feature works)
 

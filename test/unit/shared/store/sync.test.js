@@ -87,3 +87,15 @@ test('a Send that pressed nothing locks nothing; bad ops are turned away one by 
   assert.deepEqual(results.map(r => r.status), ['invalid', 'invalid', 'invalid', 'ok']);
   await assert.rejects(() => push(store, [], {writer: 'server'}), /who is pushing/);
 });
+
+test('a Profile text and its screen mark never merge apart: a conflict loses the whole op', async () => {
+  const store = await make();
+  const mark = flagged => ({v: 1, at: '2026-12-31', flagged, stored: false});
+  const text = fields => op({table: 'texts', id: 'profile', ...fields});
+  const made = await send(store, text({set: {markdown: 'one', screen: mark(0)}}));
+  await send(store, text({base: made.rev, set: {markdown: 'two', screen: mark(1)}, was: {markdown: 'one', screen: mark(0)}}));
+  const late = await send(store, text({base: made.rev, set: {markdown: 'other', screen: mark(0)}, was: {markdown: 'one', screen: mark(0)}}));
+  assert.deepEqual(late.kept, ['markdown', 'screen']);
+  assert.deepEqual((await store.get('texts', 'profile')).data, {markdown: 'two', screen: mark(1)});
+  assert.deepEqual(await lost(store), [{markdown: 'other', screen: mark(0)}]);
+});

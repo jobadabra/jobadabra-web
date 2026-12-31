@@ -28,14 +28,18 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, ops = [], since = 0, versions}) {
+  async answer({account, install, erase, forget, ops = [], since = 0, versions}) {
     try {
       if (erase) return await this.erase(account, install);
-      if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      if (!forget && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
-      const results = await push(store, ops, {writer: 'mac'});
+      if (forget) {
+        await withdraw(this.env, account, 'sensitive');   // first, so nothing is stored again; a failure here removes nothing and says so
+        return json(200, {ok: true, removed: await store.dropSensitive()});
+      }
+      const results = await push(store, ops, {writer: 'mac', sensitive: await agreed(this.env, account, 'sensitive', versions)});
       return json(200, {ok: true, results, ...await store.changes(since, PAGE)});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
