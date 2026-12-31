@@ -176,10 +176,16 @@ test('giving a phone the view never lets a computer claim a store it does not na
   assert.equal((await turnOn(false, 'the-deleted-one')).status, 200, 'taking back is never refused for an old id');
 });
 
-test('with the store named, the first computer may turn a phone on before it has sent anything; without it, only the writer', async () => {
-  const {env, objects} = await phoneWorld();
+test('with the store named, the first computer may turn a phone on before it has sent anything, and becomes the writer', async () => {
+  const {env} = await phoneWorld();
   await yes(env);
-  assert.equal((await give(env, true)).error, 'taken');
-  await call(env, {});
-  assert.equal((await give(env, true)).status, 200, 'the writer needs no id');
+  const turnOn = async (install, store) => {
+    const base = await request(env, install, null, '/api/app/phone/store');
+    const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow: true, store})}), env, new Date(), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const {store} = await turnOn(ONE, 'not-this-one');   // the refusal names the store that is here
+  assert.equal((await turnOn(ONE, store)).status, 200);
+  assert.equal((await call(env, {}, TWO)).error, 'taken', 'the place is that computer\'s now');
+  assert.equal((await turnOn(ONE)).status, 200, 'and the writer needs no id');
 });
