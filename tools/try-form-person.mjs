@@ -29,16 +29,19 @@ const is = (...words) => new RegExp(`^\\s*(${words.join('|')})\\b`, 'i');
 const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\s*$`, 'i');
 // [a question's label, what a right value looks like]; the first label that fits decides. A label that fits none is "not checked": never counted as right.
 const EXPECT = [
+  // The narrow questions first: a label may also name an e-mail, a phone or a place.
+  [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
+  [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
+  [/authori[sz]ed to work|right to work|work permit/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
   [/preferred (first )?name/i, is('alex')],
   [/first name|given name/i, exactly(PERSON.first_name)],
   [/last name|family name|surname/i, exactly(PERSON.last_name)],
   [/^\s*(full |legal )?name\b/i, exactly(PERSON.name)],
   [/e-?mail/i, exactly(PERSON.email)],
+  [/country code|dialling code|phone prefix/i, /\+41|switzerland/i],
   [/phone|mobile/i, /^\D*(41)?\D*0?44\D*000\D*00\D*00\D*$/],
   [/linkedin/i, /alex-example-made-up/i],
   [/website|portfolio/i, /alex\.example\.com/i],
-  [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
-  [/authori[sz]ed to work|right to work|work permit/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
   [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
   [/how did you (hear|learn|find)/i, /company|website|careers/i],
   [/notice period/i, /3|three/i],
@@ -48,7 +51,6 @@ const EXPECT = [
   [/gender|race|ethnic|hispanic|latino|veteran|disabilit/i, /prefer not|decline|don'?t wish|do not (wish|want)|not to (say|answer|disclose)/i],
   [/location|city/i, /zurich|zürich/i],
   [/country/i, /switzerland|\+41/i],
-  [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
 ];
 
 /** Pure: is `value` right for the question `label`? -> 'right' | 'wrong' | 'unchecked'. Where an entry has a place test (sponsorship, right to work), the answer for that place differs. */

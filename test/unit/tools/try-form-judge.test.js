@@ -1,0 +1,25 @@
+// Guard: release — the judge decides whether a measured fill meets the bar for general use; a wrong rule would count a wrong value as right.
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {check, judge} from '../../../tools/try-form-person.mjs';
+
+test('a value is right, wrong or not checked; a label that fits none is never counted right', () => {
+  const said = [
+    ['First Name', 'Alex', 'right'], ['Name', 'Alex Example', 'right'], ['Email', 'someone@else.example', 'wrong'], ['Phone', '+41 44 000 00 00', 'right'],
+    ['Phone country code', '+41', 'right'], ['Email me job alerts', 'No', 'right'], ['Email me job alerts', 'Yes', 'wrong'],
+    ['Will you require sponsorship to work in the United States?', 'Yes', 'right'], ['Will you require sponsorship?', 'Yes', 'wrong'],
+    ['Are you authorized to work in Switzerland?', 'Yes', 'right'], ['Are you legally authorized to work in the US?', 'Yes', 'wrong'],
+    ['Years of experience', '9', 'right'], ['Years of experience', '2', 'wrong'], ['Gender', 'Male', 'wrong'], ['Gender', 'Prefer not to say', 'right'],
+    ['Are you fluent in Dutch?', 'Yes', 'unchecked'],
+  ];
+  assert.deepEqual(said.map(([label, value]) => [label, value, judge(label, value)]), said);
+});
+
+test('a hand-off is judged on the fields the fill put there, by what the page shows or else the answer given; no value comes out', () => {
+  const field = (label, more) => ({label, type: 'text', ours: true, value: '', shown: '', ...more});
+  const got = check({snapshot: {fields: [field('First Name*', {value: 'Alex'}), field('Current company', {shown: 'Contoso'}), field('Location (City)*'), field('Website', {ours: false, value: 'x'}), field('Gender*'),
+    field('I consent', {type: 'checkbox', value: 'on'})]}, night: {answers: [{label: 'Location (City)', answer: {value: 'Zurich, Switzerland'}}]}});
+  assert.deepEqual([got.right, got.wrong, got.unchecked], [2, 1, 1]);
+  assert.deepEqual(got.fields.map(each => Object.keys(each).join()), Array(4).fill('label,result'));
+  assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, fields: []});
+});
