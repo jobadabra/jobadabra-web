@@ -118,6 +118,12 @@ They cannot: read or write the existing store by sync, read the vault, or give a
 
 Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the object name are bound in as additional data, so an object moved elsewhere does not open. At most 10 MB a file.
 
+Built, off with the store: `POST /api/store/file` (keep, get, delete; a file's record is written only there). The same application and name replaces the file.
+
+What an e-mailed code may read is built in `shared/store/restore-read.js` and **no route reaches it**: it needs the sign-in's permit (`api/hosted-restore.js`), and Gmail results must first be tellable from other events. It also withholds any Profile text stored with its sensitive lines, so a mailbox alone never gets them.
+
+**Open:** a CV file is stored as it is; the check reads the Profile's text, not files.
+
 ## Keys
 
 | Key | What it is | Where |
