@@ -143,7 +143,10 @@ export class AccountStore {
     for (const table of ['texts', 'settings', 'conflicts']) {
       for (const one of await this.list(table)) {
         const theirs = table === 'conflicts' ? holds(one.data.table, one.data.id, one.data.lost) : holds(table, one.id, one.data);
-        if (theirs && (await this.remove(table, one.id, {writer: 'server', base: one.rev})).ok) dropped += 1;
+        if (!theirs) continue;
+        // Never "removed" while one stays: the caller answers "later", and the next try takes it.
+        if (!(await this.remove(table, one.id, {writer: 'server', base: one.rev})).ok) throw new Error('a sensitive record moved while it was being removed');
+        dropped += 1;
       }
     }
     return dropped;
