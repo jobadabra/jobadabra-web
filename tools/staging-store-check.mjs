@@ -17,7 +17,7 @@ export async function check({send, sql, words = 2}) {
   };
   const {token} = await ask('/api/install-token', 'POST', {install, purpose: 'ai'});
   assert.ok(token, 'no sign-in token');
-  const proof = {'x-api-key': `JPF1.${install}.${token}`, 'x-device-secret': secret};
+  const proof = {'x-api-key': `JPF1.${install}.${token}`, 'x-device-secret': secret, 'x-store-writer': randomBytes(16).toString('hex'), 'x-store-writer-secret': randomBytes(32).toString('hex')};
   const store = (path, method, body) => ask(path, method, body, proof);
   assert.equal((await store('/api/install-proof', 'POST')).status, 200, 'the computer was not registered');
   const made = `INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('${ACCOUNT}', 'staging-store-check', 'store-check@example.com', 'staging', 'pro');`

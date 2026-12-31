@@ -1,5 +1,5 @@
 // The Durable Object of one account's store (spec "Where data lives"): the database, the sync rules and deletion, behind one internal request from api/store-sync.js.
-// Invariants: only that route reaches it (shared/store/place.js), and it has checked who is asking, the switch and the consent; here the computer must also be trusted, and no data is
+// Invariants: only that route reaches it (shared/store/place.js), and it has checked who is asking, the switch and the consent; here the computer must also be the writer, and no data is
 // read or written without the account's key, which is not made before the owner has confirmed the secrets are saved (keys.js). Deleting needs no key.
 // Taking the yes to the store back (close) deletes everything without the trust a delete from the sync route needs: nothing is held without a yes.
 // One request at a time: a sync awaits the buckets, and one overtaken by a deletion would rebuild what was just deleted. So the consent is asked again here, in turn, and taken back only
@@ -17,6 +17,7 @@ import {push} from './sync.js';
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
 
+const taken = () => json(409, {ok: false, error: 'taken'});   // another computer is the writer, or none was named
 export class AccountStoreObject {
   constructor(state, env) {
     this.state = state;
@@ -32,18 +33,21 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes}) {
+  async answer({account, writer, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes}) {
     try {
       if (read) return await this.read(account, read, versions);
       if (close) return await this.close(account);
-      if (erase) return await this.erase(account, install);
-      if (!(phone && allow === false) && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      if (erase) return await this.erase(account, writer);
+      // Taking a phone's access away is open to any computer of the account; everything else is the one writer's (no writer headers: nobody's).
+      const revoke = !!phone && allow === false;
+      if (!revoke && !writer) return taken();
+      if (!revoke && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
-      if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
+      if (!revoke && !(await store.trust(writer))) return taken();
       if (file) return await this.file(account, codec, store, {...file, bytes}, id);
       if (phone) {
         store.phone(phone, allow);
@@ -90,11 +94,11 @@ export class AccountStoreObject {
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
-  async erase(account, install) {
+  async erase(account, writer) {
     const storage = this.state.storage;
     migrate(storage);
-    const any = storage.sql.exec('SELECT install FROM trusted').toArray();
-    if (any.length && !any.some(row => row.install === install)) return json(403, {ok: false, error: 'not trusted'});
+    const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
+    if (any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
     const {files} = await eraseStore(this.env, account, () => storage.deleteAll());
     return json(200, {ok: true, files});

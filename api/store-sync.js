@@ -11,7 +11,15 @@ export const BODY_MAX = 4 * 1024 * 1024, OPS_MAX = 200;
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 const ready = env => hasStore(env) && !!(env.STORE_KEYS && env.STORE_FILES && env.STORE_KEK && env.RECORDS && env.STATS);
 
-/** The gates a computer's calls into the store share: the switch, a proven computer, the owner's account. -> {account, install} or {refused}. */
+/** The computer's own writer identity, from `x-store-writer` (32 hex) and `x-store-writer-secret` (64 hex); only the secret's hash goes on. -> {id, secret} | undefined. */
+export async function writerOf(request) {
+  const id = request.headers.get('x-store-writer') || '', secret = request.headers.get('x-store-writer-secret') || '';
+  if (!/^[0-9a-f]{32}$/.test(id) || !/^[0-9a-f]{64}$/.test(secret)) return undefined;
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
+  return {id, secret: [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, '0')).join('')};
+}
+
+/** The gates a computer's calls into the store share: the switch, a proven computer, the owner's account. -> {account, install, writer} or {refused}. */
 export async function caller(request, env, method = 'POST') {
   const no = (status, body) => ({refused: json(status, body)});
   if (env.STORE !== 'owner') return no(404, {ok: false});
@@ -21,11 +29,11 @@ export async function caller(request, env, method = 'POST') {
   const account = state === 'proven' && await accountOf(env, install);
   if (!account) return no(401, {ok: false, error: 'unauthorized'});
   if (!env.STORE_OWNER_ACCOUNT || account.id !== env.STORE_OWNER_ACCOUNT) return no(404, {ok: false});
-  return {account, install};
+  return {account, install, writer: await writerOf(request)};
 }
 
 export async function sync(request, env, versions = VERSIONS) {
-  const {account, install, refused} = await caller(request, env);
+  const {account, writer, refused} = await caller(request, env);
   if (refused) return refused;
   const text = await request.text();
   if (text.length > BODY_MAX) return json(413, {ok: false, error: 'too large'});
@@ -34,5 +42,5 @@ export async function sync(request, env, versions = VERSIONS) {
   const {ops = [], since = 0, erase = false, store: known} = body || {};
   if (!Array.isArray(ops) || ops.length > OPS_MAX || !Number.isInteger(since) || (known !== undefined && typeof known !== 'string')) return json(400, {ok: false, error: 'bad body'});
   if (erase !== true && !(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, install, ops, since, versions, erase: erase === true, known})});
+  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, writer, ops, since, versions, erase: erase === true, known})});
 }

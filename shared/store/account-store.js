@@ -206,12 +206,13 @@ export class AccountStore {
 
   phoneAllowed(id) { return !!this.rows('SELECT 1 AS x FROM phones WHERE id = ?', id)[0]; }
 
-  /** True when this computer is trusted. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
-  async trust(install) {
+  /** True when this is the computer that writes. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
+  async trust({id, secret}) {
     return this.storage.transactionSync(() => {
-      if (this.rows('SELECT 1 AS x FROM trusted WHERE install = ?', install)[0]) return true;
+      const held = this.rows('SELECT secret FROM trusted WHERE writer = ?', id)[0];
+      if (held) return held.secret === secret;
       if (this.rows('SELECT 1 AS x FROM trusted LIMIT 1')[0]) return false;
-      this.storage.sql.exec('INSERT INTO trusted (install, at) VALUES (?, ?)', install, this.now().toISOString());
+      this.storage.sql.exec('INSERT INTO trusted (writer, secret, at) VALUES (?, ?, ?)', id, secret, this.now().toISOString());
       return true;
     });
   }
