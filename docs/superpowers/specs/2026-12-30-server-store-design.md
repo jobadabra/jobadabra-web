@@ -178,6 +178,8 @@ Each new trusted computer is mailed to the account and listed on the others, wit
 |---|---|
 | `texts`, `matches`, `documents`, `settings.prepare_inputs` (made by the Mac whenever the facts change, so the server does not parse the CV again) | stage, next step, cost, readiness, the kit section, tailored CV and letter (same names as on the Mac) with their JSON, and `prepared`: state (`ready`, `waits`, `skipped`), reason, by, inputs version, when |
 
+**Standard answers for a hosted run come only from the store's `texts/answers`** (and `settings.prepare_inputs`). The Mac has already filtered both: `contentOf` (`desktop/lib/store-own-answers.js`) and `aboutYou(..., {forStore: true})`, each by `sensitiveForStore` (`desktop/lib/question-verdicts.js`). The site cannot repeat that check, so it writes no second filter and reads no other copy. (Names from the branch that builds the upload, not yet in `main`.)
+
 `prepared` is a new application field: it goes into the app's `APPLICATION_FIELDS` and every adapter with step 4.
 
 ## Sync with an offline Mac
@@ -213,6 +215,56 @@ One claim is one insert into `sends` inside the account's object, which handles 
 **The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to `sent_jobs` in `www-store-records` (account, job hash, state, date) **before** it is granted (`shared/store/sent.js`); a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and that database could test whether a known job link was applied to; that is the price of never sending twice.
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
+
+## Handover between the Mac and the server
+
+The owner agreed the rule on 31 Dec 2026 (relayed by the Coordinator session): with Always on, the store is the main copy; the Mac keeps a full copy and syncs both ways; the server searches (LinkedIn stays on the Mac); the Mac prepares, fills and sends while it is on with the app open; the server takes over only while the Mac is off or asleep. **All of it is built switched off.** Server sending still needs the owner's separate yes. It extends the [one-owner lock](2026-12-23-one-owner-per-application-design.md) and the Send claim below; no second lock and no second ledger.
+
+### Is the Mac working?
+
+| | Proposed |
+|---|---|
+| Signal | `POST /api/ready/lock` `{do: 'here'}`, kept in the account's object beside the claims (the Coordinator's ask), the time by **the site's clock**. Nothing about jobs |
+| How often | every 60 s, while the app is open and the computer awake; none for 60 s after a wake (`lib/awake.js`; it calls `noteTick()` first, as the timer can fire before a sleep with no suspend event is noticed). A `suspend` with no `resume` must not silence it: ticks running normally for a few minutes count as awake |
+| Away | after **3 minutes** without one, on every computer of the account |
+| Why 3 | the number a job's lock already lapses at: 3 lost signals, not 1, and one clock to reason about. A short nap only lets the server take a job nobody holds. To be measured (`ran_out`, and how often a signal returns within 10 minutes) |
+
+A brief night wake may send a signal; the server then waits 3 minutes more, nothing else.
+
+### One worker per job, also for preparing and filling
+
+| | Rule |
+|---|---|
+| Who holds | the `ready_locks` row, taken **before preparing**, not only before filling (new call sites on the Mac: today `hold()` runs at fill start). First to take it holds it; the other leaves the job |
+| Lapse | 3 minutes without a renewal (the Mac every minute, on its own timer, not held back after a wake; a server run at every step) |
+| What the server may take | only while the Mac is away, only a job with no live lock and no Send claim, and never one that waits for the person on the Mac (a filled form to check or send) |
+| Mac falls asleep halfway | its lock lapses; the server starts that job again from what is saved in the store, in a new page. Unsaved work is done again, not merged |
+| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. The person's own Send still closes our server's form first, as today |
+| Both wake together | one database statement decides the take; the loser gets a refusal, not a second turn |
+
+### Send
+
+- A lock may lapse and change hands **only while no Send may have been pressed**. A permit writes the attempt and the claim (`sends` and `sent_jobs`) before anyone presses; from then on no lock, lapse or takeover allows another press.
+- To build, only for an account with `STORE=owner` (without `SENT_KEY` every claim answers `unavailable`): the permit takes `claimJob`, then the object's `claimSend`, then writes `ready_attempts`, which keeps the claim id. A later step failing ends the earlier ones `failed_before_send` (nothing was pressed); a crash in between leaves `claimed`. A repeated permit of the same attempt does not claim again. `confirmed` ends it `sent`; `moved_on`, `form_open` and no word end it `unknown`; `not_taken` keeps it with the same attempt.
+- A claim with no outcome (the Mac slept after the permit) stays held: the person is asked "Was it sent?".
+- **The person's "No"** needs a new claim state `not_sent`, reached from `claimed` or `unknown` only by that answer, and claimable again only by the person's own Send, never by a server or automatic one.
+- **The server writes nothing of its own into the store** (found jobs, prepared work, results) until the computer's pull is released ([switch-on notes](2026-12-31-server-store-switch-on.md)): nothing could fetch it before an erase.
+
+### Always waits for the Mac
+
+LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) · a Word CV, at first · a robot check or sign-in wall (the person's to solve, on the Mac or phone) · a form that **requires** an answer to a private question: answers to private questions are never stored on our servers. An optional private question is left empty and does not hold the job. Such a job is marked `waits` with its reason.
+
+### Tests for the bad moments
+
+| Moment | Must hold |
+|---|---|
+| Mac sleeps in the middle of a form | before 3 min the server takes nothing; after, one new turn; the woken Mac is refused |
+| Both wake together | two takes, one winner |
+| Sleep or lost network between permit and press | no second permit, for either side; "Was it sent?" |
+| No network at Send | no permit, no press; the Send waits |
+| Mac online again with a stale turn | its Send is refused (`old_turn`) and it does not retake a job the server finished sending |
+| Mac's clock a day wrong, either way | the same outcome: only the site's clock is compared |
+| App open, network down, so the server takes over | at most one Send; the duplicated fill is thrown away |
 
 ## The phone's read path (step 3; not built)
 
