@@ -68,38 +68,64 @@ Sensitive answers are kept in a record of their own (`texts.sensitive`), written
 
 ## Sensitive details in the Profile
 
-Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details on the person's own computer and asks before storing them; they remove them or agree. It must be in the app (`jobadabra`) before any real data is stored.
+Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own text and asks before sensitive details are stored; the check may use the AI the person chose in Settings, including our paid built-in AI for people who use it. The yes covers the design, not paid test runs; **the words below are not approved**. It must work before any real data is stored in the account's copy.
+
+### Where the Profile reaches our servers today (read in the code, 31 Dec 2026)
+
+| Path | What | Kept |
+|---|---|---|
+| Hosted Always on (`HOSTED_ALWAYS_ON = "on"`; app `desktop/lib/hosted-search.js` `pushConfig` → `PUT /api/hosted/config`) | **the whole Profile**, unscreened; the run scores jobs against it | sealed `config.json`, until Always on is turned off |
+| Built-in AI (Free and Pro, `/api/ai/*`) | every call that carries the Profile passes through our Worker to the model | not stored by us |
+| Feedback, only if the person ticks the whole Profile | a snapshot | with the feedback |
+| Ready to send (being tested, not offered) | answers, CV and letter made from it | up to 24 hours |
+| Always on on the person's own GitHub | nothing reaches us | |
 
 ### What the app must do
 
 | Point | Definition |
 |---|---|
-| Checked text | everything free-hand that would be stored: `texts.profile`, `texts.knowledge`, and in `settings.prepare_inputs` the `known` and `about` parts. Again whenever that text changes |
-| Flagged | a line that states or plainly implies the person's health, disability, ethnicity or race, religion, sexual orientation or criminal record. Unsure, or the check failed, counts as flagged; a check that did not run means nothing is sent |
-| Method | the app's choice. If it asks an AI, the screen and the privacy page say so |
-| Choice | **Keep only on this computer** (the lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
-| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out (the app keeps its own lines when it pulls) |
+| Checked text | everything free-hand that would be sent to be stored: the Profile and knowledge texts, for **both** the account's copy (`texts.profile`, `texts.knowledge`, `settings.prepare_inputs` `known` and `about`) and Always on (`pushConfig`) |
+| Flagged | a line that states or plainly implies health, disability, ethnicity or race, religion, sexual orientation, sex life, political opinions, trade-union membership, criminal record, genetic data or biometric data. Unsure counts as flagged |
+| Method | the AI chosen in Settings |
+| Cheap | run only when the checked text changed: the app keeps a fingerprint of the text and the answer on the person's computer |
+| The AI cannot answer, or none is set up | nothing new is stored or sent until it can; what was stored before stays; the app says so. Other settings are still sent, with the last checked Profile |
+| Choice | **Keep only on this computer** (flagged lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
+| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
 | After a restore | the app says how many lines were not stored |
-| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each record sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when flagged lines are included>}` inside its data |
-| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when they are included>}` |
+| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above |
 
-### What the server refuses (not built yet; must be, before any real data)
+### Always on: `pushConfig` sends the screened text
+
+Chosen over "the search reads the stored copy": it covers everyone on Always on, including those who never agree to the account's copy. When the account's copy later replaces `config.json`, that copy is already screened.
+
+| Already stored `config.json` | Proposed |
+|---|---|
+| App with the check | at its first start it checks and re-sends the Profile without the flagged lines, **before** asking; this replaces the file (R2 keeps no versions). "Store them too" sends them again |
+| AI cannot answer at that start | the old copy stays until it can |
+| Computer that never updates | **owner's decision**: proposed, 30 days after release, with an e-mail first, the Profile is deleted from `config.json` and that search pauses until the app is updated |
+| An unchecked `PUT` after that release | search settings and boards are taken, the Profile in it is not |
+| Text derived from the old Profile (found jobs' score lines, the run's saved state) | to check when this is built; not claimed clean |
+
+The same rule applies to the feedback snapshot (flagged lines left out) and to Ready to send before it is offered.
+
+### What the server refuses (not built yet; must be, before any real data in the account's copy)
 
 | Push | Answer |
 |---|---|
 | `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
 | `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
-| Consent for `sensitive` taken back | records with `screen.stored` true, and `texts.sensitive`, are deleted |
+| Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
 
-The server cannot read for meaning: it enforces that the app says it checked, not that the check was right.
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. Also to change: `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
 
 ### Proposed words, not approved (the approved ones stay until the owner says)
 
 | | Where | Proposed |
 |---|---|---|
-| A | Sensitive consent, replacing the approved text | "Also keep on our servers what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? We use it to restore it to you, match jobs, write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to the AI you chose in Settings." (buttons unchanged) |
-| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is, and the app still uses it here, with the AI you chose. If you keep these lines only here, they are not restored on another computer, and what we prepare on our servers does not use them. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
-| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, the app on your computer checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things." (the AI clause goes if the check uses none) |
+| A | Sensitive consent, replacing the approved text | "Also keep on our servers what you told us about health, disability, ethnicity or race, religion, sexual orientation, sex life, political opinions, trade-union membership, criminal record, and genetic or biometric data, in your answers or your profile? We use it to restore it to you, to search and score jobs while your computer is off, and, when you use them, to write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to an AI: the one you chose in Settings or, for the search while your computer is off, the AI built into Jobadabra." (buttons unchanged) |
+| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is. If you keep these lines only on this computer, we do not store them on our servers: they are not restored on another computer, and the search and anything prepared on our servers do not use them. The app on this computer still uses your whole profile with the AI you chose; if that is the AI built into Jobadabra, the text passes through our server to reach it and we do not store it. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
+| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, for your account's copy or for Always on, the app checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things. If the AI cannot answer, nothing new is stored." |
 
 ## Files in R2
 
@@ -326,7 +352,7 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
-| 7 | The words for the check of the Profile's free text ("Sensitive details in the Profile"): proposed, not approved |
+| 7 | The words for the Profile check (A, B, C), and what happens to Profiles already stored for Always on whose computer never updates |
 
 Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
 
