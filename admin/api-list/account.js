@@ -17,6 +17,7 @@ export const ACCOUNT = [
   row('POST', '/api/pro/signin/start', 'app', 'desktop', '"I have Pro": mails a code to the buyer\'s address.', signin('start', 'email, language?', 'ok, minutes', 'PRO_PLAN')),
   row('POST', '/api/pro/signin/verify', 'app', 'desktop', 'The code adds this computer to the Pro account.', signin('verify', 'email, code, remove?', 'ok, devices?', 'PRO_PLAN')),
   row('POST', '/api/pro/webhook', 'webhook', 'provider', 'The payment provider tells us about a payment or a refund.', {file: 'api/pro-pay.js', fn: 'webhook', in: "the provider's event", out: 'ok, replay?', on: 'PRO_PLAN'}),
+  row('POST', '/api/store/sync', 'app', 'desktop', "The account's copy on our servers: sends a computer's changes, gets what changed, or deletes it all.", {file: 'api/store-sync.js', fn: 'sync', in: 'ops?, since?, erase?', out: 'results, changes, rev, more', on: 'STORE'}),
 ];
 
 export const MAIL = [

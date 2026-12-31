@@ -61,7 +61,7 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Durable Objects, `account-files`, `account-keys` | pinned to the EU from the first one made (`shared/store/place.js`; `jurisdiction = "eu"` on each bucket; guard `test/guards/store-eu.test.js`). It cannot be changed later |
 | D1 `www-store-records` (consent records, `sent_jobs`) | made with the EU jurisdiction on 31 Dec 2026 (read back: `eu`, no tables). Owner's yes, 31 Dec 2026, relayed by the Coordinator session |
 | D1 `www-stats` (accounts, billing) | runs in western Europe, **not** pinned: a D1 jurisdiction can be set only when the database is made |
-| Staging | no records database yet (the owner is asked first): no consent and no claim there |
+| Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging` (owner's yes, relayed by the Coordinator session). Staging has no buckets, so its store route answers "not set up" |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
 Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
@@ -291,7 +291,8 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
+| 7 | The Profile's own free text may hold sensitive details the person typed; nothing screens it before it is stored |
 
 Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
 
-Also not given: any switch, any personal data in the store, creating the live buckets, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.
+Also not given: any switch, any personal data in the store, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.

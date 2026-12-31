@@ -70,8 +70,10 @@ test('staging\'s clock starts Apply runs and nothing else, before any mail switc
   assert.ok(only > 0 && only < scheduled.indexOf('withSwitches(rawEnv)'));
 });
 
-test('a staging copy never gets the store\'s record database', () => {
-  assert.match(toml, /binding = "RECORDS"/);
-  assert.doesNotMatch(staging, /"RECORDS"|www-store-records|ab7ea449/);
-  assert.match(staging, /binding = "STATS"/);
+test('staging has its own record database, and none of the store\'s production buckets', () => {
+  assert.match(toml, /database_id = "ab7ea449/);
+  assert.match(staging, /database_name = "www-store-records-staging"\ndatabase_id = "c87f84ba/);
+  assert.doesNotMatch(staging, /ab7ea449|STORE_FILES|STORE_KEYS|"account-/);
+  assert.doesNotMatch(stagingToml(toml, 'www-other'), /RECORDS|STORE_FILES|STORE_KEYS/);
+  assert.match(staging, /^STORE = "off"/m);
 });
