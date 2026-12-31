@@ -103,3 +103,22 @@ test('a Profile is left alone when there was never a yes to sensitive details', 
   assert.equal((await ask(env, 'DELETE', {kind: 'store'})).status, 200);
   assert.equal((await hosted(env)).profile, 'with a health line');
 });
+
+test('taking the yes to the store back deletes the whole store in the same request, and a second try finishes a failed one', async () => {
+  const {env} = await consentWorld();
+  await ask(env, 'PUT', {kind: 'sensitive', version: 1});
+  await ask(env, 'PUT', {kind: 'store', version: 1});
+  await call(env, {ops: [{opId: 'op-c000002', table: 'texts', id: 'knowledge', base: 0, set: {markdown: 'made-up answer', screen}}]});
+  assert.equal(env.STORE_KEYS.held.size > 0, true);
+  const remove = env.STORE_KEYS.delete;
+  env.STORE_KEYS.delete = async () => { throw new Error('bucket down'); };
+  const failed = await ask({...env, STORE: 'off'}, 'DELETE', {kind: 'store'});
+  assert.deepEqual([failed.status, failed.error], [503, 'later']);
+  env.STORE_KEYS.delete = remove;
+  assert.equal((await ask({...env, STORE: 'off'}, 'DELETE', {kind: 'store'})).status, 200);
+  assert.equal(env.STORE_KEYS.held.size, 0);
+  assert.equal((await ask(env, 'GET')).sensitive.agreed, false, 'taking back the store takes back that yes too');
+  assert.equal((await hosted(env)).profile, '');
+  await ask(env, 'PUT', {kind: 'store', version: 1});
+  assert.deepEqual((await call(env, {})).changes, []);
+});

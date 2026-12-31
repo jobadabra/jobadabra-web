@@ -1,6 +1,7 @@
 // The Durable Object of one account's store (spec "Where data lives"): the database, the sync rules and deletion, behind one internal request from api/store-sync.js.
 // Invariants: only that route reaches it (shared/store/place.js), and it has checked who is asking, the switch and the consent; here the computer must also be trusted, and no data is
 // read or written without the account's key, which is not made before the owner has confirmed the secrets are saved (keys.js). Deleting needs no key.
+// Taking the yes to the store back (close) deletes everything without the trust a delete from the sync route needs: nothing is held without a yes.
 // One request at a time: a sync awaits the buckets, and one overtaken by a deletion would rebuild what was just deleted. So the consent is asked again here, in turn, and taken back only
 // after the computer is known to be trusted. Anything else that deletes a store must come through this object.
 // Guard: test/unit/api/store-sync.test.js.
@@ -28,9 +29,10 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, forget, drop, ops = [], since = 0, versions}) {
+  async answer({account, install, erase, close, forget, drop, ops = [], since = 0, versions}) {
     try {
       if (drop) return await this.drop(account);
+      if (close) return await this.close(account);
       if (erase) return await this.erase(account, install);
       if (!forget && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
@@ -53,6 +55,12 @@ export class AccountStoreObject {
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
     if (!key) return json(200, {ok: true, removed: 0});
     return json(200, {ok: true, removed: await new AccountStore(this.state.storage, await codecFrom(key)).dropSensitive()});
+  }
+
+  // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.
+  async close(account) {
+    const {files} = await eraseStore(this.env, account, () => this.state.storage.deleteAll());
+    return json(200, {ok: true, files});
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
