@@ -91,7 +91,7 @@ try {
   site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
 }
 const got = results[0] || {};
-const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck,
+const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck, gaps: got.gaps || [],
   seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)],
   submitted: address ? 'not measured: a real site\'s Submit would not reach this script (the fill task presses none)' : submitted};
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));
