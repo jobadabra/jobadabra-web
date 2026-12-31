@@ -81,6 +81,7 @@ test('"Delete everything" empties the store and takes the yes back; the coded se
   const answer = await remove(env, '?everything=1');
   assert.equal(answer.status, 200);
   assert.equal(answer.receipt.store, true);
+  assert.equal(answer.everything, true);   // the app says "deleted" only on this
   assert.equal(await agreed(env, 'acc_a', 'store', words), false);
   await yes(env);   // a new yes finds nothing left
   assert.equal(await records(env), 0);

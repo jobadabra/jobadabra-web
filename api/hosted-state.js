@@ -107,19 +107,20 @@ export async function own(request, env) {
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
     const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install) : null;
-    return applications ? Response.json({ok: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
+    return applications ? Response.json({ok: true, everything: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const receipt = await wipe(env, account.id), applications = await withdrawAccount(env, account.id, install);
     let store = false;
-    if (new URL(request.url).searchParams.get('everything') === '1') {
+    const everything = new URL(request.url).searchParams.get('everything') === '1';
+    if (everything) {
       try { store = await eraseAccountStore(env, account.id); } catch (error) {
         console.error(`store not deleted: ${error.message}`);
         return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
       }
     }
-    return Response.json({ok: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
+    return Response.json({ok: true, ...(everything ? {everything} : {}), receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open
