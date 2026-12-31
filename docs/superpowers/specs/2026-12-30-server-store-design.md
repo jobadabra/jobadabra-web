@@ -264,7 +264,7 @@ A brief night wake may send a signal; the server then waits 3 minutes more, noth
 | Lapse | 3 minutes without a renewal (the Mac every minute, on its own timer, not held back after a wake; a server run at every step) |
 | What the server may take | only while the Mac is away, only a job with no live lock and no Send claim, and never one that waits for the person on the Mac (a filled form to check or send) |
 | Mac falls asleep halfway | its lock lapses; the server starts that job again from what is saved in the store, in a new page. Unsaved work is done again, not merged |
-| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. The person's own Send still closes our server's form first, as today |
+| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. One exception (accepted 31 Dec 2026), after `old_turn`: the Mac may take the job again and keep the filled form only if (1) the take answers 200 with nothing sent, (2) it syncs first, and (3) before Send the form still matches the job after that sync: same job, still open, no newer answer for a filled field. If any fails, it stops and closes. The person's own Send still closes our server's form first, as today |
 | Both wake together | one database statement decides the take; the loser gets a refusal, not a second turn |
 
 ### Send
@@ -288,6 +288,9 @@ LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) 
 | Sleep or lost network between permit and press | no second permit, for either side; "Was it sent?" |
 | No network at Send | no permit, no press; the Send waits |
 | Mac online again with a stale turn | its Send is refused (`old_turn`) and it does not retake a job the server finished sending |
+| Take again after `old_turn`, something was sent | the take reports it (or is refused): the form is closed |
+| Take again after `old_turn`, sync not done | no Send until the sync has run |
+| Take again after `old_turn`, the job changed | another job, closed, or a newer answer for a filled field: the form is closed, nothing pressed |
 | Mac's clock a day wrong, either way | the same outcome: only the site's clock is compared |
 | App open, network down, so the server takes over | at most one Send; the duplicated fill is thrown away |
 
