@@ -95,37 +95,69 @@ export async function finishJob(env, account, job, {turn, attempt, claim, urlKey
   return written;
 }
 
+// The account's rows of one attempt: any of its computers, or our server.
+const ROWS_OF = 'attempt = ? AND (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?))';
+const rowOf = (env, account, attempt) => env.STATS.prepare(`SELECT install, state, ended FROM ready_attempts WHERE ${ROWS_OF}`).bind(attempt, accountRow(account), account).first();
+
+/** The account's open or unproven claims of the job, the ledger's and the store's, each with the way to free it while the same request holds it. -> null when either could not be asked. */
+async function claimsOf(env, account, urlKey, now) {
+  let kept;
+  try { kept = await ledger.openClaim(env, account, urlKey); } catch (error) { console.error(`claim not read: ${error.message}`); return null; }
+  const got = await ask(env, account, {held: urlKey});
+  if (got.status === 503) return null;
+  return [kept && {...kept, free: () => ledger.answerNotSent(env, account, urlKey, kept.attempt, now, kept).catch(() => null)},
+    got.held && {...got.held, free: () => ask(env, account, {notSent: {urlKey, attempt: got.held.attempt, was: {call: got.held.call, at: got.held.at}}}).then(done => (done.status === 503 ? null : done))}].filter(claim => claim?.attempt);
+}
+
 /**
- * The person's "No" about a job whose claim has no attempt's row anywhere in the account: a request died between the claim and the permit, and nothing else would ever free it. It is freed for their own Send only,
- * and only once it is older than a lock (a permit still on its way). -> 'freed' | 'young' | ''.
+ * The person's "No" from computer `install` about a claim it has no row for: another computer's Send that was never proven, or a request that died between the claim and the permit. Any computer of the account may
+ * answer for it, once the claim is older than a lock (a permit still on its way), and only while the request that holds it is the one read here. It opens the job for their own Send only.
+ * `own`: this computer has a row of its own for the job (its own claim and our server's, when it has none, are answered from their rows). -> 'freed' | 'young' | 'later' | ''.
  */
-export async function freeUnwritten(env, account, urlKey, now = new Date()) {
-  const written = claim => env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE attempt = ? AND (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?))').bind(claim.attempt, accountRow(account), account).first();
-  // Both are read and judged before either is freed: a claim that is young in one place frees nothing in the other.
-  const unwritten = async claim => (claim?.attempt && !(await written(claim)) ? claim : null);
-  const inLedger = await unwritten(await ledger.openClaim(env, account, urlKey).catch(() => null));
-  const inStore = await unwritten((await ask(env, account, {held: urlKey})).held);
-  if ([inLedger, inStore].some(claim => claim && !(now.getTime() - Date.parse(claim.at) >= LOCK_MS))) return 'young';
-  // Each is freed only exactly as read (attempt, call, at). A retry of that attempt changes both before it writes its permit, so this then frees nothing; freed first, the retry is refused. The ledger goes first: lost there, the store is left alone.
-  let found = '';
-  if (inLedger) {
-    const done = await ledger.answerNotSent(env, account, urlKey, inLedger.attempt, now, inLedger).catch(error => (console.error(`answer not written: ${error.message}`), {ok: false}));
-    if (!done.ok) return 'young';
-    found = 'freed';
+export async function settleElsewhere(env, account, install, own, urlKey, now = new Date()) {
+  const claims = await claimsOf(env, account, urlKey, now);
+  if (!claims) return 'later';
+  // Every claim is judged before any is freed: one that is young in one place frees nothing in the other.
+  const open = [];
+  for (const claim of claims) {
+    const row = await rowOf(env, account, claim.attempt), server = row?.install === accountRow(account);
+    if (row && (row.install === install || (server && !own) || row.ended === 'confirmed' || row.state === 'submitted')) continue;
+    if (!(now.getTime() - Date.parse(claim.at) >= LOCK_MS)) return 'young';
+    if (server && await env.STATS.prepare('SELECT 1 AS x FROM ready_locks l JOIN ready_attempts a ON a.install = l.install AND a.job = l.job WHERE a.install = ? AND a.attempt = ? AND l.until > ?').bind(accountRow(account), claim.attempt, now.toISOString()).first()) return 'young';
+    open.push(claim);
   }
-  if (inStore) {
-    const done = await ask(env, account, {notSent: {urlKey, attempt: inStore.attempt, was: {call: inStore.call, at: inStore.at}}});
-    if (!done.ok) return 'young';   // half freed is not freed: the same "No" is asked again, and frees what is left
+  // The ledger goes first: refused or unwritten there, the store is left alone. Freed in one place only is not freed: the same "No" is asked again, and frees what is left.
+  let found = '';
+  for (const claim of open) {
+    const freed = await claim.free();
+    if (!freed) return 'later';
+    if (!freed.ok) return 'young';   // another request holds it since
+    await env.STATS.prepare(`UPDATE ready_attempts SET state = 'not_submitted', ended = 'person_not_sent' WHERE ${ROWS_OF} AND COALESCE(state, '') != 'submitted'`).bind(claim.attempt, accountRow(account), account).run();
     found = 'freed';
   }
   return found;
 }
 
+/** The open claim that keeps computer `install` from sending, when it is another computer's (or nobody's row): its attempt, for the app to ask "did it go?" about. '' otherwise. */
+export async function othersClaim(env, account, install, urlKey, now = new Date()) {
+  for (const claim of await claimsOf(env, account, urlKey, now) || []) {
+    const row = await rowOf(env, account, claim.attempt);
+    if (!row || (row.install !== install && row.install !== accountRow(account) && row.ended !== 'confirmed' && row.state !== 'submitted')) return claim.attempt;
+  }
+  return '';
+}
+
+/** Their "Yes" from a computer with no row for the job: the rows of the claimed attempts say so too. Closing the job is the caller's. */
+export async function sentElsewhere(env, account, urlKey, now = new Date()) {
+  for (const claim of await claimsOf(env, account, urlKey, now) || []) await env.STATS.prepare(`UPDATE ready_attempts SET state = 'submitted', ended = 'person_sent' WHERE ${ROWS_OF} AND COALESCE(ended, '') != 'confirmed'`).bind(claim.attempt, accountRow(account), account).run();
+}
+
 /** The person answered "No, it was not sent" about a Send of our server: from now only their own Send may claim the job. */
 export async function notSent(env, account, urlKey, attempt, now = new Date()) {
-  if (!handoverOn(env, account) || !urlKey) return;
-  await ledger.answerNotSent(env, account, urlKey, attempt, now).catch(error => console.error(`answer not written: ${error.message}`));   // unwritten, the ledger keeps refusing, which is the safe side
-  await ask(env, account, {notSent: {urlKey, attempt}});
+  if (!handoverOn(env, account) || !urlKey) return true;
+  const wrote = await ledger.answerNotSent(env, account, urlKey, attempt, now).then(() => true, error => { console.error(`answer not written: ${error.message}`); return false; });   // unwritten, the ledger keeps refusing, which is the safe side
+  const got = await ask(env, account, {notSent: {urlKey, attempt}});
+  return wrote && got.status !== 503;
 }
 
 // A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".

@@ -6,7 +6,7 @@
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
-import {claimEnd, claimForComputer, endClaim, freeUnwritten, handoverOn, here, notSent} from './ready-handover.js';
+import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -83,7 +83,11 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
     // Asked again, the same attempt gets its own claim back. One that has ended is answered from its row below.
     if (!(mine_?.attempt === attempt && mine_.ended && mine_.ended !== 'not_taken')) {
       claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt, install}, now);
-      if (claimed.refused) return claimed.refused === 'later' ? reply(503, {error: 'later'}) : reply(409, {error: 'already', sent: {state: claimed.state || 'unknown', ended: ''}});
+      if (claimed.refused === 'later') return reply(503, {error: 'later'});
+      if (claimed.refused) {   // another computer's Send that was never proven: the app asks about that attempt and answers with it
+        const other = await othersClaim(env, account, install, String(urlKey), now);
+        return reply(409, {error: 'already', sent: other ? {state: 'unknown', ended: '', attempt: other, other: true} : {state: claimed.state || 'unknown', ended: ''}});
+      }
     }
   }
   // Only the request that made a claim takes it back, and not once another has asked for it: that one may have been permitted.
@@ -153,10 +157,12 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
   const own = await attemptOf(env, install, job), account = urlKey ? (await accountOf(env, install))?.id : '';
-  const freed = !sent && handoverOn(env, account) ? await freeUnwritten(env, account, String(urlKey), now) : '';
+  const freed = !sent && handoverOn(env, account) ? await settleElsewhere(env, account, install, !!own, String(urlKey), now) : '';
   if (freed === 'young') return reply(409, {error: 'sending'});
+  if (freed === 'later') return reply(503, {error: 'later'});
   if (!own && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
   if (!own && sent && chrome === true) return told(env, install, job, {chrome: true, urlKey}, now);   // sent in their own browser, nothing recorded yet
+  if (sent && own && attempt && own.attempt !== attempt && handoverOn(env, account)) await sentElsewhere(env, account, String(urlKey), now);
   if (freed && (!own || (attempt && own.attempt !== attempt))) return reply(200, {});
   if (!sent && own && attempt && own.attempt !== attempt) return reply(409, {error: 'settled'});
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
@@ -165,10 +171,13 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   // Why (#919, 1 Jan 2027): an answer that changed nothing is about a Send still on its way, unless it repeats a "Yes" already recorded. A "No" taken here would free its claim and let the job be sent twice.
   // A "No" already recorded, said again while a Send is on its way: heard, and nothing is freed.
   if (!done.meta?.changes && !sent && now_?.state === 'not_submitted') return reply(200, {});
-  if (!done.meta?.changes && !(sent && now_?.state === 'submitted')) return reply(409, {error: !now_ ? 'no send' : now_.state === 'submitted' ? 'settled' : 'sending'});
+  if (!done.meta?.changes && !(sent && now_?.state === 'submitted')) {
+    // No row here or on our server: their "Yes" still closes the job (another computer's Send, or one freed before).
+    if (now_ || !sent || !urlKey || !handoverOn(env, account)) return reply(409, {error: !now_ ? 'no send' : now_.state === 'submitted' ? 'settled' : 'sending'});
+    await sentElsewhere(env, account, String(urlKey), now);
+  }
   if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
-  if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);
-  return reply(200, {});
+  return !own || (await notSent(env, account, String(urlKey || ''), own.attempt, now)) ? reply(200, {}) : reply(503, {error: 'later'});
 }
 
 /** Their "Yes, it was sent" is a proof too, also after their "No": the ledger and the store close the job, so no computer of the account sends it. Said again, it writes what was missed. */
@@ -184,9 +193,9 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
     const have = await attemptOf(env, row, job);
     if (!(have?.ended && (have.state === 'submitted') === sent)) return reply(409, {error: have?.ended ? 'settled' : 'sending'});   // still on its way: nothing was recorded
   } else {
-    if (!sent) await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now);
     await count(env, 'asked', now);
   }
+  if (!sent && !(await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now))) return reply(503, {error: 'later'});
   return !sent || (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
 }
 
