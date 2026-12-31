@@ -47,6 +47,13 @@ test('two takers in the same second: exactly one gets it', async () => {
   assert.equal(runs.filter(each => each.turn).length, 1);
 });
 
+test('one computer taking twice at once: each answer carries its own turn, so the older run is refused', async () => {
+  const w = world(), [a, b] = await Promise.all([mac(w, {do: 'take'}), mac(w, {do: 'take'})]);
+  assert.notEqual(a.turn, b.turn);
+  const old = a.turn < b.turn ? a : b;
+  assert.equal((await mac(w, {do: 'renew', turn: old.turn})).error, 'old_turn');
+});
+
 test('the computer wakes while the server works: its old turn renews and sends nothing, and it cannot take the job back', async () => {
   const w = world(), before = await mac(w, {do: 'take'}), server = await take(w, later(4));
   assert.ok(server.turn > 0);
@@ -87,6 +94,9 @@ test('an account that is not known gets nothing, and "Delete everything" takes i
   const w = world();
   assert.deepEqual(await reserve(w.e, '', 'j1', 'run-1', now), {refused: 'unknown'});
   await take(w);
+  await erase(w.e, ME, now);
+  assert.equal(w.e.STATS.db.prepare("SELECT COUNT(*) AS n FROM ready_locks WHERE install LIKE '@%'").get().n, 1);   // the account's other computer still counts on it
+  w.e.STATS.db.prepare('DELETE FROM pro_devices WHERE install = ?').run(MY_SECOND);
   await erase(w.e, ME, now);
   assert.equal(w.e.STATS.db.prepare("SELECT COUNT(*) AS n FROM ready_locks WHERE install LIKE '@%'").get().n, 0);
 });

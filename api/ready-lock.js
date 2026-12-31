@@ -27,11 +27,10 @@ async function take(env, install, job, now) {
   const at = now.toISOString(), before = await lockOf(env, install, job);
   if (!before && (await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_locks WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
   const theirs = accountRow((await accountOf(env, install))?.id || '');   // our server's own hold for this account (api/ready-reserve.js)
-  await env.STATS.batch([env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING} AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)
-    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at `).bind(install, job, firstTurn(now), until(now), at, install, job, theirs, job, at),
-    // A lapsed hold of our server ends with this take: its turn is no longer the job's.
-    env.STATS.prepare("UPDATE ready_locks SET turn = turn + 1, until = '' WHERE install = ? AND job = ? AND EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND at = ?)").bind(theirs, job, install, job, at)]);
-  const taken = await lockOf(env, install, job), got = taken?.owner === 'computer' && taken.turn > (before?.turn || 0) ? taken : null;   // a take always raises the turn
+  const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING} AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)
+    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job, theirs, job, at).first();   // its own row: two takes at once each get their own turn
+  // A lapsed hold of our server ends with this take: its turn is no longer the job's. Until this runs, the server's own statements refuse a job a computer holds.
+  if (got) await env.STATS.prepare("UPDATE ready_locks SET turn = turn + 1, until = '' WHERE install = ? AND job = ?").bind(theirs, job).run();
   if (!got) {
     const held = await lockOf(env, install, job);
     const ours = await lockOf(env, theirs, job), server = [held?.owner === 'server' && held.until > at ? held : null, ours?.until > at ? ours : null].find(Boolean);
