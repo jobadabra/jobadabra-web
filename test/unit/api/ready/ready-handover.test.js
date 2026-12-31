@@ -132,7 +132,7 @@ test('only the person\'s "No" opens it again, and only for their own Send; the l
   await send(w, hold);
   const got = await mac(w, {do: 'take'}, later(30));
   assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, later(30))).status, 200);
-  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [[sent.answerNotSent ? 'not_sent' : 'claimed'], 'not_sent']);   // the ledger's own "No" arrives with the store's claims
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['not_sent'], 'not_sent']);
   assert.equal((await mac(w, {do: 'send', turn: got.turn, attempt: B}, later(30))).error, 'already');
   assert.equal((await mac(w, {do: 'send', turn: got.turn, attempt: B, person: true}, later(30))).status, 200);
   assert.deepEqual(await startJob(w.e, ACC, 'j1', 'run-2', later(90)), {refused: 'sent'});
