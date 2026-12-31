@@ -23,6 +23,7 @@ export async function erase(env, install, now = new Date()) {
   }
   for (const table of ['ready_held_press', 'ready_phone', 'ready_locks', 'ready_copies', 'ready_copy_consents', 'ready_left']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
   const account = await readAccount(env, install);
+  if (account) await env.STATS.prepare('DELETE FROM ready_locks WHERE install = ?').bind(`@${account.id}`).run();   // our server's holds for this account (api/ready-reserve.js)
   const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key)) + (account ? await dropOf(env, account.id, PHONE_TELEGRAM) : 0);   // no kept form, so no Telegram key for its link either
   for (const row of results) if (row.state !== 'queued') await closeNight(env, row.id);   // a night not started has no container: closing would wake one
   return {objects, jobs};

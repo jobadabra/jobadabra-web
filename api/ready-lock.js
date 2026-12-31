@@ -3,7 +3,9 @@
 // Design: a take adds 1 to the job's turn in one statement, so an older turn's renewal, Send and Stop find another number. Our server takes a job when it starts to fill it (api/ready-turn.js `serverStep`), not when it is handed over: a form still waiting in line is
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
+import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
+import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
 
@@ -23,11 +25,16 @@ async function oldTurn(env, now) { await count(env, 'old_turn', now); return rep
 async function take(env, install, job, now) {
   const at = now.toISOString(), before = await lockOf(env, install, job);
   if (!before && (await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_locks WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
-  const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING}
-    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job).first();
+  const theirs = accountRow((await accountOf(env, install))?.id || '');   // our server's own hold for this account (api/ready-reserve.js)
+  await env.STATS.batch([env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING} AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)
+    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at `).bind(install, job, firstTurn(now), until(now), at, install, job, theirs, job, at),
+    // A lapsed hold of our server ends with this take: its turn is no longer the job's.
+    env.STATS.prepare("UPDATE ready_locks SET turn = turn + 1, until = '' WHERE install = ? AND job = ? AND EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND at = ?)").bind(theirs, job, install, job, at)]);
+  const taken = await lockOf(env, install, job), got = taken?.owner === 'computer' && taken.turn > (before?.turn || 0) ? taken : null;   // a take always raises the turn
   if (!got) {
     const held = await lockOf(env, install, job);
-    return held?.owner === 'server' && held.until > at ? reply(409, {error: 'server', until: held.until}) : reply(409, {error: 'sending'});
+    const ours = await lockOf(env, theirs, job), server = [held?.owner === 'server' && held.until > at ? held : null, ours?.until > at ? ours : null].find(Boolean);
+    return server ? reply(409, {error: 'server', until: server.until}) : reply(409, {error: 'sending'});
   }
   if (before?.until && before.until <= at) await count(env, 'ran_out', now);
   await dropServerRows(env, install, job, now);
