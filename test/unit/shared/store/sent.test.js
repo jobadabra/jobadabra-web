@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {claimJob, endJob} from '../../../../shared/store/sent.js';
+import {answerNotSent, claimJob, endJob} from '../../../../shared/store/sent.js';
 
 function env() {
   const db = new DatabaseSync(':memory:');
@@ -56,4 +56,21 @@ test('another SENT_KEY than the ledger was made with claims and ends nothing: a 
   await assert.rejects(() => endJob(changed, 'acc_a', link, 'sent'), /SENT_KEY/);
   assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'sent'});
   assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM sent_jobs').get().n, 1);
+});
+
+test('"not sent" opens the job to the person\'s own Send only, also after a press that did not happen', async () => {
+  const e = env(), person = () => claimJob(e, 'acc_a', link, new Date(), {by: 'person'});
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: false}, 'nothing was open');
+  await claimJob(e, 'acc_a', link);
+  await endJob(e, 'acc_a', link, 'unknown');
+  assert.deepEqual(await person(), {ok: false, state: 'unknown'}, 'not before the answer');
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: true});
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'});
+  assert.deepEqual(await person(), {ok: true});
+  await endJob(e, 'acc_a', link, 'failed_before_send');
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'}, 'still theirs');
+  await person();
+  await endJob(e, 'acc_a', link, 'sent');
+  assert.deepEqual(await person(), {ok: false, state: 'sent'});
+  assert.deepEqual(await answerNotSent(e, 'acc_a', link), {ok: false});
 });

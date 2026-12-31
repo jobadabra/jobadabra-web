@@ -138,6 +138,22 @@ test('one claim per job: two cannot both send, only a failure before Send frees 
   assert.equal((await store.finishSend('k', again.claim, 'failed_before_send')).ok, false);
 });
 
+test('in the account store too, "not sent" is for the person\'s own Send; computers seen keep the newest', async () => {
+  const {store} = open();
+  const first = await store.claimSend('n', {writer: 'server'});
+  await store.finishSend('n', first.claim, 'unknown');
+  assert.deepEqual(await store.answerNotSent('n'), {ok: true});
+  assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
+  const own = await store.claimSend('n', {writer: 'mac', by: 'person'});
+  assert.equal((await store.finishSend('n', own.claim, 'failed_before_send')).ok, true);
+  assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
+  assert.equal(store.lastSeen(), '');
+  store.computerSeen('one');
+  const seen = store.lastSeen();
+  store.computerSeen('two');
+  assert.equal(store.lastSeen() >= seen && !!seen, true);
+});
+
 test('destroy leaves no table and no row', async () => {
   const {kept, store} = open();
   await store.put('applications', {id: 'a1', ...job}, {writer: 'mac'});

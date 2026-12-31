@@ -107,6 +107,7 @@ Taking the yes back deletes the store; saying yes again makes a new one, with a 
 | | Rule |
 |---|---|
 | A computer | remembers the id it said yes to and sends it with each sync. Another id: `409 {error: "store changed", store}`, nothing is taken in or handed out. The app then says "The copy on our servers was started again from another computer" and lets the person choose |
+| A server fill | keeps the id it started on and passes it (`known`) at each step and with its claim; `409 store changed` or `403 no consent`: it stops without sending. How a Send ended is always recorded |
 | A phone | remembers it too; its permission is deleted with the store, and only a trusted computer it is connected to can give it again |
 
 ## What someone with only the person's mailbox can do today
@@ -295,6 +296,7 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 | `claimed` | someone is about to press Send | no |
 | `sent` | proven sent | never |
 | `unknown` | pressed, outcome not proven | never by itself; the person decides |
+| `not_sent` | the person answered "No": only their own Send may claim it again (`claimed_by_person`), never a server or automatic one, also after a press of theirs that did not happen | the person's own Send |
 | `failed_before_send` | nothing was pressed | yes |
 
 One claim is one insert into `sends` inside the account's object, which handles one request at a time.

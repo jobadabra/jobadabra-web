@@ -2,11 +2,14 @@
 // api/ready-handover.js (our server's side) against api/ready-lock.js (the computer's route) on real databases. The account's store object is stood in, following Server store's `handover` call. Everyone here is made up.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ready} from '../../../../api/ready.js';
 import {finishJob, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
 import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
 import * as sent from '../../../../shared/store/sent.js';
+import {agree, VERSIONS} from '../../../../shared/store/consent.js';
+import {AccountStoreObject} from '../../../../shared/store/object.js';
 import {d1} from './ready-world.js';
 
 const ACC = 'acc_me', URL_KEY = 'jobs.example/1', MY_SECOND = '33333333-2222-4333-8444-555555555555';
@@ -217,4 +220,32 @@ test('a job the person said was not sent refuses an automatic press in the word 
   w.records.db.prepare("UPDATE sent_jobs SET state = 'not_sent'").run();
   const refused = await mac(w, {do: 'send', turn: got.turn, attempt: B, urlKey: URL_KEY});
   assert.deepEqual([refused.status, refused.sent], [409, {state: 'not_submitted', ended: ''}]);
+});
+
+// The same calls against the account's real store object, not the stand-in above: a route asking for something the object does not answer refuses every Send that names its job.
+test('with the real store: two computers cannot both send, and the server presses once after the computer is away', async () => {
+  const w = world(), before = VERSIONS.store, objects = new Map();
+  const bucket = () => { const m = new Map(); return {get: async n => (m.has(n) ? {arrayBuffer: async () => m.get(n).slice().buffer} : null), put: async (n, bytes) => { m.set(n, new Uint8Array(bytes)); return {}; },
+    head: async n => (m.has(n) ? {} : null), delete: async n => { m.delete(n); }, list: async () => ({objects: []})}; };
+  const storage = () => { const db = new DatabaseSync(':memory:'); return {sql: {exec: (q, ...v) => { const s = db.prepare(q); const rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return {toArray: () => rows.map(row => ({...row}))}; }},
+    transactionSync: work => work(), deleteAll: async () => {}}; };
+  Object.assign(w.e, {STORE_KEYS: bucket(), STORE_FILES: bucket(), STORE_KEK: 'k'.repeat(32), STORE_SECRETS_SAVED: 'yes', ACCOUNT_STORE: {jurisdiction: () => ({idFromName: name => name, get: id => {
+    if (!objects.has(id)) objects.set(id, new AccountStoreObject({storage: storage()}, w.e));
+    return {fetch: (url, init) => objects.get(id).fetch(new Request(url, init))};
+  }})}});
+  VERSIONS.store = 1;   // nobody can say yes while no screen shows the words
+  try {
+    await agree(w.e, {account: ACC, install: ME, kind: 'store', version: 1});
+    const first = await press(w, ME, A);
+    assert.equal(first.status, 200);
+    assert.ok(first.claim);
+    assert.equal((await press(w, MY_SECOND, B)).status, 409);
+    await mac(w, {do: 'told', attempt: A, ended: 'confirmed', claim: first.claim, urlKey: URL_KEY});
+    assert.deepEqual(ledger(w), ['sent']);
+    await mac(w, {do: 'here'});
+    const at = new Date(Date.now() + 4 * 60_000), hold = await startJob(w.e, ACC, 'j2', 'run-1', at);   // the store stamps "seen" with the real clock
+    assert.deepEqual(await stepJob(w.e, ACC, 'j2', hold, at), {ok: true});
+    const got = await sendJob(w.e, ACC, 'j2', {turn: hold.turn, store: hold.store, urlKey: 'jobs.example/2', attempt: B}, at);
+    assert.equal(got.press, true);
+  } finally { VERSIONS.store = before; }
 });

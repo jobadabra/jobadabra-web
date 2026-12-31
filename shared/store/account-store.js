@@ -163,17 +163,18 @@ export class AccountStore {
 
   /**
    * Takes the one right to press Send for a job, before anything is pressed. -> {ok: true, claim} | {ok: false, state}.
-   * Only a claim that ended `failed_before_send` can be taken again.
+   * Only a claim that ended `failed_before_send` can be taken again, or, by the person's own press (`by` 'person'), one they answered "not sent".
    * This covers the life of the store. TODO(AI): the D1 ledger that survives deletion, written before a claim is granted, comes with the first route that claims (30 Dec 2026)
    */
-  async claimSend(urlKey, {writer} = {}) {
+  async claimSend(urlKey, {writer, by} = {}) {
     if (!urlKey || !WRITERS.includes(writer)) throw new Error('a claim needs the job and who asks');
     const job = await this.codec.hash(urlKey), claim = crypto.randomUUID(), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
       const held = this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0];
-      if (held && held.state !== 'failed_before_send') return {ok: false, state: held.state};
+      const again = by === 'person' && held?.state === 'not_sent';
+      if (held && held.state !== 'failed_before_send' && !again) return {ok: false, state: held.state};
       this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at',
-        job, 'claimed', claim, this.nextRev(), writer, at);
+        job, again ? 'claimed_by_person' : 'claimed', claim, this.nextRev(), writer, at);
       return {ok: true, claim};
     });
   }
@@ -183,12 +184,30 @@ export class AccountStore {
     if (!SEND_ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
     const job = await this.codec.hash(urlKey), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows("SELECT claim FROM sends WHERE url_hash = ? AND state = 'claimed'", job)[0];
+      const held = this.rows("SELECT claim, state FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person')", job)[0];
       if (!held || held.claim !== claim) return {ok: false};
-      this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', state, this.nextRev(), at, job);
+      // The person's own press that pressed nothing stays theirs.
+      const ends = state === 'failed_before_send' && held.state === 'claimed_by_person' ? 'not_sent' : state;
+      this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', ends, this.nextRev(), at, job);
       return {ok: true};
     });
   }
+
+  /** The person answered "No, it was not sent". -> {ok}; false when no Send was open or unproven. */
+  async answerNotSent(urlKey) {
+    const job = await this.codec.hash(urlKey), at = this.now().toISOString();
+    return this.storage.transactionSync(() => {
+      const held = this.rows("SELECT state FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job)[0];
+      if (!held) return {ok: false};
+      this.storage.sql.exec("UPDATE sends SET state = 'not_sent', rev = ?, at = ? WHERE url_hash = ?", this.nextRev(), at, job);
+      return {ok: true};
+    });
+  }
+
+  /** A computer said it is awake with the app open; the time is ours. */
+  computerSeen(install) { this.storage.sql.exec('INSERT INTO seen (install, at) VALUES (?, ?) ON CONFLICT (install) DO UPDATE SET at = excluded.at', install, this.now().toISOString()); }
+  /** When any computer of the account last said so, or ''. */
+  lastSeen() { return this.rows('SELECT MAX(at) AS at FROM seen')[0]?.at ?? ''; }
 
   /** The state of the send claim on the job this application record is for, or null. By the record's own link, never one a caller names. */
   async sendState(id) { return this.rows('SELECT s.state FROM applications a JOIN sends s ON s.url_hash = a.url_hash WHERE a.id = ?', String(id))[0]?.state ?? null; }
