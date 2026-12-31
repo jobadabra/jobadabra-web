@@ -278,7 +278,7 @@ The owner agreed the rule on 31 Dec 2026 (relayed by the Coordinator session): w
 
 | | Proposed |
 |---|---|
-| Signal | `POST /api/ready/lock` `{do: 'here'}`: one row per install, the time by **the site's clock**. Nothing about jobs |
+| Signal | `POST /api/ready/lock` `{do: 'here'}`, kept in the account's object beside the claims (the Coordinator's ask), the time by **the site's clock**. Nothing about jobs |
 | How often | every 60 s, while the app is open and the computer awake; none for 60 s after a wake (`lib/awake.js`) |
 | Away | after **3 minutes** without one, on every computer of the account |
 | Why 3 | the number a job's lock already lapses at: 3 lost signals, not 1, and one clock to reason about. A short nap only lets the server take a job nobody holds. To be measured (`ran_out`, and how often a signal returns within 10 minutes) |
@@ -299,9 +299,10 @@ A brief night wake may send a signal; the server then waits 3 minutes more, noth
 ### Send
 
 - A lock may lapse and change hands **only while no Send may have been pressed**. A permit writes the attempt and the claim (`sends` and `sent_jobs`) before anyone presses; from then on no lock, lapse or takeover allows another press.
-- To build: the permit route takes the account claim in the same step (today it writes only `ready_attempts`). `confirmed` ends it `sent`; `moved_on`, `form_open` and no word end it `unknown`; `not_taken` keeps it with the same attempt.
+- To build, only for an account with `STORE=owner` (without `SENT_KEY` every claim answers `unavailable`): the permit takes `claimJob`, then the object's `claimSend`, then writes `ready_attempts`, which keeps the claim id. A later step failing ends the earlier ones `failed_before_send` (nothing was pressed); a crash in between leaves `claimed`. A repeated permit of the same attempt does not claim again. `confirmed` ends it `sent`; `moved_on`, `form_open` and no word end it `unknown`; `not_taken` keeps it with the same attempt.
 - A claim with no outcome (the Mac slept after the permit) stays held: the person is asked "Was it sent?".
-- **Gap to close:** after "No", only the person's own Send may follow, but the account claim has no way back from `unknown`. It needs one, set only by that answer.
+- **The person's "No"** needs a new claim state `not_sent`, reached from `claimed` or `unknown` only by that answer, and claimable again only by the person's own Send, never by a server or automatic one.
+- **The server writes nothing of its own into the store** (found jobs, prepared work, results) until the computer's pull is released ([switch-on notes](2026-12-31-server-store-switch-on.md)): nothing could fetch it before an erase.
 
 ### Always waits for the Mac
 
