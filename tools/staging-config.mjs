@@ -12,7 +12,7 @@ export const STAGING_DATA = {
   records: {name: 'www-store-records-staging', id: 'c87f84ba-85fe-46f4-84b6-2a28d0bf5051'},
   kv: {id: 'd4bcaa1e9f0e4fb0affa897b73c5fecb'},   // www-waitlist-staging
   hostedBucket: 'hosted-state-staging',
-  buckets: ['form-reports', 'lab-fills', 'feedback-files', 'scout-memory'],   // each becomes <name>-staging
+  buckets: ['form-reports', 'lab-fills', 'feedback-files', 'scout-memory', 'account-files', 'account-keys'],   // each becomes <name>-staging
   hostedQueue: 'find-jobs-runs-staging',
   readyQueue: 'apply-runs-staging',   // Why (13 Nov 2026, plan cloud-runners 3/3): staging's nights go to its own Apply runner, never production's
   readyRunner: 'apply-runner-staging',
@@ -24,12 +24,11 @@ export function stagingToml(toml, name = 'www-staging') {
   toml = toml.replace(/^name = "www"/m, `name = "${name}"`);
   toml = toml.replace(/^routes = \[[\s\S]*?^\]\n/m, '');
   toml = toml.replace(/^crons = \[.*\]/m, 'crons = []');
-  // The store's two buckets are production's and there are no staging ones, so a copy gets neither: its store route answers "not set up".
-  toml = toml.replace(/^\[\[r2_buckets\]\]\nbinding = "STORE_\w+"\n(?:[^\[\n].*\n)+/gm, '');
-  // Its records have a database of their own; any copy that is not the staging one gets none.
+  // The store's records and two buckets: staging has its own (renamed here and below); any other copy gets none of them.
+  if (name !== 'www-staging') toml = toml.replace(/^\[\[r2_buckets\]\]\nbinding = "STORE_\w+"\n(?:[^\[\n].*\n)+/gm, '');
   if (name === 'www-staging') toml = toml.replace(/^database_name = "www-store-records"/m, `database_name = "${STAGING_DATA.records.name}"`).replace(`database_id = "${PRODUCTION.recordsId}"`, `database_id = "${STAGING_DATA.records.id}"`);
   else toml = toml.replace(/^\[\[d1_databases\]\]\nbinding = "RECORDS"\n(?:[^\[\n].*\n)+/m, '');
-  if (toml.includes(PRODUCTION.recordsId) || /"account-(files|keys)"/.test(toml)) throw new Error('staging config still has production\'s store');
+  if (toml.includes(PRODUCTION.recordsId)) throw new Error('staging config still has production\'s record database');   // the buckets are checked with the others, below
   if (name === 'www-staging') {
     toml = toml.replace(/^database_name = "www-stats"/m, `database_name = "${STAGING_DATA.d1.name}"`)
       .replace(`database_id = "${PRODUCTION.d1Id}"`, `database_id = "${STAGING_DATA.d1.id}"`)

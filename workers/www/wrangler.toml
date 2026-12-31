@@ -254,7 +254,7 @@ class_name = "AccountStoreObject"
 tag = "store-1"
 new_sqlite_classes = ["AccountStoreObject"]
 
-# Its files and wrapped keys: production's only buckets, made by hand with the EU jurisdiction (31 Dec 2026); a binding without the line below does not find them. Staging has none (tools/staging-config.mjs).
+# Its files and wrapped keys: production's only buckets, made by hand with the EU jurisdiction (31 Dec 2026); a binding without the line below does not find them. Staging has its own two (tools/staging-config.mjs).
 [[r2_buckets]]
 binding = "STORE_FILES"
 bucket_name = "account-files"

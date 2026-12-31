@@ -61,10 +61,31 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Durable Objects, `account-files`, `account-keys` | pinned to the EU from the first one made (`shared/store/place.js`; `jurisdiction = "eu"` on each bucket; guard `test/guards/store-eu.test.js`). It cannot be changed later |
 | D1 `www-store-records` (consent records, `sent_jobs`) | made with the EU jurisdiction on 31 Dec 2026 (read back: `eu`, no tables). Owner's yes, 31 Dec 2026, relayed by the Coordinator session |
 | D1 `www-stats` (accounts, billing) | runs in western Europe, **not** pinned: a D1 jurisdiction can be set only when the database is made |
-| Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging` (owner's yes, relayed by the Coordinator session). Staging has no buckets, so its store route answers "not set up" |
+| Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging`, `account-files-staging`, `account-keys-staging` (owner's yes, relayed by the Coordinator session) |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
 Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
+
+## Sensitive details in the Profile
+
+Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details **on the person's own computer** and asks before storing them. It must be in place (in the app, `jobadabra`) before any real data is stored.
+
+| Rule | |
+|---|---|
+| Where | on the person's computer, before anything is sent; the server does not judge text and cannot enforce this |
+| Choice | remove the text, or agree to store it |
+| Consent | agreeing uses the separate `sensitive` consent, off by default |
+| Before the answer | nothing flagged is stored |
+| Honesty | the screen says plainly that the check can miss things |
+| Scope | everything typed free-hand that would be stored: `texts.profile`, and the Profile's text inside `settings.prepare_inputs` (`known`, `about`) |
+
+**Proposed words, not approved** (the approved ones above stay until the owner says):
+
+| Where | Now | Proposed |
+|---|---|---|
+| Sensitive consent | "Also keep your answers about health, disability, ethnicity, religion, sexual orientation and criminal record? They are used only to fill forms that ask." | "Also keep what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? Answers are used only to fill forms that ask. Profile text is used wherever your profile is used." |
+| Screen for a flagged Profile (new) | | "Your profile may contain sensitive details: {the lines found}. Remove them, or agree to store them. This check can miss things, so read your profile yourself too." Buttons: **Remove them** / **Store them** |
+| Privacy page, added after "Your account's store" (new) | | "Before your profile is stored, the app checks it on your computer for sensitive details and asks you first. The check can miss things." |
 
 ## Files in R2
 
@@ -291,7 +312,7 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
-| 7 | The Profile's own free text may hold sensitive details the person typed; nothing screens it before it is stored |
+| 7 | The words for the check of the Profile's free text ("Sensitive details in the Profile"): proposed, not approved |
 
 Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
 
