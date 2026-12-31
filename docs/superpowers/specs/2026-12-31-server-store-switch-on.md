@@ -7,6 +7,7 @@ Written 31 Dec 2026. **Nobody runs any of this without the owner's word, and onl
 | Must be true | Why |
 |---|---|
 | The account change (sign-in and linking) is live | no personal data goes in before it |
+| Taking back the "store" yes deletes the whole store in the same request (`api/store-consent.js`) | no data is held without a yes |
 | "Delete everything" in the app also deletes the store | otherwise it says "deleted" and is wrong |
 | The consent screens exist in the app, showing the approved words | nothing can be stored without a recorded yes |
 | The PRs for refusals and consent, and for the phone read (if the phone is wanted), are merged | the routes |

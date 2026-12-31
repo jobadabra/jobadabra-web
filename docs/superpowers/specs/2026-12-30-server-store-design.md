@@ -126,6 +126,7 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 | `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
 | `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
 | Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
+| Consent for `store` taken back | the whole store is deleted in the same request (keys, database, files); `503 later` if it cannot, and asking again finishes. Only the consent record and the sent ledger (`sent_jobs`) stay. Any proven computer of the account may do it. *Assumed while the owner was away* |
 
 The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. A Profile text and its mark never merge apart: on a conflict the whole change is set aside. Taking the consent back: `POST /api/store/sync` with `{withdraw: "sensitive"}` from a trusted computer; the records become tombstones, which **the app must not treat as "delete my local text"**.
 
