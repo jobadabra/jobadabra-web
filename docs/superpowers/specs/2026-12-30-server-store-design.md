@@ -234,6 +234,8 @@ Each new trusted computer is mailed to the account and listed on the others, wit
 |---|---|
 | `texts`, `matches`, `documents`, `settings.prepare_inputs` (made by the Mac whenever the facts change, so the server does not parse the CV again) | stage, next step, cost, readiness, the kit section, tailored CV and letter (same names as on the Mac) with their JSON, and `prepared`: state (`ready`, `waits`, `skipped`), reason, by, inputs version, when |
 
+**Standard answers for a hosted run come only from the store's `texts/answers`** (and `settings.prepare_inputs`). The Mac has already filtered both: `contentOf` (`desktop/lib/store-own-answers.js`) and `aboutYou(..., {forStore: true})`, each by `sensitiveForStore` (`desktop/lib/question-verdicts.js`). The site cannot repeat that check, so it writes no second filter and reads no other copy. (Names from the branch that builds the upload, not yet in `main`.)
+
 `prepared` is a new application field: it goes into the app's `APPLICATION_FIELDS` and every adapter with step 4.
 
 ## Sync with an offline Mac
