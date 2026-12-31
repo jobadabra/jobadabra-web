@@ -9,7 +9,7 @@ import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
 import * as sent from '../../../../shared/store/sent.js';
 import {d1} from './ready-world.js';
 
-const ACC = 'acc_me', URL_KEY = 'jobs.example/1';
+const ACC = 'acc_me', URL_KEY = 'jobs.example/1', MY_SECOND = '33333333-2222-4333-8444-555555555555';
 const A = '11111111-aaaa-4bbb-8ccc-000000000001', B = '11111111-aaaa-4bbb-8ccc-000000000002';
 
 /** The store object's `handover` answers: a store id, when a computer was last seen, and one claim per job. */
@@ -41,12 +41,12 @@ function world() {
   const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
-  w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(ME, ACC);
+  for (const install of [ME, MY_SECOND]) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(install, ACC);
   return Object.assign(w, {store, records});
 }
-const mac = async (w, body, at = now) => {
+const mac = async (w, body, at = now, install = ME) => {
   w.store.clock = at.toISOString();
-  const response = await ready(new Request(`${SITE}/api/ready/lock`, {method: 'POST', headers: await keyOf(ME), body: JSON.stringify(body.do === 'here' ? body : {job: 'j1', ...body})}), w.e, at);
+  const response = await ready(new Request(`${SITE}/api/ready/lock`, {method: 'POST', headers: await keyOf(install), body: JSON.stringify(body.do === 'here' ? body : {job: 'j1', ...body})}), w.e, at);
   return {status: response.status, ...(await response.json())};
 };
 /** The computer said it was there at `now`; the server takes the job `after` minutes later. -> the server's hold, with `at` */
@@ -144,4 +144,53 @@ test('how the server\'s Send ended is recorded: confirmed is sent for good, no w
     const got = await mac(w, {do: 'take'}, later(30));
     assert.equal(got.sent.state, state);
   }
+});
+
+/** A computer's Send, as the app asks it: take the job, then `send` with the job's link key. */
+async function press(w, install, attempt, extra = {}, at = now) {
+  const {turn} = await mac(w, {do: 'take'}, at, install);
+  return mac(w, {do: 'send', turn, attempt, urlKey: URL_KEY, ...extra}, at, install);
+}
+
+test('two computers of one person cannot both send one job, one after the other or in the same second', async () => {
+  const w = world(), first = await press(w, ME, A);
+  assert.deepEqual([first.status, first.claim], [200, 'claim-1']);
+  const second = await press(w, MY_SECOND, B);
+  assert.deepEqual([second.status, second.error], [409, 'already']);
+  assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
+  const two = world(), turns = [await mac(two, {do: 'take'}, now, ME), await mac(two, {do: 'take'}, now, MY_SECOND)];
+  const both = await Promise.all([[ME, A], [MY_SECOND, B]].map(([install, attempt], i) => mac(two, {do: 'send', turn: turns[i].turn, attempt, urlKey: URL_KEY}, now, install)));
+  assert.deepEqual(both.map(each => each.status).sort(), [200, 409]);
+  assert.equal(two.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n, 1);
+});
+
+test('asking again after a lost answer is the same Send; the other computer stays refused after it was confirmed', async () => {
+  const w = world(), first = await press(w, ME, A);
+  assert.equal((await press(w, ME, A)).status, 200);
+  await mac(w, {do: 'told', attempt: A, ended: 'confirmed', claim: first.claim, urlKey: URL_KEY});
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['sent'], 'sent']);
+  assert.equal((await press(w, MY_SECOND, B, {}, later(30))).status, 409);
+});
+
+test('a Send that could not be claimed is not permitted, and leaves no claim behind', async () => {
+  for (const spoil of [w => { w.store.down = true; }, w => { w.store.consent = false; }, w => { delete w.e.SENT_KEY; }]) {
+    const w = world();
+    spoil(w);
+    const got = await press(w, ME, A);
+    assert.notEqual(got.status, 200);
+    assert.deepEqual([ledger(w), [...w.store.claims], w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n], [[], [], 0]);
+  }
+});
+
+test('a computer sent it: our server does not press it, and a job sent in the person\'s own browser is claimed for good', async () => {
+  const w = world();
+  await mac(w, {do: 'told', chrome: true, urlKey: URL_KEY});
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['sent'], 'sent']);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409);
+});
+
+test('an app that sends no link key works as before, and nothing is asked of the store', async () => {
+  const w = world(), {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A})).status, 200);
+  assert.deepEqual([ledger(w), w.store.asked], [[], []]);
 });

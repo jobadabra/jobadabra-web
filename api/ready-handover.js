@@ -80,10 +80,7 @@ export async function finishJob(env, account, job, {turn, attempt, claim, urlKey
   const [state, end] = ENDS[ended];
   const done = await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(state, ended, accountRow(account), job, attempt).run();
   if (!done.meta?.changes) return false;
-  if (end) {
-    await ask(env, account, {finish: {urlKey, claim, state: end}});
-    await ledger.endJob(env, account, urlKey, end, now).catch(error => console.error(`send end not written: ${error.message}`));
-  }
+  if (end) await endClaim(env, account, urlKey, claim, end, now);
   await release(env, account, job, turn);
   return true;
 }
@@ -94,3 +91,23 @@ export async function notSent(env, account, urlKey, now = new Date()) {
   await ledger.answerNotSent?.(env, account, urlKey, now).catch(error => console.error(`answer not written: ${error.message}`));   // arrives with the store's claims; without it the ledger keeps refusing, which is the safe side
   await ask(env, account, {notSent: {urlKey}});
 }
+
+/** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
+export async function claimForComputer(env, account, urlKey, {person}, now = new Date()) {
+  const by = person ? 'person' : undefined;
+  const sent = await ledger.claimJob(env, account, urlKey, now, {by});
+  if (!sent.ok) return sent.state ? {refused: 'already', state: sent.state} : {refused: 'later'};
+  const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by}});
+  if (got.status === 200 && got.ok && got.claim) return {claim: got.claim};
+  await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
+  return got.status === 200 ? {refused: 'already', state: got.state} : {refused: 'later'};
+}
+
+/** How a claimed Send ended: `end` is 'sent', 'unknown' or 'failed_before_send'. Without the claim's id the store keeps it claimed, the safe side. */
+export async function endClaim(env, account, urlKey, claim, end, now = new Date()) {
+  if (claim) await ask(env, account, {finish: {urlKey, claim, state: end}});
+  await ledger.endJob(env, account, urlKey, end, now).catch(error => console.error(`send end not written: ${error.message}`));
+}
+
+/** The claim's end for how a computer says its Send ended; '' keeps it (`not_taken`: the same attempt may press again). */
+export const claimEnd = ended => ENDS[ended]?.[1] || '';
