@@ -64,83 +64,27 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging`, `account-files-staging`, `account-keys-staging` (owner's yes, relayed by the Coordinator session) |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
-Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
+Answers to private form questions are never stored (below).
 
-## Sensitive details in the Profile
+## Sensitive details: one yes, no check
 
-Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own text and asks before sensitive details are stored; the check may use the AI the person chose in Settings, including our paid built-in AI for people who use it. The yes covers the design, not paid test runs; and approved the words below, with the rule for computers that never update, the same day. It must work before any real data is stored in the account's copy.
+*Replaced on 31 Dec 2026, owner* (relayed by the Coordinator session): the Profile check, the check of the search settings, the separate `sensitive` consent, its texts A, B and C, and the 30-day rule for computers that never update are dropped.
 
-### Where the Profile reaches our servers today (read in the code, 31 Dec 2026)
-
-| Path | What | Kept |
-|---|---|---|
-| Hosted Always on (`HOSTED_ALWAYS_ON = "on"`; app `desktop/lib/hosted-search.js` `pushConfig` → `PUT /api/hosted/config`) | **the whole Profile**, unscreened; the run scores jobs against it | sealed `config.json`, until Always on is turned off |
-| Built-in AI (Free and Pro, `/api/ai/*`) | every call that carries the Profile passes through our Worker to the model | not stored by us |
-| Feedback, only if the person ticks the whole Profile | a snapshot | with the feedback |
-| Ready to send (being tested, not offered) | answers, CV and letter made from it | up to 24 hours |
-| Always on on the person's own GitHub | nothing reaches us | |
-
-### What the app must do
-
-| Point | Definition |
+| Now | Rule |
 |---|---|
-| Checked text | everything free-hand that would be sent to be stored: the Profile and knowledge texts, for **both** the account's copy (`texts.profile`, `texts.knowledge`, `settings.prepare_inputs` `known` and `about`) and Always on (`pushConfig`) |
-| Flagged | a line that states or plainly implies health, disability, ethnicity or race, religion, sexual orientation, sex life, political opinions, trade-union membership, criminal record, genetic data or biometric data (religion includes philosophical beliefs). Unsure counts as flagged |
-| Method | the AI chosen in Settings |
-| Cheap | run only when the checked text changed: the app keeps a fingerprint of the text and the answer on the person's computer |
-| The AI cannot answer, or none is set up | nothing new is stored or sent until it can; what was stored before stays; the app says so. Other settings are still sent, with the last checked Profile |
-| Choice | **Keep only on this computer** (flagged lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
-| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
-| After a restore | the app says how many lines were not stored |
-| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <how many lines were found, never the lines>, stored: <true when they are included>}` |
-| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above. **Not so today:** the app's judgment (`jobadabra: desktop/lib/question-reuse.js`) does not name religion, sex life, political opinions, trade-union membership, genetic or biometric data. Must be closed before real data |
+| Consent | **one**, kind `store` (new words are version 2; version 1 was never shown). The screen says the Profile and search settings are stored as written |
+| Profile and search settings | kept as written; the server asks for no mark |
+| Answers to private form questions | stay on the computer, **never stored**: the server refuses `texts.sensitive` always (`not kept`) |
+| Taking the yes back | the whole store is deleted in the same request (keys, database, files); `503 later` if it cannot, and asking again finishes. Only the consent record and the sent ledger (`sent_jobs`) stay. Any proven computer of the account may do it |
 
-### Always on: `pushConfig` sends the screened text
+`GET/PUT/DELETE /api/store/consent` records and takes back the yes (install key and computer secret).
 
-Chosen over "the search reads the stored copy": it covers everyone on Always on, including those who never agree to the account's copy. When the account's copy later replaces `config.json`, that copy is already screened.
-
-| Already stored `config.json` | Proposed |
+| Open before anyone but the owner gets this | |
 |---|---|
-| App with the check | at its first start it checks and re-sends the Profile without the flagged lines, **before** asking; this replaces the file (R2 keeps no versions). "Store them too" sends them again |
-| AI cannot answer at that start | the old copy stays until it can |
-| Computer that never updates | the rule is approved: once the check is live, the person is e-mailed; 30 days later, if they still have not updated, the Profile is deleted from their copy and their Always on search pauses. Updating the app lets them turn it back on. **Sending those e-mails and the first deletion need the owner's separate word then, with the e-mail's text and the number of people** |
-| An unchecked `PUT` after that release | search settings and boards are taken, the Profile in it is not |
-| Text derived from the old Profile (found jobs' score lines, the run's saved state) | to check when this is built; not claimed clean |
-
-The same rule applies to the feedback snapshot (flagged lines left out) and to Ready to send before it is offered.
-
-### The free text in Always on's search settings
-
-*Assumed while the owner was away (31 Dec 2026, decided by the Coordinator session):* checked too, as its own part, **off until the owner approves words for it**.
-
-| Point | Rule |
-|---|---|
-| Judged | whether an entry says something about **the person**. A role, employer type, place or skill wanted is not sensitive by itself ("nurse", "trade union organiser", "Catholic school"), or the search would break for whole professions. Unsure counts as flagged |
-| Flagged entry | not sent, and shown to the person. Never dropped silently: a missing exclusion brings unwanted jobs; the Mac filters those again when it takes the finds, where it can |
-| Words, **proposed, not approved** | B's first two sentences: "Your profile or search settings may contain sensitive details: {the lines found}. Your profile and search settings on this computer stay as they are." C's first: "Before your profile and search settings are stored on our servers, ..." |
-
-### What the server refuses (`shared/store/sync.js`, off with the store)
-
-| Push | Answer |
-|---|---|
-| `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
-| `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
-| Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
-| Consent for `store` taken back | the whole store is deleted in the same request (keys, database, files); `503 later` if it cannot, and asking again finishes. Only the consent record and the sent ledger (`sent_jobs`) stay. Any proven computer of the account may do it. *Assumed while the owner was away* |
-
-The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. A Profile text and its mark never merge apart: on a conflict the whole change is set aside. Taking the consent back: `POST /api/store/sync` with `{withdraw: "sensitive"}` from a trusted computer; the records become tombstones, which **the app must not treat as "delete my local text"**.
-
-`GET/PUT/DELETE /api/store/consent` records and takes back the yes (install key and computer secret). *Assumed while the owner was away:* `sensitive` stands alone, so someone on Always on with no account copy can give it; taking it back empties the whole Profile in `config.json`, since which lines were sensitive is not known, and the app sends the checked text again.
-
-Not built: `config.json` carries no screen mark yet.
-
-### The words (approved 31 Dec 2026; shown only once the feature works)
-
-| | Where | Text |
-|---|---|---|
-| A | Sensitive consent, replacing the text approved earlier that day | "Also keep on our servers what you told us about health, disability, ethnicity or race, religion or philosophical beliefs, sexual orientation, sex life, political opinions, trade-union membership, criminal record, and genetic or biometric data, in your answers or your profile? We use it to restore it to you, to search and score jobs while your computer is off, and, when you use them, to write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to an AI: the one you chose in Settings or, for the search while your computer is off, the AI built into Jobadabra." (buttons unchanged) |
-| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is. If you keep these lines only on this computer, we do not store them on our servers: they are not restored on another computer, and the search and anything prepared on our servers do not use them. The app on this computer still uses your whole profile with the AI you chose; if that is the AI built into Jobadabra, the text passes through our server to reach it and we do not store it. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
-| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, for your account's copy or for Always on, the app checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things. If the AI cannot answer, nothing new is stored." |
+| People on Always on who never update | their Profile is stored there already, without having seen the new words |
+| A lawyer's look at the consent | a Profile may hold health and other special-category data, under one general yes |
+| The words | the `store` words and the privacy page need the sentence about the Profile and search settings; the owner approves them before they ship |
+| A separate security review | no opening to other people without one |
 
 ## Files in R2
 
@@ -398,11 +342,11 @@ Sources: developers.cloudflare.com/durable-objects/platform/pricing, /durable-ob
 
 ## Consent record
 
-Table `store_consents` in `www-store-records`, append-only: account, kind (`store`, `sensitive`, `sending`), version of the words, agreed at, withdrawn at, install. No current yes = nothing of that kind is stored or done; a database that cannot answer counts as no. It outlives deletion, as proof. The consent for today's 24-hour application packets says "24 hours at most", so it does not cover the store: everyone is asked again.
+Table `store_consents` in `www-store-records`, append-only: account, kind (`store`, `sending`), version of the words, agreed at, withdrawn at, install. No current yes = nothing of that kind is stored or done; a database that cannot answer counts as no. It outlives deletion, as proof. The consent for today's 24-hour application packets says "24 hours at most", so it does not cover the store: everyone is asked again.
 
 ## The words (approved; publish nothing before the feature works)
 
-The owner approved the privacy page text and the **Store** and **Sensitive** consent texts on 31 Dec 2026 (relayed by the Coordinator session). A changed word goes back to the owner. Later the same day the owner approved a new **Sensitive** text (version 2 of those words; nobody was shown version 1), the Profile check's screen and one more privacy sentence: A, B and C under "Sensitive details in the Profile". The `store` and `sensitive` versions leave 0 only in the change that ships the screens showing these exact words; `sensitive` goes to 2, not 1, for text A; `sending` stays 0.
+Approved 31 Dec 2026 (relayed by the Coordinator session): the privacy page text and the consent texts below. The `store` words have **not yet been rewritten** for the decision above (version 2: the Profile and search settings are stored as written, private form answers never); the owner approves the new words before they ship. `VERSIONS.store` leaves 0 only in the change that shows them; `sending` stays 0.
 
 **Privacy page.** The sentence "We keep no database of your job search" becomes, when the store opens:
 
@@ -415,7 +359,6 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 | Kind | Text | Buttons |
 |---|---|---|
 | Store | "Keep a copy on Jobadabra's servers? Your profile, CV, letters, answers, jobs and applications, encrypted. You get them back on a new computer, and we can work while this one is off. Our servers can read them. Delete any time." | Keep a copy / Not now |
-| Sensitive (version 2) | text A in "Sensitive details in the Profile" | Yes, keep them / No |
 | Sending | written with step 5, after the rule below is decided | |
 
 ## The owner's answers
@@ -424,7 +367,7 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 
 | # | Question | Answer |
 |---|---|---|
-| 1 | Sensitive answers stored? | only with a separate yes, off by default |
+| 1 | Sensitive answers stored? | never (31 Dec 2026; replaces "only with a separate yes" of 30 Dec) |
 | 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to |
 | 4 | May an e-mailed code alone restore CV, answers and history? | yes: CV, letters, ordinary answers, history; never Gmail, Notion, AI keys or sensitive answers |
 | 5 | Data in the EU? | yes, permanently, from the first creation |
@@ -435,8 +378,7 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
-| 7 | Before the first e-mail and deletion for computers that never update: the e-mail's text and the number of people |
 
-Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, the second D1, the two buckets and staging's three (above), the Profile check with texts A, B and C, its use of the chosen AI (not paid test runs), the wider list of sensitive details, and the rule for computers that never update.
+Also approved, 31 Dec 2026: question 6's privacy and store words, the second D1, the two buckets and staging's three (above). The Profile check, its texts and the rule for computers that never update, approved earlier that day, were dropped the same day.
 
 Also not given: any switch, any personal data in the store, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.

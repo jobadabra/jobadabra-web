@@ -31,10 +31,8 @@ export async function sync(request, env, versions = VERSIONS) {
   if (text.length > BODY_MAX) return json(413, {ok: false, error: 'too large'});
   let body;
   try { body = JSON.parse(text); } catch { return json(400, {ok: false, error: 'bad body'}); }
-  const {ops = [], since = 0, erase = false, withdraw} = body || {};
-  if (withdraw !== undefined && withdraw !== 'sensitive') return json(400, {ok: false, error: 'bad body'});
-  const forget = withdraw === 'sensitive';
+  const {ops = [], since = 0, erase = false} = body || {};
   if (!Array.isArray(ops) || ops.length > OPS_MAX || !Number.isInteger(since)) return json(400, {ok: false, error: 'bad body'});
-  if (erase !== true && !forget && !(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, install, ops, since, versions, erase: erase === true, forget})});
+  if (erase !== true && !(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, install, ops, since, versions, erase: erase === true})});
 }

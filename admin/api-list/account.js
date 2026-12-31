@@ -23,8 +23,8 @@ export const ACCOUNT = [
     shape: {GET: {out: answer({rev: text, full: {type: 'boolean'}, made: text, language: text, items: list(object({list: text, id: text, order: number}))})}}}),
   row('PUT', '/api/app/phone/store', 'app', 'desktop', "Gives a connected iPhone the account's lists, or takes them back.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'id, allow', out: 'ok', on: 'STORE and PHONE_COPY',
     shape: {PUT: {in: object({id: text, allow: {type: 'boolean'}}), out: answer({})}}}),
-  row('GET PUT DELETE', '/api/store/consent', 'app', 'desktop', ["The person's yes to the account's copy and to sensitive details.", {GET: 'Reads which yes stands.', PUT: 'Records a yes to the words shown.', DELETE: 'Takes a yes back and removes what was kept on it.'}], {file: 'api/store-consent.js', fn: 'consent', in: 'kind, version', out: 'store, sensitive | agreedAt', on: 'STORE (taking back works while off)',
-    shape: {GET: {out: answer({store: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text}), sensitive: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text})})}, PUT: {in: object({kind: text, version: number}), out: answer({agreedAt: text})}, DELETE: {in: object({kind: text}), out: answer({})}}}),
+  row('GET PUT DELETE', '/api/store/consent', 'app', 'desktop', ["The person's yes to the account's copy.", {GET: 'Reads which yes stands.', PUT: 'Records a yes to the words shown.', DELETE: 'Takes a yes back and removes what was kept on it.'}], {file: 'api/store-consent.js', fn: 'consent', in: 'kind, version', out: 'store | agreedAt', on: 'STORE (taking back works while off)',
+    shape: {GET: {out: answer({store: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text})})}, PUT: {in: object({kind: text, version: number}), out: answer({agreedAt: text})}, DELETE: {in: object({kind: text}), out: answer({})}}}),
 ];
 
 export const MAIL = [
