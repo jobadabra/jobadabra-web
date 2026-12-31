@@ -93,7 +93,7 @@ Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Prof
 | Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
 | After a restore | the app says how many lines were not stored |
 | Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when they are included>}` |
-| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above |
+| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above. **Not so today:** the app's judgment (`jobadabra: desktop/lib/question-reuse.js`) does not name religion, sex life, political opinions, trade-union membership, genetic or biometric data. Must be closed before real data |
 
 ### Always on: `pushConfig` sends the screened text
 
