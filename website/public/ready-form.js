@@ -1,7 +1,7 @@
 // The phone's page of one filled form that is open on our servers (api/ready-phone.js): the questions as a list, the live page, the person's own Send, and what became of it.
 // Owner, 23 Dec 2026: "Yes, with the 3 changes" on the pictures. The form lives in our server's browser; this page draws what that browser says and hands over what the person does (jobadabra desktop/ready-fill/live.mjs, live-fields.mjs).
 // Invariants: Send goes only from the person's press on it, once per state `idle`; "Sent" is shown only for a confirmed press; a word this page does not know is "Not confirmed yet", never "sent" or "press again";
-//   no answer is kept on the phone or written to a log. Guard: test/unit/website/ready-form.test.js.
+//   no answer is stored on the phone or written to a log (what was typed stays in this page's memory, to be read back if the computer takes the job). Guard: test/unit/website/ready-form.test.js.
 const APP = 'jobadabra-form://open#';   // the iPhone app (jobadabra-phone): it opens the same link and carries the form over the phone's mobile data
 const API = '/api/ready/phone/', CHECK_MS = 120_000, REST_MS = 20_000, CALM_MS = 300;   // CALM_MS: an answer is handed over by the tap on the next thing, so nothing moves until that tap is over
 const AGAIN = new Set(['', 'not_a_button', 'not_pressed', 'reserve_failed', 'not_taken']);
@@ -23,6 +23,10 @@ export function screenOf({link, form = {}, press = {}, said = '', fields = null,
 }
 /** Pure: an answer as the person reads it; '' while there is none, also for a box nobody ticked: it may be a consent. */
 export const words = field => (field.type === 'choice' || field.type === 'list' ? field.options.find(option => option.value === field.value)?.text : field.type === 'tick' ? (field.value === 'yes' ? 'Yes' : '') : field.value) || (field.type === 'page' && field.filled ? 'Filled in' : '');
+
+/** Pure: the closing words when the person's computer has taken the job. `typed`: what they changed on this page, [{label, words}]: it may not have reached the computer, so it is said and listed. */
+export const takenWords = typed => ({title: 'Your computer has this job now', rows: typed.map(each => `${each.label}: ${each.words || 'cleared'}`),
+  text: typed.length ? 'This page is closed. What you typed here may not be on your computer, so check these there:' : 'This page is closed. Finish the application on your computer.'});
 
 /** Pure: may Send be pressed? Only on an open form that answers, with nothing left, no check standing and nothing under way. */
 export const maySend = s => screenOf(s) === 'form' && s.press.state === 'idle' && !s.form.check && leftIn(s) === 0 && !s.saving?.size;
@@ -65,7 +69,7 @@ export const refusedCheck = (s, now) => !!s.form.check && !s.checkRefused && !le
 
 function start(app) {
   const link = /^#([\w-]{43})$/.exec(location.hash)?.[1] || '';
-  const s = {link: 'closed', form: {}, press: {}, said: '', fields: null, needs: null, saving: new Map(), failed: new Set(), editing: new Set(), title: '', company: '', checkRefused: false, checkFrom: 0, touched: 0, image: '', frame: null, area: null, page: false, sheet: null, zoom: 1, panX: 0};
+  const s = {link: 'closed', form: {}, press: {}, said: '', fields: null, needs: null, saving: new Map(), typed: new Map(), failed: new Set(), editing: new Set(), title: '', company: '', checkRefused: false, checkFrom: 0, touched: 0, image: '', frame: null, area: null, page: false, sheet: null, zoom: 1, panX: 0};
   let socket = null, tries = 0, drawn = '', calm = 0, busy = null;
   const ask = async (path, body) => {
     try {
@@ -101,13 +105,17 @@ function start(app) {
     'check-refused': () => full('×', 'bad', 'This site’s robot check refused our server', `${s.press.state === 'idle' ? 'Nothing was sent. ' : ''}Your answers are kept. Open Jobadabra on your computer to finish this application.`, button('Open the page', () => { s.checkRefused = false; s.checkFrom = Date.now(); s.page = true; draw(true); send({t: 'look'}); }, 'btn line')),
     refused: () => full('×', 'bad', 'The site did not accept this application', 'Your answers are kept. Open Jobadabra on your computer to finish this application.'),
     computer: () => full('!', '', 'This form can’t be sent from our servers', 'Your answers are kept. Open Jobadabra on your computer to finish this application.'),
-    ended: () => full('!', '', 'This form is no longer open on our servers', 'Open Jobadabra on your computer to finish this application.'),
+    ended: () => {
+      if (!s.form.taken) return full('!', '', 'This form is no longer open on our servers', 'Open Jobadabra on your computer to finish this application.');
+      const said = takenWords([...s.typed.values()]);
+      return full('!', '', said.title, said.text, ...said.rows.map(row => el('p', 'typed', row)));
+    },
     offline: () => full('!', '', 'No connection', 'Check your internet. Jobadabra connects again by itself.'),
     opening: () => full('…', '', 'Opening the page', 'Nothing is sent until you press Send.'),
     form,
   };
 
-  const setValue = (field, value) => { if (value === field.value) return; s.failed.delete(field.id); if (send({t: 'set', id: field.id, value})) s.saving.set(field.id, value); else s.failed.add(field.id); calm = Date.now() + CALM_MS; setTimeout(() => draw(true), CALM_MS); };
+  const setValue = (field, value) => { if (value === field.value) return; s.typed.set(field.id, {label: field.label, words: words({...field, value})}); s.failed.delete(field.id); if (send({t: 'set', id: field.id, value})) s.saving.set(field.id, value); else s.failed.add(field.id); calm = Date.now() + CALM_MS; setTimeout(() => draw(true), CALM_MS); };
   function control(field) {
     const box = el('div', `field${field.left ? ' left' : ''}`), id = `f-${field.id}`, value = s.saving.get(field.id) ?? field.value;
     box.dataset.id = field.id;
@@ -241,7 +249,10 @@ function start(app) {
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { connect(); alive(); } });
   document.addEventListener('focusout', () => setTimeout(() => draw(), 0));
+  let looks = 0;
   setInterval(async () => {
+    // every 15 s on an open form: the computer may have taken the job while our server's page still answers
+    if (!document.hidden && s.form.held && screenOf(s) === 'form' && ++looks % 3 === 0) { const reply = await ask('form'); if (reply.ok && !reply.form.held) { take(reply); draw(true); socket?.close(); } }
     if (s.form.check && (leftIn(s) || !s.checkFrom)) s.checkFrom = leftIn(s) ? 0 : Date.now();
     if (refusedCheck(s, Date.now())) { s.checkRefused = true; s.page = false; draw(true); }
     if (!document.hidden && screenOf(s) === 'sending') { const reply = await ask('form'); if (reply.ok && socket?.readyState !== 1) { take(reply); draw(); } }

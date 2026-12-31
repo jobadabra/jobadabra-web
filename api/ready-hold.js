@@ -4,9 +4,10 @@
 import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
 import {notify} from '../shared/notify.js';
 import {readyToken} from './ready-morning.js';
-import {serverGone} from './ready-turn.js';
+import {LIVE} from './ready-line.js';
+import {serverGone, takenFrom} from './ready-turn.js';
 
-const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, SITE = 'https://www.jobadabra.top';
+const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, TAKEN_CLOSE_MS = 3000, SITE = 'https://www.jobadabra.top';
 
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
 export async function mayHold(env, row) {
@@ -51,7 +52,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     for (const row of results) {
       const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
       if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
-      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install)) continue;
+      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install) && !await allTaken(env, row)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
       await serverGone(env, row.id);
@@ -59,6 +60,26 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     }
   } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
   return closed;
+}
+
+/** Has the person's computer taken a job of this run, with none left that is still our server's? */
+const allTaken = async (env, {id, install}) => {
+  const theirs = takenFrom('?', 'j.job', 'j.batch');
+  return !!await env.STATS.prepare(`SELECT 1 AS yes WHERE EXISTS (SELECT 1 FROM ready_jobs j WHERE j.batch = ? AND ${theirs})
+    AND NOT EXISTS (SELECT 1 FROM ready_jobs j WHERE j.batch = ? AND j.cleared_at IS NULL AND (j.state IN ('prepared', 'partial') OR j.state IN ${LIVE}) AND NOT ${theirs})`).bind(id, install, id, install).first();
+};
+
+/** The computer just took `job`: its held server is closed now, so an open phone page ends instead of taking words that reach nobody. A server still holding another job of this person stays, and the page's own question
+ * (website/public/ready-form.js) ends the taken one. Never throws: the take stands, and the tick asks again. */
+export async function endTakenHold(env, install, job) {
+  try {
+    const {results} = await env.STATS.prepare('SELECT b.* FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND j.job = ? AND b.held = 1').bind(install, job).all();
+    for (const row of results) {
+      if (!await allTaken(env, row) || !await close(env, row.id, TAKEN_CLOSE_MS)) continue;
+      await env.STATS.prepare("UPDATE ready_batches SET held = 2, held_ended = 'not_held' WHERE id = ?").bind(row.id).run();
+      await serverGone(env, row.id);
+    }
+  } catch (error) { console.error(`taken form not closed: ${error.message}`); }
 }
 
 const BROKE = {lost: 'its server stopped', failed: 'its server did not start', empty: 'no form was filled'}, REPORT_MS = 5000;

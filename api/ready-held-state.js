@@ -58,6 +58,7 @@ export async function formOf(env, install, job, now = new Date()) {
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
   const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
+  if (ended && row && (await env.STATS.prepare(`SELECT ${takenFrom('?', '?', '?')} AS yes`).bind(install, job, row.id).first()).yes) form.taken = true;   // the phone page says where the job went
   if (form.held && await stoppedAt(env).catch(() => null)) form.paused = true;   // sending is paused for everyone (api/ready-stop-all.js): the form is safe, and its person must read why Send waits
   return {form, press: await pressOf(env, install, job, said, !ended)};
 }

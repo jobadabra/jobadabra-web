@@ -5,6 +5,7 @@
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
+import {endTakenHold} from './ready-hold.js';
 import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
@@ -40,6 +41,7 @@ async function take(env, install, job, now) {
   }
   if (before?.until && before.until <= at) await count(env, 'ran_out', now);
   await dropServerRows(env, install, job, now);
+  await endTakenHold(env, install, job);
   const sent = await attemptOf(env, install, job) || await attemptOf(env, theirs, job);   // our server's Send for this account counts too
   return reply(200, {turn: got.turn, until: got.until, sent: sent ? {state: sent.state || 'unknown', ended: sent.ended || ''} : null});
 }

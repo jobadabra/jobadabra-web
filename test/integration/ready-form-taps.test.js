@@ -14,7 +14,7 @@ try { pw = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwr
 function standIn() {
   const choices = [['', 'Please choose'], ['y', 'Yes'], ['n', 'No']].map(([value, text]) => ({value, text}));
   const fields = [['a', 'First name', 'text'], ['b', 'Last name', 'text'], ['c', 'Allowed to work?', 'list'], ['d', 'Why here?', 'long']].map(([id, label, type]) => ({id, label, type, value: '', left: id !== 'd', options: choices}));
-  window.fetch = async () => new Response(JSON.stringify({ok: true, title: 'Office Assistant', company: 'Practice Co', form: {held: true, check: false}, press: {state: 'idle'}}));
+  window.fetch = async () => new Response(JSON.stringify({ok: true, title: 'Office Assistant', company: 'Practice Co', form: window.taken ? {held: false, check: false, taken: true} : {held: true, check: false}, press: {state: 'idle'}}));
   window.sent = [];
   window.WebSocket = class {
     readyState = 1;
@@ -22,7 +22,7 @@ function standIn() {
       window.confirm = () => { for (const m of window.sent.splice(0)) { Object.assign(fields.find(f => f.id === m.id), {value: m.value, left: !m.value}); say({kind: 'set', id: m.id, ok: true}); } all(); };
       setTimeout(() => this.onopen()); }
     send(text) { const m = JSON.parse(text); if (m.t === 'fields') this.all(); if (m.t === 'set') window.sent.push(m); }
-    close() {}
+    close() { setTimeout(() => this.onclose?.()); }
   };
 }
 
@@ -54,4 +54,24 @@ test('one tap is enough after typing, and saving an answer disturbs nothing the 
   await page.getByText('Ready to send').waitFor();
   assert.deepEqual(await page.evaluate(() => [window.list.isConnected, ...['a', 'b', 'c'].map(id => document.getElementById(`f-${id}`).value)]), [true, 'Robin', 'Example', 'y']);
   assert.equal(await page.locator('.foot .btn').isEnabled(), true, 'Send opens once everything is saved');
+});
+
+test('the computer takes the job while the page is open: it ends within 15 seconds and reads back what was typed', async t => {
+  if (!pw) return t.skip('playwright-core not found (set PLAYWRIGHT_CORE)');
+  const browser = await pw.chromium.launch({headless: true, ...(CHROME ? {executablePath: CHROME} : {})});
+  t.after(() => browser.close());
+  const page = await browser.newPage({viewport: {width: 390, height: 844}});
+  await page.route('**/*', route => { const name = new URL(route.request().url()).pathname.slice(1), file = new URL(name === 'ready-form' ? 'ready-form.html' : name, web); return fs.existsSync(file) ? route.fulfill({path: file.pathname}) : route.fulfill({status: 404, body: ''}); });
+  await page.clock.install();
+  await page.addInitScript(standIn);
+  await page.goto(`${ORIGIN}/ready-form`);
+  await page.clock.runFor(1000);
+  await page.fill('#f-a', 'Robin');
+  await page.locator('#f-b').focus();   // leaving the box hands the words over
+  await page.evaluate(() => { window.taken = true; });
+  await page.clock.runFor(16_000);
+  await page.getByText('Your computer has this job now').waitFor();
+  assert.equal(await page.getByText('First name: Robin').count(), 1);
+  assert.equal(await page.locator('#f-a').count(), 0, 'nothing left to type into');
+  if (process.env.SHOT) await page.screenshot({path: process.env.SHOT});
 });
