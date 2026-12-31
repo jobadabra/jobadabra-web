@@ -5,7 +5,8 @@
 // One request at a time: a sync awaits the buckets, and one overtaken by a deletion would rebuild what was just deleted. So the consent is asked again here, in turn, and taken back only
 // after the computer is known to be trusted. Anything else that deletes a store must come through this object.
 // Guard: test/unit/api/store-sync.test.js.
-import {AccountStore} from './account-store.js';
+import {keepFile, readFile, removeFile} from './account-files.js';
+import {AccountStore, BadRecord} from './account-store.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
@@ -24,13 +25,14 @@ export class AccountStoreObject {
   }
 
   async fetch(request) {
-    const asked = await request.json();
+    const about = request.headers.get('x-file');   // set by api/store-file.js: the body is then the file's bytes
+    const asked = about ? {...JSON.parse(decodeURIComponent(about)), bytes: new Uint8Array(await request.arrayBuffer())} : await request.json();
     const turn = this.last.then(() => this.answer(asked));
     this.last = turn.catch(() => {});
     return turn;
   }
 
-  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known}) {
+  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes}) {
     try {
       if (read) return await this.read(account, read, versions);
       if (close) return await this.close(account);
@@ -42,6 +44,7 @@ export class AccountStoreObject {
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
+      if (file) return await this.file(account, codec, store, {...file, bytes}, id);
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
@@ -69,6 +72,19 @@ export class AccountStoreObject {
   async close(account) {
     const {files} = await eraseStore(this.env, account, () => this.state.storage.deleteAll());
     return json(200, {ok: true, files});
+  }
+
+  async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
+    try {
+      const done = made => (made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
+      if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: 'mac'}));
+      if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: 'mac', base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
+      const held = await readFile(this.env, account, codec, store, id);
+      return held ? new Response(held, {headers: {'content-type': 'application/octet-stream'}}) : json(404, {ok: false, error: 'no such file'});
+    } catch (error) {
+      if (error instanceof BadRecord) return json(400, {ok: false, error: 'bad file'});
+      throw error;
+    }
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
