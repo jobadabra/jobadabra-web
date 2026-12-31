@@ -7,7 +7,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const root = fileURLToPath(new URL('../../../', import.meta.url));
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
 if (!existsSync(path.join(root, 'desktop/shared/app-core'))) spawnSync(process.execPath, ['scripts/stage.mjs'], {cwd: path.join(root, 'desktop')});
 const load = file => import(pathToFileURL(path.join(root, file)).href);
 const {MAX_WAITING, MIN_FIT, VERSION, pickJobs, prepare, stopsAt} = await load('hosted/prepare/prepare.mjs');

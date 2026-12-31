@@ -1,5 +1,5 @@
 // Making one job's tailored CV and cover letter on our servers, with the app's own steps (desktop/lib/prepare-cv.js, prepare-letter.js): step 4 of the server design.
-// It sends nothing and imports neither the Submit gate nor the form filling (guard: test/unit/hosted/prepare.test.js). Nothing runs it in production yet.
+// It sends nothing and imports neither the Submit gate nor the form filling (guard: test/unit/shared/hosted/hosted-prepare.test.js). Nothing runs it in production yet.
 // Spec: public docs/superpowers/specs/2026-12-30-server-prepares-design.md ("When it stops and waits for the person").
 import fs from 'node:fs';
 import * as cvlib from '../../desktop/lib/cv.js';
