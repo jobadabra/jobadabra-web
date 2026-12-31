@@ -41,10 +41,19 @@ export async function otherInstalls(env, account, own) {
 /** Deletes what `install` is called: an install that is off its address has no mail to name. Never throws. */
 export const forgetNames = (env, install) => env.STATS.prepare('DELETE FROM install_names WHERE install = ?').bind(install).run().catch(() => {});
 
+/** Remembers that `install` was taken off `account` (api/hosted-state.js: its "delete" is not told that nothing is held). */
+export const markRemoved = (env, account, install, now = new Date()) => env.STATS.prepare('INSERT INTO removed_installs (install, account, at) VALUES (?, ?, ?) ON CONFLICT (install) DO UPDATE SET account = excluded.account, at = excluded.at')
+  .bind(install, account, now.toISOString()).run().catch(error => console.error(`removal not noted: ${error.message}`));   // a migration not applied yet never stops a removal
+
+/** Whether `install` was ever taken off an account that still holds its data. A missing table is no; any other failure throws. */
+export const wasRemoved = async (env, install) => !!(await env.STATS.prepare('SELECT account FROM removed_installs WHERE install = ?').bind(install).first()
+  .catch(error => { if (/no such table/i.test(error.message)) return null; throw error; }));
+
 /** Takes `install` off `account`: it gets and sends no more mail of that address; its waiting mails and its names go too. */
 export async function dropInstall(env, account, install) {
   await env.STATS.prepare('DELETE FROM pro_devices WHERE account = ? AND install = ?').bind(account, install).run();
   await env.STATS.prepare('DELETE FROM mail_held WHERE account = ? AND install = ?').bind(account, install).run().catch(() => {});   // no column yet: those mails go out with the digest, as before
   await env.STATS.prepare('DELETE FROM daily_lists WHERE install = ?').bind(install).run().catch(() => {});
   await forgetNames(env, install);
+  await markRemoved(env, account, install);
 }

@@ -8,11 +8,12 @@ import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
 import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
+import {wasRemoved} from '../shared/install-names.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
 export {EXPORT_PAUSED};
 import {withdrawAccount} from './ready-consent.js';
-import {answered, withdraw} from '../shared/store/consent.js';
+import {agreedSince, answered, askedAt, badAge, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
@@ -104,16 +105,26 @@ export async function wipe(env, account, now = new Date()) {
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
   await gone('hosted_restores').catch(error => { if (!/no such table/i.test(error.message)) throw error; });   // which computers restored it, and a permit not used yet (api/hosted-restore.js)
+  await gone('removed_installs').catch(error => { if (!/no such table/i.test(error.message)) throw error; });   // computers once taken off (shared/install-names.js)
   return {objects, inbox, runs, schedules};
 }
 
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
-// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
-async function eraseAccountStore(env, account, install) {
+/** Whether Always on was turned on by the person after `asked` and is still on (turned_on_at, shared/hosted.js). */
+async function turnedOnSince(env, account, asked) {
+  if (!asked) return false;
+  const row = await env.STATS.prepare('SELECT state, turned_on_at FROM hosted_schedules WHERE account = ?').bind(account).first()
+    .catch(error => { if (/no such (table|column)/i.test(error.message)) return null; throw error; });   // the migration not applied yet: nothing was kept, so as before
+  return !!row && row.state !== 'off' && row.turned_on_at > asked.toISOString();
+}
+
+// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, or 'kept' when agreed to after `asked`.
+async function eraseAccountStore(env, account, install, asked, now) {
   if (!env.RECORDS) return false;
   const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
   if (!ever) return false;
-  await withdraw(env, account, 'store');   // first, so nothing is stored again while it is emptied
+  await withdraw(env, account, 'store', now, asked);   // first, so nothing is stored again while it is emptied
+  if (await agreedSince(env, account, asked)) return 'kept';
   if (!hasStore(env) || !env.STORE_KEYS || !env.STORE_FILES) throw new Error('the store cannot be reached');
   const answer = await storeOf(env, account).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account, install, close: true})});
   if (!answer.ok) throw new Error('the store did not remove');
@@ -125,22 +136,34 @@ export const DELETE_LATER = 'Not everything is deleted yet. It is tried again; y
 export async function own(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
+  // A delete says how long ago the person asked it (seconds): what was agreed to or turned on after that is left alone. Read by no other method.
+  const age = request.method === 'DELETE' ? (await request.json().catch(() => null))?.age : undefined;
+  if (badAge(age)) return Response.json({ok: false, error: 'bad age'}, {status: 400});
+  const asked = askedAt(age, now);
   let unread = false;   // a lookup that failed is not "no account": nothing is then said to be gone
   const account = install && await readAccount(env, install).catch(() => { unread = true; return null; });
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
-    const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install) : null;
+    const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install, now, asked) : null;
+    let removed = false;
+    if (install && !unread) removed = await wasRemoved(env, install).catch(() => { unread = true; return false; });
+    // Taken off an account: its own application data is gone above, the account's data is not this computer's to delete, so never "deleted".
+    if (removed) return Response.json({ok: false, error: 'unauthorized', code: 'removed'}, {status: 401});
     if (applications) return Response.json({ok: true, ...(unread ? {} : {everything: true}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}});
-    return unread && request.method === 'DELETE' ? Response.json({ok: false, error: DELETE_LATER}, {status: 503}) : deny();   // never a 401 here: the app reads it as "nothing held"
+    if (unread && request.method === 'DELETE') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});   // never a 401 here: the app reads it as "nothing held"
+    // `code`: only 'no_account' means nothing is held for this computer. Told to the holder of an accepted key only, about itself.
+    return Response.json({ok: false, error: 'unauthorized', code: install ? 'no_account' : 'key'}, {status: 401});
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
-    const receipt = await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install);
+    const alwaysOn = await turnedOnSince(env, account.id, asked);
+    const receipt = alwaysOn ? {objects: 0, inbox: 0, runs: 0, schedules: 0} : await wipe(env, account.id, now), applications = alwaysOn ? null : await withdrawAccount(env, account.id, install, now, asked);
     let store = false;
-    try { store = await eraseAccountStore(env, account.id, install); } catch (error) {
+    try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
-    return Response.json({ok: true, everything: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
+    const kept = [...(store === 'kept' ? ['copy'] : []), ...(alwaysOn ? ['alwaysOn'] : [])];
+    return Response.json({ok: true, everything: !kept.length, ...(kept.length ? {kept} : {}), receipt: {...receipt, ...(applications ? {applications} : {}), ...(store === true ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   return oldDownload(env, account);   // the download itself takes a mailed code now (api/hosted-export.js)

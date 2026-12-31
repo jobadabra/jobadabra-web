@@ -25,6 +25,9 @@ export async function answered(env, account, kind) {
   return {since: row && !row.withdrawn_at ? row.agreed_at : '', ever: !!row};
 }
 
+/** True when a yes to the store stands that was given after `asked` (askedAt). */
+export const agreedSince = async (env, account, asked) => !!asked && (await answered(env, account, 'store')).since > asked.toISOString();
+
 /** Records a yes to the words of `version`. -> {ok} | {ok: false, error: 'no words' | 'other words' | 'store first', version}. */
 export async function agree(env, {account, install, kind, version}, now = new Date(), versions = VERSIONS) {
   const current = versions[known(kind)];
@@ -39,8 +42,21 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   return {ok: true};
 }
 
-/** Takes a yes back; taking back 'store' takes back everything. Throws when it could not be recorded, so the caller never says it was. */
-export async function withdraw(env, account, kind, now = new Date()) {
+/**
+ * When the person asked for a delete that reaches us only now, from how long ago they pressed (`age`: whole seconds, not a clock time, so a wrong clock cannot matter). The later choice of the person wins:
+ * what was agreed to or turned on after that moment is left alone. null = now, which deletes everything: no age sent (older apps), or under a second. An age beyond ten years counts as ten years: a wrong delete
+ * cannot be undone, and one that left something alone says so and can be pressed again.
+ */
+export const askedAt = (age, now = new Date()) => { const seconds = Math.min(Math.floor(age || 0), 10 * 365 * 86400); return seconds > 0 ? new Date(now.getTime() - seconds * 1000) : null; };
+
+/** An age that is there and is not a number of seconds: refused, nothing is deleted. */
+export const badAge = age => age !== undefined && age !== null && !(typeof age === 'number' && age >= 0);
+
+/** Takes a yes back; taking back 'store' takes back everything. `asked` (askedAt): a yes given after it stays. Throws when it could not be recorded, so the caller never says it was. */
+export async function withdraw(env, account, kind, now = new Date(), asked = null) {
   const kinds = known(kind) === 'store' ? KINDS : [kind];
-  for (const one of kinds) await env.RECORDS.prepare('UPDATE store_consents SET withdrawn_at = ? WHERE account = ? AND kind = ? AND withdrawn_at IS NULL').bind(now.toISOString(), account, one).run();
+  for (const one of kinds) {
+    await env.RECORDS.prepare('UPDATE store_consents SET withdrawn_at = ? WHERE account = ? AND kind = ? AND withdrawn_at IS NULL AND (? IS NULL OR agreed_at <= ?)')
+      .bind(now.toISOString(), account, one, asked?.toISOString() ?? null, asked?.toISOString() ?? null).run();
+  }
 }

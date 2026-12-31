@@ -107,6 +107,7 @@ export async function schedule(request, env, now = new Date()) {
   const yours = await claim(env, account.id, install, {turnOn, aware: typeof body.replace === 'boolean', replace: body.replace === true}, now);
   const keeper = yours ? install : (await ownerOf(env, account.id))?.install;
   if (!keeper) return gone();   // the other computer's copy was deleted just now
+  const was = await env.STATS.prepare('SELECT state FROM hosted_schedules WHERE account = ?').bind(account.id).first();
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
     next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
@@ -115,6 +116,11 @@ export async function schedule(request, env, now = new Date()) {
     await env.STATS.prepare('DELETE FROM hosted_schedules WHERE account = ?').bind(account.id).run();
     await forgetOwner(env, account.id);
     return gone();
+  }
+  // The person turning it on, not the app's own update of the hours: it sends the address only then. A delete asked before this leaves Always on alone (api/hosted-state.js).
+  if (body.email || !was || was.state === 'off') {
+    await env.STATS.prepare('UPDATE hosted_schedules SET turned_on_at = ? WHERE account = ?').bind(now.toISOString(), account.id).run()
+      .catch(error => { if (!/no such column/i.test(error.message)) throw error; });   // the migration not applied yet
   }
   return Response.json({ok: true, ...(!yours && {yours}), state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
 }

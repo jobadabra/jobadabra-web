@@ -2,10 +2,12 @@
 // GET /api/store/consent -> {ok, store: {open, version, agreed, agreedAt}}; PUT {kind: 'store', version} -> {ok, agreedAt}; DELETE {kind: 'store'} -> {ok}.
 // Invariants: the account comes only from the computer's proof; while STORE is off, or for any other account, nothing is open and no yes is recorded; taking the yes back works whatever
 // the switch says, and deletes the whole store in the same request (no data is held without a yes). A removal that fails answers "later", and asking again finishes it.
+// A delete that reaches us late says how long ago it was asked (`age`, seconds): a yes given after that stays, with its copy, and the answer says `kept`.
 // Guard: test/unit/api/store-consent.test.js.
 import {proofOf} from '../shared/install-proof.js';
+import {wasRemoved} from '../shared/install-names.js';
 import {accountOf} from '../shared/pro.js';
-import {agree, agreed, answered, VERSIONS, withdraw} from '../shared/store/consent.js';
+import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
 const KINDS = ['store'];   // 'sending' has no words yet
@@ -16,7 +18,10 @@ export async function consent(request, env, now = new Date(), versions = VERSION
   if (!env.RECORDS || !env.STATS) return json(404, {ok: false});
   const {install, state} = await proofOf(request, env);
   const account = state === 'proven' && await accountOf(env, install);
-  if (!account) return json(401, {ok: false, error: 'unauthorized'});
+  if (!account) {   // `code`, told to the holder of this computer's own secret only: 'removed' = taken off an account, so it cannot finish a delete there
+    const code = state !== 'proven' ? 'key' : await wasRemoved(env, install).then(removed => (removed ? 'removed' : 'no_account'), () => undefined);
+    return json(401, {ok: false, error: 'unauthorized', ...(code ? {code} : {})});
+  }
   const open = env.STORE === 'owner' && account.id === env.STORE_OWNER_ACCOUNT;
   try {
     if (request.method === 'GET') {
@@ -27,14 +32,17 @@ export async function consent(request, env, now = new Date(), versions = VERSION
       }
       return json(200, {ok: true, ...out});
     }
-    const {kind, version} = await request.json().catch(() => ({})) || {};
+    const {kind, version, age} = await request.json().catch(() => ({})) || {};
     if (!KINDS.includes(kind)) return json(400, {ok: false, error: 'bad body'});
     if (request.method === 'PUT') {
       if (!open || !versions[kind]) return json(404, {ok: false});
       const done = await agree(env, {account: account.id, install, kind, version}, now, versions);
       return done.ok ? json(200, {ok: true, agreedAt: (await answered(env, account.id, kind)).since}) : json(409, {ok: false, error: done.error, version: done.version});
     }
-    await withdraw(env, account.id, kind, now);
+    if (badAge(age)) return json(400, {ok: false, error: 'bad age'});
+    const asked = askedAt(age, now);
+    await withdraw(env, account.id, kind, now, asked);
+    if (await agreedSince(env, account.id, asked)) return json(200, {ok: true, kept: ['copy']});   // agreed to after this delete was asked
     // Also on a second try, so a removal that failed is finished.
     if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {
       const answer = await storeOf(env, account.id).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account: account.id, install, close: true})});
