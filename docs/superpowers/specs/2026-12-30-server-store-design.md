@@ -306,7 +306,7 @@ A brief night wake may send a signal; the server then waits 3 minutes more, noth
 
 ### Always waits for the Mac
 
-LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) · a Word CV, at first · a robot check or sign-in wall (the person's to solve, on the Mac or phone) · sensitive answers without the person's separate yes. Such a job is marked `waits` with its reason.
+LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) · a Word CV, at first · a robot check or sign-in wall (the person's to solve, on the Mac or phone) · a form that **requires** an answer to a private question: answers to private questions are never stored on our servers. An optional private question is left empty and does not hold the job. Such a job is marked `waits` with its reason.
 
 ### Tests for the bad moments
 
