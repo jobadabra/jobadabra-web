@@ -11,6 +11,7 @@ import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import {askBroker} from '../desktop/e2e/lib/broker-client.mjs';
+import {CV_LINES, FACTS, KIT, LETTER, PERSON, check} from './try-form-person.mjs';
 import {readConfig} from './runner-config.mjs';
 
 const [image = 'ready-fill:local', out = 'try-form-out'] = process.argv.slice(2);
@@ -20,14 +21,11 @@ const vcpu = Number(process.env.TRY_VCPU) || SHIPPED.vcpu, cores = Math.min(os.c
 const PORT = 8799, TLS_PORT = 8798, BOX_PORT = 8780, WAIT_MS = 8 * 60 * 1000, name = `try-form-${process.pid}`;
 const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')) : {};
 const address = String(event.inputs?.url || '').trim();
-const FIXTURE = '<h1>Apply: Nurse at Acme</h1><form method="post"><label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label><label>Why this role? <textarea name="why"></textarea></label><button>Submit application</button></form>';
+const FIXTURE = '<h1>Apply: Software Engineer at Acme</h1><form method="post"><label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label><label>Why this role? <textarea name="why"></textarea></label><button>Submit application</button></form>';
 const URL_ = address || `https://host.docker.internal:${TLS_PORT}/form`;
 if (address && !/^https:\/\//.test(address)) throw new Error('the address must be https');
 
-// Everyone and everything here is made up.
-const PERSON = {name: 'Alex Example', first_name: 'Alex', last_name: 'Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00'};
-const FACTS = {profile: `${PERSON.name}, registered nurse, 6 years in acute care. Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. Swiss citizen, no visa needed. German C2, English C1. Notice period: 1 month.`,
-  standard: 'Gender: prefer not to say. Heard about the job: company website. Salary expectation: open to discussion.', search: 'Nurse roles in Switzerland', cvFacts: 'Registered nurse 2020-2026, BSc Nursing 2019.', knowledge: ''};
+// Everyone and everything here is made up: tools/try-form-person.mjs.
 function pdf(lines) {
   const stream = `BT /F1 12 Tf 50 780 Td 16 TL ${lines.map(line => `(${line.replace(/[()\\]/g, '')}) Tj T*`).join(' ')} ET`;
   const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Kids[3 0 R]/Count 1>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>', `<</Length ${stream.length}>>stream\n${stream}\nendstream`, '<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>'];
@@ -37,8 +35,8 @@ function pdf(lines) {
   text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map(each => `${String(each).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${table}\n%%EOF`;
   return Buffer.from(text).toString('base64');
 }
-const CV = pdf([PERSON.name, PERSON.email, PERSON.phone, 'Registered nurse, 2020-2026', 'BSc Nursing, 2019']);
-const job = {id: 'j1', url: URL_, title: 'Nurse', company: 'Acme', fit: 80, kit: {answers: []}, letter: 'Dear team, I am a registered nurse and would like to join you. Alex Example', cv: CV, letterPdf: pdf(['Dear team, I am a registered nurse and would like to join you.', PERSON.name])};
+const CV = pdf(CV_LINES);
+const job = {id: 'j1', url: URL_, title: 'Software Engineer', company: 'Acme', fit: 80, kit: {answers: KIT}, letter: LETTER, cv: CV, letterPdf: pdf([LETTER.slice(0, 90), PERSON.name])};
 
 fs.mkdirSync(out, {recursive: true});
 const results = [], steps = [];
@@ -91,7 +89,10 @@ try {
   site.close(); pages.close(); fs.rmSync(certDir, {recursive: true, force: true});
 }
 const got = results[0] || {};
-const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck, gaps: got.gaps || [],
+// Right or wrong, field by field, from what the run hands back for the morning; no hand-off (nothing filled, or the run failed) means nothing was checked. Labels stay in the artifact.
+const handed = path.join(out, 'handoff.json'), judged = fs.existsSync(handed) ? check(JSON.parse(fs.readFileSync(handed, 'utf8'))) : {right: 0, wrong: 0, unchecked: 0, fields: []};
+fs.writeFileSync(path.join(out, 'check.json'), JSON.stringify(judged.fields, null, 2));
+const summary = {vcpu, cores, cpuSeconds, night: state.state, error: state.error || '', state: got.state || 'no result', filled: got.filled ?? null, left: got.left ?? null, wall: got.wall || '', humanCheck: !!got.humanCheck, gaps: got.gaps || [], right: judged.right, wrong: judged.wrong, unchecked: judged.unchecked,
   seconds: Math.round((Date.now() - began) / 1000), fillMs: got.ms ?? null, asked, failedAsks, steps: [...new Set(steps)],
   submitted: address ? 'not measured: a real site\'s Submit would not reach this script (the fill task presses none)' : submitted};
 fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 1));

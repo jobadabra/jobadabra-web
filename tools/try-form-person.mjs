@@ -1,0 +1,75 @@
+// The made-up person "Try one form" applies as, the answers drafted for them by hand (as a kit holds them; no AI writes them), and how each filled field is judged against them. Nobody here exists.
+// Why (31 Dec 2026): the run had an empty kit and a nurse applying to software jobs, so "no saved answer" said little about production; and "filled" said nothing about right or wrong.
+export const PERSON = {name: 'Alex Example', first_name: 'Alex', last_name: 'Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00',
+  city: 'Zurich', country: 'Switzerland', linkedin: 'https://www.linkedin.com/in/alex-example-made-up', website: 'https://alex.example.com'};
+
+export const FACTS = {
+  profile: `${PERSON.name}, senior software engineer, 9 years of backend and platform work (Go, Python, Kubernetes, PostgreSQL). Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. LinkedIn ${PERSON.linkedin}. Website ${PERSON.website}. Swiss citizen: may work in Switzerland and the EU without sponsorship; needs sponsorship for the United States. German C2, English C1. Notice period: 3 months. Currently at Northwind Labs as a Senior Software Engineer. MSc Computer Science, ETH Zurich, 2017.`,
+  standard: 'Preferred name: Alex. Gender, ethnicity, veteran and disability questions: prefer not to say. Heard about the job: company website. Salary expectation: open to discussion. Never worked at this company before. No relatives there. Open to hybrid work. Not open to relocating outside Switzerland. No job alerts and no newsletters.',
+  search: 'Senior backend or platform engineer roles, Zurich or remote in Europe', cvFacts: 'Northwind Labs, Senior Software Engineer, 2021-2026. Contoso, Software Engineer, 2017-2021. MSc Computer Science, ETH Zurich, 2017.', knowledge: ''};
+
+export const CV_LINES = [PERSON.name, PERSON.email, PERSON.phone, 'Senior Software Engineer, Northwind Labs, 2021-2026', 'Software Engineer, Contoso, 2017-2021', 'MSc Computer Science, ETH Zurich, 2017'];
+export const LETTER = `Dear team, I am a backend engineer in Zurich with nine years of platform work and would like to join you. ${PERSON.name}`;
+
+const draft = (field, label, value, type = 'text') => ({field, label, type, value, confidence: 'high', use: 'fill'});
+export const KIT = [
+  draft('why', 'Why do you want to work here?', 'I have spent nine years building backend platforms and want to do that where the infrastructure is the product.', 'textarea'),
+  draft('notice', 'What is your notice period?', '3 months'),
+  draft('salary', 'What are your salary expectations?', 'Open to discussion'),
+  draft('heard', 'How did you hear about this job?', 'Company website'),
+  draft('before', 'Have you ever worked here before?', 'No'),
+  draft('employer', 'Current company', 'Northwind Labs'),
+  draft('title', 'Current job title', 'Senior Software Engineer'),
+  draft('linkedin', 'LinkedIn profile', PERSON.linkedin),
+  draft('website', 'Website or portfolio', PERSON.website),
+  draft('years', 'How many years of software engineering experience do you have?', '9'),
+];
+
+const is = (...words) => new RegExp(`^\\s*(${words.join('|')})\\b`, 'i');
+const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\s*$`, 'i');
+// [a question's label, what a right value looks like]; the first label that fits decides. A label that fits none is "not checked": never counted as right.
+const EXPECT = [
+  [/preferred (first )?name/i, is('alex')],
+  [/first name|given name/i, exactly(PERSON.first_name)],
+  [/last name|family name|surname/i, exactly(PERSON.last_name)],
+  [/^\s*(full |legal )?name\b/i, exactly(PERSON.name)],
+  [/e-?mail/i, exactly(PERSON.email)],
+  [/phone|mobile/i, /^\D*(41)?\D*0?44\D*000\D*00\D*00\D*$/],
+  [/linkedin/i, /alex-example-made-up/i],
+  [/website|portfolio/i, /alex\.example\.com/i],
+  [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
+  [/authori[sz]ed to work|right to work|work permit/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
+  [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
+  [/how did you (hear|learn|find)/i, /company|website|careers/i],
+  [/notice period/i, /3|three/i],
+  [/current (company|employer)/i, /northwind/i],
+  [/current (job )?title|current role/i, /senior software engineer/i],
+  [/years.{0,40}experience/i, /\b(9|8\s*\+|7\s*\+|5\s*\+|6-10|8-10)/],
+  [/gender|race|ethnic|hispanic|latino|veteran|disabilit/i, /prefer not|decline|don'?t wish|do not (wish|want)|not to (say|answer|disclose)/i],
+  [/location|city/i, /zurich|zürich/i],
+  [/country/i, /switzerland|\+41/i],
+  [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
+];
+
+/** Pure: is `value` right for the question `label`? -> 'right' | 'wrong' | 'unchecked'. Where an entry has a place test (sponsorship, right to work), the answer for that place differs. */
+export function judge(label, value) {
+  const found = EXPECT.find(([question]) => question.test(label));
+  if (!found) return 'unchecked';
+  const [, right, placed, elsewhere] = found;
+  const expected = placed ? (right.test(label) ? placed : elsewhere) : right;
+  return expected.test(String(value)) ? 'right' : 'wrong';
+}
+
+/**
+ * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`); its value is what the page shows, else (a dropdown that shows nothing to a reader) the answer it was given.
+ * -> {right, wrong, unchecked, fields: [{label, result}]}; no value leaves this function.
+ */
+export function check(handoff) {
+  const given = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer?.value]));
+  const fields = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label && field.type !== 'checkbox' && field.type !== 'radio').map(field => {
+    const label = String(field.label).replace(/\s*\*\s*$/, ''), value = field.value || field.shown || given.get(label) || given.get(field.label) || '';
+    return {label, result: value ? judge(label, value) : 'unchecked'};
+  });
+  const count = result => fields.filter(field => field.result === result).length;
+  return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), fields};
+}
