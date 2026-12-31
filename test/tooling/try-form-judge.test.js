@@ -16,6 +16,7 @@ test('a value is right, wrong or not checked; a label that fits none is never co
     ['How did you hear about this job?', 'Company website', 'right'], ['How did you hear about this job?', 'Careers page', 'right'], ['How did you hear about this job?', 'Company employee referral', 'wrong'], ['How did you hear about this job?', 'External careers board', 'wrong'],
     ['Are you open to relocation outside Switzerland?', 'No', 'unchecked'], ['Current location', 'Zurich', 'right'],
     ['First and last name', 'Alex Example', 'right'], ['First and last name', 'Example', 'wrong'], ['Do you have at least 5 years of experience?', 'Yes', 'unchecked'], ['How many years of experience do you have?', '9', 'right'],
+    ['Do you require a work permit to work in Switzerland?', 'No', 'right'], ['Do you require a work permit to work in Switzerland?', 'Yes', 'wrong'], ['Do you need a visa to work in the United States?', 'Yes', 'right'],
     ['Are you fluent in Dutch?', 'Yes', 'unchecked'],
   ];
   assert.deepEqual(said.map(([label, value]) => [label, value, judge(label, value)]), said);
@@ -25,8 +26,10 @@ test('a hand-off is judged on the fields the fill put there, by what the page sh
   const field = (label, more) => ({label, type: 'text', ours: true, value: '', shown: '', ...more});
   const got = check({snapshot: {fields: [field('First Name*', {value: 'Alex'}), field('Current company', {shown: 'Contoso'}), field('Location (City)*'), field('Website', {ours: false, value: 'x'}), field('Gender*'),
     field('I consent', {type: 'checkbox', value: 'on'})]}, night: {answers: [{label: 'Location (City)', answer: {value: 'Zurich, Switzerland'}}]}});
-  assert.deepEqual([got.right, got.wrong, got.unchecked], [2, 1, 1]);
-  assert.deepEqual(got.fields.map(each => Object.keys(each).join()), Array(4).fill('label,result'));
+  assert.deepEqual([got.right, got.wrong, got.unchecked], [2, 1, 2], 'a tick is counted as not checked, never left out');
+  assert.deepEqual(got.fields.map(each => Object.keys(each).join()), Array(5).fill('label,result'));
+  const radios = check({snapshot: {fields: ['Yes', 'No'].map(value => field('Do you agree?', {type: 'radio', value}))}});
+  assert.equal(radios.unchecked, 1, 'one question, however many options it shows');
   assert.equal(check({snapshot: {fields: [field('Country', {value: 'CH', shown: 'Switzerland'})]}}).right, 1, 'a dropdown is judged by what it shows, not its code');
   assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, fields: []});
 });

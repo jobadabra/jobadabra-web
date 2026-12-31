@@ -31,6 +31,8 @@ const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, 
 const EXPECT = [
   // The narrow questions first: a label may also name an e-mail, a phone or a place.
   [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
+  // "Do you require a work permit or visa?" asks what sponsorship asks: the other way round from having the right to work.
+  [/^(?!.*\bwithout\b).*\b(require|need)s?\b.{0,40}\b(work permit|permit|visa)\b/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
   // "Are you authorized ... without sponsorship?" asks about the right to work, not for sponsorship.
   [/\b(are you|do you (have|hold|possess))\b.{0,50}(authori[sz]ed to work|right to work|work permit)/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
   [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
@@ -66,15 +68,19 @@ export function judge(label, value) {
 }
 
 /**
- * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`); its value is what the page shows (a dropdown's text, not its code), else its value, else the answer it was given.
+ * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`), ticks and radios as not checked; its value is what the page shows (a dropdown's text, not its code), else its value, else the answer it was given.
  * -> {right, wrong, unchecked, fields: [{label, result}]}; no value leaves this function.
  */
 export function check(handoff) {
   const given = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer?.value]));
-  const fields = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label && field.type !== 'checkbox' && field.type !== 'radio').map(field => {
-    const label = String(field.label).replace(/\s*\*\s*$/, ''), value = field.shown || field.value || given.get(label) || given.get(field.label) || '';
+  const mine = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label), ticks = field => field.type === 'checkbox' || field.type === 'radio';
+  const name = field => String(field.label).replace(/\s*\*\s*$/, '');
+  const fields = mine.filter(field => !ticks(field)).map(field => {
+    const label = name(field), value = field.shown || field.value || given.get(label) || given.get(field.label) || '';
     return {label, result: value ? judge(label, value) : 'unchecked'};
   });
+  // A tick or a radio question is not judged, and is counted as such, once however many options it shows: left out, the share of right answers would look better than it is.
+  fields.push(...[...new Set(mine.filter(ticks).map(name))].map(label => ({label, result: 'unchecked'})));
   const count = result => fields.filter(field => field.result === result).length;
   return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), fields};
 }
