@@ -327,7 +327,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Records | `applications` and `matches` as step 2 needs anyway, with the app's own field names (`src/stores/base.py`); a match may also carry `about` |
 | Focus | `table: "lists"`, `id: "focus:<id>"`, `set`: the step's approved fields plus `order`; the id does not change while the step stays |
 | Applying state | `id: "applying:<application id>"`, `set`: `step`, `section`, `mark`, `form`, `order` |
-| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}` |
+| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
