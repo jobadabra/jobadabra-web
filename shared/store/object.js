@@ -84,9 +84,14 @@ export class AccountStoreObject {
   async close(account, install) {
     const rows = query => this.state.storage.sql.exec(query).toArray();
     const held = rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length;   // no computer ever wrote: there was no copy to tell of
-    const {files} = await eraseStore(this.env, account, () => this.state.storage.deleteAll());
-    if (held) await tellOwner(this.env, 'store-deleted', install);
+    const {files} = await eraseStore(this.env, account, () => this.emptied(held, install));
     return json(200, {ok: true, files});
+  }
+
+  // Why (review of #914): the mail goes as soon as the database is emptied (its keys are already gone). Told after the files, one failed cleanup lost it: the retry finds nothing to tell of.
+  async emptied(held, install) {
+    await this.state.storage.deleteAll();
+    if (held) await tellOwner(this.env, 'store-deleted', install);
   }
 
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
@@ -109,8 +114,7 @@ export class AccountStoreObject {
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
     if (any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
-    const {files} = await eraseStore(this.env, account, () => storage.deleteAll());
-    if (any.length) await tellOwner(this.env, 'store-deleted', install);
+    const {files} = await eraseStore(this.env, account, () => this.emptied(any.length, install));
     return json(200, {ok: true, files});
   }
 }

@@ -163,3 +163,14 @@ test('every way of deleting a copy mails the person, and only when there was a c
   await back(env, A);
   assert.equal(sent.length, 0, 'a yes with nothing ever stored');
 });
+
+test('a file cleanup that fails after the copy is gone still mails the person, once', async () => {
+  const {env, sent} = await held();
+  const list = env.STORE_FILES.list;
+  env.STORE_FILES.list = async () => { throw new Error('the bucket is down'); };
+  assert.equal((await back(env, A)).status, 503, 'never "deleted" while files may be left');
+  assert.equal(sent.length, 1);
+  env.STORE_FILES.list = list;
+  assert.equal((await back(env, A)).status, 200);
+  assert.equal(sent.length, 1);
+});
