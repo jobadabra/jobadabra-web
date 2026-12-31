@@ -270,6 +270,55 @@ One claim is one insert into `sends` inside the account's object, which handles 
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
+## Handover between the Mac and the server
+
+The owner agreed the rule on 31 Dec 2026 (relayed by the Coordinator session): with Always on, the store is the main copy; the Mac keeps a full copy and syncs both ways; the server searches (LinkedIn stays on the Mac); the Mac prepares, fills and sends while it is on with the app open; the server takes over only while the Mac is off or asleep. **All of it is built switched off.** Server sending still needs the owner's separate yes. It extends the [one-owner lock](2026-12-23-one-owner-per-application-design.md) and the Send claim below; no second lock and no second ledger.
+
+### Is the Mac working?
+
+| | Proposed |
+|---|---|
+| Signal | `POST /api/ready/lock` `{do: 'here'}`: one row per install, the time by **the site's clock**. Nothing about jobs |
+| How often | every 60 s, while the app is open and the computer awake; none for 60 s after a wake (`lib/awake.js`) |
+| Away | after **3 minutes** without one, on every computer of the account |
+| Why 3 | the number a job's lock already lapses at: 3 lost signals, not 1, and one clock to reason about. A short nap only lets the server take a job nobody holds. To be measured (`ran_out`, and how often a signal returns within 10 minutes) |
+
+A brief night wake may send a signal; the server then waits 3 minutes more, nothing else.
+
+### One worker per job, also for preparing and filling
+
+| | Rule |
+|---|---|
+| Who holds | the `ready_locks` row, taken **before preparing**, not only before filling. First to take it holds it; the other leaves the job |
+| Lapse | 3 minutes without a renewal (the Mac every minute, a server run at every step) |
+| What the server may take | only while the Mac is away, only a job with no live lock and no Send claim, and never one that waits for the person on the Mac (a filled form to check or send) |
+| Mac falls asleep halfway | its lock lapses; the server starts that job again from what is saved in the store, in a new page. Unsaved work is done again, not merged |
+| Mac wakes while the server works | the Mac's take or renewal is refused (`server`, `old_turn`): it drops its copy, does other jobs, and reads the result by sync. The person's own Send still closes our server's form first, as today |
+| Both wake together | one database statement decides the take; the loser gets a refusal, not a second turn |
+
+### Send
+
+- A lock may lapse and change hands **only while no Send may have been pressed**. A permit writes the attempt and the claim (`sends` and `sent_jobs`) before anyone presses; from then on no lock, lapse or takeover allows another press.
+- To build: the permit route takes the account claim in the same step (today it writes only `ready_attempts`). `confirmed` ends it `sent`; `moved_on`, `form_open` and no word end it `unknown`; `not_taken` keeps it with the same attempt.
+- A claim with no outcome (the Mac slept after the permit) stays held: the person is asked "Was it sent?".
+- **Gap to close:** after "No", only the person's own Send may follow, but the account claim has no way back from `unknown`. It needs one, set only by that answer.
+
+### Always waits for the Mac
+
+LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) · a Word CV, at first · a robot check or sign-in wall (the person's to solve, on the Mac or phone) · sensitive answers without the person's separate yes. Such a job is marked `waits` with its reason.
+
+### Tests for the bad moments
+
+| Moment | Must hold |
+|---|---|
+| Mac sleeps in the middle of a form | before 3 min the server takes nothing; after, one new turn; the woken Mac is refused |
+| Both wake together | two takes, one winner |
+| Sleep or lost network between permit and press | no second permit, for either side; "Was it sent?" |
+| No network at Send | no permit, no press; the Send waits |
+| Mac online again with a stale turn | its Send is refused (`old_turn`) and it does not retake a job the server finished sending |
+| Mac's clock a day wrong, either way | the same outcome: only the site's clock is compared |
+| App open, network down, so the server takes over | at most one Send; the duplicated fill is thrown away |
+
 ## The phone's read path (step 3; not built)
 
 An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, read only, **also while the Mac is off**. The locked copy (`api/phone-copy.js`) and `GET /api/phone/live` keep working until the owner switches over. Unlike the locked copy, **our server can read this**, Focus included.
