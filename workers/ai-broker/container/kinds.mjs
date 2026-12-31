@@ -8,6 +8,10 @@ export function codexMessage(why) {
   return (said.length ? said.at(-1) : String(why ?? '').replace(/^codex-failed:\d+\s*/, '')).replace(/\s+/g, ' ').trim();
 }
 
+/** Whether ChatGPT answered a Codex run with 403 Forbidden: it was turned away, which is neither a used-up limit nor a lost login. Only the alert's words use it (lib/adapt.mjs); the call's way on is unchanged.
+ * Why (31 Dec 2026): all four "codex failed 5 of its last 10 calls" alerts of 28-31 Dec were this text (`responses_websocket: failed to connect to websocket: HTTP error: 403 Forbidden`), and the alert did not say so. */
+export const forbidden = text => /HTTP error: 403 Forbidden/.test(String(text ?? ''));
+
 /** One word for an error text: 'out-of-quota' | 'at-capacity' | 'login-lost' | 'stalled' | 'failed'. Takes the text a Codex or Claude run failed with (Claude's own coded words included). */
 export function kindOf(error) {
   const text = String(error ?? '');

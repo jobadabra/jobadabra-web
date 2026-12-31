@@ -17,7 +17,7 @@ import {modelOf, validEffort, weightOf, EFFORTS} from './lib/tiers.mjs';
 import {noteCall, ended, weeksOf} from './lib/refusing.mjs';
 import {named, waiting, served, left, noteWait} from './lib/waiting.mjs';
 import {tokenShaped, fallbackToday, newNote, apiPrecheck, freeAiStep, apiFinish, noteOnce} from './lib/fallback.mjs';
-import {codexMessage, kindOf} from './container/kinds.mjs';
+import {codexMessage, forbidden, kindOf} from './container/kinds.mjs';
 import {walk, answered, refused, unavailable, failed, platformCut} from './lib/walk.mjs';
 import {chainOf, configured, recordOutcome, engineHealth, CHOICES, SUBS} from './lib/engines.mjs';
 import {CLAUDE_MODELS} from './lib/tiers.mjs';
@@ -94,7 +94,7 @@ export class AiBroker extends doContainer(DurableObject) {
     if (platformCut(source)) why = 'cut';   // the platform's word, whichever path it came by (12 Nov 2026, ba)
     const clean = String(source || '').replace(/\s+/g, ' ').trim(), login = await this.login().catch(() => null), withheld = !login || tokenShaped(clean, login), detail = (withheld ? '(detail withheld: token-shaped)' : clean).slice(0, 200);   // a login that cannot be read withholds the detail: the failure still moves on, nothing unchecked goes out
     if (starting) await this.ctx.storage.put('startError', {at: Date.now(), error: detail}).catch(() => {});
-    return {...failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? clean.slice(0, 300), ...(timeline ? {timeline} : {})})), runMs: timeline?.containerMs};   // the container leg alone, for the stall grouping (lib/adapt.mjs); the turn's own time includes waiting for a slot (Gitar on web#684)   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
+    return {...failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? clean.slice(0, 300), ...(timeline ? {timeline} : {})})), forbidden: forbidden(clean), runMs: timeline?.containerMs};   // the container leg alone, for the stall grouping (lib/adapt.mjs); the turn's own time includes waiting for a slot (Gitar on web#684)   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
   }
 
   // "Answered" = Codex ran end to end in this container: a reply, or Codex's own "usage limit" / "at capacity" (it reached OpenAI and was told no). A start-up failure like "Transport channel closed" is not an answer.
@@ -283,7 +283,7 @@ export class AiBroker extends doContainer(DurableObject) {
       if (v.reply.ok || v.reply.status === 502) await recordPerf(storage, env, engine, v.reply.ok);
       return;
     }
-    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false, Date.now(), {stalled: kindOf(v.detail) === 'stalled' && Number.isFinite(v.runMs), ms: v.runMs});
+    if (v.why === 'failed' || v.why === 'overloaded') await recordPerf(storage, env, engine, false, Date.now(), {stalled: kindOf(v.detail) === 'stalled' && Number.isFinite(v.runMs), ms: v.runMs, forbidden: v.forbidden});
     if (v.counted) await recordOutcome(storage, day, engine, {'ran-out': 'ranOut', busy: 'busy'}[v.why] ?? 'failed');
   }
 

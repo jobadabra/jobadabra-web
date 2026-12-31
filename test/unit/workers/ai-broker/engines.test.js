@@ -259,6 +259,17 @@ test('Codex turned away for capacity (run 42040707448): the Claude subscription 
   }
 });
 
+test('the alert says when ChatGPT refused the calls with 403 (not a used-up limit), and says nothing of it for any other failure', async t => {
+  const refused = 'codex-failed:1 2026-12-31T04:25:37Z ERROR codex_api::endpoint::responses_websocket: failed to connect to websocket: HTTP error: 403 Forbidden, url: wss://chatgpt.com/backend-api/codex/responses';
+  for (const [error, says] of [[refused, true], ['codex-failed:1 boom', false]]) {
+    const {broker, sent} = world(t, 'codex', {...withToken, codex: () => containerError(error)});
+    for (let i = 0; i < 6; i++) { later(i); assert.equal((await (await broker.call('pr', body)).json()).engine, 'claude'); }
+    assert.equal(sent.length, 1);
+    assert.equal(/ChatGPT refused 6 of them with "?(&quot;)?403 Forbidden/.test(sent[0].text), says, sent[0].text);
+    Date.now.mock.restore();
+  }
+});
+
 test('Codex failing half its last calls moves behind Claude for 30 minutes, the owner is told once, a call that names its engine is never moved, then Codex is first again', async t => {
   const {broker, calls, sent} = world(t, 'codex', {...withToken, codex: codexBroken});
   for (let i = 0; i < 6; i++) { later(i); const answer = await (await broker.call('pr', body)).json(); assert.equal(answer.engine, 'claude'); assert.equal(answer.fellBack[0].engine, 'codex'); }   // Codex first, fails, Claude answers each (8 Nov 2026: a failure goes on); each still counts as a Codex failure
