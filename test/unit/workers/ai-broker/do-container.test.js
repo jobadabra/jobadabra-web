@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {bothEnds} from '../../../../workers/ai-broker/lib/refusal-log.mjs';
 import {AiBroker, AllowHosts, body, success, entry, harness, PARALLEL} from './harness.mjs';
 import {INSTANCE, MEASURED_PEAK_MIB, HEADROOM_MIB, SLEEP_MS, envDigest} from '../../../../workers/ai-broker/lib/do-container.mjs';
 
@@ -103,6 +104,25 @@ test('a container that never answers /health in time is destroyed and the next c
   Object.assign(container, {getTcpPort: healthy.getTcpPort, start: options => { container.running = true; container.log.push(['start', options]); }});
   assert.equal((await made.containerFetch('http://c/call', {method: 'POST', body: '{}'})).status, 200);
   assert.equal(container.log.filter(([what]) => what === 'start').length, 2, 'the next call started a new container');
+});
+
+test('a 403 from chatgpt.com is logged as its status, cf-ray and cf-mitigated alone: no token, cookie, account or body', async t => {
+  const lines = [];
+  t.mock.method(console, 'log', line => lines.push(String(line)));
+  const refused = new Response('<html>challenge BODY-SECRET</html>', {status: 403, headers: {'cf-ray': '9abc-ZRH', 'cf-mitigated': 'challenge', 'set-cookie': 'session=COOKIE-SECRET', 'x-account': 'REPLY-ACCOUNT'}});
+  t.mock.method(globalThis, 'fetch', async request => (new URL(request.url).hostname === 'chatgpt.com' ? refused : new Response('no', {status: 403})));
+  const gate = new AllowHosts(), asked = url => new Request(url, {method: 'POST', body: 'PROMPT-SECRET', headers: {authorization: 'Bearer TOKEN-SECRET', 'chatgpt-account-id': 'ACCOUNT-SECRET', cookie: 'c=SENT-SECRET'}});
+  assert.equal(await gate.fetch(asked('https://chatgpt.com/backend-api/codex/responses?key=QUERY-SECRET')), refused, 'the reply goes back untouched');
+  await gate.fetch(asked('https://api.openai.com/v1/responses'));   // another host's 403 says nothing
+  assert.deepEqual(lines.map(line => JSON.parse(line)), [{chatgptRefused: 403, cfRay: '9abc-ZRH', cfMitigated: 'challenge'}]);
+  assert.doesNotMatch(lines.join(), /SECRET|REPLY-ACCOUNT/);
+});
+
+test('a long failure keeps its start and its end', () => {
+  const kept = bothEnds(`codex-failed:1 ${'x'.repeat(600)} the last words`, 200);
+  assert.equal(kept.length, 200);
+  assert.ok(kept.startsWith('codex-failed:1 ') && kept.endsWith('the last words'), kept);
+  assert.equal(bothEnds('short', 200), 'short');
 });
 
 test('AllowHosts passes only the AI hosts on', async t => {
