@@ -49,7 +49,7 @@ id = "a871d4644b614266b5bfa7f1b5e811c1"
 # The server store (shared/store/keys.js): "yes" only after the owner said STORE_KEK, VAULT_KEK and SENT_KEY are all saved outside Cloudflare. Until then no account key is made, so nothing is written.
 STORE_SECRETS_SAVED = "no"
 # The server store's route (api/store-sync.js): "off", or "owner" for the one account named in STORE_OWNER_ACCOUNT. The owner's word turns it.
-STORE = "off"
+STORE = "owner"
 # Staged rollout of learned recipes, wording and page meanings (api/canary-reach.js). OFF for now (owner, 9 Oct 2026): with few installs a
 # learned item reaches every install at once, still validated and rolled back on failure. Set to "on" again once the user base is larger.
 LEARNING_CANARY = "off"
