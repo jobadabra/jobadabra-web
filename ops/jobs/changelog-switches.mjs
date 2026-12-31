@@ -31,6 +31,8 @@ export const SWITCHES = {
     announce: {emoji: '🛟', lead: 'Get your profile back after losing a computer', text: 'With Always on, restore your profile, search and found jobs on a new computer with a code we e-mail you.'}},
   PHONE_COPY: {covers: 'seeing Focus, Jobs and Applying in Jobadabra\'s iPhone app: connecting an iPhone to the computer, the locked copy of the lists, and saving or dismissing a job on the phone', floor: /\biphones?\b|\bphones?\b/i,
     announce: {emoji: '📱', lead: 'Your lists on your iPhone', text: 'Connect your iPhone in Settings to see Focus, Jobs and Applying on it.'}},
+  STORE: {covers: 'keeping a copy of the person\'s profile, CV, letters, answers, jobs and applications on Jobadabra\'s own servers (the account\'s store): syncing it, getting it back on another computer, or deleting it', floor: /\bserver store\b|\baccount'?s? (copy|store)\b/i,
+    announce: {emoji: '🗄️', lead: 'A copy kept for your account', text: 'If you agree in the app, your jobs and applications are kept on our servers too, so you get them back on a new computer.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
 export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED', 'HOSTED_EXPORT', 'PROOF_GATE']);
