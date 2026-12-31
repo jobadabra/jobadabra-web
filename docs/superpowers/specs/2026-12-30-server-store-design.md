@@ -64,6 +64,20 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging`, `account-files-staging`, `account-keys-staging` (owner's yes, relayed by the Coordinator session) |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
+### The EU check
+
+Done once before the owner's own data goes in. Actions → Release · Website staging → Run workflow, tick `store_check`. It uses a made-up account, computer and job on staging, and sets no secret by hand.
+
+| Step | Proves |
+|---|---|
+| One store is made with one made-up job | staging can make one |
+| The running object reports its own jurisdiction (`ctx.id.jurisdiction`) | it is `eu`, read from the object, not from the code that asked |
+| The yes is taken back | the store is deleted and no longer answers |
+| A yes again | a new store id, no job: the old one is gone |
+| The two staging buckets are listed with `--jurisdiction eu` | files and keys are in the EU |
+
+The records database reports `eu` by itself (Cloudflare, read 31 Dec 2026). Run the staging workflow once more without the tick to shut the store there again.
+
 Answers to private form questions are never stored (below).
 
 ## Sensitive details: one yes, no check
