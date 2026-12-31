@@ -19,6 +19,18 @@ const WORDS = {
   'no-room': 'too many forms were open', 'sent-unsure': 'Submit may already have been pressed', 'linkedin-paused': 'LinkedIn was paused', held: 'the application is held somewhere else', 'none-to-start': 'there was no job to start',
   'went-quiet': 'the search went quiet', 'not-delivered': 'the results were not saved', 'no-jobs': 'no jobs were found', 'nothing-scored': 'jobs were found, none was scored',
   'no-cv': 'the CV could not be read', 'no-posting': 'the job posting could not be read', 'not-finished': 'not finished within 24 hours',
+  'answers-offered': 'the restored form only offered the earlier answers', 'run-unreadable': "the run's list could not be read", 'not-eligible': 'the job is marked not eligible', 'still-asked': 'the site still asks for its check', 'not-started': 'the batch did not start',
+  'opened-page': "the program's install page was opened", nothing: 'no AI program is installed', elsewhere: 'the chosen AI program is gone', 'app-only': 'only the AI chat app is installed', checking: 'the AI was not checked yet',
+  'by-email': 'the application goes by email', told: 'the page tells the person what to do instead', cloud: 'it was handed to our cloud browser',
+  'captcha-preflight': 'a robot check before the fill', 'captcha-runtime': 'a robot check during the fill', 'bot-check-unknown': 'it is not known if the page has a robot check', 'send-not-allowed-here': 'sending is not allowed from here',
+  'needs-user': 'the form needs the person', 'review-requested': 'the person asked to look first', 'opened-in-browser': 'it was opened in the browser', 'sign-in-required': 'the site asks for a sign-in',
+  'linkedin-not-confirmed': 'LinkedIn did not confirm the send', 'linkedin-send-off': 'LinkedIn sending is off', 'linkedin-send-paused': 'LinkedIn sending is paused', 'kit-unread': "the job's answers could not be read",
+  'review-page-silent': 'the page did not answer the review', 'review-no-answers': 'there were no answers to review', 'review-answer-unread': 'an answer could not be read back', 'review-correction-refused': 'the form refused a correction',
+  'send-form-changed': 'the form changed before the send', 'send-slow': 'the send took long', 'app-updated': 'the app was updated in the middle', 'posting-gone': 'the job posting is gone',
+  'filled-on-server': 'it was filled on our server', 'server-needs-you': 'the form on our server needs the person', slept: 'the computer went to sleep', 'not-connected': 'it is not connected', 'google-expired': 'the Google sign-in expired',
+  'load-failed': 'the sign-in page did not load', 'popup-ended': 'the sign-in in the popup did not come through', 'needs-signin': 'the person is not signed in', 'not-kept': 'the sign-in could not be kept',
+  'no-keychain': 'the Keychain could not be used', 'no-notion': 'Notion is not connected', 'no-installer': 'the download had no installer', 'still-old': 'the app is still the old version',
+  unavailable: 'the form never received the answer', gone: 'the page was closed', 'menu-armed': "the field's menu stayed open", 'not-taken': 'the field did not take the answer',
   terminated: 'the download was cut off', 'no-space': 'the disk is full', offline: 'the computer was offline', signature: "the update's signature was not accepted",
 };
 
