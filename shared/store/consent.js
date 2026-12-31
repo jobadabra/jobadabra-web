@@ -5,7 +5,7 @@
 export const KINDS = ['store', 'sending'];
 /** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' becomes 2 (1 was the words before the Profile was stored as written; never shown) in the same change as
  *  the screen that shows exactly the new words. 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
-export const VERSIONS = {store: 0, sending: 0};
+export const VERSIONS = {store: 2, sending: 0};
 
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
 const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();

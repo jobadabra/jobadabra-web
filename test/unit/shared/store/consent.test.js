@@ -19,13 +19,12 @@ const words = {store: 2, sending: 1};
 const who = {account: 'acc_a', install: 'i1'};
 const now = new Date('2026-12-30T12:00:00Z');
 
-test('as shipped no words are approved, so nobody can say yes', async () => {
+test('as shipped the store\'s words are version 2 and sending has none, and nothing is kept until a yes', async () => {
   const e = env();
-  assert.deepEqual(VERSIONS, {store: 0, sending: 0});
-  for (const kind of KINDS) {
-    assert.deepEqual(await agree(e, {...who, kind, version: 0}, now), {ok: false, error: 'no words', version: 0});
-    assert.equal(await agreed(e, 'acc_a', kind), false);
-  }
+  assert.deepEqual(VERSIONS, {store: 2, sending: 0});
+  assert.deepEqual(await agree(e, {...who, kind: 'store', version: 1}, now), {ok: false, error: 'other words', version: 2});
+  assert.deepEqual(await agree(e, {...who, kind: 'sending', version: 0}, now), {ok: false, error: 'no words', version: 0});
+  for (const kind of KINDS) assert.equal(await agreed(e, 'acc_a', kind), false);
   assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM store_consents').get().n, 0);
 });
 
