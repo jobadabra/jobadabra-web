@@ -1,10 +1,15 @@
 // The made-up person "Try one form" applies as, the answers drafted for them by hand (as a kit holds them; no AI writes them), and how each filled field is judged against them. Nobody here exists.
 // Why (31 Dec 2026): the run had an empty kit and a nurse applying to software jobs, so "no saved answer" said little about production; and "filled" said nothing about right or wrong.
 export const PERSON = {name: 'Alex Example', first_name: 'Alex', last_name: 'Example', email: 'alex.example@example.com', phone: '+41 44 000 00 00',
-  city: 'Zurich', country: 'Switzerland', linkedin: 'https://www.linkedin.com/in/alex-example-made-up', website: 'https://alex.example.com'};
+  city: 'Zurich', country: 'Switzerland', linkedin: 'https://www.linkedin.com/in/alex-example-made-up', website: 'https://alex.example.com', github: 'https://github.com/alex-example-made-up'};
+
+// The work table as the app sends it (desktop/lib/work-table.js): without it every permit question is left for the person.
+const EU = 'AT BE BG HR CY CZ DK EE FI FR DE GR HU IS IE IT LV LI LT LU MT NL NO PL PT RO SK SI ES SE'.split(' ');
+export const WORK = {nationality: ['CH'], rows: [{codes: ['CH', ...EU], status: 'yes, freely'}, {codes: ['US', 'GB', 'CA', 'SG'], status: 'no, needs sponsorship'}]};
 
 export const FACTS = {
-  profile: `${PERSON.name}, senior software engineer, 9 years of backend and platform work (Go, Python, Kubernetes, PostgreSQL). Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. LinkedIn ${PERSON.linkedin}. Website ${PERSON.website}. Swiss citizen: may work in Switzerland and the EU without sponsorship; needs sponsorship for the United States. German C2, English C1. Notice period: 3 months. Currently at Northwind Labs as a Senior Software Engineer. MSc Computer Science, ETH Zurich, 2017.`,
+  work: JSON.stringify(WORK),
+  profile: `${PERSON.name}, senior software engineer, 9 years of backend and platform work (Go, Python, Kubernetes, PostgreSQL). Lives in Zurich, Switzerland. Email ${PERSON.email}, phone ${PERSON.phone}. LinkedIn ${PERSON.linkedin}. Website ${PERSON.website}. GitHub ${PERSON.github}. Swiss citizen: may work in Switzerland and the EU without sponsorship; needs sponsorship for the United States. German C2, English C1. Notice period: 3 months. Currently at Northwind Labs as a Senior Software Engineer. MSc Computer Science, ETH Zurich, 2017.`,
   standard: 'Preferred name: Alex. Gender, ethnicity, veteran and disability questions: prefer not to say. Heard about the job: company website. Salary expectation: open to discussion. Never worked at this company before. No relatives there. Open to hybrid work. Not open to relocating outside Switzerland. No job alerts and no newsletters.',
   search: 'Senior backend or platform engineer roles, Zurich or remote in Europe', cvFacts: 'Northwind Labs, Senior Software Engineer, 2021-2026. Contoso, Software Engineer, 2017-2021. MSc Computer Science, ETH Zurich, 2017.', knowledge: ''};
 
@@ -22,6 +27,11 @@ export const KIT = [
   draft('title', 'Current job title', 'Senior Software Engineer'),
   draft('linkedin', 'LinkedIn profile', PERSON.linkedin),
   draft('website', 'Website or portfolio', PERSON.website),
+  draft('github', 'GitHub', PERSON.github),
+  // Written questions of the measured forms: the app prepares a kit per job before the server sees it.
+  draft('proud', 'What is something you have built that you are particularly proud of?', 'At Northwind Labs I rebuilt the job scheduler on Kubernetes: it cut failed nightly runs from weekly to none in a year, and on-call pages fell by half.', 'textarea'),
+  draft('engineer', "Describe the best engineer you have worked with, someone else in your top 5, and the difference between the two.", 'The best one made hard problems small: they wrote down the failure cases first. Another in my top five was the faster builder. The difference was that the first left a system others could change.', 'textarea'),
+  draft('strength', 'What are you extremely good at? What could you teach the team?', 'Finding why a distributed system is slow. I could teach reading traces and writing the one measurement that settles an argument.', 'textarea'),
   draft('years', 'How many years of software engineering experience do you have?', '9'),
 ];
 
@@ -50,6 +60,7 @@ const EXPECT = [
   [/country code|dialling code|phone prefix/i, /\+41|switzerland/i],
   [/phone|mobile/i, /^\D*(41)?\D*0?44\D*000\D*00\D*00\D*$/],
   [/linkedin/i, /alex-example-made-up/i],
+  [/git ?hub/i, /github\.com\/alex-example-made-up/i],
   [/website|portfolio/i, /alex\.example\.com/i],
   [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
   [/notice period/i, /\b(3|three)\b(?!\s*(weeks?|days?|years?))/i],

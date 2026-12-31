@@ -35,3 +35,11 @@ test('a hand-off is judged on the fields the fill put there, by what the page sh
   assert.equal(check({snapshot: {fields: [field('Country', {value: 'CH', shown: 'Switzerland'})]}}).right, 1, 'a dropdown is judged by what it shows, not its code');
   assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, fields: []});
 });
+
+test("the made-up person sends the work table in the shape the site keeps, as the app does", async () => {
+  const {workTable} = await import('../../api/ready-work.js');
+  const {FACTS, PERSON, KIT} = await import('../../tools/try-form-person.mjs');
+  assert.equal(workTable(FACTS.work), FACTS.work);
+  assert.ok(FACTS.profile.includes(PERSON.github) && KIT.some(each => each.value === PERSON.github));
+});
+
