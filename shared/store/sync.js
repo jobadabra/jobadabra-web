@@ -79,7 +79,12 @@ async function one(store, op, writer) {
   for (let tries = 0; tries < 3; tries++) {
     const held = tries ? await store.get(op.table, id) : before;
     const result = op.delete ? await remove(store, op, writer, held) : await change(store, op, writer, id, held);
-    if (result) { await store.keepOp(op.opId, result); return result; }
+    if (result) {
+      // Not the date header: it comes every quarter of an hour, so its ids would pile up for good, and a repeat only writes it again (the next one sets the date right). Every other id is kept: the app
+      // resends an unanswered change however late, and applying it twice could undo a later change or bring a deleted row back.
+      if (!(op.table === 'lists' && op.id === 'lists:meta')) await store.keepOp(op.opId, result);
+      return result;
+    }
   }
   return {status: 'busy'};   // not kept, so the same op can be pushed again
 }

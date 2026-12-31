@@ -154,3 +154,16 @@ test('a stage that would undo a Send is locked, and a match\'s status is timed t
   const kept = await send(store, match({base: first.rev, set: {status: 'new'}, was: {status: 'saved'}, age: {status: 5}}));
   assert.deepEqual(kept.theirs, {status: {value: 'dismissed', age: 30}});
 });
+
+test('the date header\'s op id is not kept; a late repeat only writes an old date, which the next header sets right', async () => {
+  const store = await make();
+  const header = (made, base) => op({table: 'lists', id: 'lists:meta', urlKey: undefined, base, set: {made, language: 'en', version: 1}});
+  const made = async () => (await store.list('lists'))[0].data.made;
+  const first = header('10:00', 0), answer = await send(store, first);
+  const second = await send(store, header('10:15', answer.rev));
+  assert.equal(store.storage.sql.exec('SELECT COUNT(*) AS n FROM ops').toArray()[0].n, 0);
+  assert.equal((await send(store, first)).status, 'ok');
+  assert.equal(await made(), '10:00');
+  await send(store, header('10:30', second.rev));
+  assert.deepEqual([await made(), (await store.list('lists')).length], ['10:30', 1]);
+});
