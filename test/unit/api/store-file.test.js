@@ -109,3 +109,31 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   await send(env, upload('CV three'));
   assert.equal((await call(env, {erase: true})).files, 1, 'deleting everything takes the files');
 });
+
+// Workers Logs records the address and the headers of every request to the account's object, and blanks only headers named like a key or a secret.
+test('nothing about a file or its writer rides in the address or a header on the way to the store', async () => {
+  const {env} = await world();
+  const seen = [], namespace = env.ACCOUNT_STORE;
+  env.ACCOUNT_STORE = {jurisdiction: where => { const eu = namespace.jurisdiction(where); return {idFromName: eu.idFromName, get: id => ({fetch: (url, init) => {
+    const sent = new Request(url, init);
+    seen.push([sent.url, ...[...sent.headers].map(([name, value]) => `${name}: ${value}`)].join('\n'));
+    return eu.get(id).fetch(url, init);
+  }})}; }};
+  await yes(env);
+  const kept = await send(env, upload('the words', 'Jane Roe CV.pdf', 'app-7'));
+  assert.equal(kept.status, 200);
+  assert.equal((await send(env, {action: 'get', id: kept.id})).bytes, 'the words');
+  assert.equal((await send(env, {action: 'delete', id: kept.id})).status, 200);
+  assert.equal(seen.length, 3);
+  for (const one of seen) assert.ok(!/Jane|Roe|app-7|x-file|x-store|1111|acc_a/.test(one), one);
+});
+
+test('a push or a file over its limit is refused and nothing is kept', async () => {
+  const {env, objects} = await world();
+  await yes(env);
+  const push = async body => (await sync(await request(env, ONE, body), env, words)).status;
+  assert.equal(await push({ops: Array.from({length: 201}, () => ({}))}), 400);
+  assert.equal(await push({pad: 'x'.repeat(4 * 1024 * 1024)}), 413);
+  assert.equal((await send(env, upload('x'.repeat(10 * 1024 * 1024 + 1)))).status, 413);
+  assert.equal(objects.size, 0, 'the account\'s object was not even asked');
+});

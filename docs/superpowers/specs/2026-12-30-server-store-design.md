@@ -121,6 +121,38 @@ For the security review, before anyone but the owner gets the store. No new mech
 
 They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
 
+## Security review before anyone else gets the store (31 Dec 2026)
+
+Read from the merged code (site `main`, app `main` with #5522 and #5523), not from this design. **Proved**: a test in this repository (`test/…`) or the app's (`desktop/test/…`). **Fix**: to be done before anyone but the owner. **Owner**: open, the owner decides before other people; none blocks the owner-only start. Takeover (#914) and restore are not merged and get their rows with their own PRs.
+
+| Who or what | What holds, and what does not | Status |
+|---|---|---|
+| Another account | cannot sync, read a file, answer the consent, erase or give a phone for someone else; each account's data and files open with its own key only | Proved: `store-two-accounts`, `store/keys` "a record and a file are sealed" |
+| A second computer with a copied profile (install key and device secret) | cannot read or write the store: it has another writer id | Proved: `store-sync` "two computers from one export"; app `store-writer` |
+| The same, or a stolen install key and device secret | **can delete** the store (taking the yes back needs no writer) and take a phone's view away; cannot read. An app export "with keys" holds both in plain text; its screen says to keep the file private, not that it can act as the computer. Smallest fix proposed below | Proved: `store-consent`, `store-phone`. open: owner decides before other people |
+| A stolen device secret **and** this computer's machine id (malware on it) | is that computer: reads and writes all | open: owner decides before other people |
+| A cloned disk image (same machine id and secrets) | two computers are one writer (seen in the code, not tried) | open: owner decides before other people |
+| A computer after another one deleted the store and agreed again | the site refuses a computer that names the old store (`store changed`), but **the app never names it**, so the old writer can fill the new store | Fix (app) |
+| An app with nothing new to send | marks its copy current without asking the site, so it does not learn that it may no longer write | Fix (app) |
+| A phone after its permission is taken away | gets nothing from the next read on. Lists already shown stay on its screen until it next reaches the site | Proved: `store-phone` "taking the view back…"; the app's phone keeps them in memory only |
+| The mailbox thief | see "What someone with only the person's mailbox can do today": can delete the store and start an empty one; cannot read it through these routes. Restore and takeover change this | open: owner decides before other people |
+| Our own staff | the keys are Worker secrets: whoever can deploy the Worker can read everything. The server must read the data to prepare applications, so it is not end-to-end locked | open: owner decides before other people |
+| Workers logs | the store's code logs only error messages; request bodies are not logged. A file's name and writer went to the account's object in a header, which the logs keep | Proved after this fix: `store-file` "nothing about a file or its writer rides in…" |
+| The app's logs, Sentry, telemetry | reason words, status and counts; an unexpected error's message cut to 120 characters. No bodies or headers | Seen in the code; no test. open: owner decides before other people |
+| What the push holds beyond the person's own typing | a Focus row's link can point at a Gmail message; titles, companies and next steps can come from mail. The server can read them, unlike the phone's locked copy. **The approved words do not clearly cover this**: they name profile, CV, letters, answers, jobs and applications, not e-mail or Focus | open: owner decides before other people |
+| `STORE_KEK` lost or wrong | nothing opens and nothing is written over; deletion still works. **Lost for good means the server copy is lost**; the computer keeps its own | Proved: `store/keys` |
+| `VAULT_KEK` lost or wrong | the same, for the vault; nothing calls it yet. Before it does: two saves at once can drop each other's secret | Proved: `store/vault`. Fix (the race) |
+| `SENT_KEY` changed or wrong | every job would have looked never sent. Now nothing is claimed | Proved after this fix: `store/sent` "another SENT_KEY" |
+| `SENT_KEY` lost | no job can be claimed until the sent ledger is emptied, which forgets what was sent | open: owner decides before other people |
+| Changing a key (rotation) | there is no way to rotate any of the three | open: owner decides before other people |
+| Backups and "delete" | the database can be rewound 30 days, but its key is destroyed first, in a bucket with no versions, so an old copy does not open. The consent record and the coded sent-jobs rows stay | Proved: `store/keys` "after deletion an older copy"; `hosted-delete-store` |
+| Deleting while a push or an upload runs | one at a time in the account's object; the push cannot rebuild what was deleted | Proved: `store-sync` "a sync overtaken by a deletion" (an upload waits in the same line) |
+| One request too big | refused: 4 MB and 200 changes a push, 10 MB a file | Proved: `store-file` "over its limit" |
+| A flood, or an account filling the store | **no limit per account** on requests, files or bytes (the gate only records) | Fix |
+| The server's side of a Send, and a computer's claim | the merged store does not answer them: with the store on, a Send that names its job would be refused "later". The app names no job yet | Fix (before the app sends `urlKey`) |
+
+**Proposed smallest fix for deleting with stolen keys (not built).** A deletion asked by the computer that writes stays immediate. One asked without its writer secret stops all reading and writing at once, deletes after 7 days, and mails the person; the writing computer can cancel it. An export "with keys" cannot make that writer secret (it needs the machine's own id). The price: someone deleting from a new computer waits 7 days unless they take the copy over first, and the privacy text has to say so.
+
 ## Files in R2
 
 | Item | Name in `account-files` | Kept |

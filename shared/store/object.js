@@ -26,8 +26,12 @@ export class AccountStoreObject {
   }
 
   async fetch(request) {
-    const about = request.headers.get('x-file');   // set by api/store-file.js: the body is then the file's bytes
-    const asked = about ? {...JSON.parse(decodeURIComponent(about)), bytes: new Uint8Array(await request.arrayBuffer())} : await request.json();
+    // api/store-file.js sends a form (the file's bytes, and what is asked about it); every other route sends JSON. Never a header: Workers Logs keeps those, and a file's name is personal.
+    let asked;
+    if ((request.headers.get('content-type') || '').startsWith('multipart/form-data')) {
+      const form = await request.formData();
+      asked = {...JSON.parse(form.get('about')), bytes: new Uint8Array(await form.get('bytes').arrayBuffer())};
+    } else asked = await request.json();
     const turn = this.last.then(() => this.answer(asked));
     this.last = turn.catch(() => {});
     return turn;
