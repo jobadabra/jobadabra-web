@@ -136,6 +136,22 @@ export class AccountStore {
     return {ok: true, rev: result.rev};
   }
 
+  /** Removes what holds sensitive details, once that consent is taken back: texts/sensitive, records marked as storing flagged lines, and the losing copies of either. -> how many. */
+  async dropSensitive() {
+    const holds = (table, id, data) => (table === 'texts' && id === 'sensitive') || data?.screen?.stored === true;
+    let dropped = 0;
+    for (const table of ['texts', 'settings', 'conflicts']) {
+      for (const one of await this.list(table)) {
+        const theirs = table === 'conflicts' ? holds(one.data.table, one.data.id, one.data.lost) : holds(table, one.id, one.data);
+        if (!theirs) continue;
+        // Never "removed" while one stays: the caller answers "later", and the next try takes it.
+        if (!(await this.remove(table, one.id, {writer: 'server', base: one.rev})).ok) throw new Error('a sensitive record moved while it was being removed');
+        dropped += 1;
+      }
+    }
+    return dropped;
+  }
+
   /**
    * Everything after change `since`, tombstones and send claims included, oldest first. -> {changes, rev, more}; ask again from `rev` while `more`.
    * From 0 it is the whole store (a restore). The vault is never part of it.

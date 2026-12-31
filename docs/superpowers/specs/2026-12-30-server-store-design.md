@@ -92,7 +92,7 @@ Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Prof
 | Choice | **Keep only on this computer** (flagged lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
 | Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
 | After a restore | the app says how many lines were not stored |
-| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when they are included>}` |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <how many lines were found, never the lines>, stored: <true when they are included>}` |
 | Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above. **Not so today:** the app's judgment (`jobadabra: desktop/lib/question-reuse.js`) does not name religion, sex life, political opinions, trade-union membership, genetic or biometric data. Must be closed before real data |
 
 ### Always on: `pushConfig` sends the screened text
@@ -119,7 +119,7 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 | Flagged entry | not sent, and shown to the person. Never dropped silently: a missing exclusion brings unwanted jobs; the Mac filters those again when it takes the finds, where it can |
 | Words, **proposed, not approved** | B's first two sentences: "Your profile or search settings may contain sensitive details: {the lines found}. Your profile and search settings on this computer stay as they are." C's first: "Before your profile and search settings are stored on our servers, ..." |
 
-### What the server refuses (not built yet; must be, before any real data in the account's copy)
+### What the server refuses (`shared/store/sync.js`, off with the store)
 
 | Push | Answer |
 |---|---|
@@ -127,7 +127,11 @@ The same rule applies to the feedback snapshot (flagged lines left out) and to R
 | `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
 | Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
 
-The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. Also to change: `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. A Profile text and its mark never merge apart: on a conflict the whole change is set aside. Taking the consent back: `POST /api/store/sync` with `{withdraw: "sensitive"}` from a trusted computer; the records become tombstones, which **the app must not treat as "delete my local text"**.
+
+`GET/PUT/DELETE /api/store/consent` records and takes back the yes (install key and computer secret). *Assumed while the owner was away:* `sensitive` stands alone, so someone on Always on with no account copy can give it; taking it back empties the whole Profile in `config.json`, since which lines were sensitive is not known, and the app sends the checked text again.
+
+Not built: `config.json` carries no screen mark yet.
 
 ### The words (approved 31 Dec 2026; shown only once the feature works)
 
@@ -286,7 +290,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
  "items": [
   {"list": "focus", "id": "f-9c1e", "order": 0, "kind": "interview", "title": "Prepare for the interview", "company": "Example Robotics", "line": "Platform Engineer", "due": "Tomorrow 10:00", "tone": "soon", "button": "Open the posting", "link": "https://example.com/meet", "job": "https://example.com/jobs/1"},
   {"list": "jobs", "id": "1f3a9c02", "order": 0, "role": "Site Reliability Engineer", "company": "Example Robotics", "place": "Geneva", "mode": "Hybrid", "fit": 82, "reason": "Matches the on-call work you described.", "fits": ["Kubernetes"], "check": ["French B2"], "found": "2026-12-30", "posted": "2026-12-28", "link": "https://example.com/jobs/1", "about": "Made-up posting text.", "saved": true},
-  {"list": "applying", "id": "app-7", "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""}
+  {"list": "applying", "id": "8c21d4ab", "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""}
  ]}
 ```
 
@@ -296,8 +300,9 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | `full` | `true`: `items` is everything, replace what you hold. `false` (nothing changed): `items` is empty, keep it |
 | Size of a full read | at the limits about 0.5 MB of JSON for Latin text (mostly the 100 jobs' `about`), up to about 1.5 MB in other scripts, less compressed; most reads are `full: false` |
 | `items` | inside a list sort by `order` |
-| `made`, `language` | when the Mac last worked Focus out (show its age), and its language |
-| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. A job's `id` is the app's job code |
+| `made`, `language` | when the Mac last made the lists (show its age), and its language |
+| Store or locked copy | the phone shows the store once it is offered and the Mac has pushed to it (`made` set), unless the locked copy is more than 30 minutes newer than `made`; then it shows the copy plus the store's `sent` applications, matched by id |
+| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. The `id` of a job **and of an application** is the app's job code, as the locked copy gives its sent and not-started ones (its rows for open browser sessions carry a session id) |
 
 | Answer | Means | The phone |
 |---|---|---|
@@ -327,7 +332,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Records | `applications` and `matches` as step 2 needs anyway, with the app's own field names (`src/stores/base.py`); a match may also carry `about` |
 | Focus | `table: "lists"`, `id: "focus:<id>"`, `set`: the step's approved fields plus `order`; the id does not change while the step stays |
 | Applying state | `id: "applying:<application id>"`, `set`: `step`, `section`, `mark`, `form`, `order` |
-| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store |
+| Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store. Pushed whenever any of the lists changed; when the Mac makes the locked copy and these together, both carry the same `made` |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |

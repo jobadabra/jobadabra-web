@@ -1,5 +1,5 @@
 // The server's record of the person's yes to the server store (spec "Consent record"). Owner, 30 Dec 2026 (relayed): sensitive answers only with a separate yes, off by default.
-// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sensitive' and 'sending' stand only on a yes to 'store';
+// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store'; 'sensitive' stands alone, for someone on Always on with no account copy;
 // a yes is to one version of the words, and version 0 means no screen shows the words yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
 export const KINDS = ['store', 'sensitive', 'sending'];
@@ -12,11 +12,17 @@ const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agre
 
 /** True when the account agreed to the current words of this kind and has not taken it back. A database failure never throws; an unknown kind does. */
 export async function agreed(env, account, kind, versions = VERSIONS) {
-  for (const one of new Set(['store', known(kind)])) {
+  for (const one of known(kind) === 'sending' ? ['store', 'sending'] : [kind]) {
     const row = await Promise.resolve().then(() => latest(env, account, one)).catch(() => null);
     if (!row || row.withdrawn_at || !versions[one] || row.version !== versions[one]) return false;
   }
   return true;
+}
+
+/** For showing the answer and for taking it back: when the standing yes was given ('' for none), and whether there was ever one. Throws when the database cannot answer. */
+export async function answered(env, account, kind) {
+  const row = await latest(env, account, known(kind));
+  return {since: row && !row.withdrawn_at ? row.agreed_at : '', ever: !!row};
 }
 
 /** Records a yes to the words of `version`. -> {ok} | {ok: false, error: 'no words' | 'other words' | 'store first', version}. */
@@ -25,7 +31,7 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   if (!account || !install) throw new Error('a yes belongs to an account and a computer');
   if (!current) return {ok: false, error: 'no words', version: 0};
   if (version !== current) return {ok: false, error: 'other words', version: current};
-  if (kind !== 'store' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
+  if (kind === 'sending' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
   await env.RECORDS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, current, install, now.toISOString()).run();
   return {ok: true};
 }

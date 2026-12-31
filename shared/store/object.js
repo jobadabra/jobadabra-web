@@ -7,7 +7,7 @@
 import {AccountStore} from './account-store.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
-import {codecFrom, createKey} from './keys.js';
+import {codecFrom, createKey, loadKey} from './keys.js';
 import {migrate} from './schema.js';
 import {push} from './sync.js';
 
@@ -28,19 +28,31 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, ops = [], since = 0, versions}) {
+  async answer({account, install, erase, forget, drop, ops = [], since = 0, versions}) {
     try {
+      if (drop) return await this.drop(account);
       if (erase) return await this.erase(account, install);
-      if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      if (!forget && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
-      const results = await push(store, ops, {writer: 'mac'});
+      if (forget) {
+        await withdraw(this.env, account, 'sensitive');   // first, so nothing is stored again; a failure here removes nothing and says so
+        return json(200, {ok: true, removed: await store.dropSensitive()});
+      }
+      const results = await push(store, ops, {writer: 'mac', sensitive: await agreed(this.env, account, 'sensitive', versions)});
       return json(200, {ok: true, results, ...await store.changes(since, PAGE)});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});
     }
+  }
+
+  // The yes to sensitive details was taken back (api/store-consent.js): removing needs no trust and makes no key.
+  async drop(account) {
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(200, {ok: true, removed: 0});
+    return json(200, {ok: true, removed: await new AccountStore(this.state.storage, await codecFrom(key)).dropSensitive()});
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
