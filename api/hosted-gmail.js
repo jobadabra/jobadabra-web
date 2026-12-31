@@ -18,6 +18,10 @@ import {read as relay} from './gmail-truto.js';
 
 export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions/', LEGACY = 'gmail-decisions.json';   // LEGACY: the one-list shape of this PR's first version; removed wherever it is
 export const SEEN_MAX = 3000, DECISIONS_MAX = 500;
+// A decision no Mac has collected is removed after this many days: the daily sweep and every read drop one a day early, so none is ever kept or handed over past the 30 days /privacy says.
+export const DECISION_DAYS = 30;
+const stampOf = date => date.toISOString().replace(/[^0-9]/g, '');   // sorts by age
+const expired = (key, now) => key.slice(key.lastIndexOf('/') + 1) < stampOf(new Date(now.getTime() - (DECISION_DAYS - 1) * 86400000));
 const GMAIL_ID = /^[0-9a-f]{8,32}$/i;   // Gmail's own message ids (16 hex)
 const ACCOUNT = /^[A-Za-z0-9-]{8,64}$/;   // api/gmail-truto.js's own shape of a Truto account id
 const notFound = () => new Response('Not found', {status: 404});
@@ -60,6 +64,20 @@ async function decisionKeys(env, account) {
   } while (cursor);
   return keys;
 }
+/** Once a day (workers/www): every account's decisions past their age are removed, whether or not a Mac or a cloud run ever comes back. -> objects removed. */
+export async function sweepDecisions(env, now = new Date()) {
+  if (!env.HOSTED_STATE?.list) return 0;
+  let cursor, removed = 0;
+  do {
+    const page = await env.HOSTED_STATE.list({prefix: 'hosted/', ...(cursor ? {cursor} : {})});
+    for (const {key} of page.objects) {
+      const name = key.slice(key.indexOf('/', 'hosted/'.length) + 1);
+      if (name === LEGACY || (name.startsWith(DECISIONS) && expired(key, now))) { await env.HOSTED_STATE.delete(key); removed += 1; }
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return removed;
+}
 /** The connection and every decision not yet taken, gone. Also "Delete everything" (api/hosted-state.js wipe). -> objects removed. */
 export async function forget(env, account) {
   const single = [];
@@ -97,7 +115,7 @@ export async function forRun(request, env, now = new Date()) {
   if (request.method !== 'POST') return Response.json({ok: false, error: 'Use GET or POST'}, {status: 405});
   const given = await request.json().catch(() => null);
   const fresh = (Array.isArray(given?.decisions) ? given.decisions : []).map(decisionOf).filter(Boolean).slice(0, DECISIONS_MAX);
-  const stamp = now.toISOString().replace(/[^0-9]/g, '');   // sorts by age
+  const stamp = stampOf(now);
   const have = new Set((await decisionKeys(env, run.account)).map(idOfKey));
   for (const decision of fresh.filter(d => !have.has(d.id))) await write(env, run.account, `${DECISIONS}${stamp}-${decision.id}`, new TextEncoder().encode(JSON.stringify(decision)));   // its own object: no list is rewritten
   const all = await decisionKeys(env, run.account);
@@ -106,7 +124,7 @@ export async function forRun(request, env, now = new Date()) {
 }
 
 /** GET /api/hosted/gmail/decisions (install key): the decisions not yet taken. DELETE {ids}: the ones the Mac applied are gone. */
-export async function decisions(request, env) {
+export async function decisions(request, env, now = new Date()) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
@@ -118,7 +136,7 @@ export async function decisions(request, env) {
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   const all = [];
-  for (const [key, one] of await openDecisions(env, account.id)) {
+  for (const [key, one] of await openDecisions(env, account.id, now)) {
     if (one === DAMAGED) await env.HOSTED_STATE.delete(key);   // one that cannot be read is dropped, never handed over half
     else all.push(one);
   }
@@ -126,9 +144,10 @@ export async function decisions(request, env) {
 }
 
 /** The decisions not yet taken, oldest first, as [key, decision or DAMAGED]. */
-async function openDecisions(env, account) {
+async function openDecisions(env, account, now) {
   const all = [];
   for (const key of (await decisionKeys(env, account)).slice(0, DECISIONS_MAX)) {
+    if (expired(key, now)) { await env.HOSTED_STATE.delete(key); continue; }   // past its age before the sweep came: never handed over
     const one = await sealedJson(env, account, key.slice(keyOf(account, '').length));
     if (one) all.push([key, one]);
   }
@@ -136,10 +155,10 @@ async function openDecisions(env, account) {
 }
 
 /** For the person's phone (api/phone-live.js), reading only: the decisions not yet taken, oldest first; null while Gmail is not read on our servers. */
-export async function waiting(env, account) {
+export async function waiting(env, account, now = new Date()) {
   const on = () => env.HOSTED_STATE.head(keyOf(account, NAME));
   if (!await on()) return null;
-  const all = (await openDecisions(env, account)).map(([, one]) => one).filter(one => one !== DAMAGED);
+  const all = (await openDecisions(env, account, now)).map(([, one]) => one).filter(one => one !== DAMAGED);
   return await on() ? all : null;   // Gmail disconnected while they were read: nothing goes
 }
 

@@ -494,6 +494,7 @@ export default {
       return;
     }
     ctx.waitUntil(checkInstagram(env).then(done => { if (done.unknown || done.refused) console.log(`instagram token: ${JSON.stringify(done)}`); }).catch(error => console.error(`instagram token: ${error.message}`)));   // is Instagram's access still good?
+    ctx.waitUntil(hostedGmail.sweepDecisions(env).catch(error => console.error(`mail decisions sweep: ${error.message}`)));   // job-mail details no Mac collected in 30 days (api/hosted-gmail.js)
     ctx.waitUntil(sweepPhones(env).catch(error => console.error(`phone copies sweep: ${error.message}`)));   // copies, phones and presses past their age (api/phone-copy.js)
     ctx.waitUntil(sentryAlert.purge(env).catch(error => console.error(`sentry alert purge: ${error.message}`)));
     ctx.waitUntil(retryImpact(env).catch(error => { console.error(`feedback impact retry: ${error.message}`); throw error; }));   // feedback the AI could not rate yet (shared/feedback-impact.js); rethrown so an outage makes this invocation fail, not only a log line (Gitar on #339)
