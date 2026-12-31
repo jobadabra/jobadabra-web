@@ -7,6 +7,8 @@
 // (a deploy; containers on this policy take no part in Cloudflare's rollouts), or of other env (a secret put or rotated: env reaches a container only at start), sends it SIGTERM, and container/server.mjs drains it (new calls refused with x-broker-draining, which
 // worker.js toContainer sends again until the next container takes them).
 
+import {noteRefusal} from './refusal-log.mjs';
+
 /**
  * The size AiBroker's container starts with (Cloudflare's runtime field names).
  * Why 4 GiB (11 Dec 2026, bc; owner on Cloudflare's budget alert, $21.47 of which ~$17 was this container's memory: "Make it cheaper (Recommended)", then "Both PRs (Recommended)"):
@@ -44,7 +46,10 @@ export async function envDigest(env = {}) {
 
 /** A WorkerEntrypoint that passes a request on only to `hosts` (the container's one way out); AiBroker registers it for each host. */
 export const allowHosts = (Entrypoint, hosts) => class extends Entrypoint {
-  fetch(request) { return hosts.includes(new URL(request.url).hostname) ? fetch(request) : new Response('host not allowed', {status: 403}); }
+  fetch(request) {
+    const host = new URL(request.url).hostname;
+    return hosts.includes(host) ? fetch(request).then(reply => noteRefusal(host, reply)) : new Response('host not allowed', {status: 403});   // the reply itself goes back, a websocket upgrade too
+  }
 };
 
 /**

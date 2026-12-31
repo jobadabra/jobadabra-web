@@ -4,6 +4,7 @@
 // One `ENGINE` var names the engine that answers first (codex by default); the others follow in a fixed order and answer only when the one before ran out or is not configured (lib/engines.mjs); Claude answers only while its seven-day window reads under 90% (lib/budget.mjs). Other refusals retain their existing controls.
 import {DurableObject, WorkerEntrypoint} from 'cloudflare:workers';
 import {doContainer, allowHosts} from './lib/do-container.mjs';
+import {bothEnds} from './lib/refusal-log.mjs';
 import {verifyRunToken, githubJwks} from './lib/oidc.mjs';
 import {claimFetch, view, whoOf} from './lib/claims.mjs';
 import {boardFetch, boardView} from './lib/board-reads.mjs';
@@ -92,9 +93,9 @@ export class AiBroker extends doContainer(DurableObject) {
   // Why (8 Nov 2026, bd): this replaces `whileStarting`, which passed a failure on only while the container was starting (#285, #435). Every failure goes on now, so "starting" only decides what /health shows.
   async codexFailure(source, bodyWhy, timeline, starting, why = 'failed') {
     if (platformCut(source)) why = 'cut';   // the platform's word, whichever path it came by (12 Nov 2026, ba)
-    const clean = String(source || '').replace(/\s+/g, ' ').trim(), login = await this.login().catch(() => null), withheld = !login || tokenShaped(clean, login), detail = (withheld ? '(detail withheld: token-shaped)' : clean).slice(0, 200);   // a login that cannot be read withholds the detail: the failure still moves on, nothing unchecked goes out
+    const clean = String(source || '').replace(/\s+/g, ' ').trim(), login = await this.login().catch(() => null), withheld = !login || tokenShaped(clean, login), detail = withheld ? '(detail withheld: token-shaped)' : bothEnds(clean, 200);   // a login that cannot be read withholds the detail: the failure still moves on, nothing unchecked goes out
     if (starting) await this.ctx.storage.put('startError', {at: Date.now(), error: detail}).catch(() => {});
-    return {...failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? clean.slice(0, 300), ...(timeline ? {timeline} : {})})), forbidden: forbidden(clean), runMs: timeline?.containerMs};   // the container leg alone, for the stall grouping (lib/adapt.mjs); the turn's own time includes waiting for a slot (Gitar on web#684)   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
+    return {...failed(why, detail, json(502, {why: withheld ? detail : bodyWhy ?? bothEnds(clean, 300), ...(timeline ? {timeline} : {})})), forbidden: forbidden(clean), runMs: timeline?.containerMs};   // the container leg alone, for the stall grouping (lib/adapt.mjs); the turn's own time includes waiting for a slot (Gitar on web#684)   // Why (code-review, 10 Nov 2026): bodyWhy (the not-JSON container text) went out raw even when its detail was withheld
   }
 
   // "Answered" = Codex ran end to end in this container: a reply, or Codex's own "usage limit" / "at capacity" (it reached OpenAI and was told no). A start-up failure like "Transport channel closed" is not an answer.
