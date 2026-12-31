@@ -279,7 +279,7 @@ The owner agreed the rule on 31 Dec 2026 (relayed by the Coordinator session): w
 | | Proposed |
 |---|---|
 | Signal | `POST /api/ready/lock` `{do: 'here'}`, kept in the account's object beside the claims (the Coordinator's ask), the time by **the site's clock**. Nothing about jobs |
-| How often | every 60 s, while the app is open and the computer awake; none for 60 s after a wake (`lib/awake.js`) |
+| How often | every 60 s, while the app is open and the computer awake; none for 60 s after a wake (`lib/awake.js`; it calls `noteTick()` first, as the timer can fire before a sleep with no suspend event is noticed). A `suspend` with no `resume` must not silence it: ticks running normally for a few minutes count as awake |
 | Away | after **3 minutes** without one, on every computer of the account |
 | Why 3 | the number a job's lock already lapses at: 3 lost signals, not 1, and one clock to reason about. A short nap only lets the server take a job nobody holds. To be measured (`ran_out`, and how often a signal returns within 10 minutes) |
 
@@ -289,11 +289,11 @@ A brief night wake may send a signal; the server then waits 3 minutes more, noth
 
 | | Rule |
 |---|---|
-| Who holds | the `ready_locks` row, taken **before preparing**, not only before filling. First to take it holds it; the other leaves the job |
-| Lapse | 3 minutes without a renewal (the Mac every minute, a server run at every step) |
+| Who holds | the `ready_locks` row, taken **before preparing**, not only before filling (new call sites on the Mac: today `hold()` runs at fill start). First to take it holds it; the other leaves the job |
+| Lapse | 3 minutes without a renewal (the Mac every minute, on its own timer, not held back after a wake; a server run at every step) |
 | What the server may take | only while the Mac is away, only a job with no live lock and no Send claim, and never one that waits for the person on the Mac (a filled form to check or send) |
 | Mac falls asleep halfway | its lock lapses; the server starts that job again from what is saved in the store, in a new page. Unsaved work is done again, not merged |
-| Mac wakes while the server works | the Mac's take or renewal is refused (`server`, `old_turn`): it drops its copy, does other jobs, and reads the result by sync. The person's own Send still closes our server's form first, as today |
+| Mac wakes while the server works | on a refused take or renewal (`server`, `old_turn`, a 409) the Mac stops that job's preparing or filling and closes its hidden form (new: today it only forgets the turn). No answer drops nothing. It reads the result by sync **before** that job may be taken again, so it never presses with its old copy. The person's own Send still closes our server's form first, as today |
 | Both wake together | one database statement decides the take; the loser gets a refusal, not a second turn |
 
 ### Send
