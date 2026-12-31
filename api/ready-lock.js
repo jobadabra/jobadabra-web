@@ -3,7 +3,9 @@
 // Design: a take adds 1 to the job's turn in one statement, so an older turn's renewal, Send and Stop find another number. Our server takes a job when it starts to fill it (api/ready-turn.js `serverStep`), not when it is handed over: a form still waiting in line is
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
+import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
+import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
 
@@ -13,7 +15,9 @@ const STATE = {confirmed: 'submitted', person_sent: 'submitted', not_taken: null
 const MAX_ROWS = 5000;   // jobs one install may have here: far above a real person's, a line for a loop
 const JOB = /^[\w.:-]{1,64}$/, ATTEMPT = /^[0-9a-f-]{36}$/;
 const SENDING = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch WHERE b.install = ? AND j.job = ? AND j.attempt IS NOT NULL AND j.cleared_at IS NULL AND j.state IN ${LIVE})`;
-const HELD_BY_COMPUTER = "EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?)";
+// Our server's own hold of the job for this install's account (api/ready-reserve.js), checked in the computer's statements: a lapsed lock is its owner's only while the server has not taken the job. Binds: install, job, now.
+const NOT_OUR_SERVERS = "NOT EXISTS (SELECT 1 FROM ready_locks s WHERE s.install = (SELECT '@' || account FROM pro_devices WHERE install = ?) AND s.job = ? AND s.until > ?)";
+const HELD_BY_COMPUTER = `EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?) AND ${NOT_OUR_SERVERS}`;
 
 const reply = (status, body) => ({status, body: {ok: status === 200, ...body}});
 const attemptOf = (env, install, job) => env.STATS.prepare('SELECT session, attempt, batch, state, ended FROM ready_attempts WHERE install = ? AND job = ?').bind(install, job).first();
@@ -23,11 +27,15 @@ async function oldTurn(env, now) { await count(env, 'old_turn', now); return rep
 async function take(env, install, job, now) {
   const at = now.toISOString(), before = await lockOf(env, install, job);
   if (!before && (await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_locks WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
-  const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING}
-    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job).first();
+  const theirs = accountRow((await accountOf(env, install))?.id || '');   // our server's own hold for this account (api/ready-reserve.js)
+  const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING} AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)
+    ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job, theirs, job, at).first();   // its own row: two takes at once each get their own turn
+  // A lapsed hold of our server ends with this take: its turn is no longer the job's. Until this runs, the server's own statements refuse a job a computer holds.
+  if (got) await env.STATS.prepare("UPDATE ready_locks SET turn = turn + 1, until = '' WHERE install = ? AND job = ?").bind(theirs, job).run();
   if (!got) {
     const held = await lockOf(env, install, job);
-    return held?.owner === 'server' && held.until > at ? reply(409, {error: 'server', until: held.until}) : reply(409, {error: 'sending'});
+    const ours = await lockOf(env, theirs, job), server = [held?.owner === 'server' && held.until > at ? held : null, ours?.until > at ? ours : null].find(Boolean);
+    return server ? reply(409, {error: 'server', until: server.until}) : reply(409, {error: 'sending'});
   }
   if (before?.until && before.until <= at) await count(env, 'ran_out', now);
   await dropServerRows(env, install, job, now);
@@ -47,7 +55,7 @@ async function dropServerRows(env, install, job, now) {
 /** Renew (`give` false) or give back. An expired lock nobody took is still its owner's. */
 async function keep(env, install, job, turn, give, now) {
   const end = give ? '' : until(now);
-  const done = await env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(end, now.toISOString(), install, job, turn).run();
+  const done = await env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(end, now.toISOString(), install, job, turn, install, job, now.toISOString()).run();
   return done.meta?.changes ? reply(200, {turn, until: end}) : oldTurn(env, now);
 }
 
@@ -57,15 +65,15 @@ async function keep(env, install, job, turn, give, now) {
  */
 async function permit(env, install, job, {turn, attempt, person}, now) {
   if (!ATTEMPT.test(String(attempt || ''))) return reply(400, {error: 'bad attempt'});
-  const at = now.toISOString(), mine = [install, job, turn];
+  const at = now.toISOString(), mine = [install, job, turn, install, job, at];
   await env.STATS.batch([
     env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'computer', ?, ?, '', ? WHERE ${HELD_BY_COMPUTER} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(install, job, attempt, at, ...mine, install, job),
     env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
     ...(person === true ? [env.STATS.prepare(`UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, ended = NULL, state = NULL WHERE install = ? AND job = ? AND attempt != ? AND ${HELD_BY_COMPUTER} AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent')
       AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted' OR EXISTS (SELECT 1 FROM ready_held_press p WHERE p.install = ready_attempts.install AND p.job = ready_attempts.job AND p.batch = ready_attempts.batch AND p.state = 'idle' AND p.reason = 'not_taken'))`).bind(attempt, at, install, job, attempt, ...mine)] : []),
-    env.STATS.prepare("UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?").bind(until(now), at, ...mine)]);
+    env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(until(now), at, ...mine)]);
   const lock = await lockOf(env, install, job), sent = await attemptOf(env, install, job);
-  if (lock?.owner !== 'computer' || lock.turn !== turn) return oldTurn(env, now);
+  if (lock?.owner !== 'computer' || lock.turn !== turn || !(await env.STATS.prepare(`SELECT 1 WHERE ${NOT_OUR_SERVERS}`).bind(install, job, at).first())) return oldTurn(env, now);
   return sent?.attempt === attempt && !sent.ended ? reply(200, {attempt, until: lock.until}) : reply(409, {error: 'already', sent: {state: sent?.state || 'unknown', ended: sent?.ended || ''}});
 }
 
