@@ -23,6 +23,7 @@ const event = process.env.GITHUB_EVENT_PATH ? JSON.parse(fs.readFileSync(process
 const address = String(event.inputs?.url || '').trim();
 const FIXTURE = '<h1>Apply: Software Engineer at Acme</h1><form method="post"><label>Full name <input name="name" required></label><label>Email <input type="email" name="email" required></label><label>Why this role? <textarea name="why"></textarea></label><button>Submit application</button></form>';
 const URL_ = address || `https://host.docker.internal:${TLS_PORT}/form`;
+const place = String(event.inputs?.place || (address ? '' : 'Zurich, Switzerland')).trim();   // the job's own place, as its posting says it; a real form's is not guessed
 if (address && !/^https:\/\//.test(address)) throw new Error('the address must be https');
 
 // Everyone and everything here is made up: tools/try-form-person.mjs.
@@ -36,7 +37,7 @@ function pdf(lines) {
   return Buffer.from(text).toString('base64');
 }
 const CV = pdf(CV_LINES);
-const job = {id: 'j1', url: URL_, title: 'Software Engineer', company: 'Acme', fit: 80, kit: {answers: KIT}, letter: LETTER, cv: CV, letterPdf: pdf([LETTER.slice(0, 90), PERSON.name])};
+const job = {id: 'j1', url: URL_, title: 'Software Engineer', company: 'Acme', location: place, fit: 80, kit: {answers: KIT}, letter: LETTER, cv: CV, letterPdf: pdf([LETTER.slice(0, 90), PERSON.name])};
 
 fs.mkdirSync(out, {recursive: true});
 const results = [], steps = [];
