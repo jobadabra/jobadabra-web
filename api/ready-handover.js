@@ -92,15 +92,18 @@ export async function notSent(env, account, urlKey, now = new Date()) {
   await ask(env, account, {notSent: {urlKey}});
 }
 
+// A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".
+const appWord = state => (state === 'not_sent' ? 'not_submitted' : state);
+
 /** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
 export async function claimForComputer(env, account, urlKey, {person}, now = new Date()) {
   const by = person ? 'person' : undefined;
   const sent = await ledger.claimJob(env, account, urlKey, now, {by});
-  if (!sent.ok) return sent.state ? {refused: 'already', state: sent.state} : {refused: 'later'};
+  if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
   const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by}});
   if (got.status === 200 && got.ok && got.claim) return {claim: got.claim};
   await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
-  return got.status === 200 ? {refused: 'already', state: got.state} : {refused: 'later'};
+  return got.status === 200 ? {refused: 'already', state: appWord(got.state)} : {refused: 'later'};
 }
 
 /** How a claimed Send ended: `end` is 'sent', 'unknown' or 'failed_before_send'. Without the claim's id the store keeps it claimed, the safe side. */

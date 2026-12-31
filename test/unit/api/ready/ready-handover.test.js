@@ -208,3 +208,12 @@ test('taking a job again after `old_turn`: the take says whether anything was se
   const after = await mac(w, {do: 'take'}, later(30));
   assert.deepEqual([after.status, after.sent], [200, {state: 'unknown', ended: ''}]);
 });
+
+// Why (31 Dec 2026, checking the store's claims): the ledger's own word for the person's "No" is `not_sent`, which the app does not know and reads as "it may have gone out".
+test('a job the person said was not sent refuses an automatic press in the word the app knows', async () => {
+  const w = world(), got = await mac(w, {do: 'take'});
+  await sent.claimJob(w.e, ACC, URL_KEY);
+  w.records.db.prepare("UPDATE sent_jobs SET state = 'not_sent'").run();
+  const refused = await mac(w, {do: 'send', turn: got.turn, attempt: B});
+  assert.deepEqual([refused.status, refused.sent], [409, {state: 'not_submitted', ended: ''}]);
+});
