@@ -31,6 +31,8 @@ const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, 
 const EXPECT = [
   // The narrow questions first: a label may also name an e-mail, a phone or a place.
   [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
+  // "Are you authorized ... without sponsorship?" asks about the right to work, not for sponsorship.
+  [/\b(are you|do you (have|hold|possess))\b.{0,50}(authori[sz]ed to work|right to work|work permit)/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
   [/sponsor/i, /united states|u\.s\.|\bus\b/i, is('yes'), is('no')],
   [/authori[sz]ed to work|right to work|work permit/i, /united states|u\.s\.|\bus\b/i, is('no'), is('yes')],
   [/preferred (first )?name/i, is('alex')],
