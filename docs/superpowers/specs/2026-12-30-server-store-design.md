@@ -216,16 +216,52 @@ Using the store needs the install key **and** the computer's own secret (`shared
 | Signed in with an e-mailed code only | restore of profile, search settings, found jobs, CV, letters, ordinary answers and history | the vault (Gmail, Notion, AI key), sensitive answers, sending rules, sending, Gmail results |
 | **Trusted** | all of the above | read a vault secret back |
 
-The computer that creates the store is trusted. A later one becomes trusted in one of two ways; the e-mailed code is always needed first.
+The computer that creates the store is trusted.
 
-| Recovery code | Approval from the iPhone |
+*Changed on 31 Dec 2026 by the Coordinator session under the owner's standing instruction (as relayed), and reported to the owner; the owner can turn it back.* The recovery code and the approval from the iPhone are replaced by one action. A phone is linked to one computer today, not to the account; that change comes with step 3.
+
+### Use this computer from now on
+
+Offered after a restore. **Not built; built switched off.**
+
+`POST /api/store/takeover`, the gates of `/api/store/sync` (switch, proven computer, owner's account, a current yes) and a mailed code verified by this computer in the last 15 minutes. In one turn of the account's object:
+
+| | |
 |---|---|
-| 1. The first computer is shown a 24-letter code once; the server keeps only its hash. | 1. The new computer asks. It shows a 6-digit number. |
-| 2. The new computer signs in by e-mail, then types the code. | 2. A phone already linked to the account shows the request and the number. |
-| 3. Right: it is trusted, a new code is shown, the old one dies. | 3. The person compares and allows; the phone signs the request with its own key. |
-| 5 wrong tries: locked for a day, and a mail is sent. | The request dies after 10 minutes. |
+| Trust | moves to this computer; the one before is no longer trusted |
+| Store id | a new one. The computer before stops at `409 store changed`; a server fill stops before its next step and before Send |
+| Phones | every permission ends |
+| Mail | one (below) |
+| Answer | `{ok, store}` |
 
-Each new trusted computer is mailed to the account and listed on the others, with Remove. With neither code nor phone: **start the vault over** (secrets deleted, connect again). A phone is linked to one computer today, not to the account; that change comes with step 3.
+| Rule | |
+|---|---|
+| One takeover per mailed code | a code already used for one is `403 {error: "sign in"}` |
+| A repeat by the computer that already holds it | `{ok, store}` with the same id; nothing removed, no mail |
+| Nothing to take (no store yet) | refused; the first sync makes the store |
+
+**What it keeps and removes.** It may reach nothing a restore does not already give a person with only the mailbox. One list in the code names every table and key as *handed over* or *removed*; a test fails on any new one until someone decides.
+
+| Kept | Removed in the same turn |
+|---|---|
+| applications, matches, files, documents, the Profile, answers, search settings, boards, preferences, what preparing needs, the sent history (and the ids of pushes already applied) | the vault (rows and its key), sending rules, events (mail results), conflict copies, the phone lists, phone permissions |
+
+The computer makes the removed things again where it can.
+
+**On the screen, before the button:** "Gmail, Notion and your AI must be connected again, and mail results found while your computer was off may have to be read again."
+
+**On the computer it was taken from** (never an automatic pull): "Changes made on the other computer will be copied here. If that was not you, start the copy again from this computer." Two buttons: take it back (the same action), or delete the copy and say yes again.
+
+**With no new computer to restore on**, or if this fails: delete the copy and start it again.
+
+### Two mails
+
+| When | Subject | Text |
+|---|---|---|
+| The store is deleted, also by the person's own "Delete everything" or turning Always on off | Your copy on Jobadabra was deleted | "The copy of your data on our servers was just deleted, from {computer}. If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected." |
+| Taken over | Another computer now uses your copy on Jobadabra | "{computer} now uses your copy on our servers, after a code sent to this address. Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer." |
+
+The words go to the owner before they ship. The mails go to the mailbox an intruder may hold: notice of last resort, for the security review.
 
 ## What the server prepares (step 4)
 
@@ -466,6 +502,8 @@ Approved 31 Dec 2026 (relayed by the Coordinator session): the privacy page text
 > **Your account's store** (optional): if you agree in the app, we keep your profile, CV, letters, saved answers, jobs and applications on our servers, in a database of your own, encrypted. Our server can read it: that is how it searches, fills and restores for you. We delete it when you ask, or when you turn Always on off; after that no copy of it can be read, backups included. We keep that you agreed, and for each job you applied to a number, the date and whether it was sent.
 
 > **Connections** (Gmail, Notion, your own AI key): kept under a separate key, used by our server, never shown again to anyone. A new computer needs your recovery code or your iPhone's approval before it can use them.
+
+*The last sentence of "Connections" no longer holds (no recovery code since 31 Dec 2026). The approved words stay above until the owner approves new ones; proposed: "A new computer has to connect them again."*
 
 **Consent in the app.**
 
