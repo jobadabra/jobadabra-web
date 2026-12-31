@@ -99,3 +99,14 @@ test('a Profile text and its screen mark never merge apart: a conflict loses the
   assert.deepEqual((await store.get('texts', 'profile')).data, {markdown: 'two', screen: mark(1)});
   assert.deepEqual(await lost(store), [{markdown: 'other', screen: mark(0)}]);
 });
+
+test('a sensitive record that moves while it is removed fails the removal, and the next try takes it', async () => {
+  const store = await make();
+  await push(store, [{opId: 'op-moved-1', table: 'texts', id: 'sensitive', base: 0, set: {markdown: 'a made-up line'}}], {writer: 'mac', sensitive: true});
+  const list = store.list.bind(store);
+  store.list = async table => (await list(table)).map(one => ({...one, rev: one.rev - 1}));   // as if it was written again after being listed
+  await assert.rejects(store.dropSensitive(), /moved while/);
+  assert.ok((await store.get('texts', 'sensitive'))?.data);
+  store.list = list;
+  assert.equal(await store.dropSensitive(), 1);
+});
