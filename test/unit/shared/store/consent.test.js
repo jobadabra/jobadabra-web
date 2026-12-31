@@ -7,9 +7,9 @@ import {KINDS, VERSIONS, agree, agreed, withdraw} from '../../../../shared/store
 
 function env() {
   const db = new DatabaseSync(':memory:');
-  db.exec(readFileSync(new URL('../../../../db/migrations/0197_store_consents.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => db.prepare(text).run(...args), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
-  return {db, STATS: {prepare: text => statement(text)}};
+  return {db, RECORDS: {prepare: text => statement(text)}};
 }
 const words = {store: 2, sensitive: 1, sending: 1};
 const who = {account: 'acc_a', install: 'i1'};
@@ -51,7 +51,8 @@ test('sensitive answers and sending stand on the yes to the store, and go with i
 });
 
 test('a database that cannot answer is a no, and a withdrawal that fails says so', async () => {
-  const broken = {STATS: {prepare: () => { const s = {bind: () => s, first: async () => { throw new Error('away'); }, run: async () => { throw new Error('away'); }}; return s; }}};
+  const broken = {RECORDS: {prepare: () => { const s = {bind: () => s, first: async () => { throw new Error('away'); }, run: async () => { throw new Error('away'); }}; return s; }}};
   assert.equal(await agreed(broken, 'acc_a', 'store', words), false);
   await assert.rejects(() => withdraw(broken, 'acc_a', 'store', now), /away/);
+  assert.equal(await agreed({}, 'acc_a', 'store', words), false);   // no database bound, as on staging
 });

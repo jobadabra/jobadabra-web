@@ -1,18 +1,19 @@
 // The server's record of the person's yes to the server store (spec "Consent record"). Owner, 30 Dec 2026 (relayed): sensitive answers only with a separate yes, off by default.
-// Invariants: no current yes = nothing of that kind is kept or done; a database that cannot answer counts as no; 'sensitive' and 'sending' stand only on a yes to 'store';
-// a yes is to one version of the words, and version 0 means no words are approved yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
+// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sensitive' and 'sending' stand only on a yes to 'store';
+// a yes is to one version of the words, and version 0 means no screen shows the words yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
 export const KINDS = ['store', 'sensitive', 'sending'];
-/** The version of the words the app shows, by kind. 0: the words are not approved (the owner's word turns one into 1; raise it when what is kept or done changes, and everyone is asked again). */
+/** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. The 'store' and 'sensitive' words are approved (31 Dec 2026, spec): each becomes 1 in the same change as
+ *  the screen that shows exactly those words. 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
 export const VERSIONS = {store: 0, sensitive: 0, sending: 0};
 
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
-const latest = (env, account, kind) => env.STATS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();
+const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();
 
-/** True when the account agreed to the current words of this kind and has not taken it back. Never throws. */
+/** True when the account agreed to the current words of this kind and has not taken it back. A database failure never throws; an unknown kind does. */
 export async function agreed(env, account, kind, versions = VERSIONS) {
   for (const one of new Set(['store', known(kind)])) {
-    const row = await latest(env, account, one).catch(() => null);
+    const row = await Promise.resolve().then(() => latest(env, account, one)).catch(() => null);
     if (!row || row.withdrawn_at || !versions[one] || row.version !== versions[one]) return false;
   }
   return true;
@@ -25,12 +26,12 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   if (!current) return {ok: false, error: 'no words', version: 0};
   if (version !== current) return {ok: false, error: 'other words', version: current};
   if (kind !== 'store' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
-  await env.STATS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, current, install, now.toISOString()).run();
+  await env.RECORDS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, current, install, now.toISOString()).run();
   return {ok: true};
 }
 
 /** Takes a yes back; taking back 'store' takes back everything. Throws when it could not be recorded, so the caller never says it was. */
 export async function withdraw(env, account, kind, now = new Date()) {
   const kinds = known(kind) === 'store' ? KINDS : [kind];
-  for (const one of kinds) await env.STATS.prepare('UPDATE store_consents SET withdrawn_at = ? WHERE account = ? AND kind = ? AND withdrawn_at IS NULL').bind(now.toISOString(), account, one).run();
+  for (const one of kinds) await env.RECORDS.prepare('UPDATE store_consents SET withdrawn_at = ? WHERE account = ? AND kind = ? AND withdrawn_at IS NULL').bind(now.toISOString(), account, one).run();
 }

@@ -38,3 +38,12 @@ test('the check sees a bucket left loose', () => {
   assert.equal(looseCreate('npx wrangler r2 bucket create account-keys').length, 1);
   assert.equal(looseCreate('npx wrangler r2 bucket create account-keys --jurisdiction eu').length, 0);
 });
+
+// The consent records and the sent ledger live in their own EU database (RECORDS). www-stats still holds an old, empty store_consents table: nothing may read either name from there.
+test('consent and sent records are reached through RECORDS only', () => {
+  const read = file => readFileSync(join(root, file), 'utf8');
+  const naming = ['shared', 'api', 'admin', 'workers', 'website'].flatMap(folder => walk(join(root, folder), /\.js$/)).map(file => relative(root, file))
+    .filter(file => /\b(store_consents|sent_jobs)\b/.test(read(file))).sort();
+  assert.deepEqual(naming, ['shared/store/consent.js', 'shared/store/sent.js']);
+  for (const file of naming) assert.doesNotMatch(read(file), /env\.STATS\b/, file);
+});

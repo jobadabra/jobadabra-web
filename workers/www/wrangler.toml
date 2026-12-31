@@ -234,6 +234,13 @@ database_name = "www-stats"
 database_id = "61f8d0f7-82c2-4afe-a6e5-508aaaf2cfa0"
 migrations_dir = "../../db/migrations"   # Why (2 Nov 2026, layout 2/3): the path in the JOINED tree; in this repo the folder is ops/db/migrations (tools/layout-map.txt)
 
+# The server store's consent records and sent-job ledger (shared/store/consent.js, sent.js): a database of its own, made with the EU jurisdiction (31 Dec 2026). Staging has none yet (tools/staging-config.mjs drops this block).
+[[d1_databases]]
+binding = "RECORDS"
+database_name = "www-store-records"
+database_id = "ab7ea449-fae1-4a89-ac8a-16fd5f95d198"
+migrations_dir = "../../db/record-migrations"   # in this repo: ops/db/record-migrations
+
 # Daily at 05:30 UTC: app reports (shared/telemetry.js) older than 90 days are dropped, and the top problems of the last
 # day are queued (D1 triage_queue) for the private repo's triage to pull (one issue per problem).
 [triggers]
