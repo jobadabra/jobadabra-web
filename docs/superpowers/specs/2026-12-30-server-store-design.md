@@ -290,7 +290,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
  "items": [
   {"list": "focus", "id": "f-9c1e", "order": 0, "kind": "interview", "title": "Prepare for the interview", "company": "Example Robotics", "line": "Platform Engineer", "due": "Tomorrow 10:00", "tone": "soon", "button": "Open the posting", "link": "https://example.com/meet", "job": "https://example.com/jobs/1"},
   {"list": "jobs", "id": "1f3a9c02", "order": 0, "role": "Site Reliability Engineer", "company": "Example Robotics", "place": "Geneva", "mode": "Hybrid", "fit": 82, "reason": "Matches the on-call work you described.", "fits": ["Kubernetes"], "check": ["French B2"], "found": "2026-12-30", "posted": "2026-12-28", "link": "https://example.com/jobs/1", "about": "Made-up posting text.", "saved": true},
-  {"list": "applying", "id": "app-7", "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""}
+  {"list": "applying", "id": "8c21d4ab", "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""}
  ]}
 ```
 
@@ -301,8 +301,8 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Size of a full read | at the limits about 0.5 MB of JSON for Latin text (mostly the 100 jobs' `about`), up to about 1.5 MB in other scripts, less compressed; most reads are `full: false` |
 | `items` | inside a list sort by `order` |
 | `made`, `language` | when the Mac last made the lists (show its age), and its language |
-| Store or locked copy | the phone shows the store once it is offered and the Mac has pushed to it (`made` set), unless the locked copy is clearly newer |
-| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. A job's `id` is the app's job code |
+| Store or locked copy | the phone shows the store once it is offered and the Mac has pushed to it (`made` set), unless the locked copy is more than 30 minutes newer than `made`; then it shows the copy plus the store's `sent` applications, matched by id |
+| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. The `id` of a job **and of an application** is the app's job code, as the locked copy gives its sent and not-started ones (its rows for open browser sessions carry a session id) |
 
 | Answer | Means | The phone |
 |---|---|---|
