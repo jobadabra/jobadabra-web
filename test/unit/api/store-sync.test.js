@@ -51,7 +51,7 @@ async function request(env, install, body, path = '/api/store/sync', secret = SE
   return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
-  const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, new Date('2026-12-31T12:00:00Z'), versions);
+  const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
   return {status: answer.status, ...await answer.json()};
 };
 const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);
@@ -86,6 +86,18 @@ test('the first computer pushes and pulls; a second one is not trusted by signin
   assert.equal((await call(env, {since: first.rev})).changes.length, 0);
   assert.equal((await call(env, {since: 0}, TWO)).status, 403);
   assert.equal((await call(env, {erase: true}, TWO)).status, 403);
+  assert.equal((await call(env, {since: 0})).status, 200);   // the refused computer took nothing back
+});
+
+test('a sync overtaken by a deletion rebuilds nothing', async () => {
+  const {env, objects} = await world();
+  await yes(env);
+  await call(env, {ops: [op]});
+  const object = objects.get('acc_a'), ask = body => object.fetch(new Request('https://store/sync', {method: 'POST', body: JSON.stringify({account: 'acc_a', install: ONE, versions: words, ...body})}));
+  // Both have passed the route's own checks: the deletion is first in turn, the sync behind it.
+  const [deleted, late] = await Promise.all([ask({erase: true}), ask({ops: [{...op, opId: 'op-000009'}]})]);
+  assert.deepEqual([deleted.status, late.status], [200, 403]);
+  assert.equal(env.STORE_KEYS.held.size, 0);
 });
 
 test('deleting takes the yes back, destroys the key and empties the store', async () => {
