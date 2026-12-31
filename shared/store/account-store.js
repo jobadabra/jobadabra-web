@@ -20,6 +20,9 @@ const SEND_ENDS = ['sent', 'unknown', 'failed_before_send'];
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = bytes => JSON.parse(new TextDecoder().decode(bytes));
 
+/** The record itself is wrong: sending it again cannot help. Any other error may pass. */
+export class BadRecord extends Error {}
+
 export class AccountStore {
   /** Opens (and migrates) the account's database. Throws without a codec. */
   constructor(storage, codec, {now = () => new Date(), migrations = MIGRATIONS} = {}) {
@@ -35,7 +38,7 @@ export class AccountStore {
   nextRev() { return this.rows("UPDATE meta SET value = value + 1 WHERE name = 'rev' RETURNING value")[0].value; }
 
   spec(table) {
-    if (!Object.hasOwn(TABLES, table)) throw new Error(`no table ${table}`);
+    if (!Object.hasOwn(TABLES, table)) throw new BadRecord(`no table ${table}`);
     return TABLES[table];
   }
 
@@ -44,19 +47,19 @@ export class AccountStore {
     const spec = this.spec(table), columns = {};
     for (const column of spec.clear) {
       const word = cell(data?.[column]);
-      if (word && !(SHAPES[column] || WORD).test(word)) throw new Error(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
+      if (word && !(SHAPES[column] || WORD).test(word)) throw new BadRecord(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
       columns[column] = word;
     }
     for (const [column, field] of Object.entries(spec.hashed)) {
       const value = field === 'urlKey' ? urlKey : data?.[field];
-      if (!value && (field === 'urlKey' || field === 'name')) throw new Error(`${table} needs ${field}`);
+      if (!value && (field === 'urlKey' || field === 'name')) throw new BadRecord(`${table} needs ${field}`);
       columns[column] = value ? await this.codec.hash(String(value)) : '';
     }
     let key = id;
     if (spec.idFrom === 'key') key = columns.url_hash;
     if (spec.idFrom === 'name') key = columns.name_hash;
     if (spec.idFrom === 'part') key = `${columns.app_id}:${columns.name_hash}`;
-    if (!ID.test(String(key ?? '')) || (spec.ids && !spec.ids.includes(key))) throw new Error(`${table} takes no such id`);
+    if (!ID.test(String(key ?? '')) || (spec.ids && !spec.ids.includes(key))) throw new BadRecord(`${table} takes no such id`);
     return {id: String(key), columns};
   }
 
@@ -75,9 +78,9 @@ export class AccountStore {
     if (!WRITERS.includes(writer)) throw new Error('who is writing?');
     if (writer === 'server' && !Number.isInteger(base)) throw new Error('the server writes from a rev it has read');
     const {id, columns} = await this.place(table, record);
-    if (JSON.stringify(record.data) === undefined) throw new Error(`${table}: a record needs data`);
+    if (JSON.stringify(record.data) === undefined) throw new BadRecord(`${table}: a record needs data`);
     const sealed = await this.codec.seal(encode(record.data), `${table}/${id}`);
-    if (sealed.byteLength > RECORD_MAX) throw new Error(`${table}: the record is over ${RECORD_MAX} bytes`);
+    if (sealed.byteLength > RECORD_MAX) throw new BadRecord(`${table}: the record is over ${RECORD_MAX} bytes`);
     const names = Object.keys(columns);
     const result = this.storage.transactionSync(() => {
       const held = this.rows(`SELECT * FROM ${table} WHERE id = ?`, id)[0];
@@ -177,6 +180,14 @@ export class AccountStore {
       return {ok: true};
     });
   }
+
+  /** The state of the send claim on the job this application record is for, or null. By the record's own link, never one a caller names. */
+  async sendState(id) { return this.rows('SELECT s.state FROM applications a JOIN sends s ON s.url_hash = a.url_hash WHERE a.id = ?', String(id))[0]?.state ?? null; }
+  async linkOf(id, urlKey) { return this.rows('SELECT url_hash FROM applications WHERE id = ?', String(id))[0]?.url_hash === await this.codec.hash(String(urlKey)); }
+
+  /** What a push with this opId answered before, or null. */
+  async opResult(opId) { const row = this.rows('SELECT result FROM ops WHERE id = ?', opId)[0]; return row ? JSON.parse(row.result) : null; }
+  async keepOp(opId, result) { this.storage.sql.exec('INSERT OR IGNORE INTO ops (id, result, at) VALUES (?, ?, ?)', opId, JSON.stringify(result), this.now().toISOString()); }
 
   // The vault's rows hold only what shared/store/vault.js sealed with the vault key; this class cannot open them, and they are in no list, page or change.
   async vaultPut(name, sealed) {

@@ -33,7 +33,7 @@ test('there is no store without a codec', () => {
 test('every record table exists, under the app store\'s names', () => {
   const {kept} = open();
   const tables = new Set(kept.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name));
-  for (const name of ['applications', 'sections', 'files', 'events', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'documents', 'sends', 'vault']) assert.ok(tables.has(name), name);
+  for (const name of ['applications', 'sections', 'files', 'events', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'documents', 'sends', 'vault', 'conflicts', 'ops']) assert.ok(tables.has(name), name);
 });
 
 test('a migration runs once, the next step alone runs on an older database, a failed step leaves nothing, a newer database is refused', () => {
@@ -43,7 +43,7 @@ test('a migration runs once, the next step alone runs on an older database, a fa
   assert.equal(migrate(kept, [...MIGRATIONS, ['ALTER TABLE vault ADD COLUMN note TEXT']]), MIGRATIONS.length + 1);
   assert.throws(() => migrate(kept, [...MIGRATIONS, ['x'], ['CREATE TABLE half (a)', 'not sql']]));
   assert.equal(kept.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'half'").get().n, 0);
-  assert.throws(() => migrate(kept), /knows 1/);
+  assert.throws(() => migrate(kept), new RegExp(`knows ${MIGRATIONS.length}$`));
 });
 
 test('nothing of the content or of the job link is readable in the database', async () => {
