@@ -5,6 +5,7 @@
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
+import {here, notSent} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -38,7 +39,7 @@ async function take(env, install, job, now) {
   }
   if (before?.until && before.until <= at) await count(env, 'ran_out', now);
   await dropServerRows(env, install, job, now);
-  const sent = await attemptOf(env, install, job);
+  const sent = await attemptOf(env, install, job) || await attemptOf(env, theirs, job);   // our server's Send for this account counts too
   return reply(200, {turn: got.turn, until: got.until, sent: sent ? {state: sent.state || 'unknown', ended: sent.ended || ''} : null});
 }
 
@@ -65,6 +66,9 @@ async function keep(env, install, job, turn, give, now) {
 async function permit(env, install, job, {turn, attempt, person}, now) {
   if (!ATTEMPT.test(String(attempt || ''))) return reply(400, {error: 'bad attempt'});
   const at = now.toISOString(), mine = [install, job, turn];
+  // Our server recorded it was about to press: no Send of this computer until the person answered "No", and then only their own. A turn that is still this computer's means our server can write no new attempt.
+  const held = await lockOf(env, install, job), theirs = await serverSend(env, install, job);
+  if (theirs && held?.owner === 'computer' && held.turn === turn && !(person === true && (theirs.ended === 'person_not_sent' || theirs.ended === 'not_taken'))) return reply(409, {error: 'already', sent: {state: theirs.state || 'unknown', ended: theirs.ended || ''}});
   await env.STATS.batch([
     env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'computer', ?, ?, '', ? WHERE ${HELD_BY_COMPUTER} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(install, job, attempt, at, ...mine, install, job),
     env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
@@ -97,18 +101,36 @@ async function told(env, install, job, {attempt, ended, chrome}, now) {
 }
 const stateOf = word => (word in STATE ? STATE[word] : 'unknown');
 
+/** Our server's attempt at this job for the install's account (api/ready-handover.js), or null. */
+async function serverSend(env, install, job) {
+  const account = (await accountOf(env, install))?.id;
+  return account ? attemptOf(env, accountRow(account), job) : null;
+}
+
 /** The person's answer to "Was it sent?". It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
-async function answered(env, install, job, sent, now) {
+async function answered(env, install, job, {sent, urlKey}, now) {
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
+  if (!(await attemptOf(env, install, job)) && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
   if (done.meta?.changes) { await count(env, 'asked', now); return reply(200, {}); }
   const now_ = await attemptOf(env, install, job);
   return now_ && (now_.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: now_ ? 'settled' : 'no send'});
 }
 
+/** The same answer about our server's Send: refused while it still holds the job. */
+async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
+  const row = accountRow(account);
+  const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)`).bind(STATE[word], word, row, job, row, job, now.toISOString()).run();
+  if (!done.meta?.changes) { const have = await attemptOf(env, row, job); return have && (have.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: 'settled'}); }
+  if (!sent) await notSent(env, account, String(urlKey || ''), now);
+  await count(env, 'asked', now);
+  return reply(200, {});
+}
+
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */
 export async function lock(env, install, given, now = new Date()) {
+  if (given?.do === 'here') return here(env, install);
   const job = String(given?.job || ''), turn = given?.turn;
   if (!JOB.test(job)) return reply(400, {error: 'bad job'});
   if (['renew', 'give', 'send'].includes(given.do) && !(Number.isInteger(turn) && turn > 0)) return reply(400, {error: 'bad turn'});
@@ -117,7 +139,7 @@ export async function lock(env, install, given, now = new Date()) {
     case 'renew': case 'give': return keep(env, install, job, turn, given.do === 'give', now);
     case 'send': return permit(env, install, job, given, now);
     case 'told': return told(env, install, job, given, now);
-    case 'answer': return answered(env, install, job, given.sent, now);
+    case 'answer': return answered(env, install, job, given, now);
     default: return reply(400, {error: 'bad do'});
   }
 }
