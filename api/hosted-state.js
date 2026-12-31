@@ -1,6 +1,6 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
-// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person). Guard: test/unit/api/hosted-state.test.js.
+// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; ?everything=1 also deletes the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
@@ -8,6 +8,8 @@ import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {withdrawAccount} from './ready-consent.js';
+import {answered, withdraw} from '../shared/store/consent.js';
+import {hasStore, storeOf} from '../shared/store/place.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
 const notFound = () => new Response('Not found', {status: 404});
@@ -84,6 +86,20 @@ export async function wipe(env, account) {
   return {objects, inbox, runs, schedules};
 }
 
+// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Only for "Delete everything": turning Always on off keeps it.
+// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
+async function eraseAccountStore(env, account) {
+  if (!env.RECORDS) return false;
+  const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
+  if (!ever) return false;
+  await withdraw(env, account, 'store');   // first, so nothing is stored again while it is emptied
+  if (!hasStore(env) || !env.STORE_KEYS || !env.STORE_FILES) throw new Error('the store cannot be reached');
+  const answer = await storeOf(env, account).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account, close: true})});
+  if (!answer.ok) throw new Error('the store did not remove');
+  return true;
+}
+
+export const DELETE_LATER = 'Not everything is deleted yet. It is tried again; you can also press Delete again in a few minutes.';
 export const EXPORT_PAUSED = 'This download is paused for now. Write to us with Send feedback and we will e-mail you your data.';
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
 export async function own(request, env) {
@@ -96,7 +112,14 @@ export async function own(request, env) {
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const receipt = await wipe(env, account.id), applications = await withdrawAccount(env, account.id, install);
-    return Response.json({ok: true, receipt: {...receipt, ...(applications ? {applications} : {})}});
+    let store = false;
+    if (new URL(request.url).searchParams.get('everything') === '1') {
+      try { store = await eraseAccountStore(env, account.id); } catch (error) {
+        console.error(`store not deleted: ${error.message}`);
+        return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
+      }
+    }
+    return Response.json({ok: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open
