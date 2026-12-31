@@ -6,7 +6,7 @@ Owner approved the design on 30 Dec 2026: one SQLite Durable Object per person, 
 |---|---|---|
 | 1 | Privacy words, consent, database, vault | all off |
 | 2 | Sync from the Mac, the owner's account first | `STORE=owner` |
-| 3 | Full restore, then the live iPhone | owner's word |
+| 3 | The live iPhone, read only, then the files and the full restore (order changed by the owner, 31 Dec 2026, relayed by the Coordinator session) | owner's word |
 | 4 | The server prepares, sends nothing, compared with the Mac | owner's word |
 | 5 | The server sends, the owner first | owner's word |
 
@@ -68,38 +68,64 @@ Sensitive answers are kept in a record of their own (`texts.sensitive`), written
 
 ## Sensitive details in the Profile
 
-Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details on the person's own computer and asks before storing them; they remove them or agree. It must be in the app (`jobadabra`) before any real data is stored.
+Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own text and asks before sensitive details are stored; the check may use the AI the person chose in Settings, including our paid built-in AI for people who use it. The yes covers the design, not paid test runs; and approved the words below, with the rule for computers that never update, the same day. It must work before any real data is stored in the account's copy.
+
+### Where the Profile reaches our servers today (read in the code, 31 Dec 2026)
+
+| Path | What | Kept |
+|---|---|---|
+| Hosted Always on (`HOSTED_ALWAYS_ON = "on"`; app `desktop/lib/hosted-search.js` `pushConfig` → `PUT /api/hosted/config`) | **the whole Profile**, unscreened; the run scores jobs against it | sealed `config.json`, until Always on is turned off |
+| Built-in AI (Free and Pro, `/api/ai/*`) | every call that carries the Profile passes through our Worker to the model | not stored by us |
+| Feedback, only if the person ticks the whole Profile | a snapshot | with the feedback |
+| Ready to send (being tested, not offered) | answers, CV and letter made from it | up to 24 hours |
+| Always on on the person's own GitHub | nothing reaches us | |
 
 ### What the app must do
 
 | Point | Definition |
 |---|---|
-| Checked text | everything free-hand that would be stored: `texts.profile`, `texts.knowledge`, and in `settings.prepare_inputs` the `known` and `about` parts. Again whenever that text changes |
-| Flagged | a line that states or plainly implies the person's health, disability, ethnicity or race, religion, sexual orientation or criminal record. Unsure, or the check failed, counts as flagged; a check that did not run means nothing is sent |
-| Method | the app's choice. If it asks an AI, the screen and the privacy page say so |
-| Choice | **Keep only on this computer** (the lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
-| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out (the app keeps its own lines when it pulls) |
+| Checked text | everything free-hand that would be sent to be stored: the Profile and knowledge texts, for **both** the account's copy (`texts.profile`, `texts.knowledge`, `settings.prepare_inputs` `known` and `about`) and Always on (`pushConfig`) |
+| Flagged | a line that states or plainly implies health, disability, ethnicity or race, religion, sexual orientation, sex life, political opinions, trade-union membership, criminal record, genetic data or biometric data (religion includes philosophical beliefs). Unsure counts as flagged |
+| Method | the AI chosen in Settings |
+| Cheap | run only when the checked text changed: the app keeps a fingerprint of the text and the answer on the person's computer |
+| The AI cannot answer, or none is set up | nothing new is stored or sent until it can; what was stored before stays; the app says so. Other settings are still sent, with the last checked Profile |
+| Choice | **Keep only on this computer** (flagged lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
+| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out |
 | After a restore | the app says how many lines were not stored |
-| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each record sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when flagged lines are included>}` inside its data |
-| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each thing sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when they are included>}` |
+| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent; "sensitive" means the same list as above. **Not so today:** the app's judgment (`jobadabra: desktop/lib/question-reuse.js`) does not name religion, sex life, political opinions, trade-union membership, genetic or biometric data. Must be closed before real data |
 
-### What the server refuses (not built yet; must be, before any real data)
+### Always on: `pushConfig` sends the screened text
+
+Chosen over "the search reads the stored copy": it covers everyone on Always on, including those who never agree to the account's copy. When the account's copy later replaces `config.json`, that copy is already screened.
+
+| Already stored `config.json` | Proposed |
+|---|---|
+| App with the check | at its first start it checks and re-sends the Profile without the flagged lines, **before** asking; this replaces the file (R2 keeps no versions). "Store them too" sends them again |
+| AI cannot answer at that start | the old copy stays until it can |
+| Computer that never updates | the rule is approved: once the check is live, the person is e-mailed; 30 days later, if they still have not updated, the Profile is deleted from their copy and their Always on search pauses. Updating the app lets them turn it back on. **Sending those e-mails and the first deletion need the owner's separate word then, with the e-mail's text and the number of people** |
+| An unchecked `PUT` after that release | search settings and boards are taken, the Profile in it is not |
+| Text derived from the old Profile (found jobs' score lines, the run's saved state) | to check when this is built; not claimed clean |
+
+The same rule applies to the feedback snapshot (flagged lines left out) and to Ready to send before it is offered.
+
+### What the server refuses (not built yet; must be, before any real data in the account's copy)
 
 | Push | Answer |
 |---|---|
 | `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
 | `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
-| Consent for `sensitive` taken back | records with `screen.stored` true, and `texts.sensitive`, are deleted |
+| Consent for `sensitive` taken back | records with `screen.stored` true, `texts.sensitive` and those lines in `config.json` are removed |
 
-The server cannot read for meaning: it enforces that the app says it checked, not that the check was right.
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right. Also to change: `sensitive` stands on the yes to the store only (`shared/store/consent.js`), so someone with Always on and no account copy could not give it; and no route records a consent yet.
 
-### Proposed words, not approved (the approved ones stay until the owner says)
+### The words (approved 31 Dec 2026; shown only once the feature works)
 
-| | Where | Proposed |
+| | Where | Text |
 |---|---|---|
-| A | Sensitive consent, replacing the approved text | "Also keep on our servers what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? We use it to restore it to you, match jobs, write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to the AI you chose in Settings." (buttons unchanged) |
-| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is, and the app still uses it here, with the AI you chose. If you keep these lines only here, they are not restored on another computer, and what we prepare on our servers does not use them. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
-| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, the app on your computer checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things." (the AI clause goes if the check uses none) |
+| A | Sensitive consent, replacing the text approved earlier that day | "Also keep on our servers what you told us about health, disability, ethnicity or race, religion or philosophical beliefs, sexual orientation, sex life, political opinions, trade-union membership, criminal record, and genetic or biometric data, in your answers or your profile? We use it to restore it to you, to search and score jobs while your computer is off, and, when you use them, to write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to an AI: the one you chose in Settings or, for the search while your computer is off, the AI built into Jobadabra." (buttons unchanged) |
+| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is. If you keep these lines only on this computer, we do not store them on our servers: they are not restored on another computer, and the search and anything prepared on our servers do not use them. The app on this computer still uses your whole profile with the AI you chose; if that is the AI built into Jobadabra, the text passes through our server to reach it and we do not store it. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
+| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, for your account's copy or for Always on, the app checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things. If the AI cannot answer, nothing new is stored." |
 
 ## Files in R2
 
@@ -229,6 +255,67 @@ One claim is one insert into `sends` inside the account's object, which handles 
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
+## The phone's read path (step 3; not built)
+
+An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, read only. The locked copy (`api/phone-copy.js`) and `GET /api/phone/live` keep working until the owner switches over. Unlike the locked copy, **our server can read this**, as it can the rest of the store.
+
+The computer still works the three lists out (Focus and Applying's stages are the app's own logic), and pushes them as records of a `lists` table: one per item, with the same approved fields as the locked copy. The phone's route reads that table and nothing else.
+
+### `GET /api/phone/store?after=<rev>`
+
+`Authorization: Bearer JPH1.<id>.<secret>` (the phone's own secret, as today). `after=0` or left out = everything.
+
+```json
+{"ok": true, "store": "k3Jd9QmZ2rTa", "rev": 41, "more": false, "made": "2026-12-31T08:00:00.000Z", "language": "en",
+ "items": [
+  {"list": "focus", "id": "f-9c1e", "rev": 37, "order": 0, "kind": "interview", "title": "Prepare for the interview", "company": "Example Robotics", "line": "Platform Engineer", "due": "Tomorrow 10:00", "tone": "soon", "button": "Open the posting", "link": "https://example.com/meet", "job": "https://example.com/jobs/1"},
+  {"list": "jobs", "id": "EXR-101", "rev": 39, "order": 0, "role": "Site Reliability Engineer", "company": "Example Robotics", "place": "Geneva", "mode": "Hybrid", "fit": 82, "reason": "Matches the on-call work you described.", "fits": ["Kubernetes"], "check": ["French B2"], "found": "2026-12-30", "posted": "2026-12-28", "link": "https://example.com/jobs/1", "about": "Made-up posting text.", "saved": true},
+  {"list": "applying", "id": "app-7", "rev": 40, "order": 0, "role": "Platform Engineer", "company": "Sample Cloud", "place": "Remote", "mode": "", "fit": 74, "step": "needs", "section": "", "mark": "2 answers needed", "sent": "", "form": ""},
+  {"list": "jobs", "id": "EXR-090", "rev": 41, "gone": true}
+ ]}
+```
+
+| Field | Rule |
+|---|---|
+| `store` | which store this is. **Changed = drop what was read and ask from 0** (the store was deleted and made again) |
+| `rev` | send it as the next `after`. While `more` is true, ask again at once; a page has at most 100 items |
+| `items` | a changed or new item replaces the one with the same `list` + `id`; `gone: true` removes it; inside a list sort by `order`, then `id` |
+| `made`, `language` | when the computer last worked the lists out, and its language; show the age |
+| Item fields | exactly those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. `mode` is not in Applying today and stays `""` |
+
+| Answer | Means | The phone |
+|---|---|---|
+| `404 {"ok": false, "error": "not found"}` | switched off (`STORE` or `PHONE_COPY`) | keeps what it has, shows the locked copy, asks again later |
+| `403 {"ok": false, "error": "not allowed"}` | connected to a computer, not given the account's copy | drops store-read items, shows the locked copy |
+| `403 {"ok": false, "error": "no consent"}` | the yes was taken back, or the store deleted | drops store-read items |
+| `410 {"ok": false, "error": "disconnected"}` | removed or disconnected | deletes its key and every list, as today |
+| `503 {"ok": false, "error": "later"}` | we could not look just now | keeps what it has, asks again |
+
+### Linking a phone to the account
+
+| Step | Rule |
+|---|---|
+| Connect | the existing QR code and 6-digit number, unchanged |
+| Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true}`; the store keeps the list of allowed phones. One yes per phone, never automatic |
+| Then | the phone stays allowed for the account, whichever computer is on |
+| Remove | any trusted computer (`allow: false`), or the phone's own disconnect |
+| Disconnect, removal, "Delete everything" | `410`; the phone's row goes from the account's list |
+| Consent taken back, store erased | `403 no consent`; the list of allowed phones is emptied with the store |
+| Today's lists | unchanged: still per computer, still locked |
+
+### What the computer must push (table `lists`, through `POST /api/store/sync`)
+
+| Point | Rule |
+|---|---|
+| Only after | the person's yes to the store (the approved text), recorded for the account |
+| Record | `table: "lists"`, `id: "<list>:<item id>"`, `set`: the item's approved fields plus `order`; `"lists:meta"` = `{made, language, version: 1}` |
+| Item ids | stable across pushes: a job's code, an application's id; a Focus step needs an id of its own that does not change while the step stays |
+| First upload | every item with `base: 0`, at most 200 changes a request, then `meta` |
+| Later | only items that changed, the whole item, with the `rev` last seen; an item that left its list: `delete: true` |
+| Conflicts | one computer writes its lists. An item is replaced whole. Two computers: the last push wins; decide before a second computer is supported |
+| Opids | a new `opId` per change; a retry of the same change reuses it |
+| Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
+
 ## Moving today's copies in
 
 | Today | Becomes | Then |
@@ -293,7 +380,7 @@ Table `store_consents` in `www-store-records`, append-only: account, kind (`stor
 
 ## The words (approved; publish nothing before the feature works)
 
-The owner approved the privacy page text and the **Store** and **Sensitive** consent texts on 31 Dec 2026 (relayed by the Coordinator session). A changed word goes back to the owner. The `store` and `sensitive` versions go from 0 to 1 only in the change that ships the screens showing these exact words; `sending` stays 0.
+The owner approved the privacy page text and the **Store** and **Sensitive** consent texts on 31 Dec 2026 (relayed by the Coordinator session). A changed word goes back to the owner. Later the same day the owner approved a new **Sensitive** text (version 2 of those words; nobody was shown version 1), the Profile check's screen and one more privacy sentence: A, B and C under "Sensitive details in the Profile". The `store` and `sensitive` versions leave 0 only in the change that ships the screens showing these exact words; `sensitive` goes to 2, not 1, for text A; `sending` stays 0.
 
 **Privacy page.** The sentence "We keep no database of your job search" becomes, when the store opens:
 
@@ -306,7 +393,7 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 | Kind | Text | Buttons |
 |---|---|---|
 | Store | "Keep a copy on Jobadabra's servers? Your profile, CV, letters, answers, jobs and applications, encrypted. You get them back on a new computer, and we can work while this one is off. Our servers can read them. Delete any time." | Keep a copy / Not now |
-| Sensitive | "Also keep your answers about health, disability, ethnicity, religion, sexual orientation and criminal record? They are used only to fill forms that ask." | Yes, keep them / No |
+| Sensitive (version 2) | text A in "Sensitive details in the Profile" | Yes, keep them / No |
 | Sending | written with step 5, after the rule below is decided | |
 
 ## The owner's answers
@@ -326,8 +413,8 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
-| 7 | The words for the check of the Profile's free text ("Sensitive details in the Profile"): proposed, not approved |
+| 7 | Before the first e-mail and deletion for computers that never update: the e-mail's text and the number of people |
 
-Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
+Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, the second D1, the two buckets and staging's three (above), the Profile check with texts A, B and C, its use of the chosen AI (not paid test runs), the wider list of sensitive details, and the rule for computers that never update.
 
 Also not given: any switch, any personal data in the store, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.
