@@ -88,6 +88,18 @@ Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the 
 
 **Why the wrapped keys sit in R2.** A Durable Object can be rewound 30 days (point-in-time recovery) and so can D1 (Time Travel). A wrapped key kept in either could be brought back after deletion. R2 has no versions and no rewind, so a deleted key object stays deleted.
 
+### Setting the secrets (the owner; save first, set second)
+
+A Worker secret can never be read back, and a lost KEK makes everything under it unreadable for good. So each value is saved **before** it is set; never pipe a generator straight into `secret put`.
+
+| Step | For each of `STORE_KEK`, `VAULT_KEK`, `SENT_KEY` (three different values) |
+|---|---|
+| 1 | Make a random value of at least 32 characters in the password manager (or `openssl rand -base64 32`, copy it, then close that terminal window) |
+| 2 | Save it there under the secret's name |
+| 3 | `npx wrangler@4 secret put <NAME> --name www`, and paste the saved value when asked |
+
+After that, the owner confirms the values are saved and `STORE_SECRETS_SAVED` becomes `"yes"` in `workers/www/wrangler.toml` (a change the owner merges). Until then `shared/store/keys.js` makes no account key, so nothing can be written. A KEK is never replaced without re-wrapping the key objects; `SENT_KEY` is never replaced.
+
 | Deleting an account's store | Order |
 |---|---|
 | 1 | delete the two key objects (from here, no old copy of the database or of a file can be read) |
