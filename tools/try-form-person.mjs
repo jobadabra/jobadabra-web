@@ -108,7 +108,7 @@ export function check(handoff) {
 }
 
 /**
- * What the judge could not settle, for a reading by hand: the question, the answer and what it rests on (the saved line the answer call quoted, the code that worked it out, or nothing).
+ * What is read by hand: every answer the judge could not settle, and every answer that quotes a saved line (whether the line belongs to the question no code can see), with the question, the answer, what it rests on and the run's word for its origin.
  * Made-up data only: it carries values, so it goes in the run's artifact and never in its log. -> markdown.
  */
 export function sheet(handoff) {
@@ -117,10 +117,10 @@ export function sheet(handoff) {
   const cell = text => String(text ?? '').replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, 300);
   const rows = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label && (!ticks(field) || field.value === true)).flatMap(field => {
     const label = name(field), value = ticks(field) ? field.shown || 'ticked' : valueOf(field, values);
-    if (!value || (!ticks(field) && judge(label, value) !== 'unchecked')) return [];
     const answer = given.get(label) || given.get(field.label) || {};
+    if (!value || (!answer.source && !ticks(field) && judge(label, value) !== 'unchecked')) return [];
     const rests = answer.source || (answer.computed ? `worked out by the code (${answer.computed})` : 'nothing named');
-    return [`| ${needed(field) ? 'yes' : ''} | ${cell(label)} | ${cell(value)} | ${cell(rests)} | |`];
+    return [`| ${needed(field) ? 'yes' : ''} | ${cell(label)} | ${cell(rests)} | ${cell(value)} | ${cell(answer.origin)} | |`];
   });
-  return ['| Required | Question | Answer | Rests on | Right? |', '|---|---|---|---|---|', ...rows, ''].join('\n');
+  return ['| Required | Question | Rests on | Answer | Origin | Right? |', '|---|---|---|---|---|---|', ...rows, ''].join('\n');
 }

@@ -47,11 +47,12 @@ test("the made-up person sends the work table in the shape the site keeps, as th
 test('required fields are counted apart, and what the judge leaves goes on the sheet with the line it rests on', async () => {
   const {sheet} = await import('../../tools/try-form-person.mjs');
   const field = (label, value, more) => ({id: label, type: 'text', ours: true, label, value, ...more});
-  const handoff = {snapshot: {fields: [field('Email', 'x@else.example', {required: true}), field('Why us? *', 'Because.'), field('Nickname', 'Al')]},
-    night: {answers: [{label: 'Why us?', answer: {value: 'Because.', source: 'nine years of platform work'}}]}};
+  const handoff = {snapshot: {fields: [field('Email', 'x@else.example', {required: true}), field('Why us? *', 'Because.'), field('Nickname', 'Al'), field('First name', 'Alex')]},
+    night: {answers: [{label: 'Why us?', answer: {value: 'Because.', source: 'nine years of platform work', origin: 'written'}}, {label: 'First name', answer: {value: 'Alex', source: 'Preferred name: Alex.'}}]}};
   const got = check(handoff);
   assert.deepEqual([got.requiredWrong, got.requiredUnread], [1, 1]);
   const rows = sheet(handoff).split('\n');
-  assert.ok(rows.includes('| yes | Why us? | Because. | nine years of platform work | |') && rows.includes('|  | Nickname | Al | nothing named | |'));
+  assert.ok(rows.includes('| yes | Why us? | nine years of platform work | Because. | written | |') && rows.includes('|  | Nickname | nothing named | Al |  | |'));
+  assert.ok(rows.includes('|  | First name | Preferred name: Alex. | Alex |  | |'), 'a quoted line is read beside its question even when the value is judged right');
   assert.ok(!rows.some(row => row.includes('x@else.example')), 'a judged value is not listed');
 });
