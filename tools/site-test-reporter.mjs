@@ -49,7 +49,8 @@ export default async function* siteTestReporter(source) {
       stack[data.nesting] = data.name;
       names.set(data.file, stack);
     } else if (type === 'test:stdout' || type === 'test:stderr') {
-      output.set(data.file, (output.get(data.file) || '') + data.message);
+      const file = path.resolve(data.file || '');   // what a file wrote comes by the path as given, its failure by the absolute one
+      output.set(file, (output.get(file) || '') + data.message);
     } else if (type === 'test:summary' && data.file) {
       yield* fileOutput(data.file);   // a failed file's last event: everything it wrote is here
     } else if (type === 'test:diagnostic') {
