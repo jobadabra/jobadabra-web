@@ -86,7 +86,7 @@ export async function wipe(env, account) {
   return {objects, inbox, runs, schedules};
 }
 
-// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; sent_jobs and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
+// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
 async function eraseAccountStore(env, account) {
   if (!env.RECORDS) return false;
