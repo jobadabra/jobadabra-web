@@ -83,20 +83,44 @@ export function judge(label, value) {
   return expected.test(String(value)) ? 'right' : 'wrong';
 }
 
+const name = field => String(field.label).replace(/\s*\*\s*$/, '');
+const needed = field => field.required === true || /\*\s*$/.test(field.label);
+const valueOf = (field, given) => field.shown || field.value || given.get(name(field)) || given.get(field.label) || '';
+const ticks = field => field.type === 'checkbox' || field.type === 'radio';
+
 /**
  * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`), ticks and radios as not checked; its value is what the page shows (a dropdown's text, not its code), else its value, else the answer it was given.
- * -> {right, wrong, unchecked, fields: [{label, result}]}; no value leaves this function.
+ * A field is required when the page says so or its label ends in a star.
+ * -> {right, wrong, unchecked, requiredWrong, requiredUnread, fields: [{label, result, required}]}; no value leaves this function.
  */
 export function check(handoff) {
   const given = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer?.value]));
-  const mine = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label), ticks = field => field.type === 'checkbox' || field.type === 'radio';
-  const name = field => String(field.label).replace(/\s*\*\s*$/, '');
+  const mine = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label);
   const fields = mine.filter(field => !ticks(field)).map(field => {
-    const label = name(field), value = field.shown || field.value || given.get(label) || given.get(field.label) || '';
-    return {label, result: value ? judge(label, value) : 'unchecked'};
+    const label = name(field), value = valueOf(field, given);
+    return {label, result: value ? judge(label, value) : 'unchecked', required: needed(field)};
   });
   // A tick or a radio question is not judged, and is counted as such, once however many options it shows: left out, the share of right answers would look better than it is.
-  fields.push(...[...new Set(mine.filter(ticks).map(name))].map(label => ({label, result: 'unchecked'})));
+  fields.push(...[...new Set(mine.filter(ticks).map(name))].map(label => ({label, result: 'unchecked', required: mine.some(field => ticks(field) && name(field) === label && needed(field))})));
   const count = result => fields.filter(field => field.result === result).length;
-  return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), fields};
+  const owed = result => fields.filter(field => field.required && field.result === result).length;
+  return {right: count('right'), wrong: count('wrong'), unchecked: count('unchecked'), requiredWrong: owed('wrong'), requiredUnread: owed('unchecked'), fields};
+}
+
+/**
+ * What the judge could not settle, for a reading by hand: the question, the answer and what it rests on (the saved line the answer call quoted, the code that worked it out, or nothing).
+ * Made-up data only: it carries values, so it goes in the run's artifact and never in its log. -> markdown.
+ */
+export function sheet(handoff) {
+  const given = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer]));
+  const values = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer?.value]));
+  const cell = text => String(text ?? '').replace(/\s+/g, ' ').replace(/\|/g, '/').slice(0, 300);
+  const rows = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label && (!ticks(field) || field.value === true)).flatMap(field => {
+    const label = name(field), value = ticks(field) ? field.shown || 'ticked' : valueOf(field, values);
+    if (!value || (!ticks(field) && judge(label, value) !== 'unchecked')) return [];
+    const answer = given.get(label) || given.get(field.label) || {};
+    const rests = answer.source || (answer.computed ? `worked out by the code (${answer.computed})` : 'nothing named');
+    return [`| ${needed(field) ? 'yes' : ''} | ${cell(label)} | ${cell(value)} | ${cell(rests)} | |`];
+  });
+  return ['| Required | Question | Answer | Rests on | Right? |', '|---|---|---|---|---|', ...rows, ''].join('\n');
 }
