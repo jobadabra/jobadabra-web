@@ -51,7 +51,7 @@ const EXPECT = [
   [/current (job )?title|current role/i, /senior software engineer/i],
   [/years.{0,40}experience/i, /(?<!\d)(9(?!\d)|[578]\s*\+|6\s*-\s*10|8\s*-\s*10)/],
   [/gender|race|ethnic|hispanic|latino|veteran|disabilit/i, /prefer not|decline|don'?t wish|do not (wish|want)|not to (say|answer|disclose)/i],
-  [/location|city/i, /zurich|zürich/i],
+  [/\b(location|city)\b/i, /zurich|zürich/i],
   [/country/i, /switzerland|\+41/i],
 ];
 
