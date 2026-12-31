@@ -1,7 +1,7 @@
 // The sent ledger that survives deleting the store (spec "Sent history by account"): one row per account and job in the EU database (RECORDS), so no job is applied to twice.
 // The job is a number made with SENT_KEY (the owner sets it, never changed): no link, title or company is stored. The account is part of it, so two accounts' rows for one job do not match.
 // Invariants: a claim is written BEFORE anyone may press Send; a database that cannot answer, is not bound, or has no SENT_KEY means no claim; only "nothing was pressed" removes a row;
-// 'sent' and 'unknown' are never claimed again. Never read from STATS. Guard: test/unit/shared/store/sent.test.js, test/guards/store-eu.test.js.
+// 'sent' and 'unknown' are never claimed again. Never read from STATS. With another SENT_KEY than the one the ledger was made with, every job would look new: then nothing is claimed or ended. Guard: test/unit/shared/store/sent.test.js, test/guards/store-eu.test.js.
 const ENDS = ['sent', 'unknown', 'failed_before_send'];
 
 async function jobNumber(env, account, urlKey) {
@@ -12,9 +12,17 @@ async function jobNumber(env, account, urlKey) {
   return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// The first claim writes the key's mark; every later claim and end must give the same one.
+async function sameKey(env) {
+  const mark = await jobNumber(env, '#key', '#key');
+  await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_key (one, mark) VALUES (1, ?)').bind(mark).run();
+  if ((await env.RECORDS.prepare('SELECT mark FROM sent_key WHERE one = 1').bind().first())?.mark !== mark) throw new Error('SENT_KEY is not the one the sent ledger was made with');
+}
+
 /** Takes the job for one Send. -> {ok} | {ok: false, state} when it is held | {ok: false, error: 'unavailable'}. Never throws. */
 export async function claimJob(env, account, urlKey, now = new Date()) {
   try {
+    await sameKey(env);
     const job = await jobNumber(env, account, urlKey);
     const made = await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_jobs (account, job, state, at) VALUES (?, ?, ?, ?)').bind(account, job, 'claimed', now.toISOString()).run();
     if (made.meta.changes === 1) return {ok: true};
@@ -28,6 +36,7 @@ export async function claimJob(env, account, urlKey, now = new Date()) {
 /** How a claimed Send ended. Throws when it could not be written: the row then stays 'claimed', which nobody can claim again. */
 export async function endJob(env, account, urlKey, state, now = new Date()) {
   if (!ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
+  await sameKey(env);
   const job = await jobNumber(env, account, urlKey);
   if (state === 'failed_before_send') await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND state = 'claimed'").bind(account, job).run();
   else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND state = 'claimed'").bind(state, now.toISOString(), account, job).run();

@@ -8,6 +8,7 @@ import {claimJob, endJob} from '../../../../shared/store/sent.js';
 function env() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}), first: async () => db.prepare(text).get(...args) ?? null});
   return {db, SENT_KEY: 'k'.repeat(32), RECORDS: {prepare: text => statement(text)}};
 }
@@ -44,4 +45,15 @@ test('no database, no key or a failing one: no claim', async () => {
   e.db.exec('DROP TABLE sent_jobs');
   assert.deepEqual(await claimJob(e, 'acc_a', link), no);
   await assert.rejects(() => endJob(e, 'acc_a', link, 'sent'));
+});
+
+test('another SENT_KEY than the ledger was made with claims and ends nothing: a job already sent would look new', async () => {
+  const e = env();
+  await claimJob(e, 'acc_a', link);
+  await endJob(e, 'acc_a', link, 'sent');
+  const changed = {...e, SENT_KEY: 'x'.repeat(32)};
+  assert.deepEqual(await claimJob(changed, 'acc_a', link), {ok: false, error: 'unavailable'});
+  await assert.rejects(() => endJob(changed, 'acc_a', link, 'sent'), /SENT_KEY/);
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'sent'});
+  assert.equal(e.db.prepare('SELECT COUNT(*) AS n FROM sent_jobs').get().n, 1);
 });
