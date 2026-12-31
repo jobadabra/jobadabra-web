@@ -34,7 +34,9 @@ jobs:
         run: node tools/staging-config.mjs www-staging
       - name: Apply the migrations to staging's own database
         working-directory: workers/www
-        run: ../../tools/cf-retry.sh npx --yes wrangler@4 d1 migrations apply www-stats-staging --remote --config wrangler.staging.toml
+        run: |
+          ../../tools/cf-retry.sh npx --yes wrangler@4 d1 migrations apply www-stats-staging --remote --config wrangler.staging.toml
+          ../../tools/cf-retry.sh npx --yes wrangler@4 d1 migrations apply www-store-records-staging --remote --config wrangler.staging.toml
       - name: Staging's queues and buckets, made when missing, and its Apply runner (the deploy refuses a queue, a bucket or a service binding that does not exist)
         working-directory: workers/www
         run: |

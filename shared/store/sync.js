@@ -1,4 +1,5 @@
 // How a computer's or phone's changes enter the account's store (spec "Sync with an offline Mac"). Pull is AccountStore.changes(since). Nothing calls this yet.
+// One record is replaced whole, not merged: settings/prepare_inputs, which one computer derives from the facts, so its parts must never be mixed.
 // Design: an op names the fields it changed (`set`) and their old values (`was`); a field is merged when the server still holds `was`, so no per-field history is kept.
 // Invariants: the server's value wins a true conflict and the losing one is kept in `conflicts`; a delete against a newer edit is refused; a deleted record is not brought back;
 // while a job has a send claim that was not "nothing pressed", no push deletes it, moves it back to a stage before Send, clears applied_on or changes its link; a repeated opId does nothing.
@@ -29,9 +30,10 @@ async function change(store, op, writer, id, held) {
     await keepLost(store, op, writer, id, op.set);
     return {status: 'gone'};
   }
-  const data = {...held?.data}, lost = {}, kept = [];
+  const whole = op.table === 'settings' && op.id === 'prepare_inputs';
+  const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
   const locked = held && await sent(store, op.table, held.id);
-  for (const [field, value] of Object.entries(op.set)) {
+  for (const [field, value] of whole ? [] : Object.entries(op.set)) {
     if (same(data[field], value)) continue;
     const undoes = locked && ((field === 'stage' && BEFORE_SEND.includes(value) && !BEFORE_SEND.includes(data.stage ?? '')) || (field === 'applied_on' && !value && data.applied_on));
     if (undoes) kept.push(field);

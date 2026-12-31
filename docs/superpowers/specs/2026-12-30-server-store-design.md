@@ -61,10 +61,45 @@ Every record table also has `rev` (the account's change number), `writer` (`mac`
 | Durable Objects, `account-files`, `account-keys` | pinned to the EU from the first one made (`shared/store/place.js`; `jurisdiction = "eu"` on each bucket; guard `test/guards/store-eu.test.js`). It cannot be changed later |
 | D1 `www-store-records` (consent records, `sent_jobs`) | made with the EU jurisdiction on 31 Dec 2026 (read back: `eu`, no tables). Owner's yes, 31 Dec 2026, relayed by the Coordinator session |
 | D1 `www-stats` (accounts, billing) | runs in western Europe, **not** pinned: a D1 jurisdiction can be set only when the database is made |
-| Staging | no records database yet (the owner is asked first): no consent and no claim there |
+| Buckets and databases | made 31 Dec 2026, all empty and `eu`: `account-files`, `account-keys`, `www-store-records-staging`, `account-files-staging`, `account-keys-staging` (owner's yes, relayed by the Coordinator session) |
 | Work on the data | the pin is about where it is stored (and where the object runs); a Worker answering a request may run elsewhere |
 
 Sensitive answers are kept in a record of their own (`texts.sensitive`), written only with their own yes, never part of an e-mail-code restore.
+
+## Sensitive details in the Profile
+
+Owner, 31 Dec 2026 (relayed by the Coordinator session): the app checks the Profile's own free text for sensitive details on the person's own computer and asks before storing them; they remove them or agree. It must be in the app (`jobadabra`) before any real data is stored.
+
+### What the app must do
+
+| Point | Definition |
+|---|---|
+| Checked text | everything free-hand that would be stored: `texts.profile`, `texts.knowledge`, and in `settings.prepare_inputs` the `known` and `about` parts. Again whenever that text changes |
+| Flagged | a line that states or plainly implies the person's health, disability, ethnicity or race, religion, sexual orientation or criminal record. Unsure, or the check failed, counts as flagged; a check that did not run means nothing is sent |
+| Method | the app's choice. If it asks an AI, the screen and the privacy page say so |
+| Choice | **Keep only on this computer** (the lines are left out of what is sent; the local text is not changed) or **Store them too** (needs the `sensitive` consent) |
+| Never | edit or delete the person's local text; replace a local text with a stored copy that has lines left out (the app keeps its own lines when it pulls) |
+| After a restore | the app says how many lines were not stored |
+| Where the answer is recorded | the yes: `store_consents`, kind `sensitive`, by account, with the words' version. On each record sent: `screen` = `{v: 1, at, flagged: <lines found>, stored: <true when flagged lines are included>}` inside its data |
+| Answers from the answers page | sensitive or unjudged ones go only to `texts.sensitive`, only with the `sensitive` consent |
+
+### What the server refuses (not built yet; must be, before any real data)
+
+| Push | Answer |
+|---|---|
+| `texts.profile`, `texts.knowledge` or `settings.prepare_inputs` without `screen.v` of at least 1 | refused: not checked |
+| `screen.stored` true, or `texts.sensitive`, without a current `sensitive` consent | refused: no consent |
+| Consent for `sensitive` taken back | records with `screen.stored` true, and `texts.sensitive`, are deleted |
+
+The server cannot read for meaning: it enforces that the app says it checked, not that the check was right.
+
+### Proposed words, not approved (the approved ones stay until the owner says)
+
+| | Where | Proposed |
+|---|---|---|
+| A | Sensitive consent, replacing the approved text | "Also keep on our servers what you told us about health, disability, ethnicity, religion, sexual orientation and criminal record, in your answers or your profile? We use it to restore it to you, match jobs, write letters and application answers, tailor your CV, fill forms that ask and prepare you for interviews. For this it is sent to the AI you chose in Settings." (buttons unchanged) |
+| B | Screen for a flagged Profile (new) | "Your profile may contain sensitive details: {the lines found}. Your profile on this computer stays as it is, and the app still uses it here, with the AI you chose. If you keep these lines only here, they are not restored on another computer, and what we prepare on our servers does not use them. This check can miss things, so read your profile yourself too." Buttons: **Keep only on this computer** / **Store them too** |
+| C | Privacy page, after "Your account's store" (new) | "Before your profile is stored on our servers, the app on your computer checks it for sensitive details, using the AI you chose in Settings, and asks you first. The check can miss things." (the AI clause goes if the check uses none) |
 
 ## Files in R2
 
@@ -291,7 +326,8 @@ The owner approved the privacy page text and the **Store** and **Sensitive** con
 |---|---|
 | 2 | Sending by itself: minimum fit, daily number, stop (before step 5) |
 | 6 | The words of the **sending** consent (with question 2) |
+| 7 | The words for the check of the Profile's free text ("Sensitive details in the Profile"): proposed, not approved |
 
 Also approved, 31 Dec 2026: question 6's privacy, store and sensitive words, and the second D1 (above).
 
-Also not given: any switch, any personal data in the store, creating the live buckets, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.
+Also not given: any switch, any personal data in the store, setting `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`.

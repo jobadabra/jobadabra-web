@@ -1,0 +1,56 @@
+// The Durable Object of one account's store (spec "Where data lives"): the database, the sync rules and deletion, behind one internal request from api/store-sync.js.
+// Invariants: only that route reaches it (shared/store/place.js), and it has checked who is asking, the switch and the consent; here the computer must also be trusted, and no data is
+// read or written without the account's key, which is not made before the owner has confirmed the secrets are saved (keys.js). Deleting needs no key.
+// One request at a time: a sync awaits the buckets, and one overtaken by a deletion would rebuild what was just deleted. So the consent is asked again here, in turn, and taken back only
+// after the computer is known to be trusted. Anything else that deletes a store must come through this object.
+// Guard: test/unit/api/store-sync.test.js.
+import {AccountStore} from './account-store.js';
+import {agreed, withdraw} from './consent.js';
+import {eraseStore} from './erase.js';
+import {codecFrom, createKey} from './keys.js';
+import {migrate} from './schema.js';
+import {push} from './sync.js';
+
+export const PAGE = 100;   // records can be 1 MB each: a page stays small
+const json = (status, body) => Response.json(body, {status});
+
+export class AccountStoreObject {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.last = Promise.resolve();
+  }
+
+  async fetch(request) {
+    const asked = await request.json();
+    const turn = this.last.then(() => this.answer(asked));
+    this.last = turn.catch(() => {});
+    return turn;
+  }
+
+  async answer({account, install, erase, ops = [], since = 0, versions}) {
+    try {
+      if (erase) return await this.erase(account, install);
+      if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
+      const store = new AccountStore(this.state.storage, codec);
+      if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
+      const results = await push(store, ops, {writer: 'mac'});
+      return json(200, {ok: true, results, ...await store.changes(since, PAGE)});
+    } catch (error) {
+      console.error(`store not answered: ${error.message}`);
+      return json(503, {ok: false, error: 'later'});
+    }
+  }
+
+  // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
+  async erase(account, install) {
+    const storage = this.state.storage;
+    migrate(storage);
+    const any = storage.sql.exec('SELECT install FROM trusted').toArray();
+    if (any.length && !any.some(row => row.install === install)) return json(403, {ok: false, error: 'not trusted'});
+    await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
+    const {files} = await eraseStore(this.env, account, () => storage.deleteAll());
+    return json(200, {ok: true, files});
+  }
+}

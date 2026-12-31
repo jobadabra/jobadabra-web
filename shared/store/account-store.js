@@ -189,6 +189,16 @@ export class AccountStore {
   async opResult(opId) { const row = this.rows('SELECT result FROM ops WHERE id = ?', opId)[0]; return row ? JSON.parse(row.result) : null; }
   async keepOp(opId, result) { this.storage.sql.exec('INSERT OR IGNORE INTO ops (id, result, at) VALUES (?, ?, ?)', opId, JSON.stringify(result), this.now().toISOString()); }
 
+  /** True when this computer is trusted. The first one to ask, while there is none, becomes it (spec "Trusted computers"); in one transaction, so two cannot both be first. */
+  async trust(install) {
+    return this.storage.transactionSync(() => {
+      if (this.rows('SELECT 1 AS x FROM trusted WHERE install = ?', install)[0]) return true;
+      if (this.rows('SELECT 1 AS x FROM trusted LIMIT 1')[0]) return false;
+      this.storage.sql.exec('INSERT INTO trusted (install, at) VALUES (?, ?)', install, this.now().toISOString());
+      return true;
+    });
+  }
+
   // The vault's rows hold only what shared/store/vault.js sealed with the vault key; this class cannot open them, and they are in no list, page or change.
   async vaultPut(name, sealed) {
     this.storage.sql.exec('INSERT INTO vault (name, data, at) VALUES (?, ?, ?) ON CONFLICT (name) DO UPDATE SET data = excluded.data, at = excluded.at', name, sealed, this.now().toISOString());

@@ -60,7 +60,7 @@ test('the staging runner can never call the real site: staging names itself, and
 test('no mail can leave staging, its switches for everyone are off, and no bucket is production\'s', () => {
   assert.ok(!/^\[\[send_email|^name = "EMAIL"/m.test(staging) && /^MAIL = "off"/m.test(staging) && /^READY_CLOUD = "off"/m.test(staging) && /^TIMERS = "off"/m.test(staging));
   const buckets = [...staging.matchAll(/^bucket_name = "(.+)"/gm)].map(([, name]) => name);
-  assert.ok(buckets.length === 5 && buckets.every(name => name.endsWith('-staging')), buckets.join());
+  assert.ok(buckets.length === 7 && buckets.every(name => name.endsWith('-staging')), buckets.join());
   assert.throws(() => stagingToml(`${toml}\n[[r2_buckets]]\nbinding = "NEW"\nbucket_name = "new-one"\n`), /the buckets was not switched/);
 });
 
@@ -70,8 +70,11 @@ test('staging\'s clock starts Apply runs and nothing else, before any mail switc
   assert.ok(only > 0 && only < scheduled.indexOf('withSwitches(rawEnv)'));
 });
 
-test('a staging copy never gets the store\'s record database', () => {
-  assert.match(toml, /binding = "RECORDS"/);
-  assert.doesNotMatch(staging, /"RECORDS"|www-store-records|ab7ea449/);
-  assert.match(staging, /binding = "STATS"/);
+test('staging has its own record database and store buckets, never production\'s', () => {
+  assert.match(toml, /database_id = "ab7ea449/);
+  assert.match(staging, /database_name = "www-store-records-staging"\ndatabase_id = "c87f84ba/);
+  assert.doesNotMatch(staging, /ab7ea449|"account-(files|keys)"/);
+  for (const bucket of ['account-files-staging', 'account-keys-staging']) assert.match(staging, new RegExp(`bucket_name = "${bucket}"\\njurisdiction = "eu"`));
+  assert.doesNotMatch(stagingToml(toml, 'www-other'), /RECORDS|STORE_FILES|STORE_KEYS/);
+  assert.match(staging, /^STORE = "off"/m);
 });

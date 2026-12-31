@@ -50,6 +50,7 @@ export const MIGRATIONS = [
     'CREATE INDEX conflicts_rev ON conflicts(rev)',
     'CREATE TABLE ops (id TEXT PRIMARY KEY, result TEXT NOT NULL, at TEXT NOT NULL)',   // pushes already applied; `result` holds ids, revs and field names only
   ],
+  ['CREATE TABLE trusted (install TEXT PRIMARY KEY, at TEXT NOT NULL)'],   // the computers that may read and write this store; never synced
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */
