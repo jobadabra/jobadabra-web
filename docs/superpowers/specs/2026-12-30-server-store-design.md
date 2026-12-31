@@ -101,7 +101,7 @@ For the security review, before anyone but the owner gets the store. No new mech
 
 | Can | Limits and notices |
 |---|---|
-| Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
+| Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes; up to 5 codes a day to the address. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
 | Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
 | Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `not trusted`); nothing of theirs flows into it |
 
