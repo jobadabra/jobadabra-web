@@ -17,6 +17,7 @@ const sent = async (store, table, id) => table === 'applications' && !['failed_b
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
 function barred(op) {
+  if (op.table === 'files') return 'file route';   // a file's record and its sealed object change together (shared/store/account-files.js)
   if (op.delete) return null;
   if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
   return op.table === 'texts' && op.id === 'sensitive' ? 'not kept' : null;

@@ -25,6 +25,8 @@ export const ACCOUNT = [
     shape: {PUT: {in: object({id: text, allow: {type: 'boolean'}}), out: answer({})}}}),
   row('GET PUT DELETE', '/api/store/consent', 'app', 'desktop', ["The person's yes to the account's copy.", {GET: 'Reads which yes stands.', PUT: 'Records a yes to the words shown.', DELETE: 'Takes a yes back and removes what was kept on it.'}], {file: 'api/store-consent.js', fn: 'consent', in: 'kind, version', out: 'store | agreedAt', on: 'STORE (taking back works while off)',
     shape: {GET: {out: answer({store: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text})})}, PUT: {in: object({kind: text, version: number}), out: answer({agreedAt: text})}, DELETE: {in: object({kind: text}), out: answer({})}}}),
+  row('POST', '/api/store/file', 'app', 'desktop', "Keeps, sends back or deletes a file of the account's copy (a CV, a letter).", {file: 'api/store-file.js', fn: 'file', in: 'form {app?, name, file, store?, base?} | action, id, store?, base?', out: 'store, id, rev, size | the file', on: 'STORE',
+    shape: {POST: {in: object({action: text, id: text, store: text, base: number}, []), out: answer({store: text, id: text, rev: number, size: number}, [])}}}),
 ];
 
 export const MAIL = [

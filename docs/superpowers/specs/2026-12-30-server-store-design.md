@@ -118,6 +118,10 @@ They cannot: read or write the existing store by sync, read the vault, or give a
 
 Each object: 1 format byte, 12-byte random IV, AES-256-GCM. The account and the object name are bound in as additional data, so an object moved elsewhere does not open. At most 10 MB a file.
 
+Built, off with the store: `POST /api/store/file` (keep, get, delete; a file's record is written only there). The same application and name replaces the file.
+
+**Open:** a CV file is stored as it is; the check reads the Profile's text, not files.
+
 ## Keys
 
 | Key | What it is | Where |
