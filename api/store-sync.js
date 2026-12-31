@@ -11,14 +11,22 @@ export const BODY_MAX = 4 * 1024 * 1024, OPS_MAX = 200;
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 const ready = env => hasStore(env) && !!(env.STORE_KEYS && env.STORE_FILES && env.STORE_KEK && env.RECORDS && env.STATS);
 
-export async function sync(request, env, versions = VERSIONS) {
-  if (env.STORE !== 'owner') return json(404, {ok: false});
-  if (request.method !== 'POST') return json(405, {ok: false});
-  if (!ready(env)) return json(503, {ok: false, error: 'not set up'});
+/** The gates a computer's calls into the store share: the switch, a proven computer, the owner's account. -> {account, install} or {refused}. */
+export async function caller(request, env, method = 'POST') {
+  const no = (status, body) => ({refused: json(status, body)});
+  if (env.STORE !== 'owner') return no(404, {ok: false});
+  if (request.method !== method) return no(405, {ok: false});
+  if (!ready(env)) return no(503, {ok: false, error: 'not set up'});
   const {install, state} = await proofOf(request, env);
   const account = state === 'proven' && await accountOf(env, install);
-  if (!account) return json(401, {ok: false, error: 'unauthorized'});
-  if (!env.STORE_OWNER_ACCOUNT || account.id !== env.STORE_OWNER_ACCOUNT) return json(404, {ok: false});
+  if (!account) return no(401, {ok: false, error: 'unauthorized'});
+  if (!env.STORE_OWNER_ACCOUNT || account.id !== env.STORE_OWNER_ACCOUNT) return no(404, {ok: false});
+  return {account, install};
+}
+
+export async function sync(request, env, versions = VERSIONS) {
+  const {account, install, refused} = await caller(request, env);
+  if (refused) return refused;
   const text = await request.text();
   if (text.length > BODY_MAX) return json(413, {ok: false, error: 'too large'});
   let body;
