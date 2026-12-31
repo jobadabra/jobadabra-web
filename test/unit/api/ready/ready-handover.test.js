@@ -724,3 +724,23 @@ test('after deletion a Send that names its job is not held up and claims nothing
   const refused = await mac(w, {do: 'send', job: 'j3', turn: again.turn, attempt: C, urlKey: URL_KEY}, later(2), MY_SECOND);
   assert.deepEqual([refused.status, refused.error, refused.sent.state], [409, 'already', 'sent']);
 }));
+
+// The late word carries the job's link also after a deletion (31 Dec 2026), so the link must reach no log, no alert and no row on that path, also when writing fails.
+test('a late "Yes" after deletion leaves the link in no log and no database row', () => withRealStore(async (w, store) => {
+  const link = 'jobs.example/SECRET-7f3', said = [], kept = {};
+  for (const name of ['log', 'warn', 'error', 'info']) { kept[name] = console[name]; console[name] = (...words) => said.push(words.map(String).join(' ')); }
+  try {
+    const {turn} = await mac(w, {do: 'take'});
+    assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: link})).status, 200);
+    await takenBack(w);
+    assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: link}, later(5))).status, 200);
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: link}, later(6))).status, 200);
+    const prepare = w.records.prepare;
+    w.records.prepare = () => { throw new Error('no database'); };
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: link}, later(7))).status, 503);
+    w.records.prepare = prepare;
+  } finally { Object.assign(console, kept); }
+  const tables = db => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({name}) => db.prepare(`SELECT * FROM "${name}"`).all());
+  assert.ok(said.length, 'the failed write is said');
+  assert.doesNotMatch(JSON.stringify([said, tables(w.e.STATS.db), tables(w.records.db), store.state()]), /SECRET-7f3/);
+}));
