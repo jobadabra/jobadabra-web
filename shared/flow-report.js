@@ -26,6 +26,7 @@ export const FLOWS = {
   kit: {label: 'Application kit', steps: ['draft']},
   mail: {label: 'Check Gmail', steps: ['read']},
   update: {label: 'App update', steps: ['check', 'download', 'verify', 'install', 'restart']},
+  'update-check': {label: 'Looking for an update', steps: ['check'], severalOnly: 3},   // ok: a version offered (once), failed: at most one a day per install; shared/flow-alert.js severalOnly
   answer: {label: 'Save an answer', steps: ['save']},
   'linkedin-jobs': {label: 'Connect LinkedIn jobs', steps: ['sign-in', 'save']},
   notion: {label: 'Connect Notion', steps: ['connect']},

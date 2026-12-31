@@ -6,6 +6,8 @@
 //   gave up 2 people, or one person 3 times in a row, cancelled after more than a minute: what a stuck person does, but one cancel is no failure.
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline), and it still fails: not when
 //           the last 3 tries of anybody worked. Why (22 Dec 2026, via coordinator 27): "Application kit works less often: 63%, was 85%" came five days after it stopped failing.
+// A flow with `severalOnly` (looking for an update) opens only when that many installs failed in 24 h (31 Dec 2026, coordinator: one computer's network is no alarm), never by `rate`, and works again
+// after 2 days without a failure: its good try comes once a version, so 3 in a row could take weeks.
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // It works again when the last 3 tries of anybody worked: one good try proves nothing about a cause met by one form in five. A one-time step: when somebody it failed for got through, or the last 3 did.
 // Never counted: handed over (but a background form filled up to the person's questions worked, shared/flow-report.js worked), offline, a quick cancel.
@@ -19,7 +21,7 @@ import {alertOwner} from './notify-send.js';
 import {whoReported} from './install-who.js';
 import {flowBackCard, flowBrokenCard} from './owner-cards.js';
 
-const DAY = 86400_000, STATE = 'flow:alerts', STUCK_CANCEL_S = 60, IN_A_ROW = 3, DROP = 0.2, MIN_ATTEMPTS = 10, MIN_INSTALLS = 3, SHOWN = 2;
+const QUIET_MS = 2 * 86400_000, DAY = 86400_000, STATE = 'flow:alerts', STUCK_CANCEL_S = 60, IN_A_ROW = 3, DROP = 0.2, MIN_ATTEMPTS = 10, MIN_INSTALLS = 3, SHOWN = 2;
 const ONCE = new Set(['gmail', 'google', 'ai', 'cv']);   // a person does these once: who fails here may never try again
 const time = item => Date.parse(item.at);
 const broke = item => item.outcome === 'abandoned' || (item.outcome === 'failed' && item.reason !== 'offline');
@@ -50,6 +52,8 @@ function broken(list, now, entryOf, told) {
   const quit = today.filter(gaveUp), inARow = install => { const last = list.filter(item => item.install === install && (worked(item) || broke(item) || gaveUp(item))).slice(-IN_A_ROW); return last.length === IN_A_ROW && !last.some(worked); };
   const stuck = installsOf(quit).size >= 2 || [...installsOf(quit)].some(inARow), failing = item => broke(item) || (stuck && gaveUp(item));
   const bad = today.filter(item => failing(item) && fresh(item));
+  const several = FLOWS[list[0].flow].severalOnly;
+  if (several && installsOf(today.filter(failing)).size < several) return null;
   return bad.length ? {bad, failed: today.filter(failing).length, tries: today.filter(item => failing(item) || worked(item)).length} : null;
 }
 
@@ -88,7 +92,8 @@ export function judge(list, now, state) {
   for (const [group, items] of groups) {
     const {flow, version} = items[0], prefix = `${group}|`, mine = Object.keys(next).filter(key => key.startsWith(prefix)), before = next[group]?.at || 0;
     const told = new Set(mine.flatMap(key => next[key].tries || []));
-    const ended = mine.filter(key => next[key].open && over(items.filter(item => time(item) > next[key].at && (worked(item) || broke(item) || gaveUp(item))), flow, next[key].installs || []));
+    const quiet = key => now - Math.max(next[key].at, ...items.filter(broke).map(time)) > QUIET_MS;
+    const ended = mine.filter(key => next[key].open && (FLOWS[flow].severalOnly ? quiet(key) : over(items.filter(item => time(item) > next[key].at && (worked(item) || broke(item) || gaveUp(item))), flow, next[key].installs || [])));
     if (ended.length) close(ended, {flow, version});
     const found = broken(items, now, cause => next[prefix + cause] || (before ? {at: before} : null), told);
     if (!found) continue;
@@ -97,7 +102,7 @@ export function judge(list, now, state) {
   }
   for (const [flow, items] of flows) {
     const key = `${flow} rate`, was = next[key], {after, before} = weeks(items, now), version = items.at(-1).version;
-    if (!after) continue;   // too few attempts to say anything: an open alert stays open
+    if (!after || FLOWS[flow].severalOnly) continue;   // too few attempts to say anything: an open alert stays open
     if (!was?.open) {
       const judged = items.filter(item => worked(item) || broke(item)), lastBad = judged.filter(broke).at(-1), stopped = judged.slice(-IN_A_ROW).every(worked);
       if (before && !stopped && before.rate - after.rate >= DROP - 1e-9) open([key], {flow, version, rule: 'rate', before: before.rate, after: after.rate, lastFailed: {at: lastBad.at, version: lastBad.version}}, after.bad, () => ({usual: before.rate}));
