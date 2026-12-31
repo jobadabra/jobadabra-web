@@ -63,12 +63,12 @@ test('"not sent" opens the job to the person\'s own Send only, also after a pres
   const e = env(), person = () => claimJob(e, 'acc_a', link, new Date(), {by: 'person', attempt: 'two'});
   assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false}, 'nothing was open');
   await claimJob(e, 'acc_a', link, new Date(), {attempt: 'one'});
-  await endJob(e, 'acc_a', link, 'unknown');
+  await endJob(e, 'acc_a', link, 'unknown', new Date(), 'one');
   assert.deepEqual(await person(), {ok: false, state: 'unknown'}, 'not before the answer');
   assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: true});
   assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'});
   assert.deepEqual(await person(), {ok: true});
-  await endJob(e, 'acc_a', link, 'failed_before_send');
+  await endJob(e, 'acc_a', link, 'failed_before_send', new Date(), 'two');
   assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'not_sent'}, 'still theirs');
   await person();
   assert.deepEqual(await answerNotSent(e, 'acc_a', link, 'one'), {ok: false}, 'the old answer again frees nothing of the newer claim');
@@ -85,4 +85,18 @@ test('a claim that cannot be made says why in the log, without the job, the acco
   const line = said.mock.calls.at(-1).arguments.join(' ');
   assert.match(line, /^send not claimed: .*sent_key/);
   for (const secret of [e.SENT_KEY, 'acc_a', link]) assert.ok(!line.includes(secret));
+});
+
+test('an end changes only its own attempt\'s claim, and "sent" is written whatever is there', async () => {
+  const e = env();
+  await claimJob(e, 'acc_a', link, new Date(), {attempt: 'b'});
+  assert.deepEqual(await claimJob(e, 'acc_a', link, new Date(), {attempt: 'b'}), {ok: true, again: true});
+  for (const state of ['unknown', 'failed_before_send']) await endJob(e, 'acc_a', link, state, new Date(), 'a');   // a late word of an older attempt
+  assert.deepEqual(await claimJob(e, 'acc_a', link), {ok: false, state: 'claimed'});
+  await endJob(e, 'acc_a', link, 'sent', new Date(), 'a');
+  await endJob(e, 'acc_a', link, 'failed_before_send', new Date(), 'b');
+  assert.equal(await answerNotSent(e, 'acc_a', link, 'a').then(got => got.ok), false);
+  assert.deepEqual(await claimJob(e, 'acc_a', link, new Date(), {by: 'person', attempt: 'c'}), {ok: false, state: 'sent'});
+  await endJob(e, 'acc_a', 'never-claimed', 'sent');
+  assert.deepEqual(await claimJob(e, 'acc_a', 'never-claimed'), {ok: false, state: 'sent'});
 });

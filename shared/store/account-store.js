@@ -170,7 +170,9 @@ export class AccountStore {
     if (!urlKey || !WRITERS.includes(writer)) throw new Error('a claim needs the job and who asks');
     const job = await this.codec.hash(urlKey), claim = crypto.randomUUID(), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0];
+      const held = this.rows('SELECT state, claim, writer, attempt FROM sends WHERE url_hash = ?', job)[0];
+      // The same attempt of the same writer asking again (its answer was lost) gets its own open claim back.
+      if (attempt && held?.attempt === attempt && held.writer === writer && (held.state === 'claimed' || held.state === 'claimed_by_person')) return {ok: true, claim: held.claim};
       const again = by === 'person' && held?.state === 'not_sent';
       if (held && held.state !== 'failed_before_send' && !again) return {ok: false, state: held.state};
       this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at, attempt) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at, attempt = excluded.attempt',
@@ -179,13 +181,19 @@ export class AccountStore {
     });
   }
 
-  /** How the claimed Send ended: 'sent', 'unknown' or 'failed_before_send'. Only the holder of the claim, and only once. -> {ok}. */
-  async finishSend(urlKey, claim, state) {
+  /** How the claimed Send ended: 'sent', 'unknown' or 'failed_before_send'. 'sent' is a proof and is written whatever is there. Any other end is for the holder of the claim, only once:
+   *  named by the claim's id, or by its attempt and writer when the answer with the id was lost. -> {ok}. */
+  async finishSend(urlKey, claim, state, {attempt = null, writer = 'server'} = {}) {
     if (!SEND_ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
     const job = await this.codec.hash(urlKey), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows("SELECT claim, state FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person')", job)[0];
-      if (!held || held.claim !== claim) return {ok: false};
+      if (state === 'sent') {
+        if (this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0]?.state !== 'sent') this.storage.sql.exec("INSERT INTO sends (url_hash, state, claim, rev, writer, at, attempt) VALUES (?, 'sent', ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = 'sent', rev = excluded.rev, writer = excluded.writer, at = excluded.at, attempt = excluded.attempt",
+          job, claim || '', this.nextRev(), writer, at, attempt);
+        return {ok: true};
+      }
+      const held = this.rows("SELECT claim, state, writer, attempt FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person')", job)[0];
+      if (!held || !(claim ? held.claim === claim : attempt && held.attempt === attempt && held.writer === writer)) return {ok: false};
       // The person's own press that pressed nothing stays theirs.
       const ends = state === 'failed_before_send' && held.state === 'claimed_by_person' ? 'not_sent' : state;
       this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', ends, this.nextRev(), at, job);

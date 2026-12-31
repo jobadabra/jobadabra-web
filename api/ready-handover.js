@@ -6,7 +6,7 @@ import {accountOf} from '../shared/pro.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
 import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
-import {LOCK_MS} from './ready-turn.js';
+import {LOCK_MS, confirmed} from './ready-turn.js';
 
 const ATTEMPT = /^[0-9a-f-]{36}$/;
 const ENDS = {confirmed: ['submitted', 'sent'], moved_on: ['unknown', 'unknown'], form_open: ['unknown', 'unknown'], no_word: ['unknown', 'unknown'], not_taken: [null, '']};   // ready_attempts.state, the claim's end ('' keeps it)
@@ -57,12 +57,16 @@ export async function sendJob(env, account, job, {turn, store, urlKey, attempt},
   const no = why => ({press: false, why});
   if (!handoverOn(env, account) || !store || !urlKey || !ATTEMPT.test(String(attempt || ''))) return no('unknown');
   if (!(await renew(env, account, job, turn, now))) return no('lost');   // a hold that ran out during the last step, renewed now or no press
+  // The attempt's row is what a press needs: once it is written, asking again presses nothing and takes nothing back.
+  const written = () => env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE install = ? AND job = ?').bind(accountRow(account), job).first();
+  if (await written()) return no('claimed');
   const sent = await ledger.claimJob(env, account, urlKey, now, {attempt});
   if (!sent.ok) return no(sent.state ? 'claimed' : 'unknown');
   const got = await ask(env, account, {claim: {urlKey, writer: 'server', attempt}, known: store});
   const undo = async why => {
-    if (got.ok && got.claim) await ask(env, account, {finish: {urlKey, claim: got.claim, state: 'failed_before_send'}});
-    await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
+    if (await written()) return no('claimed');   // another call of this attempt got there first and may be pressing
+    // By the claim's id, or by the attempt when the store's answer was lost.
+    await endClaim(env, account, urlKey, got.claim, 'failed_before_send', now, {attempt, writer: 'server'});
     await release(env, account, job, turn);
     return no(why);
   };
@@ -78,9 +82,12 @@ export async function sendJob(env, account, job, {turn, store, urlKey, attempt},
 export async function finishJob(env, account, job, {turn, attempt, claim, urlKey, ended}, now = new Date()) {
   if (!(ended in ENDS)) return false;
   const [state, end] = ENDS[ended];
-  const done = await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(state, ended, accountRow(account), job, attempt).run();
-  if (!done.meta?.changes) return false;
-  if (end) await endClaim(env, account, urlKey, claim, end, now);
+  // A proof wins over every word before it, also the person's "No"; any other end is only the first word.
+  if (ended === 'confirmed') {
+    if (!(await env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE install = ? AND job = ? AND attempt = ?').bind(accountRow(account), job, attempt).first())) return false;
+    await confirmed(env, accountRow(account), job, attempt, now);
+  } else if (!(await env.STATS.prepare('UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND attempt = ? AND ended IS NULL').bind(state, ended, accountRow(account), job, attempt).run()).meta?.changes) return false;
+  if (end) await endClaim(env, account, urlKey, claim, end, now, {attempt, writer: 'server'});
   await release(env, account, job, turn);
   return true;
 }
@@ -101,15 +108,16 @@ export async function claimForComputer(env, account, urlKey, {person, attempt}, 
   const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt});
   if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
   const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by, attempt}});
-  if (got.status === 200 && got.ok && got.claim) return {claim: got.claim};
-  await ledger.endJob(env, account, urlKey, 'failed_before_send', now).catch(() => {});   // unwritten, the claim stays: nobody sends by itself
+  if (got.status === 200 && got.ok && got.claim) return {claim: got.claim, again: !!sent.again};
+  // A claim this attempt already held is not this call's to take back.
+  if (!sent.again) await endClaim(env, account, urlKey, null, 'failed_before_send', now, {attempt, writer: 'mac'});
   return got.status === 200 ? {refused: 'already', state: appWord(got.state)} : {refused: 'later'};
 }
 
-/** How a claimed Send ended: `end` is 'sent', 'unknown' or 'failed_before_send'. Without the claim's id the store keeps it claimed, the safe side. */
-export async function endClaim(env, account, urlKey, claim, end, now = new Date()) {
-  if (claim) await ask(env, account, {finish: {urlKey, claim, state: end}});
-  await ledger.endJob(env, account, urlKey, end, now).catch(error => console.error(`send end not written: ${error.message}`));
+/** How the Send of `attempt` ended: `end` is 'sent', 'unknown' or 'failed_before_send'. 'sent' needs no claim id. Unwritten, the claim stays: nobody sends by itself. */
+export async function endClaim(env, account, urlKey, claim, end, now = new Date(), {attempt = null, writer} = {}) {
+  if (claim || end === 'sent' || attempt) await ask(env, account, {finish: {urlKey, claim, state: end, attempt, writer}});
+  await ledger.endJob(env, account, urlKey, end, now, attempt).catch(error => console.error(`send end not written: ${error.message}`));
 }
 
 /** The claim's end for how a computer says its Send ended; '' keeps it (`not_taken`: the same attempt may press again). */

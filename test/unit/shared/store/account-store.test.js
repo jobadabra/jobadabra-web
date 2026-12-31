@@ -129,13 +129,17 @@ test('one claim per job: two cannot both send, only a failure before Send frees 
   const [a, b] = await Promise.all([store.claimSend('k', {writer: 'mac'}), store.claimSend('k', {writer: 'server'})]);
   assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
   const {claim} = a.ok ? a : b;
-  assert.equal((await store.finishSend('k', 'not-the-claim', 'sent')).ok, false);
+  assert.equal((await store.finishSend('k', 'not-the-claim', 'unknown')).ok, false);
   assert.equal((await store.finishSend('k', claim, 'failed_before_send')).ok, true);
   const again = await store.claimSend('k', {writer: 'mac'});
   assert.equal(again.ok, true);
   await store.finishSend('k', again.claim, 'unknown');
   assert.deepEqual(await store.claimSend('k', {writer: 'server'}), {ok: false, state: 'unknown'});
   assert.equal((await store.finishSend('k', again.claim, 'failed_before_send')).ok, false);
+  // A proof of sending needs no claim and wins over any word before it; nothing after it changes it.
+  assert.equal((await store.finishSend('k', 'not-the-claim', 'sent')).ok, true);
+  for (const end of ['unknown', 'failed_before_send']) assert.equal((await store.finishSend('k', again.claim, end)).ok, false);
+  assert.deepEqual(await store.claimSend('k', {writer: 'mac', by: 'person'}), {ok: false, state: 'sent'});
 });
 
 test('in the account store too, "not sent" is for the person\'s own Send; computers seen keep the newest', async () => {
