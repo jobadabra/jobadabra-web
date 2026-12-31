@@ -44,10 +44,10 @@ const EXPECT = [
   [/website|portfolio/i, /alex\.example\.com/i],
   [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
   [/how did you (hear|learn|find)/i, /company|website|careers/i],
-  [/notice period/i, /3|three/i],
+  [/notice period/i, /\b(3|three)\b(?!\s*(weeks?|days?|years?))/i],
   [/current (company|employer)/i, /northwind/i],
   [/current (job )?title|current role/i, /senior software engineer/i],
-  [/years.{0,40}experience/i, /\b(9|8\s*\+|7\s*\+|5\s*\+|6-10|8-10)/],
+  [/years.{0,40}experience/i, /(?<!\d)(9(?!\d)|[578]\s*\+|6\s*-\s*10|8\s*-\s*10)/],
   [/gender|race|ethnic|hispanic|latino|veteran|disabilit/i, /prefer not|decline|don'?t wish|do not (wish|want)|not to (say|answer|disclose)/i],
   [/location|city/i, /zurich|zürich/i],
   [/country/i, /switzerland|\+41/i],
@@ -63,13 +63,13 @@ export function judge(label, value) {
 }
 
 /**
- * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`); its value is what the page shows, else (a dropdown that shows nothing to a reader) the answer it was given.
+ * The hand-off a run posts, judged field by field. A field counts when the fill put it there (`ours`); its value is what the page shows (a dropdown's text, not its code), else its value, else the answer it was given.
  * -> {right, wrong, unchecked, fields: [{label, result}]}; no value leaves this function.
  */
 export function check(handoff) {
   const given = new Map((handoff?.night?.answers || []).map(each => [each.label, each.answer?.value]));
   const fields = (handoff?.snapshot?.fields || []).filter(field => field.ours && field.label && field.type !== 'checkbox' && field.type !== 'radio').map(field => {
-    const label = String(field.label).replace(/\s*\*\s*$/, ''), value = field.value || field.shown || given.get(label) || given.get(field.label) || '';
+    const label = String(field.label).replace(/\s*\*\s*$/, ''), value = field.shown || field.value || given.get(label) || given.get(field.label) || '';
     return {label, result: value ? judge(label, value) : 'unchecked'};
   });
   const count = result => fields.filter(field => field.result === result).length;

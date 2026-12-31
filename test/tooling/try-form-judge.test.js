@@ -10,6 +10,7 @@ test('a value is right, wrong or not checked; a label that fits none is never co
     ['Will you require sponsorship to work in the United States?', 'Yes', 'right'], ['Will you require sponsorship?', 'Yes', 'wrong'],
     ['Are you authorized to work in Switzerland?', 'Yes', 'right'], ['Are you legally authorized to work in the US?', 'Yes', 'wrong'],
     ['Years of experience', '9', 'right'], ['Years of experience', '2', 'wrong'], ['Gender', 'Male', 'wrong'], ['Gender', 'Prefer not to say', 'right'],
+    ['Notice period', '3 months', 'right'], ['Notice period', '13 months', 'wrong'], ['Notice period', '3 weeks', 'wrong'], ['Years of experience', '90', 'wrong'], ['Years of experience', '8+', 'right'],
     ['Are you fluent in Dutch?', 'Yes', 'unchecked'],
   ];
   assert.deepEqual(said.map(([label, value]) => [label, value, judge(label, value)]), said);
@@ -21,5 +22,6 @@ test('a hand-off is judged on the fields the fill put there, by what the page sh
     field('I consent', {type: 'checkbox', value: 'on'})]}, night: {answers: [{label: 'Location (City)', answer: {value: 'Zurich, Switzerland'}}]}});
   assert.deepEqual([got.right, got.wrong, got.unchecked], [2, 1, 1]);
   assert.deepEqual(got.fields.map(each => Object.keys(each).join()), Array(4).fill('label,result'));
+  assert.equal(check({snapshot: {fields: [field('Country', {value: 'CH', shown: 'Switzerland'})]}}).right, 1, 'a dropdown is judged by what it shows, not its code');
   assert.deepEqual(check(null), {right: 0, wrong: 0, unchecked: 0, fields: []});
 });
