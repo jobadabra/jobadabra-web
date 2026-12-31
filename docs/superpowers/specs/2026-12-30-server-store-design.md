@@ -86,6 +86,27 @@ Answers to private form questions are never stored (below).
 | The words | the `store` words and the privacy page need the sentence about the Profile and search settings; the owner approves them before they ship |
 | A separate security review | no opening to other people without one |
 
+## A store started again
+
+Taking the yes back deletes the store; saying yes again makes a new one, with a new random id (`store`, in every sync and phone answer).
+
+| | Rule |
+|---|---|
+| A computer | remembers the id it said yes to and sends it with each sync. Another id: `409 {error: "store changed", store}`, nothing is taken in or handed out. The app then says "The copy on our servers was started again from another computer" and lets the person choose |
+| A phone | remembers it too; its permission is deleted with the store, and only a trusted computer it is connected to can give it again |
+
+## What someone with only the person's mailbox can do today
+
+For the security review, before anyone but the owner gets the store. No new mechanism now.
+
+| Can | Limits and notices |
+|---|---|
+| Restore: profile, search settings, found jobs, CV, letters, ordinary answers, history | once per mailed code, within 15 minutes; up to 5 codes a day to the address. Mailed **to that same mailbox**, so they can delete it; also shown in the app on the person's other computers (while Always on) |
+| Delete the whole store, from any computer signed in by a mailed code | no mail and no notice today |
+| Start a new, empty store and be its trusted computer | the person's computers are refused (`store changed` / `not trusted`); nothing of theirs flows into it |
+
+They cannot: read or write the existing store by sync, read the vault, or give a phone of another computer the new store.
+
 ## Files in R2
 
 | Item | Name in `account-files` | Kept |
@@ -328,11 +349,13 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Only after | the person's yes to the store (the approved text), recorded for the account |
 | Records | `applications` and `matches` as step 2 needs anyway, with the app's own field names (`src/stores/base.py`); a match may also carry `about` |
 | Focus | `table: "lists"`, `id: "focus:<id>"`, `set`: the step's approved fields plus `order`; the id does not change while the step stays |
-| Applying state | `id: "applying:<application id>"`, `set`: `step`, `section`, `mark`, `form`, `order` |
+| Applying state | `id: "applying:<any id of the computer's own row>"`, `set`: `urlKey`, `step`, `section`, `mark`, `form`, `order`. `urlKey` is exactly the string the computer sends with that job's application or match; the server joins on it (the application, or the open match before there is one). A row that joins neither shows nothing |
 | Header | `id: "lists:meta"`, `set`: `{made, language, version: 1}`. **First sent only after the first upload of records has finished**: until `made` is set, a phone with a locked copy keeps showing that, not a half-filled store. Pushed whenever any of the lists changed; when the Mac makes the locked copy and these together, both carry the same `made` |
 | Sending | at most 200 changes a request; `base` 0 the first time, then the `rev` last seen; a new `opId` per change, reused on retry; something gone: `delete: true` |
 | Conflicts | a `lists` record is replaced whole, last push wins; one computer assumed |
 | Never in it | what the locked copy never holds: CV, letters, answers, Profile, salary wishes, e-mails, messages, notes, passwords, keys |
+
+Example for a test on each side: a match `{url: "https://jobs.example/3", title: "Role 3", company: "Example"}` pushed with `urlKey: "https://jobs.example/3"`, then `{table: "lists", id: "applying:session-7", base: 0, set: {urlKey: "https://jobs.example/3", step: "needs", section: "", mark: "2 answers needed", form: "", order: 0}}`. The phone gets one Applying item with `step: "needs"` and the job's code as its `id`.
 
 ## Moving today's copies in
 

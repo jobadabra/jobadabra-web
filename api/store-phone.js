@@ -1,5 +1,5 @@
 // An allowed iPhone reads Focus, Jobs and Applying from its account's store, read only (spec "The phone's read path"):
-// GET /api/phone/store?after=rev (the phone's secret) -> {ok, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow}.
+// GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow}.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
 import {accountOf} from '../shared/pro.js';

@@ -3,7 +3,7 @@
 // Invariants: every field of an item is picked by name and is one the owner approved for the phone's locked copy (24 Dec 2026; jobadabra desktop/lib/phone-lists.js), so no
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
 export const LIMITS = {focus: 20, jobs: 100, applying: 100, about: 4000, line: 300, sentDays: 7};
-const PUSHED = {focus: ['kind', 'title', 'company', 'line', 'due', 'tone', 'button', 'link', 'job'], applying: ['step', 'section', 'mark', 'form'], meta: ['made', 'language', 'version']};
+const PUSHED = {focus: ['kind', 'title', 'company', 'line', 'due', 'tone', 'button', 'link', 'job'], applying: ['urlKey', 'step', 'section', 'mark', 'form'], meta: ['made', 'language', 'version']};
 const SAVED = ['Saved', 'Kit ready', 'Recruiter lead'], OUT = ['Dismissed', 'Closed'], META = 'lists:meta', DAY = 86400_000;
 const STEPS = ['filling', 'needs', 'ready', 'sent'];
 
@@ -11,7 +11,7 @@ const STEPS = ['filling', 'needs', 'ready', 'sent'];
 export function listItem(id, data) {
   const list = id === META ? 'meta' : /^(focus|applying):.{1,60}$/.exec(String(id))?.[1];
   return !!list && Object.entries(data).every(([field, value]) => (field === 'order' && list !== 'meta' ? Number.isInteger(value)
-    : PUSHED[list].includes(field) && (value === null || Number.isFinite(value) || (typeof value === 'string' && value.length <= (field === 'link' || field === 'job' ? 2000 : LIMITS.line)))));
+    : PUSHED[list].includes(field) && (value === null || Number.isFinite(value) || (typeof value === 'string' && value.length <= (['link', 'job', 'urlKey'].includes(field) ? 2000 : LIMITS.line)))));
 }
 
 const text = (value, most = LIMITS.line) => { const said = String(value ?? '').trim(); return said.length > most ? `${said.slice(0, most - 1).trimEnd()}…` : said; };
@@ -49,10 +49,15 @@ async function jobsOf(matches, applications, found) {
   return Promise.all(rows.filter(row => row.url).slice(0, LIMITS.jobs).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
 }
 
-async function applyingOf(applications, pushed, now) {
+// A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
+// the application with that link, or, before there is one, the open match. A row that joins neither shows nothing.
+async function applyingOf(store, applications, matches, records, now) {
+  const states = new Map(await Promise.all(records.filter(one => one.id.startsWith('applying:') && one.data.urlKey).map(async one => [await store.codec.hash(one.data.urlKey), one.data])));
+  const applied = new Set(applications.map(one => one.hash));
+  const ahead = matches.filter(one => !applied.has(one.hash) && states.has(one.hash)).map(one => ({...one, data: {...one.data, stage: ''}}));
   const rows = [];
-  for (const {id, data} of applications) {
-    const state = pushed.get(`applying:${id}`), stage = data.stage ?? '';
+  for (const {id, hash, data} of [...applications, ...ahead]) {
+    const state = states.get(hash), stage = data.stage ?? '';
     if (OUT.includes(stage)) continue;
     const gone = !!data.applied_on || ![...SAVED, '', 'Applying'].includes(stage), recent = !!data.applied_on && now - Date.parse(data.applied_on) <= LIMITS.sentDays * DAY;
     // Once sent, the record says so and the computer's older step no longer counts.
@@ -72,6 +77,6 @@ export async function phoneLists(store, found = [], now = Date.now()) {
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.id.slice('focus:'.length), ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...await applyingOf(applications, pushed, now)]};
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...await applyingOf(store, applications, matches, records, now)]};
   return {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
 }

@@ -1,7 +1,7 @@
 // The app's way into its account's server store: push its changes, pull everything after a change number, or delete the lot. STORE is the switch ("off", or "owner" for one account).
-// POST /api/store/sync {ops?, since?} -> {ok, results, changes, rev, more}; {erase: true} -> {ok, files}.
+// POST /api/store/sync {ops?, since?, store?} -> {ok, store, results, changes, rev, more}; {erase: true} -> {ok, files}.
 // Invariants: the account comes only from the computer's proof (install key and its own secret), never from the body; no current yes to the store = nothing kept or handed out;
-// deleting needs no yes; the object takes the yes back once it knows the computer is trusted, so a refused computer changes nothing. Guard: test/unit/api/store-sync.test.js.
+// `store` is the id of the store the computer said yes to: 409 "store changed" when it was started again. Deleting needs no yes; the object takes the yes back once it knows the computer is trusted, so a refused computer changes nothing. Guard: test/unit/api/store-sync.test.js.
 import {proofOf} from '../shared/install-proof.js';
 import {accountOf} from '../shared/pro.js';
 import {agreed, VERSIONS} from '../shared/store/consent.js';
@@ -31,8 +31,8 @@ export async function sync(request, env, versions = VERSIONS) {
   if (text.length > BODY_MAX) return json(413, {ok: false, error: 'too large'});
   let body;
   try { body = JSON.parse(text); } catch { return json(400, {ok: false, error: 'bad body'}); }
-  const {ops = [], since = 0, erase = false} = body || {};
-  if (!Array.isArray(ops) || ops.length > OPS_MAX || !Number.isInteger(since)) return json(400, {ok: false, error: 'bad body'});
+  const {ops = [], since = 0, erase = false, store: known} = body || {};
+  if (!Array.isArray(ops) || ops.length > OPS_MAX || !Number.isInteger(since) || (known !== undefined && typeof known !== 'string')) return json(400, {ok: false, error: 'bad body'});
   if (erase !== true && !(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, install, ops, since, versions, erase: erase === true})});
+  return storeOf(env, account.id).fetch('https://store/sync', {method: 'POST', body: JSON.stringify({account: account.id, install, ops, since, versions, erase: erase === true, known})});
 }

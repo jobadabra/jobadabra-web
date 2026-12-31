@@ -35,6 +35,12 @@ export class AccountStore {
 
   rows(query, ...values) { return this.storage.sql.exec(query, ...values).toArray(); }
 
+  /** This store's own random id, made the first time it is asked for: a store that was deleted and made again has another. */
+  storeId() {
+    this.storage.sql.exec("INSERT OR IGNORE INTO meta (name, value) VALUES ('store', ?)", crypto.randomUUID());
+    return this.rows("SELECT value FROM meta WHERE name = 'store'")[0].value;
+  }
+
   nextRev() { return this.rows("UPDATE meta SET value = value + 1 WHERE name = 'rev' RETURNING value")[0].value; }
 
   spec(table) {
