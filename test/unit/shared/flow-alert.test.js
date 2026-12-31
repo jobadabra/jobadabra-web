@@ -8,6 +8,7 @@ import worker from '../../../workers/www/index.js';
 import {tick} from '../../../shared/flow-alert.js';
 import {connect} from '../../../shared/notify.js';
 import {alertOf} from '../../../shared/notify-registry.js';
+import {stopWords} from '../../../shared/flow-words.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:'), dir = new URL('../../../db/migrations/', import.meta.url);
@@ -240,4 +241,8 @@ test('applications sent but not saved as Sent have their own words, only when ev
   for (const stops of [[['send: not-saved', 1], ['send: review-answer-unread', 1]], [['queue: not-saved', 2]], [['send: not-saved', 1]]]) {
     assert.match(flowBrokenCard({...facts, stops}).text, /is broken in 0\.9\.106/, JSON.stringify(stops));
   }
+});
+
+test('a failed Continue that only offered earlier answers is told in words, with its code', () => {
+  assert.equal(stopWords('press: answers-offered'), 'the restored form only offered the earlier answers (press: answers-offered)');
 });
