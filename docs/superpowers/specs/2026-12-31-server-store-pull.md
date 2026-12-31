@@ -22,7 +22,6 @@ Contract, 31 Dec 2026. Design agreed by the owner (relayed by the Coordinator se
 | Touch what only this computer holds | only the fields present in `data` are written; a field the server does not have (notes, messages, anything not pushed) is left alone |
 | Overwrite a change not yet pushed | a field that differs from what was last pushed stays; the next push sends it and the server merges |
 | Delete anything | a tombstone of an application, a match or a file marks it "removed elsewhere"; a tombstone of a text or a setting is ignored (also what taking a yes back leaves) |
-| Overwrite a text or search settings that had lines left out | where this computer's `screen` or `searchScreen` has `flagged > 0` and `stored: false`, the server's copy is the shorter one: it never replaces the local one. If it also changed, the person is shown both |
 | Undo "Sent" | a sent application stays sent |
 
 A record is matched by `id`; for applications and matches also by the normalised link of `data.url`, so one job never becomes two.
