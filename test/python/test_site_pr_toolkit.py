@@ -29,7 +29,8 @@ class PrToolkit(unittest.TestCase):
         hooks = json.loads(found[0].read_text(encoding='utf-8'))['hooks']
         for event in ('Stop', 'UserPromptSubmit'):
             commands = [h['command'] for group in hooks[event] for h in group['hooks']]
-            self.assertTrue(any('jobadabra/tools/pr-red-check.sh' in c for c in commands), f'{event} must run the public pr-red-check.sh')
+            # the public repo sits beside this one's main checkout, wherever the two are cloned: a path under $HOME ran nothing on a Mac that keeps them elsewhere
+            self.assertTrue(any('--git-common-dir' in c and '/../jobadabra/tools/pr-red-check.sh' in c for c in commands), f'{event} must run the public pr-red-check.sh, found from this repo')
 
 
 if __name__ == '__main__':
