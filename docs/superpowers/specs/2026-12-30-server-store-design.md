@@ -204,7 +204,8 @@ An export "with keys" moves the install number and the device secret to a second
 | Becomes the writer | the first computer to sync after the yes |
 | Another computer, a wrong or missing header | 409 `{ok: false, error: "taken"}`: nothing is read or written |
 | Changes only by | takeover with the mailed code (its own PR: restore's verify takes the same headers, and the permit is that writer's alone) |
-| Needs no writer | taking the yes back, "Delete everything", removing a phone, a phone's own read, the server's own writes |
+| Needs no writer | taking the yes back (`DELETE /api/store/consent`), "Delete everything" and turning Always on off (`DELETE /api/hosted/data`), removing a phone, a phone's own read, the server's own writes |
+| Needs the writer | also the store's own erase, `POST /api/store/sync {erase: true}`: a second computer deletes through the two routes above |
 | Two copies before either syncs | the first to sync wins; the other one gets `taken` and can take over |
 
 
