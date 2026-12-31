@@ -11,9 +11,9 @@ Written 31 Dec 2026. **Nobody runs any of this without the owner's word, and onl
 | "Delete everything" in the app also deletes the store | otherwise it says "deleted" and is wrong |
 | The consent screens exist in the app, showing the approved words | nothing can be stored without a recorded yes |
 | The PRs for refusals and consent, and for the phone read (if the phone is wanted), are merged | the routes |
-| The app asks the consent question, uploads, and offers "Allow" for a phone (**not built**: nothing calls the upload yet) | without them steps 6-8 cannot happen |
-| The app has a control that takes the yes back (**not built**) | the undo of step 7 and "Remove the data too" need it |
-| The app release switches `JOBADABRA_SERVER_STORE` on (the owner cannot set it) | without it the app does nothing |
+| **Must be out first** (PR numbers added as they open) the app calls the upload, asks the store question and offers "Allow" for a phone (session "App errors from Sentry", PR: not open) | without them steps 6-8 cannot happen |
+| **Must be out first:** a control that takes the yes back (session "Jobadabra GitHub organization projects download", PR: not open) | the undo of step 7 and "Remove the data too" need it |
+| **Must be out first:** the app release that switches `JOBADABRA_SERVER_STORE` on, kept unmerged until you say (session "App errors from Sentry", PR: not open) | the owner cannot set it; without it the app does nothing |
 | An up-to-date `jobadabra-web` checkout; in `workers/www`, `npx wrangler@4 whoami` names your account (else `npx wrangler@4 login`) | every step below runs from there |
 | `npx wrangler@4 r2 bucket list --jurisdiction eu` shows `account-files` and `account-keys` | the store's EU buckets |
 | **Hard condition:** the server writes nothing of its own into the store (no finds, no results) until the computer's pull is released (`2026-12-31-server-store-pull.md`) | what only the store holds cannot be fetched before an erase |
