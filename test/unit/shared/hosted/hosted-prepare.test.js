@@ -11,7 +11,7 @@ const root = fileURLToPath(new URL('../../../../', import.meta.url));
 if (!existsSync(path.join(root, 'desktop/shared/app-core'))) spawnSync(process.execPath, ['scripts/stage.mjs'], {cwd: path.join(root, 'desktop')});
 const load = file => import(pathToFileURL(path.join(root, file)).href);
 const {MAX_WAITING, MIN_FIT, VERSION, pickJobs, prepare, stopsAt} = await load('hosted/prepare/prepare.mjs');
-const {JOB, inputsFor} = await load('hosted/prepare/sample.mjs');
+const {JOB, inputsFor, recorded} = await load('hosted/prepare/sample.mjs');
 const cvlib = await load('desktop/lib/cv.js');
 
 function person(t) {
@@ -49,16 +49,27 @@ test('at most three wait at once, the best fits first, none under 70', () => {
   assert.deepEqual(pickJobs(jobs, {waiting: 5}), []);
 });
 
-test('a stopped job asks no AI, and a failed one waits with no document', async t => {
+class Window { webContents = {executeJavaScript: async () => true, printToPDF: async () => Buffer.from('')}; async loadFile() { throw new Error('the window broke'); } destroy() {} }
+
+test('a stopped job asks no AI, and a job whose document could not be made waits', async t => {
   const {storage, inputs} = person(t);
   let calls = 0;
-  const client = {engine: 'api', messages: {create: async () => { calls++; throw new Error('the AI limit is reached'); }}};
-  class Window { webContents = {executeJavaScript: async () => true, printToPDF: async () => Buffer.from('')}; async loadFile() {} destroy() {} }
+  const client = {engine: 'api', ...recorded([])};
+  const create = client.messages.create;
+  client.messages = {create: (...args) => { calls++; return create(...args); }};
   const skipped = await prepare(storage, {job: {...JOB, fit: 10}, inputs, client, BrowserWindow: Window, now: new Date('2026-01-02T00:00:00Z')});
   assert.deepEqual(skipped, {prepared: {state: 'skipped', reason: 'fit', by: 'server', inputsVersion: 1, madeAt: '2026-01-02T00:00:00.000Z'}});
   assert.equal(calls, 0);
   const failed = await prepare(storage, {job: JOB, inputs, client, BrowserWindow: Window});
   assert.deepEqual([failed.prepared.state, failed.prepared.reason, failed.cv, failed.letter], ['waits', 'failed', undefined, undefined]);
+});
+
+// A monthly limit or a rate limit is not one job's trouble: the job that runs this must fail red and tell the owner (CLAUDE.md, "A job that calls the AI must never fail silently").
+test('a refusal by the AI is passed up as AiRefused, never kept as one job waiting', async t => {
+  const {storage, inputs} = person(t);
+  const refused = Object.assign(new Error('rate limit reached'), {status: 429});
+  const client = {engine: 'api', messages: {create: async () => { throw refused; }}};
+  await assert.rejects(prepare(storage, {job: JOB, inputs, client, BrowserWindow: Window}), error => error.name === 'AiRefused' && error.kind === 'rate' && error.status === 429);
 });
 
 test('it reads the version of inputs the app writes', () => {
