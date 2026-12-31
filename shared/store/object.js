@@ -30,13 +30,12 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, install, erase, close, forget, drop, ops = [], since = 0, versions, phone, allow, read}) {
+  async answer({account, install, erase, close, ops = [], since = 0, versions, phone, allow, read}) {
     try {
       if (read) return await this.read(account, read, versions);
-      if (drop) return await this.drop(account);
       if (close) return await this.close(account);
       if (erase) return await this.erase(account, install);
-      if (!forget && !(phone && allow === false) && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+      if (!(phone && allow === false) && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
       const store = new AccountStore(this.state.storage, codec);
       if (!(await store.trust(install))) return json(403, {ok: false, error: 'not trusted'});
@@ -44,11 +43,7 @@ export class AccountStoreObject {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      if (forget) {
-        await withdraw(this.env, account, 'sensitive');   // first, so nothing is stored again; a failure here removes nothing and says so
-        return json(200, {ok: true, removed: await store.dropSensitive()});
-      }
-      const results = await push(store, ops, {writer: 'mac', sensitive: await agreed(this.env, account, 'sensitive', versions)});
+      const results = await push(store, ops, {writer: 'mac'});
       return json(200, {ok: true, results, ...await store.changes(since, PAGE)});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
@@ -65,13 +60,6 @@ export class AccountStoreObject {
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const {rev, made, language, items} = await phoneLists(store, found);
     return json(200, {ok: true, rev, full: rev !== after, made, language, items: rev === after ? [] : items});
-  }
-
-  // The yes to sensitive details was taken back (api/store-consent.js): removing needs no trust and makes no key.
-  async drop(account) {
-    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
-    if (!key) return json(200, {ok: true, removed: 0});
-    return json(200, {ok: true, removed: await new AccountStore(this.state.storage, await codecFrom(key)).dropSensitive()});
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.

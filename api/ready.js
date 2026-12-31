@@ -28,6 +28,7 @@ import {autoRefusal, checkItem, checkSubmit, claimAttempt, keepSubmit, kitOf, ma
 import {agreed, cloudOn, consent, switchedOn} from './ready-consent.js';
 import {erase, sweepKept} from './ready-erase.js';
 import {tellEmptyFill} from './ready-empty.js';
+import {gapsOf} from './ready-gaps.js';
 import {keepLeft, sweepLeft} from './ready-left.js';
 import {dataRefusal, earlyRefusal, giveBack, isLinkedIn, refusedNow, runOf, runRefusal, runs, takeBack, takeForms} from './ready-scheduled.js';
 import {installHit} from '../shared/install-caps.js';
@@ -216,8 +217,8 @@ async function result(request, env, now) {
   if (liveAuto) { try { await keepSubmit(env, row, String(given.job), checked.outcome, now); } catch { checked.state = checked.state === 'submitted' ? 'unknown' : checked.state; checked.why = 'store'; } }   // a press already made is never reported as not made
   const filled = cloud ? null : num(given.filled), left = cloud ? null : num(given.left), state = cloud ? checked.state : given.state === 'prepared' && !(filled > 0 && left === 0) ? 'partial' : given.state;
   const micro = num(given.costMicro) || 0, cost = micro + unpriced(num(given.ms));   // micro: what a daily budget counts; cost: what it really cost us, recorded
-  const changed = await env.STATS.prepare(`UPDATE ready_jobs SET state = ?, filled = ?, left_empty = ?, human_check = ?, wall = ?, ms = ?, cost_micro = cost_micro + ?, at = ?, step = NULL, step_n = NULL, again_from = NULL
-    WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(state, filled, left, cloud ? 0 : given.humanCheck === null ? null : given.humanCheck ? 1 : 0, cloud ? checked.why : String(given.wall || '').slice(0, 40), num(given.ms), cost, stamp(now), row.id, String(given.job)).run();
+  const changed = await env.STATS.prepare(`UPDATE ready_jobs SET state = ?, filled = ?, left_empty = ?, human_check = ?, wall = ?, ms = ?, gaps = ?, cost_micro = cost_micro + ?, at = ?, step = NULL, step_n = NULL, again_from = NULL
+    WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(state, filled, left, cloud ? 0 : given.humanCheck === null ? null : given.humanCheck ? 1 : 0, cloud ? checked.why : String(given.wall || '').slice(0, 40), num(given.ms), cloud ? null : gapsOf(given.gaps), cost, stamp(now), row.id, String(given.job)).run();
   if (!changed.meta?.changes) {   // a form the owner stopped
     if (liveAuto) await env.HOSTED_STATE.delete(keptKey(row.install, 'submit', row.id, String(given.job))).catch(() => {});   // stopped between the check and the update: nothing is kept for it
     if (kept && (await env.STATS.prepare('SELECT state FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first())?.state !== 'read') await env.HOSTED_STATE.delete(keptKey(row.install, 'read', row.id, String(given.job))).catch(() => {});   // the form was stopped between the check and the update: its read is not kept (a row that holds a read keeps it) (api/ready-line.js) keeps what it was put back to; an unknown one is refused

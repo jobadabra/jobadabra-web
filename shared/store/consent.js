@@ -1,11 +1,11 @@
-// The server's record of the person's yes to the server store (spec "Consent record"). Owner, 30 Dec 2026 (relayed): sensitive answers only with a separate yes, off by default.
-// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store'; 'sensitive' stands alone, for someone on Always on with no account copy;
+// The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store; answers to private form questions are never stored.
+// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store';
 // a yes is to one version of the words, and version 0 means no screen shows the words yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
-export const KINDS = ['store', 'sensitive', 'sending'];
-/** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. The 'store' and 'sensitive' words are approved (31 Dec 2026, spec): each becomes 1 in the same change as
- *  the screen that shows exactly those words. 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
-export const VERSIONS = {store: 0, sensitive: 0, sending: 0};
+export const KINDS = ['store', 'sending'];
+/** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' becomes 2 (1 was the words before the Profile was stored as written; never shown) in the same change as
+ *  the screen that shows exactly the new words. 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
+export const VERSIONS = {store: 0, sending: 0};
 
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
 const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();

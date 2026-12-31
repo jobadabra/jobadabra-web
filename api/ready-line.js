@@ -13,7 +13,7 @@ export const AUTO_STEPS = [...STEPS, 'submitting'];   // a Full automation night
 // What a live row becomes when its night ends early (timeout, the cost cap): failed, or `unknown` once its press may have happened (an attempt taken: the person checks the employer's page). The one copy of that rule.
 export const ENDED = "CASE WHEN attempt IS NULL THEN 'failed' ELSE 'unknown' END";
 export const LIVE = "('queued', 'filling')";   // a row the night still works on: waiting its turn or filling
-const RESULT = ['state', 'filled', 'left_empty', 'human_check', 'wall', 'ms', 'at'];
+const RESULT = ['state', 'filled', 'left_empty', 'human_check', 'wall', 'ms', 'at', 'gaps'];
 const stamp = at => at.toISOString();
 
 // POST (night token) {job, step, n}: the row's live step. The answer tells the container to drop this form: `stop` when the row was stopped (or is gone), or when the person's computer has the job (api/ready-lock.js).
@@ -37,14 +37,14 @@ export async function progress(env, night, given, now = new Date()) {
 export async function requeue(env, batch, job) {
   const row = await env.STATS.prepare(`SELECT ${RESULT.join(', ')} FROM ready_jobs WHERE batch = ? AND job = ?`).bind(batch, job).first();
   const before = row && row.state !== 'queued' ? JSON.stringify(row) : null;
-  return env.STATS.prepare(`UPDATE ready_jobs SET state = 'queued', filled = NULL, left_empty = NULL, human_check = NULL, wall = NULL, ms = NULL, at = NULL, step = NULL, step_n = NULL, started_at = NULL,
+  return env.STATS.prepare(`UPDATE ready_jobs SET state = 'queued', filled = NULL, left_empty = NULL, human_check = NULL, wall = NULL, ms = NULL, at = NULL, gaps = NULL, step = NULL, step_n = NULL, started_at = NULL,
     again_from = COALESCE(?, again_from), turn = turn + 1 WHERE batch = ? AND job = ?`).bind(before, batch, job);
 }
 
 // A stopped row: back to the result a Fill again replaced, or "stopped" when it had none (`wall`: why, '' for the person's Stop).
 function putBack(env, batch, row, now, wall = '') {
   const before = (() => { try { return JSON.parse(row.again_from || 'null'); } catch { return null; } })();
-  const fields = before ? RESULT.map(name => before[name] ?? null) : ['stopped', null, null, null, wall, null, stamp(now)];
+  const fields = before ? RESULT.map(name => before[name] ?? null) : ['stopped', null, null, null, wall, null, stamp(now), null];
   return env.STATS.prepare(`UPDATE ready_jobs SET ${RESULT.map(name => `${name} = ?`).join(', ')}, step = NULL, step_n = NULL, started_at = NULL, again_from = NULL WHERE batch = ? AND job = ? AND attempt IS NULL AND state IN ${LIVE}`)
     .bind(...fields, batch, row.job);   // Why (code review of cs 2/4): a job reserved between Stop's read and this write may be pressed: it is left for its result
 }
