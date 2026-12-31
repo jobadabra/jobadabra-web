@@ -6,7 +6,8 @@ import {DatabaseSync} from 'node:sqlite';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
 import {register} from '../../../shared/install-proof.js';
-import {remember} from '../../../shared/address-history.js';
+import {forgetOld, remember} from '../../../shared/address-history.js';
+import {address} from '../../../api/account-email.js';
 import {config, state} from '../../../api/hosted-state.js';
 import {EXPORTS_PER_DAY, WORDS, start, take} from '../../../api/hosted-export.js';
 
@@ -24,13 +25,14 @@ const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null
 const now = new Date('2026-10-16T10:00:00Z'), SECRET = 'a'.repeat(64), INSTALL = 'install-aaaa1';
 const post = (body, headers) => new Request('https://x/api/hosted/export', {method: 'POST', headers, body: JSON.stringify(body || {})});
 
-async function setup({confirmed = true} = {}) {
+const days = n => new Date(now.getTime() + n * 86400000), LONG_AGO = days(-40).toISOString();
+async function setup({confirmed = LONG_AGO} = {}) {
   const mails = [];
   const env = {MAIL: 'on', STATS: d1(), HOSTED_STATE: r2(), WAITLIST: kv(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on', HOSTED_EXPORT: 'on',
     EMAIL: {send: async mail => { mails.push(mail); return {messageId: 'm'}; }}};
   const key = {'x-api-key': `JPF1.${INSTALL}.${await tokenFor(INSTALL, env, 'ai')}`}, mine = {...key, 'x-device-secret': SECRET};
   await schedule(new Request('https://x/s', {method: 'PUT', headers: key, body: JSON.stringify({on: true, email: 'anna@example.com'})}), env, now);
-  if (confirmed) env.STATS.db.prepare('UPDATE pro_accounts SET email_confirmed_at = ?').run(now.toISOString());
+  if (confirmed) env.STATS.db.prepare('UPDATE pro_accounts SET email_confirmed_at = ?').run(confirmed);
   const run = await startRun(env, env.STATS.db.prepare('SELECT * FROM hosted_schedules').get(), now);
   await state(new Request('https://x', {method: 'PUT', headers: {authorization: `Bearer ${run.token}`}, body: 'db'}), env, now);
   await config(new Request('https://x', {method: 'PUT', headers: key, body: JSON.stringify({search: {}, profile: 'private words'})}), env, now);
@@ -73,14 +75,38 @@ test('no code and no file without the computer’s own secret', async () => {
   assert.equal(sent().length, 0);
 });
 
-test('a recently changed address does not receive the code; with no confirmed address there is none to receive it', async () => {
-  const {env, ask, account, sent} = await setup();
-  await remember(env, account, now);
-  env.STATS.db.exec("UPDATE pro_accounts SET email = 'other@example.net', email_hash = 'other', email_confirmed_at = '2026-10-16T10:00:00Z'");
+const change = (env, key, at = now) => address(new Request('https://x/api/account/email', {method: 'PUT', headers: key, body: JSON.stringify({email: 'other@example.net'})}), env, at, async () => new Response('{}'));
+const rows = env => env.STATS.db.prepare('SELECT * FROM install_addresses').all();
+
+test('a change of address is remembered whatever the switch says, encrypted, and does not get the code', async () => {
+  const {env, key, ask, sent} = await setup();
+  assert.equal((await change({...env, HOSTED_EXPORT: 'off'}, key)).status, 200);
+  assert.ok(rows(env).length && !JSON.stringify(rows(env)).includes('anna@example.com'));
+  env.STATS.db.exec(`UPDATE pro_accounts SET email_confirmed_at = '${now.toISOString()}'`);   // the new one confirmed
   assert.equal((await ask(start, {}))[1].to, 'a***@example.com');
   assert.equal(sent().at(-1).to, 'anna@example.com');
-  const fresh = await setup({confirmed: false});
-  assert.deepEqual(await fresh.ask(start, {}), refusal('address'));
+  await forgetOld(env, days(31));
+  assert.equal(rows(env).length, 0);
+});
+
+test('a change from an address that was never confirmed leaves nobody to send to', async () => {
+  const {env, key, ask} = await setup({confirmed: false});
+  assert.deepEqual(await ask(start, {}), refusal('address'));
+  await change(env, key);
+  env.STATS.db.exec(`UPDATE pro_accounts SET email_confirmed_at = '${now.toISOString()}'`);
+  assert.deepEqual(await ask(start, {}), refusal('unsure'));
+});
+
+test('in the first 30 days only an older confirmation proves an address; an account the owner opened by name was checked', async () => {
+  const {env, account, ask, sent} = await setup({confirmed: days(-3).toISOString()});
+  await forgetOld(env, now);
+  assert.deepEqual(await ask(start, {}), refusal('unsure'));
+  assert.equal((await ask(start, {}, undefined, {...env, HOSTED_EXPORT: account}))[0], 200);
+  assert.equal((await ask(start, {}, undefined, env, days(31)))[0], 200);   // by then the history would have shown a change
+  assert.equal(sent().length, 2);
+  const old = await setup();
+  await forgetOld(old.env, now);
+  assert.equal((await old.ask(start, {}))[0], 200);
 });
 
 test('a few files a day, and nothing goes when the count cannot be kept', async () => {
