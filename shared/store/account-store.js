@@ -62,6 +62,9 @@ export class AccountStore {
       columns[column] = value ? await this.codec.hash(String(value)) : '';
     }
     let key = id;
+    // A list row's own id can be a plain hash of a job's link (the computer's Focus step ids), which a copy of the database could be matched against public adverts. Only its keyed hash is kept.
+    const listed = table === 'lists' && /^(focus|applying):(.+)$/.exec(String(id));
+    if (listed) key = `${listed[1]}:${await this.codec.hash(listed[2])}`;
     if (spec.idFrom === 'key') key = columns.url_hash;
     if (spec.idFrom === 'name') key = columns.name_hash;
     if (spec.idFrom === 'part') key = `${columns.app_id}:${columns.name_hash}`;
