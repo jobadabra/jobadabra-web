@@ -29,8 +29,10 @@ const is = (...words) => new RegExp(`^\\s*(${words.join('|')})\\b`, 'i');
 const exactly = text => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\\s*$`, 'i');
 // The United States as a form writes it. Capitals only for the short forms: "work with us" is not a place.
 const US = /\b[Uu]nited [Ss]tates\b|\bU\.S\.|\bUSA?\b/;
+const HOME = /switzerland|swiss|\bEU\b|european union/i;
 // [a question's label, what a right value looks like]; the first label that fits decides. A label that fits none is "not checked": never counted as right.
 const EXPECT = [
+  [/how did you (hear|learn|find)/i, /company('s)? (web ?site|careers? (page|site))|^\s*(corporate )?(web ?site|careers? (page|site))\s*$/i],
   // The narrow questions first: a label may also name an e-mail, a phone or a place.
   [/alerts|newsletter|stay up to date|talent (pool|community)/i, is('no')],
   // "Do you require a work permit or visa?" asks what sponsorship asks: the other way round from having the right to work.
@@ -50,7 +52,6 @@ const EXPECT = [
   [/linkedin/i, /alex-example-made-up/i],
   [/website|portfolio/i, /alex\.example\.com/i],
   [/(ever|previously|before).{0,60}(work|employ)|(work|employ).{0,60}(ever|previously|before)/i, is('no')],
-  [/how did you (hear|learn|find)/i, /company('s)? (web ?site|careers? (page|site))|^\s*(corporate )?(web ?site|careers? (page|site))\s*$/i],
   [/notice period/i, /\b(3|three)\b(?!\s*(weeks?|days?|years?))/i],
   [/current (company|employer)/i, /northwind/i],
   [/current (job )?title|current role/i, /senior software engineer/i],
@@ -65,7 +66,9 @@ export function judge(label, value) {
   const found = EXPECT.find(([question]) => question.test(label));
   if (!found) return 'unchecked';
   const [, right, placed, elsewhere] = found;
-  const expected = placed ? (right.test(label) ? placed : elsewhere) : right;
+  // By place only where the profile says: the United States, or Switzerland and the EU. Any other place, or none named, is not checked.
+  const expected = placed ? (right.test(label) ? placed : HOME.test(label) ? elsewhere : null) : right;
+  if (!expected) return 'unchecked';
   return expected.test(String(value)) ? 'right' : 'wrong';
 }
 
