@@ -289,6 +289,8 @@ The computer makes the removed things again where it can.
 
 ### Two mails
 
+**Still to build with restore (1 Jan 2027):** the app has no button for taking the copy over, so the second mail names none (its approved sentence stays). The mail can name the button once the app has it.
+
 | When | Subject | Text |
 |---|---|---|
 | The store is deleted, also by the person's own "Delete everything" or turning Always on off | Your copy on Jobadabra was deleted | "The copy of your data on our servers was just deleted, from {computer}. If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected." |
@@ -318,6 +320,7 @@ The words go to the owner before they ship. Sign-in by mailed code gets its own 
 | Untouched field | merged: the server's value still equals `was`, so no per-field history is kept |
 | Same field changed on both sides | the server's value stays; the losing value is kept in `conflicts`, which the person can read |
 | Edit of a record deleted meanwhile | not brought back; the edit is kept in `conflicts` |
+| Which change is newer (a job's stage, a match's status) | an op may say how long ago the person set it (`age`); a kept one is answered with `theirs` and its age, `null` when no person's time is known, `locked` when it would undo a Send. The computer decides whether to push again; no two clocks are compared |
 | Delete against a newer edit | refused; the Mac gets the current record |
 | Two Macs | the same rules; each keeps its own N |
 | **The server never writes over the person** | a server write names the `rev` it was made from and is refused whole if the record has moved; it also leaves alone a letter or file the person wrote (`source: you`) |
@@ -339,9 +342,17 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 
 One claim is one insert into `sends` inside the account's object, which handles one request at a time.
 
+**Without a standing yes nothing new is written about a job (31 Dec 2026),** whatever an app sends: after the copy was deleted, a late word only closes a claim that is there, a new Send claims nothing and is not held up, and a job proven sent is still refused. The lock's own row for each computer (the app's job id, no link) is written as for everyone.
+
+A press in the person's own browser asks for no permit (31 Dec 2026): its word with the job's link and an unproven end claims the job as unknown, under the standing yes only; said again it changes nothing, and the person's "No" or the form's refusal frees it.
+
+**The later choice wins (31 Dec 2026).** A delete that reaches us late says how long ago the person asked (`age`, seconds; over ten years counts as ten; negative or not a number is refused). A yes given, or Always on turned on, after that moment is left alone and the answer says `kept`; the app then neither owes the delete nor says "Deleted". No `age` = delete everything, as before. The app says "Deleted" only on a confirmed delete, never on a 401.
+
 **The sent ledger survives deletion.** `sends` goes when the store is deleted, so every claim is also written to `sent_jobs` in `www-store-records` (account, job hash, state, date) **before** it is granted (`shared/store/sent.js`); a claim that cannot be written there is not granted, and `failed_before_send` removes the row. A new claim is refused if either place holds the job, so deleting the store and agreeing again changes nothing. The hash is keyed with a Worker secret of its own, `SENT_KEY` (**the owner sets it**, never changed), not with the account's data key, which deletion destroys. Someone with that secret and that database could test whether a known job link was applied to; that is the price of never sending twice.
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
+
+**How long a sent record counts (1 Jan 2027).** For good: no age ends it, also another computer's. Only nothing pressed, or the person's "No", frees it. Known limits: the same job at another address is another record; a person who says no to the copy has no record across computers (a job-code check is the noted option, not built); a computer without the copy never says it is here, so a job whose hold it let run out is never started by our server, and nobody is told.
 
 ## Handover between the Mac and the server
 
@@ -398,7 +409,7 @@ LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) 
 
 **A proof of sending always wins (31 Dec 2026).** A confirmed Send, or the person's own "I submitted it" (also after their "No"), is written in the sent ledger, the store and the attempt's row whatever stood there: the person's "No", "unknown", a newer claim of another attempt. Nothing afterwards ("No", "nothing pressed", "no word") changes it. A press that already began cannot be stopped; the next one is refused. Every other end changes only the claim of its own attempt.
 
-**A lost answer does not lock the person out.** The attempt that holds an open claim gets it back when the same computer asks again. A claim is taken back only by the request that made it, and not once another has asked for it (our server also takes nothing back once the attempt's row is written). A claim that was left with no attempt's row is freed by the person's "No", for their own Send, once it is 3 minutes old. A proof that could not be written is answered "later", and said again.
+**A lost answer does not lock the person out.** The attempt that holds an open claim gets it back when the same computer asks again. A claim is taken back only by the request that made it, and not once another has asked for it (our server also takes nothing back once the attempt's row is written). Any computer of the account may answer for a claim, also one it has no row for (another computer's unproven Send, or a request that died before the permit): "No" frees it for the person's own Send once it is 3 minutes old, and only while the request that was read still holds it; "Yes" closes the job at once. A "No" that could not be written is answered "later" too. A proof that could not be written is answered "later", and said again.
 
 ## The phone's read path (step 3; not built)
 

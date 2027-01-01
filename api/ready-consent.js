@@ -67,11 +67,13 @@ export async function withdraw(env, install, now = new Date()) {
  * "Turn off and delete" of Always on (api/hosted-state.js): the application data of every computer of the account that ever agreed, so the screen's "all of the above is deleted at once" is true.
  * Also one already withdrawn: a deletion that failed half way is finished by the next press. -> {objects, jobs}, or null when no computer of the account ever agreed.
  */
-export async function withdrawAccount(env, account, install, now = new Date()) {
-  const found = await env.STATS.prepare('SELECT install FROM ready_consents WHERE install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)').bind(install, account).all()
+export async function withdrawAccount(env, account, install, now = new Date(), asked = null) {
+  const found = await env.STATS.prepare('SELECT install, agreed_at, withdrawn_at FROM ready_consents WHERE install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)').bind(install, account).all()
     .catch(error => { if (/no such table/i.test(error.message)) return {results: []}; throw error; });   // the migration not applied yet: nobody can have agreed
   if (!found.results.length) return null;
-  const sum = {objects: 0, jobs: 0};
-  for (const row of found.results) { const one = await withdraw(env, row.install, now); sum.objects += one.objects; sum.jobs += one.jobs; }
+  // A yes given after a delete that was asked earlier stays (`asked`, shared/store/consent.js askedAt), and the answer says `newer`.
+  const stays = row => !!asked && !row.withdrawn_at && row.agreed_at > asked.toISOString();
+  const sum = {objects: 0, jobs: 0, ...(found.results.some(stays) && {newer: true})};
+  for (const row of found.results.filter(row => !stays(row))) { const one = await withdraw(env, row.install, now); sum.objects += one.objects; sum.jobs += one.jobs; }
   return sum;
 }

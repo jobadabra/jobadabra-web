@@ -96,7 +96,7 @@ export class AccountStoreObject {
     if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt, notSent.was));
     if (held) return say({ok: true, held: await store.heldClaim(held)});
     if (here) store.computerSeen(here);
-    return say({ok: true, lastSeen: store.lastSeen()});
+    return say({ok: true, lastSeen: store.lastSeen(), ...(away ? {computers: store.computersSeen()} : {})});
   }
 
   // An allowed phone's read. It makes no key, trusts no computer and hands out the three lists only.

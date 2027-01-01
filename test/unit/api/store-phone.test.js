@@ -211,3 +211,9 @@ test('with the store named, the first computer may turn a phone on before it has
   assert.equal((await call(env, {}, TWO)).error, 'taken', 'the place is that computer\'s now');
   assert.equal((await turnOn(ONE)).status, 200, 'and the writer needs no id');
 });
+
+test('an empty store id is a bad request, not a request without one', async () => {
+  const {env} = await phoneWorld(), base = await request(env, ONE, null, '/api/app/phone/store');
+  const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow: true, store: ''})}), env, new Date(), words);   // clock: relative only the refusal of the body is asked
+  assert.deepEqual([answer.status, (await answer.json()).error], [400, 'bad body']);
+});

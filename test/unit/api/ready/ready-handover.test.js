@@ -5,21 +5,22 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ready} from '../../../../api/ready.js';
-import {claimForComputer, finishJob, freeUnwritten, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
+import {claimForComputer, finishJob, settleElsewhere, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
 import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
 import * as sent from '../../../../shared/store/sent.js';
-import {agree, VERSIONS} from '../../../../shared/store/consent.js';
+import {agree, VERSIONS, withdraw} from '../../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../../shared/store/object.js';
 import {d1} from './ready-world.js';
 
+VERSIONS.store = 1;   // the words are shown in this file: without a standing yes the site writes nothing about a job (nobody can say yes while the version is 0)
 const ACC = 'acc_me', URL_KEY = 'jobs.example/1', MY_SECOND = '33333333-2222-4333-8444-555555555555';
 const A = '11111111-aaaa-4bbb-8ccc-000000000001', B = '11111111-aaaa-4bbb-8ccc-000000000002';
 
 /** The store object's `handover` answers: a store id, when a computer was last seen, and one claim per job. */
 function storeObject() {
-  const s = {id: 'store-1', seen: '', claims: new Map(), holders: new Map(), consent: true, down: false, asked: []};
+  const s = {id: 'store-1', seen: '', computers: {}, claims: new Map(), holders: new Map(), consent: true, down: false, asked: []};
   const reply = (status, body) => new Response(JSON.stringify(body), {status});
-  const handover = ({claim, finish, notSent, held, here, known}, at) => {
+  const handover = ({claim, finish, notSent, held, here, away, known}, at) => {
     if (!s.consent) return reply(403, {ok: false, error: 'no consent'});
     const say = got => reply(200, {...got, store: s.id});
     if (known && known !== s.id && !finish && !notSent) return reply(409, {ok: false, error: 'store changed', store: s.id});
@@ -27,8 +28,8 @@ function storeObject() {
     if (finish) { if (finish.state === 'failed_before_send') s.claims.delete(finish.urlKey); else s.claims.set(finish.urlKey, finish.state); return say({ok: true}); }
     if (notSent) { s.claims.set(notSent.urlKey, 'not_sent'); return say({ok: true}); }
     if (held) return say({ok: true, held: null});
-    if (here) s.seen = at;
-    return say({ok: true, lastSeen: s.seen});
+    if (here) s.seen = s.computers[here] = at;
+    return say({ok: true, lastSeen: s.seen, ...(away ? {computers: s.computers} : {})});
   };
   s.binding = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async (_url, options) => {
     const body = JSON.parse(options.body);
@@ -49,6 +50,7 @@ function world() {
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
   for (const install of [ME, MY_SECOND]) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(install, ACC);
+  records.db.prepare("INSERT INTO store_consents (account, kind, version, agreed_at, install) VALUES (?, 'store', 1, 'x', ?)").run(ACC, ME);
   return Object.assign(w, {store, records});
 }
 const mac = async (w, body, at = now, install = ME) => {
@@ -228,12 +230,12 @@ test('an app that sends no link key works as before, and nothing is asked of the
 });
 
 test('taking a job again after `old_turn`: the take says whether anything was sent, so a computer keeps its filled form only when nothing was', async () => {
-  const clean = world(), mine = await mac(clean, {do: 'take'}), hold = await held(clean);
+  const clean = world(), mine = await mac(clean, {do: 'take'}, later(-5)), hold = await held(clean);   // its hold ran out before it was last heard from
   await stepJob(clean.e, ACC, 'j1', hold, hold.at);
   assert.equal((await mac(clean, {do: 'renew', turn: mine.turn}, hold.at)).error, 'old_turn');
   const again = await mac(clean, {do: 'take'}, later(9));
   assert.deepEqual([again.status, again.sent], [200, null]);
-  const w = world(), old = await mac(w, {do: 'take'}), other = await held(w);
+  const w = world(), old = await mac(w, {do: 'take'}, later(-5)), other = await held(w);
   await send(w, other);
   assert.equal((await mac(w, {do: 'renew', turn: old.turn}, other.at)).error, 'old_turn');
   assert.equal((await mac(w, {do: 'take'}, other.at)).status, 409);   // still being pressed
@@ -510,7 +512,7 @@ test('a claim left with no permit: the person\'s "No" frees it for their own Sen
   assert.equal((await mac(w, b, minutes(4))).status, 200);
 }));
 
-test('a claim left by a server that died after it: the person\'s "No" frees it; a permitted claim of another computer it does not', () => withRealStore(async (w, store) => {
+test('a claim left by a server that died after it: the person\'s "No" frees it', () => withRealStore(async (w, store) => {
   const hold = await heldNow(w), prepare = w.e.STATS.prepare;
   w.e.STATS.prepare = text => { if (text.includes("SELECT ?, 'server', ?, ?")) throw new Error('the worker died'); return prepare(text); };
   await assert.rejects(() => send(w, hold));
@@ -518,8 +520,6 @@ test('a claim left by a server that died after it: the person\'s "No" frees it; 
   const {turn} = await mac(w, {do: 'take'}, minutes(8));
   assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(8))).status, 200);
   assert.equal((await mac(w, {do: 'send', turn, attempt: B, urlKey: URL_KEY, person: true}, minutes(8))).status, 200);
-  await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(20), MY_SECOND);
-  assert.deepEqual([ledger(w), store.state()], [['claimed_by_person'], ['claimed_by_person']]);
 }));
 
 test('two computers with one attempt id (copied app data) are not both permitted', () => withRealStore(async w => {
@@ -559,7 +559,7 @@ test('their "No" about a computer\'s own Send reaches the ledger and the store a
 }));
 
 /** A claim in both places with no permit, and `during` run between the "No" reading the claims and freeing them. */
-const orphan = (w, at = now) => claimForComputer(w.e, ACC, URL_KEY, {attempt: A, install: ME}, at);
+const claimed = (w, at = now) => claimForComputer(w.e, ACC, URL_KEY, {attempt: A, install: ME}, at);
 function between(w, kind, during) {
   const real = w.e.ACCOUNT_STORE.jurisdiction;
   let done = false;
@@ -572,41 +572,365 @@ function between(w, kind, during) {
 
 test('the same attempt gets its permit between the "No" reading an old claim and freeing it: nothing is freed', () => withRealStore(async (w, store) => {
   const {turn} = await mac(w, {do: 'take'});
-  await orphan(w);
+  await claimed(w);
   between(w, 'held', async () => assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).status, 200));
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'young');
   assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
 }));
 
 test('a retry only as far as the ledger, between the reading and the freeing: the store is left alone too', () => withRealStore(async (w, store) => {
-  await orphan(w);
+  await claimed(w);
   between(w, 'held', () => sent.claimJob(w.e, ACC, URL_KEY, minutes(4), {attempt: A, call: ME + '/again'}));
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'young');
   assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
 }));
 
 test('freed first, the late retry of that attempt is refused', () => withRealStore(async (w, store) => {
   const {turn} = await mac(w, {do: 'take'});
-  await orphan(w);
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'freed');
+  await claimed(w);
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
   assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).error, 'already');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
 }));
 
 test('the ledger freed and the store not: refused for both computers, also for their own press on the other one', () => withRealStore(async (w, store) => {
-  await orphan(w);
+  await claimed(w);
   const real = w.e.ACCOUNT_STORE.jurisdiction;
   w.e.ACCOUNT_STORE = {jurisdiction: place => { const there = real(place); return {idFromName: there.idFromName, get: id => { const stub = there.get(id); return {fetch: async (url, init) => {
     if (JSON.parse(init.body).notSent) throw new Error('the store did not answer');
     return stub.fetch(url, init);
   }}; }}; }};
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young', 'half freed is not freed');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'later', 'half freed is not freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['claimed']]);
   assert.equal((await press(w, MY_SECOND, B)).status, 409);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
   w.e.ACCOUNT_STORE = {jurisdiction: real};
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(5)), 'freed', 'asked again, what is left is freed');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(5)), 'freed', 'asked again, what is left is freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+test('a "No" about another computer\'s claim does not free it once its retry has it back', () => withRealStore(async (w, store) => {
+  const turn = await orphan(w), ask = {do: 'send', turn, attempt: A, urlKey: URL_KEY};
+  // Computer 2 says "No" four minutes later; computer 1 retries just before the ledger is freed.
+  const prepare = w.e.RECORDS.prepare;
+  let go, reached;
+  const arrived = new Promise(done => { reached = done; }), gate = new Promise(done => { go = done; });
+  w.e.RECORDS.prepare = text => {
+    const statement = prepare(text);
+    if (!text.includes("SET state = 'not_sent', at = ?")) return statement;
+    return {bind: (...values) => ({run: async () => { reached(); await gate; return statement.bind(...values).run(); }})};
+  };
+  const no = mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(4), MY_SECOND);
+  await arrived;
+  w.e.RECORDS.prepare = prepare;
+  assert.equal((await mac(w, ask, minutes(4))).status, 200);
+  go();
+  assert.equal((await no).error, 'sending');
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, B, {person: true}, minutes(4))).status, 409);
+}));
+
+/** The request dies after both claims and never writes a permit (the worker died). -> the computer's turn */
+async function orphan(w) {
+  const {turn} = await mac(w, {do: 'take'}), batch = w.e.STATS.batch;
+  let reached;
+  const died = new Promise(done => { reached = done; });
+  w.e.STATS.batch = () => { w.e.STATS.batch = batch; reached(); return new Promise(() => {}); };
+  mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY});
+  await died;
+  return turn;
+}
+
+/** Computer 1 was permitted and never heard how it went. */
+async function unproven(w) {
+  const first = await press(w, ME, A);
+  await mac(w, {do: 'told', attempt: A, ended: 'no_word', claim: first.claim, urlKey: URL_KEY});
+}
+const fromSecond = (w, sent, at) => mac(w, {do: 'answer', sent, urlKey: URL_KEY}, at, MY_SECOND);
+
+test('another computer of the account answers for an unproven Send, once the claim is older than a lock: "No" opens the person\'s own Send', () => withRealStore(async (w, store) => {
+  await unproven(w);
+  assert.deepEqual((await press(w, MY_SECOND, B, {person: true})).sent, {state: 'unknown', ended: '', attempt: A, other: true});
+  assert.equal((await fromSecond(w, false, new Date())).error, 'sending');   // clock: relative the real store stamps with the real clock
+  assert.equal((await fromSecond(w, false, minutes(600))).status, 200);
+  assert.deepEqual(all(w, store), [['not_sent'], ['not_sent'], [['computer', 'not_submitted', 'person_not_sent']]]);
+  assert.equal((await press(w, MY_SECOND, B, {}, minutes(600))).status, 409);
+  assert.equal((await press(w, MY_SECOND, B, {person: true}, minutes(600))).status, 200);
+}));
+
+test('another computer says "Yes": the job is closed, and the first computer\'s row says so', () => withRealStore(async (w, store) => {
+  await unproven(w);
+  assert.equal((await fromSecond(w, true, minutes(600))).status, 200);
+  assert.deepEqual(all(w, store), [['sent'], ['sent'], [['computer', 'submitted', 'person_sent']]]);
+  assert.equal((await press(w, MY_SECOND, B, {person: true}, minutes(600))).status, 409);
+}));
+
+test('a "Yes" after the claim was freed, with no row anywhere, still closes the job', () => withRealStore(async (w, store) => {
+  await orphan(w);
+  assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(4))).status, 200);
+  assert.equal((await mac(w, {do: 'answer', sent: true, attempt: A, urlKey: URL_KEY}, minutes(5))).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['sent'], ['sent']]);
+}));
+
+test('a "No" that does not reach the ledger is answered "later", and saying it again writes it', () => withRealStore(async (w, store) => {
+  await unproven(w);
+  const prepare = w.e.RECORDS.prepare, no = () => mac(w, {do: 'answer', sent: false, attempt: A, urlKey: URL_KEY});
+  w.e.RECORDS.prepare = () => { throw new Error('down'); };
+  assert.equal((await no()).status, 503);
+  w.e.RECORDS.prepare = prepare;
+  assert.equal((await no()).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+// Coordinator, 31 Dec 2026: a "Yes" that arrives after the copy was deleted (or Always on turned off, which deletes it) stores neither the job nor the link again, whatever the app sends.
+const takenBack = w => withdraw(w.e, ACC, 'store');
+const rows = w => w.records.db.prepare('SELECT job, state FROM sent_jobs').all().map(each => [each.job, each.state]);
+
+test('named, then deleted, then a late "Yes": the claim that is there is closed, and nothing else is written', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  const [[job]] = rows(w);
+  await takenBack(w);
+  const before = store.state();
+  assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: URL_KEY}, later(5))).status, 200);
+  assert.deepEqual([rows(w), store.state()], [[[job, 'sent']], before], 'the same row, closed; nothing into the store');
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY}, later(6))).status, 200);
+  assert.deepEqual(rows(w), [[job, 'sent']]);
+}));
+
+test('deleted with no claim left: a late "Yes", a confirmation and a Send in their own browser store nothing', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  await takenBack(w);
+  w.records.db.prepare('DELETE FROM sent_jobs').run();
+  const before = store.state();
+  assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: URL_KEY}, later(5))).status, 200);
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY}, later(6))).status, 200);
+  assert.equal((await mac(w, {do: 'told', chrome: true, job: 'j2', urlKey: 'jobs.example/2'}, later(7))).status, 200);
+  assert.deepEqual([rows(w), store.state()], [[], before]);
+}));
+
+test('after deletion a Send that names its job is not held up and claims nothing; a job proven sent is still refused', () => withRealStore(async (w, store) => {
+  assert.equal((await mac(w, {do: 'told', chrome: true, urlKey: URL_KEY})).status, 200);
+  await takenBack(w);
+  const kept = rows(w);
+  assert.equal(kept[0][1], 'sent');
+  const other = await mac(w, {do: 'take', job: 'j2'}, later(1));
+  assert.equal((await mac(w, {do: 'send', job: 'j2', turn: other.turn, attempt: B, urlKey: 'jobs.example/2'}, later(1))).status, 200);
+  assert.deepEqual(rows(w), kept);
+  const again = await mac(w, {do: 'take', job: 'j3'}, later(2), MY_SECOND);
+  const refused = await mac(w, {do: 'send', job: 'j3', turn: again.turn, attempt: C, urlKey: URL_KEY}, later(2), MY_SECOND);
+  assert.deepEqual([refused.status, refused.error, refused.sent.state], [409, 'already', 'sent']);
+}));
+
+// The late word carries the job's link also after a deletion (31 Dec 2026), so the link must reach no log, no alert and no row on that path, also when writing fails.
+test('a late "Yes" after deletion leaves the link in no log and no database row', () => withRealStore(async (w, store) => {
+  const link = 'jobs.example/SECRET-7f3', said = [], kept = {};
+  for (const name of ['log', 'warn', 'error', 'info']) { kept[name] = console[name]; console[name] = (...words) => said.push(words.map(String).join(' ')); }
+  try {
+    const {turn} = await mac(w, {do: 'take'});
+    assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: link})).status, 200);
+    await takenBack(w);
+    assert.equal((await mac(w, {do: 'answer', sent: true, urlKey: link}, later(5))).status, 200);
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: link}, later(6))).status, 200);
+    const prepare = w.records.prepare;
+    w.records.prepare = () => { throw new Error('no database'); };
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: link}, later(7))).status, 503);
+    w.records.prepare = prepare;
+  } finally { Object.assign(console, kept); }
+  const tables = db => db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(({name}) => db.prepare(`SELECT * FROM "${name}"`).all());
+  assert.ok(said.length, 'the failed write is said');
+  assert.doesNotMatch(JSON.stringify([said, tables(w.e.STATS.db), tables(w.records.db), store.state()]), /SECRET-7f3/);
+}));
+
+// A press in the person's own Chrome asks for no permit: its word is how the account learns of it (Coordinator, 31 Dec 2026, from Scout's two computers).
+const press0 = (w, attempt, more = {}, at = now, install = ME) => mac(w, {do: 'told', attempt, ended: 'no_word', urlKey: URL_KEY, ...more}, at, install);
+const no = (w, at, install = ME, more = {}) => mac(w, {do: 'answer', sent: false, urlKey: URL_KEY, ...more}, at, install);
+const elsewhere = async (w, at) => { const {turn} = await mac(w, {do: 'take'}, at, MY_SECOND); return mac(w, {do: 'send', turn, attempt: C, urlKey: URL_KEY}, at, MY_SECOND); };
+
+test('a press whose outcome is open claims the job: another computer cannot send it, saying it again changes nothing, and their "No" frees it for their own Send', () => withRealStore(async (w, store) => {
+  assert.equal((await press0(w, A)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+  assert.equal((await press0(w, A, {}, later(1))).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+  assert.equal((await elsewhere(w, later(2))).status, 409);
+  assert.equal((await no(w, later(3))).status, 200);   // the form refused it: their "No", with no attempt named
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+  assert.equal((await press0(w, A, {}, later(4))).status, 200);
+  assert.deepEqual(ledger(w), ['not_sent'], 'the old word, said again, takes nothing back');
+  assert.equal((await press0(w, B, {}, later(5))).status, 200);
+  assert.deepEqual(ledger(w), ['unknown'], 'their next press is a new one');
+}));
+
+test('the "No" frees the press also when this computer had an older, unnamed Send noted for the job', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A})).status, 200);
+  assert.equal((await press0(w, B, {}, later(1))).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+  assert.equal((await no(w, later(2))).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+test('a press is not claimed without the link, without the standing yes, or when it cannot be written; then it is said again', () => withRealStore(async (w, store) => {
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'no_word'})).status, 200);
+  assert.deepEqual(ledger(w), []);
+  const prepare = w.records.prepare;
+  w.records.prepare = () => { throw new Error('no database'); };
+  assert.equal((await press0(w, A, {}, later(1))).status, 503);
+  w.records.prepare = prepare;
+  await takenBack(w);
+  assert.equal((await press0(w, A, {}, later(2))).status, 200);
+  assert.deepEqual(rows(w), []);
+}));
+
+test('asked about another computer\'s Send: "No", and later "Yes, it was sent" closes the job for both', () => withRealStore(async (w, store) => {
+  assert.equal((await press0(w, A, {}, minutes(0))).status, 200);
+  const refused = await elsewhere(w, minutes(5));
+  assert.deepEqual([refused.sent.other, refused.sent.attempt], [true, A]);
+  assert.equal((await no(w, minutes(6), MY_SECOND, {attempt: A})).status, 200);
+  assert.equal((await mac(w, {do: 'answer', sent: true, attempt: A, urlKey: URL_KEY}, minutes(7), MY_SECOND)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['sent'], ['sent']]);
+  assert.equal((await elsewhere(w, minutes(20))).status, 409);
+}));
+
+test('a job a computer took and did not give back is not started until that computer is heard from after the hold ran out', async () => {
+  const w = world();
+  await mac(w, {do: 'here'});
+  await mac(w, {do: 'take'}, later(1));   // taken after its last word, then silent: it may have pressed Submit in its own browser
+  assert.deepEqual(await startJob(w.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  await mac(w, {do: 'here'}, later(2));   // heard while it still held the job: it says nothing of what came after
+  assert.deepEqual(await startJob(w.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  await mac(w, {do: 'here'}, later(5));
+  assert.ok((await startJob(w.e, ACC, 'j1', 'run-1', later(10))).turn > 0);
+});
+
+test('a job given back is started at once; one of two computers still unheard keeps it; another job is not touched', async () => {
+  const back = world(), {turn} = await mac(back, {do: 'take'});
+  await mac(back, {do: 'give', turn});
+  assert.ok((await held(back)).turn > 0);
+  const two = world();
+  await mac(two, {do: 'here'});
+  await mac(two, {do: 'take'}, later(1), MY_SECOND);
+  await mac(two, {do: 'here'}, later(2));
+  assert.deepEqual(await startJob(two.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  assert.ok((await startJob(two.e, ACC, 'j2', 'run-1', later(10))).turn > 0);
+});
+// Why (1 Jan 2027): with the store open for the owner and no yes yet, every Send of their computer answered "later". Without a yes the computer sends as with the handover off; our server still cannot.
+const attempts = w => w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n;
+const yes = records => records.db.prepare("INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES ('acc_me', 'store', 1, 'x', 'x')").run();
+const noYes = () => { const w = world(); w.records.db.exec('DELETE FROM store_consents'); w.store.consent = false; return w; };
+const giveYes = w => { yes(w.records); w.store.consent = true; };
+const takeYes = w => { w.records.db.exec("UPDATE store_consents SET withdrawn_at = 'x'"); w.store.consent = false; };
+
+test('no yes: the computer sends and reports as ever, nothing is recorded, and our server still does not send', async () => {
+  const w = noYes(), got = await press(w, ME, A);
+  assert.deepEqual([got.status, got.claim, attempts(w)], [200, undefined, 1]);
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY})).status, 200);
+  await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
+  assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
+  assert.equal((await startJob(w.e, ACC, 'j2', 'run-1', later(4))).refused, 'consent');
+});
+
+test('the store not answering still means later', async () => {
+  const w = world();
+  w.store.down = true;
+  assert.equal((await press(w, ME, A)).status, 503);
+  const gone = world();
+  gone.records.db.exec('DROP TABLE store_consents');
+  assert.equal((await press(gone, ME, A)).status, 503, 'a yes that cannot be read is not a no');
+});
+
+for (const [ended, state] of [['confirmed', 'sent'], ['no_word', 'unknown']]) {
+  test(`a yes given between a Send and its end (${ended}): the end is recorded, so the job is not sent again`, async () => {
+    const w = noYes();
+    await press(w, ME, A);
+    giveYes(w);
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended, urlKey: URL_KEY})).status, 200);
+    assert.deepEqual(ledger(w), [state]);
+    assert.equal((await press(w, MY_SECOND, B)).status, 409);
+  });
+}
+
+test('a yes taken back after a claim: the end is still recorded there, and the job is not sent again', async () => {
+  const w = world(), first = await press(w, ME, A);
+  takeYes(w);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409, 'while the first is on its way');
+  assert.equal((await press(w, ME, A)).status, 200, 'the same Send, its answer lost');
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', claim: first.claim, urlKey: URL_KEY})).status, 200);
+  assert.deepEqual(ledger(w), ['sent']);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409);
+});
+
+test('a yes to other words is no yes: the computer sends, nothing is recorded, also for their own browser', async () => {
+  const w = world();
+  w.records.db.exec('UPDATE store_consents SET version = 2');
+  w.store.consent = false;
+  assert.equal((await press(w, ME, A)).status, 200);
+  await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY});
+  await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
+  assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
+});
+
+test('a late claim the store cannot take answers later, so the report is said again and the Send gets recorded', async () => {
+  const w = noYes();
+  await press(w, ME, A);
+  giveYes(w);
+  w.store.down = true;
+  const report = {do: 'told', attempt: A, ended: 'no_word', urlKey: URL_KEY};
+  assert.equal((await mac(w, report)).status, 503);
+  w.store.down = false;
+  assert.equal((await mac(w, report)).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+});
+
+test('a standing yes is read once: a second read that fails cannot turn it into no yes', async () => {
+  const w = world(), prepare = w.records.prepare.bind(w.records);
+  let reads = 0;
+  w.e.RECORDS = {...w.records, prepare: sql => { if (/^SELECT[^(]* FROM store_consents/.test(sql) && ++reads > 1) throw new Error('down'); return prepare(sql); }};
+  assert.equal((await press(w, ME, A)).status, 200);
+  assert.deepEqual(ledger(w), ['claimed']);
+});
+
+test('a "No" about this computer\'s own press frees no other attempt: our server\'s unproven Send stays unproven', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w), pressed = await send(w, hold, hold.at, B);
+  assert.equal(pressed.press, true);
+  await finishJob(w.e, ACC, 'j1', {turn: hold.turn, attempt: B, claim: pressed.claim, urlKey: URL_KEY, ended: 'no_word'}, hold.at);
+  await mac(w, {do: 'take'}, minutes(10));
+  assert.equal((await press0(w, A, {}, minutes(11))).status, 200);   // sent by hand in their own Chrome: the claim is refused, the press is noted
+  for (const more of [{attempt: A}, {}]) {
+    assert.equal((await no(w, minutes(30), ME, more)).status, 200);
+    assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+    assert.deepEqual(w.e.STATS.db.prepare('SELECT ended FROM ready_attempts WHERE attempt = ?').all(B).map(row => row.ended), ['no_word']);
+  }
+}));
+
+// Why (1 Jan 2027, Gitar on #905): with no yes ever given the record is not even read (reading it writes the key's mark), so a missing SENT_KEY changes nothing for that computer.
+test('never a yes, and no SENT_KEY: every word of the computer is taken as with the handover off, and the record is not touched', async () => {
+  const w = noYes();
+  delete w.e.SENT_KEY;
+  assert.equal((await press(w, ME, A)).status, 200);
+  for (const words of [{do: 'told', attempt: A, ended: 'no_word'}, {do: 'told', attempt: A, ended: 'confirmed'}, {do: 'told', chrome: true}, {do: 'answer', sent: true}]) {
+    assert.equal((await mac(w, {...words, urlKey: URL_KEY})).status, 200, JSON.stringify(words));
+  }
+  assert.equal((await press(w, MY_SECOND, B)).status, 200, 'as with the handover off: nothing joins the two computers');
+  const count = table => w.records.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  assert.deepEqual([count('sent_jobs'), count('sent_key')], [0, 0]);
+});
+
+// Why (1 Jan 2027, #937 review): a late "No" that names an older attempt freed whatever claim was open by then.
+test('a "No" that names an attempt frees no other one, on a computer with no row', () => withRealStore(async (w, store) => {
+  await claimed(w);
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, B, URL_KEY, minutes(9)), '');
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, A, URL_KEY, minutes(9)), 'freed');
+}));
+
+test('a "No" that names an older attempt leaves our server\'s newer Send alone', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w);
+  await send(w, hold);
+  const before = all(w, store);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(30))).error, 'settled');
+  assert.deepEqual(all(w, store), before);
 }));

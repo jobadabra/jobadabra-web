@@ -3,7 +3,7 @@
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
 import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
-import {accountOf, newAccount, link} from './pro.js';
+import {accountOf, newAccount, link, readAccount} from './pro.js';
 import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from './pro-now.js';
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
@@ -64,7 +64,9 @@ export async function schedule(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): a database that did not answer is not "no account": that would say there is no copy, and that "off" was done when nothing was.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (account) await seen(env, install, now);
   if (request.method === 'GET') {
     const copy = Boolean(account && await env.HOSTED_STATE?.head?.(keyOf(account.id, 'config.json')));
@@ -107,6 +109,7 @@ export async function schedule(request, env, now = new Date()) {
   const yours = await claim(env, account.id, install, {turnOn, aware: typeof body.replace === 'boolean', replace: body.replace === true}, now);
   const keeper = yours ? install : (await ownerOf(env, account.id))?.install;
   if (!keeper) return gone();   // the other computer's copy was deleted just now
+  const was = await env.STATS.prepare('SELECT state FROM hosted_schedules WHERE account = ?').bind(account.id).first();
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
     next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
@@ -115,6 +118,11 @@ export async function schedule(request, env, now = new Date()) {
     await env.STATS.prepare('DELETE FROM hosted_schedules WHERE account = ?').bind(account.id).run();
     await forgetOwner(env, account.id);
     return gone();
+  }
+  // The person turning it on, not the app's own update of the hours: it sends the address only then. A delete asked before this leaves Always on alone (api/hosted-state.js).
+  if (body.email || !was || was.state === 'off') {
+    await env.STATS.prepare('UPDATE hosted_schedules SET turned_on_at = ? WHERE account = ?').bind(now.toISOString(), account.id).run()
+      .catch(error => { if (!/no such column/i.test(error.message)) throw error; });   // the migration not applied yet
   }
   return Response.json({ok: true, ...(!yours && {yours}), state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
 }
@@ -192,7 +200,9 @@ export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  const account = await accountOf(env, install);
+  // "Nothing new" only when that is known: the app fetches what was found before it deletes.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (!account) return Response.json({ok: true, matches: []});
   // Opening the app wakes a schedule that absence paused (the pause mail says so); a trial-over or guard pause stays.
   await wasHere(env, account.id, now);
