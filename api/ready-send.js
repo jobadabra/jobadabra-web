@@ -5,7 +5,7 @@
 // Guard: test/unit/api/ready/ready-send.test.js.
 import {readAccount} from '../shared/pro.js';
 import {answerPress, askToSend, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
-import {carryOver, lock, recordOn} from './ready-lock.js';
+import {carryOver, lock, movedRefusal, recordOn} from './ready-lock.js';
 
 const HOW = ['sent', 'nothing_pressed', 'moved_on', 'form_open', 'no_word'];
 const JOB = /^[\w.:-]{1,64}$/, UUID = /^[0-9a-f-]{36}$/;
@@ -16,12 +16,16 @@ const where = (row, device) => (row.device === device ? 'here' : row.device === 
 const attemptOf = (env, install, job) => env.STATS.prepare('SELECT session, attempt, ended FROM ready_attempts WHERE install = ? AND job = ?').bind(install, job).first();
 
 /** `writer`: the machine's own identity (api/store-sync.js writerOf), not the install id, which is copied with the app's data. -> {status, body} */
-export async function send(env, install, writer, given, now = new Date()) {
+export async function send(env, install, writer, given, now = new Date(), token = null) {
   if (!writer) return reply(400, {error: 'no writer'});
   let account;
   try { account = (await readAccount(env, install))?.id || ''; } catch { return later(); }
   if (!account) return reply(401, {error: 'no account'});
   if (!recordOn(env, account)) return reply(404, {error: 'not found'});   // the app goes on with /api/ready/lock alone
+  if (given?.do === 'ask') {
+    const refused = await movedRefusal(env, install, token, now);
+    if (refused) return refused;
+  }
   try {
     return await asked(env, install, account, `computer:${writer.secret.slice(0, 32)}`, given || {}, now);
   } catch (error) {

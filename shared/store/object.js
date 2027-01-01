@@ -48,8 +48,9 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where}) {
     try {
+      if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);

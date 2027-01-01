@@ -33,6 +33,7 @@ function storeObject() {
   };
   s.binding = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async (_url, options) => {
     const body = JSON.parse(options.body);
+    if (body.where && !s.down) return Response.json({ok: true, state: 'mac'});   // not moved (api/ready-lock.js movedRefusal); not a handover question
     s.asked.push(body);
     if (s.down) throw new Error('the store did not answer');
     return handover(body, s.clock);

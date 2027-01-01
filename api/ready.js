@@ -386,14 +386,14 @@ export async function ready(request, env, now = new Date()) {
     const install = await installOf(request, env);
     if (!install) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const done = await lock(env, install, await request.json().catch(() => null), now);
+    const done = await lock(env, install, await request.json().catch(() => null), now, {device: request.headers.get('x-account-device')});
     return json(done.body, done.status);
   }
   if (sub === 'send') {   // the one Send record: asked right before a press, told how it ended (api/ready-send.js)
     const install = await installOf(request, env);
     if (!install) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const done = await send(env, install, await writerOf(request), await request.json().catch(() => null), now);
+    const done = await send(env, install, await writerOf(request), await request.json().catch(() => null), now, request.headers.get('x-account-device'));
     return json(done.body, done.status);
   }
   if (sub === 'batch') return batch(request, env, now);
