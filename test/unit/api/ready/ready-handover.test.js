@@ -653,7 +653,7 @@ const fromSecond = (w, sent, at) => mac(w, {do: 'answer', sent, urlKey: URL_KEY}
 test('another computer of the account answers for an unproven Send, once the claim is older than a lock: "No" opens the person\'s own Send', () => withRealStore(async (w, store) => {
   await unproven(w);
   assert.deepEqual((await press(w, MY_SECOND, B, {person: true})).sent, {state: 'unknown', ended: '', attempt: A, other: true});
-  assert.equal((await fromSecond(w, false, new Date())).error, 'sending');
+  assert.equal((await fromSecond(w, false, new Date())).error, 'sending');   // clock: relative the real store stamps with the real clock
   assert.equal((await fromSecond(w, false, minutes(600))).status, 200);
   assert.deepEqual(all(w, store), [['not_sent'], ['not_sent'], [['computer', 'not_submitted', 'person_not_sent']]]);
   assert.equal((await press(w, MY_SECOND, B, {}, minutes(600))).status, 409);
