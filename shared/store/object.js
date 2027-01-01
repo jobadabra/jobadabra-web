@@ -87,7 +87,7 @@ export class AccountStoreObject {
     if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
     if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by, attempt: claim.attempt, call: claim.call}));
     if (finish) return say(await store.finishSend(finish.urlKey, finish.claim, finish.state, {attempt: finish.attempt, writer: finish.writer, call: finish.call}));
-    if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt));
+    if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt, notSent.was));
     if (held) return say({ok: true, held: await store.heldClaim(held)});
     if (here) store.computerSeen(here);
     return say({ok: true, lastSeen: store.lastSeen()});

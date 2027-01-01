@@ -160,10 +160,10 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
   if (done.meta?.changes) await count(env, 'asked', now);
   const now_ = done.meta?.changes ? null : await attemptOf(env, install, job);
-  if (!done.meta?.changes && !(now_ && (now_.state === 'submitted') === sent)) return reply(409, {error: now_ ? 'settled' : 'no send'});
+  // Why (#919, 1 Jan 2027): an answer that changed nothing is about a Send still on its way, unless it repeats a "Yes" already recorded. A "No" taken here would free its claim and let the job be sent twice.
+  if (!done.meta?.changes && !(sent && now_?.state === 'submitted')) return reply(409, {error: !now_ ? 'no send' : now_.state === 'submitted' ? 'settled' : 'sending'});
   if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
-  // Why (#919, 1 Jan 2027): a "No" that changed nothing is about a Send still on its way; freeing its claim would let the job be sent twice.
-  if (own && done.meta?.changes) await notSent(env, account, String(urlKey || ''), own.attempt, now);
+  if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);
   return reply(200, {});
 }
 

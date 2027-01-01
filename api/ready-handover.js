@@ -100,14 +100,23 @@ export async function finishJob(env, account, job, {turn, attempt, claim, urlKey
  * and only once it is older than a lock (a permit still on its way). -> 'freed' | 'young' | ''.
  */
 export async function freeUnwritten(env, account, urlKey, now = new Date()) {
-  const claims = [await ledger.openClaim(env, account, urlKey).catch(() => null), (await ask(env, account, {held: urlKey})).held];
+  const written = claim => env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE attempt = ? AND (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?))').bind(claim.attempt, accountRow(account), account).first();
+  // Both are read and judged before either is freed: a claim that is young in one place frees nothing in the other.
+  const unwritten = async claim => (claim?.attempt && !(await written(claim)) ? claim : null);
+  const inLedger = await unwritten(await ledger.openClaim(env, account, urlKey).catch(() => null));
+  const inStore = await unwritten((await ask(env, account, {held: urlKey})).held);
+  if ([inLedger, inStore].some(claim => claim && !(now.getTime() - Date.parse(claim.at) >= LOCK_MS))) return 'young';
+  // Each is freed only exactly as read (attempt, call, at). A retry of that attempt changes both before it writes its permit, so this then frees nothing; freed first, the retry is refused. The ledger goes first: lost there, the store is left alone.
   let found = '';
-  for (const claim of claims) {
-    if (!claim?.attempt) continue;
-    if (await env.STATS.prepare('SELECT 1 AS x FROM ready_attempts WHERE attempt = ? AND (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?))').bind(claim.attempt, accountRow(account), account).first()) continue;
-    if (!(now.getTime() - Date.parse(claim.at) >= LOCK_MS)) return 'young';
-    await notSent(env, account, urlKey, claim.attempt, now);
+  if (inLedger) {
+    const done = await ledger.answerNotSent(env, account, urlKey, inLedger.attempt, now, inLedger).catch(error => (console.error(`answer not written: ${error.message}`), {ok: false}));
+    if (!done.ok) return 'young';
     found = 'freed';
+  }
+  if (inStore) {
+    const done = await ask(env, account, {notSent: {urlKey, attempt: inStore.attempt, was: {call: inStore.call, at: inStore.at}}});
+    if (done.ok) found = 'freed';
+    else if (!found) return 'young';
   }
   return found;
 }

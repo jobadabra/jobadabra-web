@@ -206,17 +206,18 @@ export class AccountStore {
     });
   }
 
-  /** The open or unproven claim of the job: {attempt, at} or null. */
+  /** The open or unproven claim of the job: {attempt, at, call} or null. */
   async heldClaim(urlKey) {
-    return this.rows("SELECT attempt, at FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", await this.codec.hash(urlKey))[0] ?? null;
+    return this.rows("SELECT attempt, at, call FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", await this.codec.hash(urlKey))[0] ?? null;
   }
 
   /** The person answered "No, it was not sent" about `attempt`. -> {ok}; false when that attempt's claim is not open or unproven: an answer repeated later frees no newer claim. */
-  async answerNotSent(urlKey, attempt) {
+  async answerNotSent(urlKey, attempt, was = null) {
     const job = await this.codec.hash(urlKey), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows("SELECT state FROM sends WHERE url_hash = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job, String(attempt || ''))[0];
-      if (!held) return {ok: false};
+      const held = this.rows("SELECT call, at FROM sends WHERE url_hash = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job, String(attempt || ''))[0];
+      // `was` {call, at}: only the claim exactly as it was read (shared/store/sent.js).
+      if (!held || (was && ((held.call ?? null) !== (was.call ?? null) || held.at !== was.at))) return {ok: false};
       this.storage.sql.exec("UPDATE sends SET state = 'not_sent', rev = ?, at = ? WHERE url_hash = ?", this.nextRev(), at, job);
       return {ok: true};
     });

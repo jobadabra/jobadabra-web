@@ -58,17 +58,19 @@ export async function endJob(env, account, urlKey, state, now = new Date(), atte
   } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
 }
 
-/** The open or unproven claim of the job: {attempt, at} or null. */
+/** The open or unproven claim of the job: {attempt, at, call} or null. */
 export async function openClaim(env, account, urlKey) {
   await sameKey(env);
-  return env.RECORDS.prepare("SELECT attempt, at FROM sent_jobs WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(account, await jobNumber(env, account, urlKey)).first();
+  return env.RECORDS.prepare("SELECT attempt, at, call FROM sent_jobs WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(account, await jobNumber(env, account, urlKey)).first();
 }
 
 /** The person answered "No, it was not sent" about `attempt`: from now only their own Send may claim the job. -> {ok}; false when that attempt's claim is not open or unproven (an answer
  *  repeated after a newer claim frees nothing). Throws when it could not be written. */
-export async function answerNotSent(env, account, urlKey, attempt, now = new Date()) {
+export async function answerNotSent(env, account, urlKey, attempt, now = new Date(), was = null) {
   await sameKey(env);
   const job = await jobNumber(env, account, urlKey);
-  const done = await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')").bind(now.toISOString(), account, job, String(attempt || '')).run();
+  // `was` {call, at}: only the claim exactly as it was read; one asked for again since is left alone.
+  const same = was ? ' AND call IS ? AND at = ?' : '';
+  const done = await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')${same}`).bind(now.toISOString(), account, job, String(attempt || ''), ...(was ? [was.call ?? null, was.at] : [])).run();
   return {ok: done.meta.changes === 1};
 }

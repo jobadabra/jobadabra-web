@@ -5,7 +5,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ready} from '../../../../api/ready.js';
-import {finishJob, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
+import {claimForComputer, finishJob, freeUnwritten, sendJob, startJob, stepJob} from '../../../../api/ready-handover.js';
 import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
 import * as sent from '../../../../shared/store/sent.js';
 import {agree, VERSIONS} from '../../../../shared/store/consent.js';
@@ -98,8 +98,10 @@ test('"No" while that Send is still on its way keeps its claim; once it is over,
   const w = world(), {turn} = await mac(w, {do: 'take'});
   assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
   w.e.STATS.db.exec("INSERT INTO ready_batches (id, install, night, created_at) VALUES ('b1', '" + ME + "', 'n', 'x'); INSERT INTO ready_jobs (batch, job, state, attempt) VALUES ('b1', 'j1', 'filling', '" + A + "')");
-  await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY});
+  const early = await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY});
+  assert.deepEqual([early.status, early.error], [409, 'sending']);
   assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['claimed'], 'claimed']);
+  assert.equal((await mac(w, {do: 'send', turn, attempt: B, urlKey: URL_KEY, person: true})).error, 'already');
   w.e.STATS.db.exec("UPDATE ready_jobs SET state = 'prepared'");
   assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200);
   assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['not_sent'], 'not_sent']);
@@ -544,4 +546,54 @@ test('their "No" about a computer\'s own Send reaches the ledger and the store a
   delete w.e.STORE;
   assert.equal((await mac(w, {do: 'answer', sent: true, attempt: B})).status, 200);
   assert.deepEqual(stats(w), [['computer', 'submitted', 'person_sent']]);
+}));
+
+/** A claim in both places with no permit, and `during` run between the "No" reading the claims and freeing them. */
+const orphan = (w, at = now) => claimForComputer(w.e, ACC, URL_KEY, {attempt: A, install: ME}, at);
+function between(w, kind, during) {
+  const real = w.e.ACCOUNT_STORE.jurisdiction;
+  let done = false;
+  w.e.ACCOUNT_STORE = {jurisdiction: place => { const there = real(place); return {idFromName: there.idFromName, get: id => { const stub = there.get(id); return {fetch: async (url, init) => {
+    const answer = await stub.fetch(url, init);
+    if (!done && JSON.parse(init.body)[kind]) { done = true; await during(); }
+    return answer;
+  }}; }}; }};
+}
+
+test('the same attempt gets its permit between the "No" reading an old claim and freeing it: nothing is freed', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  await orphan(w);
+  between(w, 'held', async () => assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).status, 200));
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young');
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
+}));
+
+test('a retry only as far as the ledger, between the reading and the freeing: the store is left alone too', () => withRealStore(async (w, store) => {
+  await orphan(w);
+  between(w, 'held', () => sent.claimJob(w.e, ACC, URL_KEY, minutes(4), {attempt: A, call: ME + '/again'}));
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young');
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+}));
+
+test('freed first, the late retry of that attempt is refused', () => withRealStore(async (w, store) => {
+  const {turn} = await mac(w, {do: 'take'});
+  await orphan(w);
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'freed');
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).error, 'already');
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
+}));
+
+test('the ledger freed and the store not: refused for both computers, also for their own press on the other one', () => withRealStore(async (w, store) => {
+  await orphan(w);
+  const real = w.e.ACCOUNT_STORE.jurisdiction;
+  w.e.ACCOUNT_STORE = {jurisdiction: place => { const there = real(place); return {idFromName: there.idFromName, get: id => { const stub = there.get(id); return {fetch: async (url, init) => {
+    if (JSON.parse(init.body).notSent) throw new Error('the store did not answer');
+    return stub.fetch(url, init);
+  }}; }}; }};
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'freed');
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409);
+  assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
 }));
