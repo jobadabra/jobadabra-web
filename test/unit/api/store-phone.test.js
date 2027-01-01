@@ -319,6 +319,7 @@ test('saved jobs never take every place: new matches keep at least 30, the stron
     await give(env, true);
     const jobs = (await read(env)).items.filter(one => one.list === 'jobs');
     assert.deepEqual([jobs.filter(one => one.saved).length, jobs.filter(one => !one.saved).length], gives, `${saved} saved, ${unsaved} new`);
+    assert.equal(jobs.slice(0, 100).filter(one => !one.saved).length, Math.min(gives[1], Math.max(30, 100 - saved)), 'a phone that keeps the first 100 still gets the new ones');
     assert.equal(jobs.filter(one => !one.saved && one.fit === 90).length, Math.min(unsaved, 5), 'an older strong match is not pushed out by newer weak ones');
   }
 });
