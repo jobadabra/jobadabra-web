@@ -1,11 +1,11 @@
 // The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store; answers to private form questions are never stored.
 // Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store';
-// a yes is to one version of the words, and version 0 means no screen shows the words yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
+// a yes is to one version of the words, and only to the current one. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
 export const KINDS = ['store', 'sending'];
-/** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' becomes 2 (1 was the words before the Profile was stored as written; never shown) in the same change as
- *  the screen that shows exactly the new words. 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
-export const VERSIONS = {store: 0, sending: 0};
+/** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' is 3 (the owner's words of 1 Jan 2027: only what the copy does today; 1 and 2 promised more and no yes
+ *  was ever given to them); the app's WORDS_VERSION must be the same (test/unit/shared/store/words-version.test.js). 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
+export const VERSIONS = {store: 3, sending: 0};
 
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
 const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();

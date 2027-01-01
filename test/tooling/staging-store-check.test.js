@@ -32,7 +32,7 @@ function storage() {
 }
 const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); }}; };
 
-const words = {store: 2, sending: 0};
+const words = {store: 3, sending: 0};
 function world(jurisdiction) {
   const env = {STORE: 'owner', STORE_OWNER_ACCOUNT: ACCOUNT, STORE_SECRETS_SAVED: 'yes', STORE_SAYS_WHERE: 'yes', STORE_KEK: 'k'.repeat(32), STATS_SALT: 'salt', WAITLIST: kv(),
     STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
@@ -70,6 +70,8 @@ test('the staging copy opens the store only when asked, for the made-up account,
   assert.match(open, /^STORE_SAYS_WHERE = "yes"$/m);
   assert.doesNotMatch(toml + stagingToml(toml), /STORE_SAYS_WHERE/, 'no other copy of the site says where');
   assert.throws(() => stagingToml(toml, 'www-other', {openStore: true}), /www-staging only/);
-  assert.match(openWords(readFileSync(new URL('shared/store/consent.js', ROOT), 'utf8')), /VERSIONS = \{store: 2,/);
+  assert.match(openWords(readFileSync(new URL('shared/store/consent.js', ROOT), 'utf8')), /VERSIONS = \{store: 3,/);
   assert.throws(() => openWords('nothing'), /not found/);
+  const words = version => `export const VERSIONS = {store: ${version}, sending: 0};`;
+  assert.deepEqual([openWords(words(0)), openWords(words(3)), openWords(words(12))], [words(3), words(3), words(12)], 'only a closed one is opened');
 });
