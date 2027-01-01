@@ -12,6 +12,7 @@ import {write} from '../../../shared/hosted-storage.js';
 import {address} from '../../../api/account-email.js';
 import {config, state} from '../../../api/hosted-state.js';
 import {EXPORTS_PER_DAY, WORDS, start, take} from '../../../api/hosted-export.js';
+import {streamed} from '../../../shared/export-databases.js';
 
 const DIR = new URL('../../../db/migrations/', import.meta.url);
 function d1() {
@@ -182,4 +183,14 @@ test('one code hands out one file, also when it is sent twice at once', async ()
   const both = await Promise.all([ask(take, {code: code()}), ask(take, {code: code()})]);
   assert.deepEqual(both.map(([status]) => status).sort(), [200, 400]);
   assert.equal(filesToday(env, account), 1);
+});
+
+test('the saved search sent in pieces is the same base64 however the pieces are cut', async () => {
+  const bytes = new Uint8Array(1000).map((_, i) => (i * 7) % 256);
+  for (const sizes of [[1], [2], [4], [1, 2, 4], [5, 1, 1, 3]]) {
+    const pieces = [];
+    for (let at = 0, i = 0; at < bytes.length; at += sizes[i++ % sizes.length]) pieces.push(bytes.slice(at, at + sizes[i % sizes.length]));
+    const source = new ReadableStream({start(out) { for (const piece of pieces) out.enqueue(piece); out.close(); }});
+    assert.equal(await new Response(streamed('<', source, '>')).text(), `<${Buffer.from(bytes).toString('base64')}>`, String(sizes));
+  }
 });
