@@ -14,6 +14,9 @@ async function openWindows() {
   return {BrowserWindow: windows.BrowserWindow, close: () => browser.close()};
 }
 
+// A log line holds a short code only: an answer from the site must not be able to put a person's facts in it.
+const codeOf = error => (/^[a-z0-9 -]{1,40}$/.test(String(error)) ? String(error) : 'other');
+
 export function server({open = openWindows, run = runPrepare, allowed = /^https:\/\//, finished = () => {}} = {}) {
   let busy = false;
   const work = async (site, token) => {
@@ -21,13 +24,13 @@ export function server({open = openWindows, run = runPrepare, allowed = /^https:
     try {
       windows = await open();
       const result = await run(sender(site, token), {draft: () => draftInPython({site, token}), BrowserWindow: windows.BrowserWindow, log: () => {}});
-      if (result?.ok === false) console.error(`prepare run ended: ${result.error}`);   // a short code from run.mjs or the site, never facts
+      if (result?.ok === false) console.error(`prepare run ended: ${codeOf(result.error)}`);
       finished(result);
     } catch (error) {
       console.error(`prepare run failed: ${error.name}`);   // the name only: a message may quote the person's facts
       await sender(site, token)({action: 'end'}).catch(() => {});
       finished({ok: false, error: 'failed'});
-    } finally { await windows?.close().catch(() => {}); busy = false; }   // a browser that already died must not leave it busy for good
+    } finally { await windows?.close().catch(error => console.error(`prepare close failed: ${error?.name}`)); busy = false; }   // a browser that already died must not leave it busy for good
   };
   return http.createServer(async (request, response) => {
     const say = (status, body) => { response.writeHead(status, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };
