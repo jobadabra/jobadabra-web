@@ -72,4 +72,6 @@ test('the staging copy opens the store only when asked, for the made-up account,
   assert.throws(() => stagingToml(toml, 'www-other', {openStore: true}), /www-staging only/);
   assert.match(openWords(readFileSync(new URL('shared/store/consent.js', ROOT), 'utf8')), /VERSIONS = \{store: 3,/);
   assert.throws(() => openWords('nothing'), /not found/);
+  const words = version => `export const VERSIONS = {store: ${version}, sending: 0};`;
+  assert.deepEqual([openWords(words(0)), openWords(words(3)), openWords(words(12))], [words(3), words(3), words(12)], 'only a closed one is opened');
 });
