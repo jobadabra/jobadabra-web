@@ -3,7 +3,7 @@
 // Design: a take adds 1 to the job's turn in one statement, so an older turn's renewal, Send and Stop find another number. Our server takes a job when it starts to fill it (api/ready-turn.js `serverStep`), not when it is handed over: a form still waiting in line is
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
-import {accountOf} from '../shared/pro.js';
+import {readAccount} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
 import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere} from './ready-handover.js';
@@ -22,6 +22,9 @@ const NOT_OUR_SERVERS = "NOT EXISTS (SELECT 1 FROM ready_locks s WHERE s.install
 const HELD_BY_COMPUTER = `EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ?) AND ${NOT_OUR_SERVERS}`;
 
 const reply = (status, body) => ({status, body: {ok: status === 200, ...body}});
+// Why (1 Jan 2027): an account that could not be read is not "no account". Read as one, a Send was permitted past our server's and another computer's claim. The whole call answers "later" and the app asks again.
+const Unread = class extends Error {};
+const accountIdOf = (env, install) => readAccount(env, install).then(account => account?.id || '', error => { throw new Unread(error.message); });
 const attemptOf = (env, install, job) => env.STATS.prepare('SELECT session, attempt, batch, state, ended FROM ready_attempts WHERE install = ? AND job = ?').bind(install, job).first();
 async function oldTurn(env, now) { await count(env, 'old_turn', now); return reply(409, {error: 'old_turn'}); }
 
@@ -29,7 +32,7 @@ async function oldTurn(env, now) { await count(env, 'old_turn', now); return rep
 async function take(env, install, job, now) {
   const at = now.toISOString(), before = await lockOf(env, install, job);
   if (!before && (await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_locks WHERE install = ?').bind(install).first()).n >= MAX_ROWS) return reply(429, {error: 'too many'});
-  const theirs = accountRow((await accountOf(env, install))?.id || '');   // our server's own hold for this account (api/ready-reserve.js)
+  const theirs = accountRow(await accountIdOf(env, install));   // our server's own hold for this account (api/ready-reserve.js)
   const got = await env.STATS.prepare(`INSERT INTO ready_locks (install, job, owner, turn, batch, until, at) SELECT ?, ?, 'computer', ?, '', ?, ? WHERE NOT ${SENDING} AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)
     ON CONFLICT (install, job) DO UPDATE SET owner = 'computer', turn = turn + 1, batch = '', until = excluded.until, at = excluded.at WHERE owner = 'computer' OR until <= excluded.at RETURNING turn, until`).bind(install, job, firstTurn(now), until(now), at, install, job, theirs, job, at).first();   // its own row: two takes at once each get their own turn
   // A lapsed hold of our server ends with this take: its turn is no longer the job's. Until this runs, the server's own statements refuse a job a computer holds.
@@ -73,7 +76,7 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
   const held = await lockOf(env, install, job), theirs = await serverSend(env, install, job);
   if (theirs && held?.owner === 'computer' && held.turn === turn && !(person === true && (theirs.ended === 'person_not_sent' || theirs.ended === 'not_taken'))) return reply(409, {error: 'already', sent: {state: theirs.state || 'unknown', ended: theirs.ended || ''}});
   // With the job's link key, the account's claim is written before the permit, so another computer of the same person is refused. Asking again for the same attempt claims nothing.
-  const account = urlKey ? (await accountOf(env, install))?.id : '';
+  const account = urlKey ? await accountIdOf(env, install) : '';
   let claimed = null;
   if (handoverOn(env, account) && held?.owner === 'computer' && held.turn === turn) {
     const mine_ = await attemptOf(env, install, job);
@@ -118,7 +121,7 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
  */
 async function told(env, install, job, given, now) {
   const done = await record(env, install, job, given, now), {chrome, ended, claim, urlKey, attempt} = given;
-  const account = done.status === 200 && urlKey ? (await accountOf(env, install))?.id : '';
+  const account = done.status === 200 && urlKey ? await accountIdOf(env, install) : '';
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
   // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again. So too a press there whose outcome is open: it asked for no permit, and its word is the first the site hears of it.
@@ -159,7 +162,7 @@ const stateOf = word => (word in STATE ? STATE[word] : 'unknown');
 
 /** Our server's attempt at this job for the install's account (api/ready-handover.js), or null. */
 async function serverSend(env, install, job) {
-  const account = (await accountOf(env, install))?.id;
+  const account = await accountIdOf(env, install);
   return account ? attemptOf(env, accountRow(account), job) : null;
 }
 
@@ -167,11 +170,11 @@ async function serverSend(env, install, job) {
 async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now) {
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
-  const own = await attemptOf(env, install, job), account = urlKey ? (await accountOf(env, install))?.id : '';
+  const own = await attemptOf(env, install, job), account = urlKey ? await accountIdOf(env, install) : '';
   const freed = !sent && handoverOn(env, account) ? await settleElsewhere(env, account, install, own, attempt, String(urlKey), now) : '';
   if (freed === 'young') return reply(409, {error: 'sending'});
   if (freed === 'later') return reply(503, {error: 'later'});
-  if (!own && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
+  if (!own && await serverSend(env, install, job)) return answeredServer(env, await accountIdOf(env, install), job, {sent, urlKey, word}, now);
   if (!own && sent && chrome === true) return told(env, install, job, {chrome: true, urlKey}, now);   // sent in their own browser, nothing recorded yet
   if (sent && own && attempt && own.attempt !== attempt && handoverOn(env, account)) await sentElsewhere(env, account, String(urlKey), now);
   if (freed && (!own || (attempt && own.attempt !== attempt))) return reply(200, {});
@@ -212,6 +215,13 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
 
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */
 export async function lock(env, install, given, now = new Date()) {
+  try { return await asked(env, install, given, now); } catch (error) {
+    if (error instanceof Unread) return reply(503, {error: 'later'});
+    throw error;
+  }
+}
+
+async function asked(env, install, given, now) {
   if (given?.do === 'here') return here(env, install);
   const job = String(given?.job || ''), turn = given?.turn;
   if (!JOB.test(job)) return reply(400, {error: 'bad job'});

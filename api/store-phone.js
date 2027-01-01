@@ -3,7 +3,7 @@
 // `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
-import {accountOf} from '../shared/pro.js';
+import {readAccount} from '../shared/pro.js';
 import {agreed, VERSIONS} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import {copyOn, phoneOf} from './phone-copy.js';
@@ -23,7 +23,8 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
   if (!row) return json(410, {ok: false, error: 'disconnected'});
   if (!copyOn(env, row.install)) return json(404, {ok: false, error: 'not found'});
   if (!row.allowed_at) return json(403, {ok: false, error: 'not allowed'});
-  const account = await accountOf(env, row.install);
+  let account;
+  try { account = await readAccount(env, row.install); } catch { return json(503, {ok: false, error: 'later'}); }
   if (!account || account.id !== env.STORE_OWNER_ACCOUNT) return json(403, {ok: false, error: 'not allowed'});
   let answer, body;
   try {

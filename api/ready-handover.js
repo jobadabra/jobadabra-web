@@ -3,7 +3,7 @@
 // Invariants: every question a database or the store cannot answer means no; the store's id from the start is checked at every step and in the same turn as the claim; the claim is written before the press,
 // never after: a fresh hold, then the sent ledger, then the store's claim, then the attempt the computer is refused by. Without the account's standing yes to the store nothing new is written about a job,
 // whatever an app sends: a late word only closes a claim that is there. Guard: test/unit/api/ready/ready-handover.test.js.
-import {accountOf} from '../shared/pro.js';
+import {readAccount} from '../shared/pro.js';
 import {VERSIONS, storeYes} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
@@ -38,7 +38,8 @@ const refusal = got => (got.status === 409 ? 'store' : got.status === 403 ? 'con
 
 /** The computer says it is open and awake. -> {status, body}; 404 where the handover is off. */
 export async function here(env, install) {
-  const account = (await accountOf(env, install))?.id;
+  let account;
+  try { account = (await readAccount(env, install))?.id; } catch { return {status: 503, body: {ok: false, error: 'later'}}; }
   if (!handoverOn(env, account)) return {status: 404, body: {ok: false, error: 'not found'}};
   const got = await ask(env, account, {here: install});
   return got.status === 200 ? {status: 200, body: {ok: true}} : {status: got.status, body: {ok: false, error: got.error || 'later'}};

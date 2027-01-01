@@ -142,8 +142,10 @@ export async function own(request, env, now = new Date()) {
   const account = install && await readAccount(env, install).catch(() => { unread = true; return null; });
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
     const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install, now, asked) : null;
-    if (applications) return Response.json({ok: true, ...(unread ? {} : {everything: true}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}});
-    return unread && request.method === 'DELETE' ? Response.json({ok: false, error: DELETE_LATER}, {status: 503}) : deny();   // never a 401 here: the app reads it as "nothing held"
+    // Why (1 Jan 2027): never ok and never a 401 while the account is unread, also when this computer's application data just went: installed apps read ok as "deleted" (they ignore `everything`)
+    // and a 401 as "nothing held", while the account's data may be there. The next try deletes the rest.
+    if (unread && request.method === 'DELETE') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
+    return applications ? Response.json({ok: true, everything: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
