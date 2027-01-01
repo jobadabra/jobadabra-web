@@ -13,5 +13,5 @@ test('the app shows the words of the version the site takes a yes to', () => {
 
 test('the words for everything have the same number here and in the app', () => {
   const app = /export const WHOLE_WORDS = (\d+);/.exec(readFileSync(new URL('../../../../desktop/lib/store-consent.js', import.meta.url), 'utf8'))?.[1];
-  assert.equal(Number(app), WHOLE);
+  assert.equal(Number(app), WHOLE, "desktop/lib/store-consent.js must export `const WHOLE_WORDS = <the site's WHOLE>;`");
 });

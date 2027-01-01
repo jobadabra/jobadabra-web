@@ -39,7 +39,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
         const shown = open && versions[kind] > 0;
         out[kind] = {open: shown, version: shown ? versions[kind] : 0, agreed: await agreed(env, account.id, kind, versions), agreedAt: (await answered(env, account.id, kind)).since};
       }
-      // The words for everything, and which words the standing yes was to: the owner's account only (`open` is that today), so a wider STORE must decide this again.
+      // Why (PR 983): the words for everything are the owner's account only (`open` is that today), so a wider STORE must decide this again.
       if (open && account.id === env.STORE_OWNER_ACCOUNT) Object.assign(out.store, {whole: WHOLE, agreedVersion: await agreedVersion(env, account.id, 'store')});
       return json(200, {ok: true, ...out});
     }

@@ -9,8 +9,10 @@ import {jobNumber, sameKey} from './send-key.js';
 
 const ENDS = ['sent', 'unknown', 'failed_before_send'];
 // A new row is a job kept about a person: with `yes` (the version of the words) it is made only while the account's yes to the store stands, asked in the same statement, so a deletion cannot slip between.
-const YES = `(SELECT withdrawn_at IS NULL AND version IN (?, ${WHOLE}) FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1`;
-const onlyWith = (env, sql, values, yes, account) => env.RECORDS.prepare(yes === undefined ? `${sql} VALUES (${values.map(() => '?').join(', ')})` : `${sql} SELECT ${values.map(() => '?').join(', ')} WHERE ${YES}`).bind(...values, ...(yes === undefined ? [] : [yes, account]));
+const YES = `(SELECT withdrawn_at IS NULL AND version IN (?, ?) FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1`;
+// Why (PR 983): the words for everything count only while the copy's words are on; `yes` 0 is them switched off, and then no version does.
+const yesOf = (yes, account) => [yes, yes && WHOLE, account];
+const onlyWith = (env, sql, values, yes, account) => env.RECORDS.prepare(yes === undefined ? `${sql} VALUES (${values.map(() => '?').join(', ')})` : `${sql} SELECT ${values.map(() => '?').join(', ')} WHERE ${YES}`).bind(...values, ...(yes === undefined ? [] : yesOf(yes, account)));
 
 // The claim row holds one attempt. Every press with an open outcome is also listed (sent_presses), and freeing the row hands it to another listed one, in the statement that frees it.
 const OTHER = '(SELECT p.attempt FROM sent_presses p WHERE p.account = sent_jobs.account AND p.job = sent_jobs.job AND p.attempt != sent_jobs.attempt LIMIT 1)';
@@ -20,7 +22,7 @@ const dropPress = (env, account, job, attempt) => env.RECORDS.prepare('DELETE FR
 async function listPress(env, account, job, attempt, yes) {
   if (!attempt) return;
   const guard = yes === undefined ? ' VALUES (?, ?, ?)' : ` SELECT ?, ?, ? WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
-  await env.RECORDS.prepare(`INSERT OR IGNORE INTO sent_presses (account, job, attempt)${guard}`).bind(account, job, attempt, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+  await env.RECORDS.prepare(`INSERT OR IGNORE INTO sent_presses (account, job, attempt)${guard}`).bind(account, job, attempt, ...(yes === undefined ? [] : [...yesOf(yes, account), account, job])).run();
 }
 
 /** Takes the job for one Send; `by` 'person' is the person's own press. -> {ok} | {ok, again} when this attempt already holds it | {ok: false, state} when it is held | {ok: false, error: 'unavailable'}. Never throws. */
@@ -56,7 +58,7 @@ export async function pressedElsewhere(env, account, urlKey, attempt, now = new 
   await listPress(env, account, job, attempt, yes);
   const values = [account, job, 'unknown', now.toISOString(), attempt], made = `INSERT INTO sent_jobs (account, job, state, at, attempt)${yes === undefined ? ' VALUES (?, ?, ?, ?, ?)' : ` SELECT ?, ?, ?, ?, ?${guard}`}`;
   await env.RECORDS.prepare(`${made} ON CONFLICT (account, job) DO UPDATE SET state = 'unknown', at = excluded.at, attempt = excluded.attempt, call = NULL WHERE sent_jobs.state IN ('claimed', 'claimed_by_person', 'not_sent') AND COALESCE(sent_jobs.attempt, '') != excluded.attempt`)
-    .bind(...values, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+    .bind(...values, ...(yes === undefined ? [] : [...yesOf(yes, account), account, job])).run();
 }
 
 // A proof over whatever row is there, yes or no; a new row only with the yes. Why (1 Jan 2027, #937 review): one statement, so that no claim or release can fall between the two and lose the proof.
@@ -64,7 +66,7 @@ async function prove(env, account, job, at, attempt, yes) {
   const guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
   const values = [account, job, 'sent', at, attempt], made = `INSERT INTO sent_jobs (account, job, state, at, attempt)${yes === undefined ? ' VALUES (?, ?, ?, ?, ?)' : ` SELECT ?, ?, ?, ?, ?${guard}`}`;
   await env.RECORDS.prepare(`${made} ON CONFLICT (account, job) DO UPDATE SET state = 'sent', at = excluded.at, attempt = excluded.attempt WHERE sent_jobs.state != 'sent'`)
-    .bind(...values, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+    .bind(...values, ...(yes === undefined ? [] : [...yesOf(yes, account), account, job])).run();
 }
 
 /** How the Send of `attempt` ended. 'sent' is a proof: it is written whatever is there (no claim, "not sent", another attempt's claim). Every other end changes only this attempt's open claim, and 'failed_before_send' only while `call` is still its own.
