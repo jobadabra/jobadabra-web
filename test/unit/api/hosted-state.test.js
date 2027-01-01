@@ -160,3 +160,20 @@ test('the same on a computer with no account; an account that cannot be read is 
   const later = await own(removal(other, 600), unread, after(65));
   assert.deepEqual([later.status, (await later.json()).ok, consent()], [503, false, null]);
 });
+
+// Why (1 Jan 2027, #937 review): erasing an older yes also dropped the account's Telegram key, although what it serves was kept.
+test('a late delete keeps the Telegram connection while Always on or a newer yes is kept', async () => {
+  for (const [alwaysOn, agreed, kept] of [[true, [10], true], [false, [10, 60], true], [false, [10], false]]) {
+    const {e, app} = await setup();
+    if (alwaysOn) await turnOn(e, after(60));
+    agreed.forEach((at, index) => {
+      const install = index ? 'install-cccc1' : 'install-aaaa1';
+      e.STATS.db.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, 1, ?)').run(install, after(at).toISOString());
+      e.STATS.db.prepare('INSERT OR IGNORE INTO pro_devices (install, account, added_at, last_seen) SELECT ?, account, ?, ? FROM hosted_schedules').run(install, 'x', 'x');
+    });
+    const {account} = e.STATS.db.prepare('SELECT account FROM hosted_schedules').get();
+    await e.HOSTED_STATE.put(`hosted/${account}/phone-telegram.json`, new Uint8Array([1]));
+    await own(removal(app, 600), e, after(65));
+    assert.equal([...e.HOSTED_STATE.m.keys()].some(key => key.includes('phone-telegram')), kept, `${alwaysOn} ${agreed}`);
+  }
+});
