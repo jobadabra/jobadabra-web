@@ -2,6 +2,7 @@
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
+import {dropKept, keepPrevious, readKept} from '../shared/hosted-kept.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
@@ -70,7 +71,8 @@ export async function config(request, env, now = new Date()) {
   if (text.length > CONFIG_MAX || typeof given.search !== 'object' || !given.search) return Response.json({ok: false, error: 'bad config'}, {status: 413});
   const boards = boardsOf(given.boards);
   const kept = JSON.stringify({search: given.search, profile: String(given.profile || ''), ...(boards.length ? {boards} : {})});
-  await write(env, account.id, 'config.json', new TextEncoder().encode(kept));
+  await keepPrevious(env, account.id, install, now);   // Why (1 Jan 2027): installed apps never ask before they replace another computer's profile
+  await write(env, account.id, 'config.json', new TextEncoder().encode(kept), {by: install});
   return Response.json({ok: true});
 }
 
@@ -78,6 +80,7 @@ export async function config(request, env, now = new Date()) {
 export async function wipe(env, account) {
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
+  objects += await dropKept(env, account);   // the profile another computer replaced (shared/hosted-kept.js)
   objects += await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
@@ -102,7 +105,7 @@ async function eraseAccountStore(env, account) {
 export const DELETE_LATER = 'Not everything is deleted yet. It is tried again; you can also press Delete again in a few minutes.';
 export const EXPORT_PAUSED = 'This download is paused for now. Write to us with Send feedback and we will e-mail you your data.';
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
-export async function own(request, env) {
+export async function own(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   let unread = false;   // a lookup that failed is not "no account": nothing is then said to be gone
@@ -127,7 +130,8 @@ export async function own(request, env) {
   const {results} = await env.STATS.prepare('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id').bind(account.id).all();
   const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
   const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
+  const previous = env.HOSTED_STATE ? await readKept(env, account.id, now) : null;
   const b64 = array => { let s = ''; for (const b of array) s += String.fromCharCode(b); return btoa(s); };
   return new Response(JSON.stringify({ok: true, inbox: results.map(r => ({job: r.job, at: r.at, ...JSON.parse(r.payload)})),
-    config: config ? JSON.parse(new TextDecoder().decode(config)) : null, stateTgzBase64: bytes ? b64(bytes) : null}, null, 1), {headers: {'content-type': 'application/json', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
+    config: config ? JSON.parse(new TextDecoder().decode(config)) : null, ...(previous ? {previousConfig: previous} : {}), stateTgzBase64: bytes ? b64(bytes) : null}, null, 1), {headers: {'content-type': 'application/json', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
 }
