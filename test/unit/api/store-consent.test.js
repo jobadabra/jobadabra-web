@@ -95,3 +95,19 @@ test('taking the yes back deletes the whole store in the same request, and a sec
   await ask(env, 'PUT', {kind: 'store', version: 1});
   assert.deepEqual((await call(env, {})).changes, []);
 });
+
+test('a delete asked before the yes was given leaves the copy and says so; asked after it, or with no age, it deletes', async () => {
+  const {env} = await consentWorld();
+  await ask(env, 'PUT', {kind: 'store', version: 1});
+  await call(env, {ops: [op]});
+  await new Promise(done => setTimeout(done, 5));
+  const late = await ask(env, 'DELETE', {kind: 'store', age: 3600});
+  assert.deepEqual([late.status, late.ok, late.kept], [200, true, ['copy']]);
+  assert.equal(env.STORE_KEYS.held.size > 0, true);
+  assert.equal((await ask(env, 'GET')).store.agreed, true);
+  await new Promise(done => setTimeout(done, 1100));
+  const asked = await ask(env, 'DELETE', {kind: 'store', age: 1});
+  assert.deepEqual([asked.ok, asked.kept], [true, undefined]);
+  assert.equal(env.STORE_KEYS.held.size, 0);
+  assert.equal((await ask(env, 'GET')).store.agreed, false);
+});

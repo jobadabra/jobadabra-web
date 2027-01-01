@@ -98,12 +98,3 @@ test('when the earlier one cannot be set aside, nothing is written over it', asy
   assert.equal(await w.kept(), 'my real profile');
 });
 
-test('the person\'s download has the kept copy while it lasts', async () => {
-  const w = await world();
-  await w.push(OLD, 'my real profile');
-  await w.push(NEW, 'second');
-  w.e.HOSTED_EXPORT = 'on';
-  w.e.STATS.db.exec('CREATE TABLE IF NOT EXISTS hosted_inbox (id INTEGER PRIMARY KEY, account TEXT, job TEXT, payload TEXT, at TEXT)');
-  assert.equal((await (await w.call('GET')).json()).previousConfig.config.profile, 'my real profile');
-  assert.equal((await (await w.call('GET', days(KEPT_DAYS))).json()).previousConfig, undefined);
-});

@@ -94,3 +94,76 @@ test('answers to private form questions are never kept; a Profile needs no mark'
   assert.equal(await store.get('texts', 'sensitive'), null);
   assert.equal((await send(store, op({table: 'texts', id: 'profile', set: {markdown: 'as written'}}))).status, 'ok');
 });
+
+// Which is newer (the computer's desktop/lib/store-age.js): the person's time goes in as an age and comes back as an age, so no two computers' clocks are compared.
+const clocked = async () => { const store = await make(); let time = Date.parse('2026-12-31T12:00:00Z'); store.now = () => new Date(time); return {store, later: seconds => { time += seconds * 1000; }}; };
+const stageOp = (base, stage, was, age) => op({base, set: {stage}, was: {stage: was}, ...(age === undefined ? {} : {age: {stage: age}})});
+
+test('a kept stage is answered with their value and how long ago the person set it', async () => {
+  const {store, later} = await clocked();
+  const made = await send(store, op({set: {stage: 'Saved'}}));
+  await send(store, stageOp(made.rev, 'Interview', 'Saved', 100), 'phone');
+  later(50);
+  const late = stageOp(made.rev, 'Applied', 'Saved', 10);
+  const answer = await send(store, late);
+  assert.deepEqual([answer.kept, answer.theirs], [['stage'], {stage: {value: 'Interview', age: 150}}]);
+  later(30);
+  assert.equal((await send(store, late)).theirs.stage.age, 180, 'a repeat says the age by then');
+  // The newer one goes again from the answered rev, and merges like any change.
+  const again = await send(store, stageOp(answer.rev, 'Applied', 'Interview', 90));
+  assert.deepEqual([again.kept, (await data(store)).stage], [undefined, 'Applied']);
+  assert.equal((await send(store, stageOp(made.rev, 'Offer', 'Saved', 1))).theirs.stage.age, 90);
+});
+
+test('no person\'s time is null: an old app, or a value the server wrote itself', async () => {
+  const {store} = await clocked();
+  const made = await send(store, op({set: {stage: 'Saved'}, age: {stage: 5}}));
+  const plain = await send(store, stageOp(made.rev, 'Interview', 'Saved'));
+  assert.equal((await send(store, stageOp(made.rev, 'Offer', 'Saved', 1))).theirs.stage.age, null);
+  const timed = await send(store, stageOp(plain.rev, 'Offer', 'Interview', 7));
+  await store.put('applications', {id: 'a1', urlKey: link, data: {stage: 'Rejected'}}, {writer: 'server', base: timed.rev});
+  assert.equal((await send(store, stageOp(made.rev, 'Offer', 'Saved', 1))).theirs.stage.age, null, 'the older time does not stick to another value');
+});
+
+test('the same value keeps the later time; a write that leaves the stage keeps it; nonsense is no time', async () => {
+  const {store} = await clocked();
+  const made = await send(store, op({set: {stage: 'Interview'}, age: {stage: 100}}));
+  const theirs = async () => (await send(store, stageOp(made.rev, 'Offer', 'Saved', 1))).theirs.stage.age;
+  await send(store, stageOp(made.rev, 'Interview', 'Saved', 500));
+  assert.equal(await theirs(), 100);
+  await send(store, stageOp(made.rev, 'Interview', 'Saved', 40));
+  assert.equal(await theirs(), 40);
+  await send(store, op({base: 0, set: {notes: 'x'}, was: {}}));
+  assert.equal(await theirs(), 40);
+  for (const age of [-1, 'soon', 1e12, null]) {
+    const fresh = await send(store, op({id: `b${n}`, urlKey: `https://jobs.example/b/${n}`, set: {stage: 'Saved'}, age: {stage: age}}));
+    assert.equal(store.personAt('applications', fresh.id), null, String(age));
+  }
+});
+
+test('a stage that would undo a Send is locked, and a match\'s status is timed the same way', async () => {
+  const {store} = await clocked();
+  const made = await send(store, op({set: {stage: 'Applied', applied_on: '2026-12-31'}, age: {stage: 20}}));
+  const {claim} = await store.claimSend(link, {writer: 'server'});
+  await store.finishSend(link, claim, 'sent');
+  const undo = await send(store, stageOp(made.rev, 'Saved', 'Applied', 0));
+  assert.deepEqual(undo.theirs, {stage: {value: 'Applied', age: 20, locked: true}});
+  const match = fields => op({table: 'matches', urlKey: 'https://jobs.example/m/1', id: undefined, ...fields});
+  const first = await send(store, match({set: {status: 'saved'}, age: {status: 60}}));
+  await send(store, match({base: first.rev, set: {status: 'dismissed'}, was: {status: 'saved'}, age: {status: 30}}), 'phone');
+  const kept = await send(store, match({base: first.rev, set: {status: 'new'}, was: {status: 'saved'}, age: {status: 5}}));
+  assert.deepEqual(kept.theirs, {status: {value: 'dismissed', age: 30}});
+});
+
+test('the date header\'s op id is not kept; a late repeat only writes an old date, which the next header sets right', async () => {
+  const store = await make();
+  const header = (made, base) => op({table: 'lists', id: 'lists:meta', urlKey: undefined, base, set: {made, language: 'en', version: 1}});
+  const made = async () => (await store.list('lists'))[0].data.made;
+  const first = header('10:00', 0), answer = await send(store, first);
+  const second = await send(store, header('10:15', answer.rev));
+  assert.equal(store.storage.sql.exec('SELECT COUNT(*) AS n FROM ops').toArray()[0].n, 0);
+  assert.equal((await send(store, first)).status, 'ok');
+  assert.equal(await made(), '10:00');
+  await send(store, header('10:30', second.rev));
+  assert.deepEqual([await made(), (await store.list('lists')).length], ['10:30', 1]);
+});

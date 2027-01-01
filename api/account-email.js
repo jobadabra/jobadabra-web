@@ -1,6 +1,7 @@
 // The address a person gives Jobadabra (onboarding, Settings → Notifications) and the mail the app or a run sends to it. The install proves itself with its AI key
 // (x-api-key: JPF1.<install>.<token>); POST /api/notify/email also takes the trial key an Always-on repo holds (JPT1.<handle>.<mac>, no install id: shared/trial-key.js). PUT/GET /api/account/email makes or reads the trial account; POST /api/notify/email mails a Telegram-style message to it;
 // POST /api/account/email/resend sends the confirm link again; /confirm confirms the address. An address another account already holds is refused here (joining it takes a code sent to that address: POST /api/account/email/join, api/pro-signin.js). Guard: test/unit/api/account-email.test.js.
+import {remember} from '../shared/address-history.js';
 import {authorize, digestOf, equal, tokenFor} from '../shared/guard.js';
 import {installOfTrialKey} from '../shared/trial-key.js';
 import {NOTIFICATION_LANGUAGES} from '../shared/notification-language.js';
@@ -13,7 +14,7 @@ import {joinsDaily} from '../shared/daily-mail.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
 import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
-import {accountOf, newAccount, link} from '../shared/pro.js';
+import {accountOf, newAccount, link, readAccount} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
 import {cleanPart} from '../shared/daily-mail.js';
 import {alertOwner} from '../shared/notify-send.js';
@@ -48,7 +49,9 @@ async function tellOwner(env, fetcher, {email, install, changed}) {
 export async function address(request, env, now = new Date(), fetcher = fetch, ctx = null) {
   const install = await who(request, env);
   if (!install || !env.STATS) return json(401, {ok: false, error: 'unauthorized'});
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): the app reads "no address" as a computer with no account, so a database that did not answer says "later" instead.
+  let account;
+  try { account = await readAccount(env, install); } catch { return json(503, {ok: false, code: 'later'}); }
   if (request.method === 'GET') {
     // Why (5 Nov 2026, the owner's box showed ticked with no tick stored): each box shows what the site holds (shared/mail-lists.js), never "no stop on file". `marketing` is for apps already out there.
     const facts = account?.email_hash ? await newsFacts(env, account.email_hash, account.email) : null;
@@ -67,6 +70,7 @@ export async function address(request, env, now = new Date(), fetcher = fetch, c
   let fresh = false, changed = false;   // a new or changed address: welcomed with the confirm button and told to the owner
   if (account && account.email_hash !== hash) {
     if (holder) return json(409, {ok: false, error: 'taken'});
+    await remember(env, account.id, now);
     // a changed address is a new, unconfirmed one: same account, so its devices, trial start and Always on data stay with it
     await env.STATS.prepare('UPDATE pro_accounts SET email_hash = ?, email = ?, email_confirmed_at = NULL, service_mail_off_at = NULL WHERE id = ?').bind(hash, email, account.id).run();
     changed = !!account.email_hash;

@@ -84,6 +84,10 @@ Three gaps in what the site hears from the computer, found while the app side of
 | 2 | After `not_taken` the claim stays. A later automatic attempt is refused `already` with `ended: ''`, so the app asks "was it sent?" though nothing was pressed. | That refusal carries the attempt row's `ended`. | `not_taken`, then a new automatic attempt: 409 with `ended: 'not_taken'`. |
 | 3 | A computer that is offline presses in Chrome and the site does not know. | Whatever starts a server Send (`startJob` has no caller yet) does not start one for a job a computer prepared or held, unless that computer has been heard from since. | A held job whose computer is silent: no server Send starts. |
 
+**Gap 3, as built:** our server does not start a job that a computer took and did not give back, until that computer has been heard from after its hold ran out (a working computer renews it every minute). A job it gave back, or one with a Send already recorded, is answered as before.
+
+**Known limits, not built:** the same job opened at a differently written address is another job to the site. A person who said no to the copy sends no link key, so their other computer is not held back by a press in Chrome; a check by the job's code across their computers is the option noted for them. A computer without Always on tells the site nothing.
+
 Also: after "Stop and delete" the app still sends `urlKey` and `claim` on `told` and `answer` for a job it holds a claim for (never on `send`). The site takes those with no consent and no plan, since they only end a claim or refuse a Send. Test: consent withdrawn, `told` with a claim still ends it.
 
 ## Progress

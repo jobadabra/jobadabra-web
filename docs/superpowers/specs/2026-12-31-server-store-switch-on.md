@@ -21,6 +21,8 @@ Written 31 Dec 2026. **Nobody runs any of this without the owner's word, and onl
 | **No opening to anyone but the owner without a separate security review** | one person must never reach another's data |
 | Before others: people on Always on who never update have their Profile stored already; and a lawyer looks at the one consent | open points in the design |
 
+**Do not switch the store on for anyone** before the release with "any computer of the account may answer for a claim" is out (without it a "No" can race a retry into two permits, and a dead computer's unproven Send cannot be settled).
+
 ## Steps
 
 Run `wrangler` from `workers/www`.

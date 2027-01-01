@@ -101,3 +101,35 @@ test('an end changes only its own attempt\'s claim, and "sent" is written whatev
   await endJob(e, 'acc_a', 'never-claimed', 'sent');
   assert.deepEqual(await claimJob(e, 'acc_a', 'never-claimed'), {ok: false, state: 'sent'});
 });
+
+const at = new Date('2027-01-01T10:00:00Z');
+
+// Why (1 Jan 2027, #937 review): a proof written in two steps could lose to a claim made between them, and that claim's release then removed all trace of the Send.
+test('a claim and its release around the writing of a confirmed Send do not lose the proof', async () => {
+  for (const yes of [undefined, 1]) {
+    const e = env(), records = e.RECORDS;
+    e.db.exec("INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES ('acc-1', 'store', 1, 'i', 't')");
+    let writes = 0;
+    const racing = {...e, RECORDS: {...records, prepare: sql => {
+      const made = records.prepare(sql);
+      if (!/^(UPDATE|INSERT( OR IGNORE)? INTO) sent_jobs/.test(sql)) return made;
+      return {...made, bind: (...values) => { const bound = made.bind(...values); return {...bound, run: async () => {
+        if (!writes++) await claimJob(e, 'acc-1', link, at, {by: 'server', attempt: 'b', call: 'server/1'});
+        const done = await bound.run();
+        await endJob(e, 'acc-1', link, 'failed_before_send', at, 'b', 'server/1');
+        return done;
+      }}; }};
+    }}};
+    await endJob(racing, 'acc-1', link, 'sent', at, 'a', null, {yes});
+    assert.deepEqual([writes, await claimJob(e, 'acc-1', link, at, {by: 'person', attempt: 'c'})], [1, {ok: false, state: 'sent'}], `yes ${yes}`);
+  }
+});
+
+test('a proof makes a new row only with a standing yes, and closes a row that is there either way', async () => {
+  const e = env(), rows = () => e.db.prepare('SELECT state, attempt FROM sent_jobs').all().map(row => [row.state, row.attempt]);
+  await claimJob(e, 'acc-2', link, at, {by: 'server', attempt: 'x'});
+  await claimJob(e, 'acc-2', 'https://jobs.example/acme/other', at, {by: 'server', attempt: 'y'});
+  e.db.exec('DELETE FROM sent_jobs WHERE attempt = \'y\'');
+  for (const job of [link, 'https://jobs.example/acme/other']) await endJob(e, 'acc-2', job, 'sent', at, 'z', null, {yes: 1});
+  assert.deepEqual(rows(), [['sent', 'z']]);
+});

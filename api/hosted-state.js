@@ -1,16 +1,18 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
-// PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
+// PUT /api/hosted/config, DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
-import {dropKept, keepPrevious, readKept} from '../shared/hosted-kept.js';
+import {dropKept, keepPrevious} from '../shared/hosted-kept.js';
 import {claim, forgetOwner, markDeleted, seen, wasDeleted} from '../shared/hosted-owner.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
 import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
-import {withdrawAccount} from './ready-consent.js';
-import {answered, withdraw} from '../shared/store/consent.js';
+import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
+export {EXPORT_PAUSED};
+import {agreedAfter, withdrawAccount} from './ready-consent.js';
+import {agreedSince, answered, askedAt, badAge, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
@@ -91,13 +93,13 @@ export async function config(request, env, now = new Date()) {
 }
 
 // Everything we hold for an account, gone: R2 objects, schedule, runs, inbox. -> a receipt of what was removed. (The account stays: "Delete my account" is separate.)
-export async function wipe(env, account, now = new Date()) {
+export async function wipe(env, account, now = new Date(), {keepTelegram = false} = {}) {
   await markDeleted(env, account, now);   // first: an upload on its way sees it and takes itself back
   await forgetOwner(env, account);
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
   objects += await dropKept(env, account);   // the profile another computer replaced (shared/hosted-kept.js)
-  objects += await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
+  objects += keepTelegram ? 0 : await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
@@ -105,13 +107,28 @@ export async function wipe(env, account, now = new Date()) {
   return {objects, inbox, runs, schedules};
 }
 
+// Always on turned on after the delete was asked stays, with what it runs on (profile, search memory, connections: their files carry no date to judge by). What it found and ran before `asked` has one, and goes.
+async function wipeOlder(env, account, asked) {
+  const gone = async (table, dated) => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ? AND ${dated} < ?`).bind(account, asked.toISOString()).run()).meta?.changes ?? 0;
+  return {objects: 0, inbox: await gone('hosted_inbox', 'at'), runs: await gone('hosted_runs', 'started_at'), schedules: 0};
+}
+
+/** Whether Always on was turned on by the person after `asked` and is still on (turned_on_at, shared/hosted.js). */
+async function turnedOnSince(env, account, asked) {
+  if (!asked) return false;
+  const row = await env.STATS.prepare('SELECT state, turned_on_at FROM hosted_schedules WHERE account = ?').bind(account).first()
+    .catch(error => { if (/no such (table|column)/i.test(error.message)) return null; throw error; });   // the migration not applied yet: nothing was kept, so as before
+  return !!row && row.state !== 'off' && row.turned_on_at > asked.toISOString();
+}
+
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
-// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
-async function eraseAccountStore(env, account, install) {
+// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, or 'kept' when agreed to after `asked`.
+async function eraseAccountStore(env, account, install, asked, now) {
   if (!env.RECORDS) return false;
   const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
   if (!ever) return false;
-  await withdraw(env, account, 'store');   // first, so nothing is stored again while it is emptied
+  await withdraw(env, account, 'store', now, asked);   // first, so nothing is stored again while it is emptied
+  if (await agreedSince(env, account, asked)) return 'kept';
   if (!hasStore(env) || !env.STORE_KEYS || !env.STORE_FILES) throw new Error('the store cannot be reached');
   const answer = await storeOf(env, account).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account, install, close: true})});
   if (!answer.ok) throw new Error('the store did not remove');
@@ -119,35 +136,40 @@ async function eraseAccountStore(env, account, install) {
 }
 
 export const DELETE_LATER = 'Not everything is deleted yet. It is tried again; you can also press Delete again in a few minutes.';
-export const EXPORT_PAUSED = 'This download is paused for now. Write to us with Send feedback and we will e-mail you your data.';
 // GET /api/hosted/export and DELETE /api/hosted/data (install key): "Download my hosted data" and "Delete everything".
 export async function own(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
+  // A delete says how long ago the person asked it (seconds): what was agreed to or turned on after that is left alone. Read by no other method.
+  const age = request.method === 'DELETE' ? (await request.json().catch(() => null))?.age : undefined;
+  if (badAge(age)) return Response.json({ok: false, error: 'bad age'}, {status: 400});
+  const asked = askedAt(age, now);
   let unread = false;   // a lookup that failed is not "no account": nothing is then said to be gone
   const account = install && await readAccount(env, install).catch(() => { unread = true; return null; });
   if (!account) {   // Why (13 Dec 2026): the app reads a 401 as "nothing held": an install with no account (or one that could not be read) still gets its application data deleted
-    const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install) : null;
-    if (applications) return Response.json({ok: true, ...(unread ? {} : {everything: true}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}});
-    return unread && request.method === 'DELETE' ? Response.json({ok: false, error: DELETE_LATER}, {status: 503}) : deny();   // never a 401 here: the app reads it as "nothing held"
+    const applications = install && request.method === 'DELETE' ? await withdrawAccount(env, '', install, now, asked) : null;
+    // Why (1 Jan 2027): never ok and never a 401 while the account is unread, also when this computer's application data just went: installed apps read ok as "deleted" (they ignore `everything`)
+    // and a 401 as "nothing held", while the account's data may be there. The next try deletes the rest.
+    if (unread && request.method === 'DELETE') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
+    if (!applications) return deny();
+    const {newer, ...removed} = applications;
+    return Response.json({ok: true, everything: !newer, ...(newer && {kept: ['applications']}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications: removed}});
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
-    const receipt = await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install);
+    const alwaysOn = await turnedOnSince(env, account.id, asked);
+    // Why (1 Jan 2027, #937 review): the Telegram key is the account's, so it stays with whatever stays: Always on, or a newer yes to applications.
+    const keepTelegram = alwaysOn || await agreedAfter(env, account.id, install, asked);
+    const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now, {keepTelegram}), applications = await withdrawAccount(env, account.id, install, now, asked, {keepTelegram});   // also with Always on kept: what was agreed to before `asked` goes
     let store = false;
-    try { store = await eraseAccountStore(env, account.id, install); } catch (error) {
+    try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
-    return Response.json({ok: true, everything: true, receipt: {...receipt, ...(applications ? {applications} : {}), ...(store ? {store: true} : {})}});
+    const {newer, ...removed} = applications || {};
+    const kept = [...(store === 'kept' ? ['copy'] : []), ...(alwaysOn ? ['alwaysOn'] : []), ...(newer ? ['applications'] : [])];
+    return Response.json({ok: true, everything: !kept.length, ...(kept.length ? {kept} : {}), receipt: {...receipt, ...(applications ? {applications: removed} : {}), ...(store === true ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
-  if (env.HOSTED_EXPORT !== 'on') return Response.json({ok: false, error: EXPORT_PAUSED}, {status: 503});   // Why (owner, 24 Dec 2026): paused; who asks gets the data by e-mail. Deleting stays open
-  const {results} = await env.STATS.prepare('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id').bind(account.id).all();
-  const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
-  const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
-  const previous = env.HOSTED_STATE ? await readKept(env, account.id, now) : null;
-  const b64 = array => { let s = ''; for (const b of array) s += String.fromCharCode(b); return btoa(s); };
-  return new Response(JSON.stringify({ok: true, inbox: results.map(r => ({job: r.job, at: r.at, ...JSON.parse(r.payload)})),
-    config: config ? JSON.parse(new TextDecoder().decode(config)) : null, ...(previous ? {previousConfig: previous} : {}), stateTgzBase64: bytes ? b64(bytes) : null}, null, 1), {headers: {'content-type': 'application/json', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
+  return oldDownload(env, account);   // the download itself takes a mailed code now (api/hosted-export.js)
 }

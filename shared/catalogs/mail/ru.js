@@ -29,6 +29,8 @@ export const messages = {
   "feedbackFixedTitle": "Проблема из вашего отзыва исправлена",
   "feedbackThanksTitle": "Спасибо за ваш отзыв",
   "feedbackQuoted": "Вы написали {on}: «{excerpt}»",
+  "exportCodeSubject": "Ваш код для скачивания данных",
+  "exportCodeBody": "Введите его в приложении в течение 10 минут. Он скачает на компьютер, который его запросил, то, что мы храним для Always on. Никому его не сообщайте. Если вы его не запрашивали, не обращайте внимания на это письмо: без кода ничего не скачивается.",
   "codeSubject": "Ваш код Jobadabra",
   "codeTitle": "Ваш код для входа",
   "codeLine": "Ваш код Jobadabra: {code}.",

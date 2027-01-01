@@ -3,7 +3,7 @@
 // Invariants: the account comes only from the computer's proof (install key and its own secret), never from the body; no current yes to the store = nothing kept or handed out;
 // `store` is the id of the store the computer said yes to: 409 "store changed" when it was started again. Deleting needs no yes; the object takes the yes back once it knows the computer is trusted, so a refused computer changes nothing. Guard: test/unit/api/store-sync.test.js.
 import {proofOf} from '../shared/install-proof.js';
-import {accountOf} from '../shared/pro.js';
+import {readAccount} from '../shared/pro.js';
 import {agreed, VERSIONS} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
@@ -26,7 +26,9 @@ export async function caller(request, env, method = 'POST') {
   if (request.method !== method) return no(405, {ok: false});
   if (!ready(env)) return no(503, {ok: false, error: 'not set up'});
   const {install, state} = await proofOf(request, env);
-  const account = state === 'proven' && await accountOf(env, install);
+  if (state === 'unknown') return no(503, {ok: false, error: 'later'});
+  let account;   // a database that did not answer is not "no account"
+  try { account = state === 'proven' && await readAccount(env, install); } catch { return no(503, {ok: false, error: 'later'}); }
   if (!account) return no(401, {ok: false, error: 'unauthorized'});
   if (!env.STORE_OWNER_ACCOUNT || account.id !== env.STORE_OWNER_ACCOUNT) return no(404, {ok: false});
   return {account, install, writer: await writerOf(request)};
