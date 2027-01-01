@@ -3,7 +3,7 @@
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
 import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
-import {accountOf, newAccount, link} from './pro.js';
+import {accountOf, newAccount, link, readAccount} from './pro.js';
 import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from './pro-now.js';
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
@@ -64,7 +64,9 @@ export async function schedule(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): a database that did not answer is not "no account": that would say there is no copy, and that "off" was done when nothing was.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (account) await seen(env, install, now);
   if (request.method === 'GET') {
     const copy = Boolean(account && await env.HOSTED_STATE?.head?.(keyOf(account.id, 'config.json')));
@@ -107,6 +109,7 @@ export async function schedule(request, env, now = new Date()) {
   const yours = await claim(env, account.id, install, {turnOn, aware: typeof body.replace === 'boolean', replace: body.replace === true}, now);
   const keeper = yours ? install : (await ownerOf(env, account.id))?.install;
   if (!keeper) return gone();   // the other computer's copy was deleted just now
+  const was = await env.STATS.prepare('SELECT state FROM hosted_schedules WHERE account = ?').bind(account.id).first();
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
     next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
@@ -115,6 +118,11 @@ export async function schedule(request, env, now = new Date()) {
     await env.STATS.prepare('DELETE FROM hosted_schedules WHERE account = ?').bind(account.id).run();
     await forgetOwner(env, account.id);
     return gone();
+  }
+  // The person turning it on, not the app's own update of the hours: it sends the address only then. A delete asked before this leaves Always on alone (api/hosted-state.js).
+  if (body.email || !was || was.state === 'off') {
+    await env.STATS.prepare('UPDATE hosted_schedules SET turned_on_at = ? WHERE account = ?').bind(now.toISOString(), account.id).run()
+      .catch(error => { if (!/no such column/i.test(error.message)) throw error; });   // the migration not applied yet
   }
   return Response.json({ok: true, ...(!yours && {yours}), state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
 }
@@ -160,7 +168,8 @@ export async function result(request, env, now = new Date()) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }
   const failed = body.status === 'failed';
-  const matches = failed || !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
+  // A failed run's jobs are kept too: a search stopped at its limit found real ones and counts them as seen (1 Jan 2027).
+  const matches = !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
   // The run closes first (finished_at is the one-post latch): a second post finds no open run.
   const closed = await env.STATS.prepare("UPDATE hosted_runs SET finished_at = ?, status = ?, new_count = ? WHERE id = ? AND finished_at IS NULL")
     .bind(now.toISOString(), failed ? 'failed' : 'ok', matches.length, run.id).run();
@@ -169,10 +178,14 @@ export async function result(request, env, now = new Date()) {
   // A run that ended well drops the note a lost connection left on it.
   if (failed || run.error) await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ?').bind(failed ? reasonOf(body.error) || run.error || 'The search ended as failed without saying why' : null, run.id).run()
     .catch(error => console.error(`hosted run ${run.id}: its reason was not kept: ${error.message}`));
+  const added = [];   // not in the inbox before: a search whose state was not saved finds the same jobs again, and they are mailed once
   for (const m of matches) {
     const payload = JSON.stringify({title: String(m.title).slice(0, 200), company: String(m.company || '').slice(0, 120), url: String(m.url || '').slice(0, 500), fit: scoreOf(m.fit), line: String(m.line || '').slice(0, 300), ...posting(m)});
-    await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
+    const kept = await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
+    if ((kept.meta?.changes ?? kept.changes) > 0) added.push(m);
   }
+  if (added.length !== matches.length) await env.STATS.prepare('UPDATE hosted_runs SET new_count = ? WHERE id = ?').bind(added.length, run.id).run()
+    .catch(error => console.error(`hosted run ${run.id}: its new count was not corrected: ${error.message}`));   // the run is closed: the digest still goes
   if (!failed) await chargeCompute(env, run, now);   // the run's compute comes out of the trial budget (a run that failed before the crawl costs the person nothing)
   // The inbox keeps INBOX_KEEP per account: first what came since the app was last here (the rest it has already), then the best scores; a job not scored yet counts as a middling one.
   // Why (23 Dec 2026): it kept the newest 200, and a daily search brings about 23, so after some 9 days away the older jobs were gone, good ones too.
@@ -183,8 +196,8 @@ export async function result(request, env, now = new Date()) {
     const next = iso(now.getTime() + await scheduleHours(env, run.account, now) * HOUR);
     await env.STATS.prepare("UPDATE hosted_schedules SET next_run_at = ? WHERE account = ? AND state = 'on'").bind(next, run.account).run();
   }
-  const mailed = await digest(env, run.account, matches, now);   // one digest e-mail per run with new matches (shared/hosted-notify.js)
-  return Response.json({ok: true, stored: matches.length, mailed: mailed.sent});
+  const mailed = await digest(env, run.account, added, now);   // one digest e-mail per run with new matches (shared/hosted-notify.js)
+  return Response.json({ok: true, stored: added.length, mailed: mailed.sent});
 }
 
 // GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the pause clock, INACTIVE_DAYS and resumes a pause that clock caused).
@@ -192,7 +205,9 @@ export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  const account = await accountOf(env, install);
+  // "Nothing new" only when that is known: the app fetches what was found before it deletes.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (!account) return Response.json({ok: true, matches: []});
   // Opening the app wakes a schedule that absence paused (the pause mail says so); a trial-over or guard pause stays.
   await wasHere(env, account.id, now);

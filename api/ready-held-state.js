@@ -5,6 +5,7 @@ import {equal, tokenFor} from '../shared/guard.js';
 import {holds, testSpent} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {keptUntil} from './ready-held-copy.js';
+import {closePress} from './ready-server-claim.js';
 import {holding, heldUntil} from './ready-hold.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {confirmed, takenFrom} from './ready-turn.js';
@@ -31,7 +32,7 @@ export async function whyNot(env, row, now = new Date()) {
 }
 
 /** POST /api/ready/press {job, state?, reason?, confirmed?, check?} with the held run's token. A part left out keeps what was reported before. -> {status, body}. */
-export async function report(env, row, given, now = new Date()) {
+export async function report(env, row, given, now = new Date(), urlKey = '') {
   const job = String(given?.job || ''), state = given?.state, reason = given?.reason ?? '', flag = value => value === undefined || typeof value === 'boolean';
   const bad = !JOB.test(job) || (state !== undefined && !STATES.includes(state)) || !REASONS.includes(reason) || !flag(given?.confirmed) || !flag(given?.check);
   if (bad) return {status: 400, body: {ok: false, error: 'bad report'}};
@@ -43,9 +44,14 @@ export async function report(env, row, given, now = new Date()) {
     ON CONFLICT (install, job) DO UPDATE SET batch = excluded.batch, state = excluded.state, reason = excluded.reason, confirmed = excluded.confirmed, check_seen = excluded.check_seen, at = excluded.at`)
     .bind(row.install, job, row.id, press.state, press.reason, press.confirmed, given.check === undefined ? next.check_seen : Number(given.check), now.toISOString()).run();
   // The page confirmed it: the job's one attempt says so too, whatever was answered before (api/ready-lock.js).
-  if (press.state === 'sent' && press.confirmed) {
+  const proven = press.state === 'sent' && press.confirmed;
+  // Only before anything was sent: a late `refused` after `sent` (also said twice, when the row reads `refused` already) frees nothing.
+  const unsent = state === 'refused' && ['idle', 'asking'].includes(next.state);
+  if (proven || unsent) {
     const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
-    if (mine) await confirmed(env, row.install, job, mine, now);
+    if (mine && proven) await confirmed(env, row.install, job, mine, now);
+    // `refused` is final: this form presses no more, so its claim is freed. `idle` may be followed by a press of the same attempt: the claim stays.
+    if (mine) await closePress(env, {install: row.install, attempt: mine, urlKey}, proven ? 'submitted' : 'not_submitted', now);
   }
   return {status: 200, body: {ok: true}};
 }

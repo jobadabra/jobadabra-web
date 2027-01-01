@@ -13,7 +13,7 @@ async function drop(env, keys) { for (let i = 0; i < keys.length; i += MANY) awa
  * Everything the cloud browser holds for this install, gone now: the rows first (a running container's token stops working, so it can put nothing new), then every file (batches with CV, letters and answers; videos; site cookies;
  * proofs), then its containers. Counts without content stay 30 days (the texts of empty questions go now); ready_attempts stays (job id and time only: a job is never applied to twice). Throws when a file could not be deleted; a second call finishes it. -> {objects, jobs}
  */
-export async function erase(env, install, now = new Date()) {
+export async function erase(env, install, now = new Date(), {keepTelegram = false} = {}) {
   const at = now.toISOString();
   const {results} = await env.STATS.prepare('SELECT id, state FROM ready_batches WHERE install = ? AND deleted_at IS NULL').bind(install).all();
   let jobs = 0;
@@ -24,7 +24,7 @@ export async function erase(env, install, now = new Date()) {
   for (const table of ['ready_held_press', 'ready_phone', 'ready_locks', 'ready_copies', 'ready_copy_consents', 'ready_left']) await env.STATS.prepare(`DELETE FROM ${table} WHERE install = ?`).bind(install).run().catch(error => { if (!/no such table/i.test(error.message)) throw error; });
   const account = await readAccount(env, install);
   if (account) await env.STATS.prepare('DELETE FROM ready_locks WHERE install = ? AND (SELECT COUNT(*) FROM pro_devices WHERE account = ?) <= 1').bind(`@${account.id}`, account.id).run();   // our server's holds, with the account's last computer: others share them
-  const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key)) + (account ? await dropOf(env, account.id, PHONE_TELEGRAM) : 0);   // no kept form, so no Telegram key for its link either
+  const objects = await drop(env, (await listed(env, `ready/${install}/`)).map(object => object.key)) + (account && !keepTelegram ? await dropOf(env, account.id, PHONE_TELEGRAM) : 0);   // no kept form, so no Telegram key for its link either
   for (const row of results) if (row.state !== 'queued') await closeNight(env, row.id);   // a night not started has no container: closing would wake one
   return {objects, jobs};
 }

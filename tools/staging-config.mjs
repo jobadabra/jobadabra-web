@@ -45,6 +45,7 @@ export function stagingToml(toml, name = 'www-staging', {openStore = false} = {}
       .replace(/^(READY_CLOUD|LINKEDIN_CLOUD_TRIAL|TIMERS|MARKETING_MAIL|MAIL) = "(off|on)"/gm, '$1 = "off"')   // READY_CLOUD: staging opens by the same secret list as the real site, so the test proves that list
       .replace(/^\[\[send_email\]\]\nname = "EMAIL"\n/m, '')
       .replace(/^crons = \[\]/m, 'crons = ["*/5 * * * *"]');
+    toml = toml.replace(/^STORE = "(off|owner)"/m, 'STORE = "off"');   // staging's store stays shut until its own check turns it on
     for (const bucket of STAGING_DATA.buckets) toml = toml.replace(`bucket_name = "${bucket}"`, `bucket_name = "${bucket}-staging"`);
     // Each rewrite must have landed: a binding the file no longer has in the shape the replace expects would otherwise leave production's data in place without a word.
     for (const [what, landed] of [['D1', toml.includes(`database_id = "${STAGING_DATA.d1.id}"`) && !toml.includes(PRODUCTION.d1Id)], ['KV', toml.includes(`id = "${STAGING_DATA.kv.id}"`) && !toml.includes(PRODUCTION.kvId)],

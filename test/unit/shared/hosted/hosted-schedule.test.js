@@ -82,7 +82,7 @@ test('a run token is bound to one run, posts once, expires in 30 minutes, and a 
   assert.equal((await post(e, run.token, {matches})).status, 401);   // the token worked once
   const other = await runToken(e, 'run_other');
   assert.equal((await post(e, other, {matches: []})).status, 401);   // no such run
-  assert.equal(rows(e, 'SELECT status, new_count FROM hosted_runs')[0].new_count, 2);
+  assert.equal(rows(e, 'SELECT status, new_count FROM hosted_runs')[0].new_count, 1);   // the inbox rows added: 'j1' twice is one job
   assert.equal(rows(e, 'SELECT next_run_at FROM hosted_schedules')[0].next_run_at, '2026-10-17T10:00:00.000Z');
 });
 

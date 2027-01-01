@@ -43,7 +43,7 @@ test('the check sees a bucket left loose', () => {
 test('consent and sent records are reached through RECORDS only', () => {
   const read = file => readFileSync(join(root, file), 'utf8');
   const naming = ['shared', 'api', 'admin', 'workers', 'website'].flatMap(folder => walk(join(root, folder), /\.js$/)).map(file => relative(root, file))
-    .filter(file => /\b(store_consents|sent_jobs)\b/.test(read(file))).sort();
-  assert.deepEqual(naming, ['shared/store/consent.js', 'shared/store/sent.js']);
+    .filter(file => /\b(store_consents|sent_jobs|send_record|send_names)\b/.test(read(file))).sort();
+  assert.deepEqual(naming, ['shared/store/consent.js', 'shared/store/send-record.js', 'shared/store/sent.js']);
   for (const file of naming) assert.doesNotMatch(read(file), /env\.STATS\b/, file);
 });

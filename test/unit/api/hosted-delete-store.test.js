@@ -119,3 +119,12 @@ test('an account that cannot be read is never "deleted" or "nothing held": later
   env.STATS = real;
   assert.equal(await records(env), 1);
 });
+
+test('a delete asked before the yes leaves the copy; the answer says kept, so the app does not say "deleted"', async () => {
+  const {env} = await filled();
+  const base = await request(env, ONE, null, '/api/hosted/data');
+  const answer = await (await own(new Request(base.url, {method: 'DELETE', headers: base.headers, body: JSON.stringify({age: 3600})}), env)).json();
+  assert.deepEqual([answer.ok, answer.everything, answer.kept, answer.receipt.store], [true, false, ['copy'], undefined]);
+  assert.equal(await agreed(env, 'acc_a', 'store', words), true);
+  assert.equal(await records(env), 1);
+});
