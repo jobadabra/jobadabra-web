@@ -165,6 +165,7 @@ import {phoneStore} from '../../api/store-phone.js';
 import {consent as storeConsent} from '../../api/store-consent.js';
 import {device} from '../../api/device.js';
 import {move as storeMove} from '../../api/store-move.js';
+import {storeRun} from '../../api/store-run.js';
 import {file as storeFile} from '../../api/store-file.js';
 import {takeoverStore as storeTakeover} from '../../api/store-takeover.js';
 export {AccountStoreObject} from '../../shared/store/object.js';   // the server store's Durable Object (wrangler.toml; reached only through shared/store/place.js)
@@ -413,6 +414,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/store/consent') return storeConsent(request, env);   // the person's yes to that store (api/store-consent.js; nothing open while STORE is off)
   if (pathname === '/api/store/file') return storeFile(request, env);   // the files of that store (api/store-file.js; 404 while STORE is off)
   if (pathname === '/api/store/move') return storeMove(request, env);   // a signed-in device moves the account's data here or back (api/store-move.js)
+  if (pathname === '/api/store/run' || pathname === '/api/store/run/memory') return storeRun(request, env);   // a run on our server works in that store (api/store-run.js; run token)
   if (pathname === '/api/store/takeover') return storeTakeover(request, env);   // that store moves to the computer asking, after a restore (api/store-takeover.js; 404 until its mail exists)
   if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)

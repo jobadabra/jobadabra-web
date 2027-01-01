@@ -65,7 +65,7 @@ export class AccountStore {
     // A list row's own id can be a plain hash of a job's link (the computer's Focus step ids), which a copy of the database could be matched against public adverts. Only its keyed hash is kept.
     const listed = table === 'lists' && /^(focus|applying):(.+)$/.exec(String(id));
     if (listed) key = `${listed[1]}:${await this.codec.hash(listed[2])}`;
-    if (spec.idFrom === 'key') key = columns.url_hash;
+    if (spec.idFrom === 'key') key = id || columns.url_hash;   // a caller's own id is kept; one live row per link either way
     if (spec.idFrom === 'name') key = columns.name_hash;
     if (spec.idFrom === 'part') key = `${columns.app_id}:${columns.name_hash}`;
     if (!ID.test(String(key ?? '')) || (spec.ids && !spec.ids.includes(key))) throw new BadRecord(`${table} takes no such id`);

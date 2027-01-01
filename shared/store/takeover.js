@@ -13,7 +13,7 @@ export const KEPT = {
   keys: ['data'],
 };
 export const REMOVED = {
-  tables: ['events', 'conflicts', 'lists', 'vault', 'phones', 'seen'],   // seen: when the computers now out were last awake
+  tables: ['events', 'conflicts', 'lists', 'vault', 'phones', 'seen', 'staged', 'memory'],   // seen: when the computers now out were last awake
   texts: ['sensitive'],
   settings: ['sending'],
   keys: ['vault'],

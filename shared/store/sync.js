@@ -90,8 +90,8 @@ async function one(store, op, writer) {
 }
 
 /** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, theirs, why}]. */
-export async function push(store, ops, {writer, full = false} = {}) {
-  if (!PUSHERS.includes(writer)) throw new Error('who is pushing?');
+export async function push(store, ops, {writer, full = false, run = false} = {}) {   // run: our own server's search (run.js), the only other one to push
+  if (!PUSHERS.includes(writer) && !(run && writer === 'server')) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
     let result;

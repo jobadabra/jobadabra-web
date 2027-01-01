@@ -38,7 +38,7 @@ export function gate(storage, {device, given}, now) {
 const counts = storage => Object.fromEntries(COUNTED.map(table => [table, rows(storage, `SELECT COUNT(*) AS n FROM ${table} WHERE deleted = 0`)[0].n]));
 
 // Everything goes but what must outlive a move: which jobs were sent or are being sent (`sends`: never send twice), the phones a computer allowed, and the store's own counters and move (`meta`).
-// Why (#955 review): the rows go in one transaction and those tables are never touched, so no failure between two steps can lose them. A new store id, so an old cache is told "store changed"; revs only go on.
+// Why (#955 review): those tables are never touched and the rows go in one transaction, so no failure can lose them (the files go before it; `emptying` covers that). A new store id, so an old cache is told "store changed"; revs only go on.
 const KEPT = ['sends', 'phones', 'meta', 'schema_migrations'];
 async function empty(env, storage, account) {
   migrate(storage);
