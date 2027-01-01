@@ -124,6 +124,7 @@ async function told(env, install, job, given, now) {
   let written = true;
   if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
+  else if (own.refused === 'later') written = false;   // a late claim not taken: dropped now, the Send would stay unrecorded
   return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
 }
 

@@ -669,3 +669,23 @@ test('a yes to other words is no yes: the computer sends, nothing is recorded, a
   await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
   assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
 });
+
+test('a late claim the store cannot take answers later, so the report is said again and the Send gets recorded', async () => {
+  const w = noYes();
+  await press(w, ME, A);
+  giveYes(w);
+  w.store.down = true;
+  const report = {do: 'told', attempt: A, ended: 'no_word', urlKey: URL_KEY};
+  assert.equal((await mac(w, report)).status, 503);
+  w.store.down = false;
+  assert.equal((await mac(w, report)).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+});
+
+test('a standing yes is read once: a second read that fails cannot turn it into no yes', async () => {
+  const w = world(), prepare = w.records.prepare.bind(w.records);
+  let reads = 0;
+  w.e.RECORDS = {...w.records, prepare: sql => { if (/FROM store_consents/.test(sql) && ++reads > 1) throw new Error('down'); return prepare(sql); }};
+  assert.equal((await press(w, ME, A)).status, 200);
+  assert.deepEqual(ledger(w), ['claimed']);
+});
