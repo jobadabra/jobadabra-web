@@ -7,6 +7,7 @@ import {hostedOn, installOf} from './hosted.js';
 import {PHONE_TELEGRAM, drop, read, write} from './hosted-storage.js';
 import {sendMessage} from './notify-telegram.js';
 import {accountOf} from './pro.js';
+import {movedWrite} from './store/only-copy.js';
 
 export const WORDS_VERSION = 1;   // the version of the question the person said yes to (the app keeps the same number)
 const TOKEN = /^\d{5,20}:[\w-]{30,100}$/, PRIVATE_CHAT = /^[1-9]\d{0,19}$/;   // a group's or a channel's number is negative: others there would get the link
@@ -21,6 +22,8 @@ export async function connection(request, env, now = new Date()) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return json({ok: false, error: 'not found'}, 404);
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return json({ok: false, error: 'unauthorized'}, 401);
+  const moved = ['PUT', 'DELETE'].includes(request.method) && await movedWrite(request, env, account.id, now);
+  if (moved) return moved;
   if (request.method === 'DELETE') { await drop(env, account.id, PHONE_TELEGRAM); return json({ok: true}); }
   if (request.method !== 'PUT') return json({ok: false, error: 'Use PUT or DELETE'}, 405);
   if (!telegramOn(env)) return json({ok: false, error: 'not found'}, 404);

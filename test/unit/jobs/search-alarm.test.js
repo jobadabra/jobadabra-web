@@ -52,6 +52,12 @@ test('one fingerprint per field × place × path, whatever role the AI made up',
   assert.equal(fingerprint(caseOf({...PILOT_INFO, place_kind: 'remote', place: 'remote'}, [PILOT_PRESS], null)), 'search-other-remote-first');
 });
 
+test('the issue lists the refused AI calls by step, as the relay counted them', () => {
+  const c = caseOf({...PILOT_INFO, free_ai: {refused_steps: {'board_queries 503': 3}}}, [PILOT_PRESS], null);
+  assert.ok(body(c).includes('| Free AI refused: board_queries 503 | 3 |'));
+  assert.ok(!body(caseOf(PILOT_INFO, [PILOT_PRESS], null)).includes('Free AI refused:'), 'no relay count, no row');
+});
+
 test('the upload answer (every earlier draw) wins over the draw alone', () => {
   const c = caseOf(PILOT_INFO, [{...PILOT_PRESS, fit70_in_places: 4}], {ok: true, alarm: ['4 relevant jobs, under the lowest tenth of 12 draws (5)'], severity: 'medium'});
   assert.deepEqual([c.why.length, c.severity, title(c).endsWith('few relevant jobs')], [1, 'medium', true]);

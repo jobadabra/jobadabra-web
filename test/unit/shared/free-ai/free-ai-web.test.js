@@ -65,6 +65,7 @@ test('the month line stops every new search at $10, and the kept answers still c
   const stopped = await call(e, fetcher, ask(['flight attendant']));
   assert.equal(stopped.status, 503);
   assert.match((await stopped.json()).error.message, /next month/);
+  assert.equal(stopped.headers.get('x-should-retry'), 'false');   // used up: the app does not ask again
   assert.equal((await call(e, fetcher)).status, 200, 'a kept answer costs nothing');
   assert.equal(sent.length, 1);
   assert.equal((await call(env({FREE_AI_WEB_MONTH_USD: '20'}), anthropic().fetcher)).status, 200);
@@ -76,6 +77,7 @@ test('an install gets its day\'s searches, then words; a failed search counts so
   const third = await call(e, fetcher, ask(['c']));
   assert.equal(third.status, 429);
   assert.match((await third.json()).error.message, /tomorrow/);
+  assert.equal(third.headers.get('x-should-retry'), 'false');   // used up: the app does not ask again
   assert.equal(sent.length, WEB.installPerDay);
   assert.equal(e.WAITLIST.m.get(keys.month(MONTH)), undefined, 'a refused call is not paid');
 });
@@ -90,7 +92,7 @@ test('nothing but the board search runs on this key: another prompt, a stream, n
 
 test('without its key, or with FREE_AI_WEB_SEARCH=off, it says so and never calls', async () => {
   const {sent, fetcher} = anthropic();
-  for (const e of [env({WEB_SEARCH_ANTHROPIC_KEY: ''}), env({FREE_AI_WEB_SEARCH: 'off'})]) assert.equal((await call(e, fetcher)).status, 503);
+  for (const e of [env({WEB_SEARCH_ANTHROPIC_KEY: ''}), env({FREE_AI_WEB_SEARCH: 'off'})]) { const off = await call(e, fetcher); assert.equal(off.status, 503); assert.equal(off.headers.get('x-should-retry'), 'false'); }
   assert.equal(sent.length, 0);
 });
 

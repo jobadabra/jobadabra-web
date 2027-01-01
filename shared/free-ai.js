@@ -1,6 +1,7 @@
 // Free AI (owner, 16 Oct 2026): /api/ai/* answers the app's Anthropic-shaped calls with an open model on Workers AI (env.AI), for every install, no key.
 // The app's "API key" is JPF1.<install>.<token> (a token minted by /api/install-token with purpose "ai"), so both SDKs carry it unchanged.
 // Fair use per install (minute, day), a global daily line with a Telegram alert, and a kill switch (FREE_AI=off). Nothing is stored: not the request, not the answer.
+import {error, usedUp} from './free-ai-errors.js';
 import {record as recordCost} from './aicost.js';
 import {authorize, digestOf} from './guard.js';
 import {verifyLicense} from './license.js';
@@ -26,7 +27,6 @@ export const DAY_MESSAGE = `You reached today's Free AI use. It resets tomorrow,
 export const MONTH_MESSAGE = `You reached this month's Free AI use. It resets next month, or ${ADD_KEY}`;
 export const TRIAL_MESSAGE = `You've used the Free AI included in your trial. Get Pro, or connect your own Claude or ChatGPT key in Settings → Connections → AI.`;
 const BUSY_MONTH = `Free AI is busy this month. Try again next month, or ${ADD_KEY}`;
-const error = (status, message, type = 'api_error') => Response.json({type: 'error', error: {type, message}}, {status});
 // Workers AI's own "3040: Capacity temporarily exceeded, please try again": the model is full for a moment, not our line and not the day's allowance.
 // Why (owner's alert, 19 Dec 2026: 5 of 8 calls in 5 minutes became 502 "could not answer" for one install): asked once more after a short pause; still full,
 // it is a 503 "busy" with a Retry-After, which the app's SDK waits for and asks again (src/ai/providers/anthropic_api.py transient_errors), instead of a failed step.
@@ -42,7 +42,7 @@ async function runAi(env, model, input) {
   }
 }
 // An install's own line: the same error plus which line it is, so the app never reads a day's use as a busy minute (the app's src/ai/providers/anthropic_api.py own_line), and the SDK's own "do not retry" header.
-const capped = ({status, message, capped: line}) => Response.json({type: 'error', error: {type: 'rate_limit_error', message, capped: line}}, {status, headers: {'x-should-retry': 'false'}});
+const capped = ({status, message, capped: line}) => usedUp(status, message, 'rate_limit_error', {capped: line});
 const num = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 // The two lines the admin Monetization page shows, read the same way the route enforces them.
 export const monthStopUsd = env => num(env.FREE_AI_MONTH_STOP_USD, LIMITS.monthStopUsd);
@@ -117,7 +117,7 @@ async function answerCall(request, env, now, ctx, fetcher, trace) {
   const busy = pro ? null : busyCap(lines, {microUsd, globalMonth, seen, allowance});
   // Why (13 Nov 2026, owner: "...another one, ciritical, when we reached it"): a refusal makes sure the 🔴 card of the line that refused went out, also when the line was crossed by spend
   // this route never counted (a hosted run's compute, shared/hosted-budget.js). Only that line, forced reached (Gitar on #622: one KV read, and a cached count cannot hide it).
-  if (busy) { await later(ctx, capCheck(env, busy.line, busy.used, {now, fetcher, reached: true})); return error(busy.status, busy.message); }
+  if (busy) { await later(ctx, capCheck(env, busy.line, busy.used, {now, fetcher, reached: true})); return usedUp(busy.status, busy.message); }
   // Why (13 Nov 2026, owner, "Grouped hourly (Recommended)"): a person stopped by a line of their own is counted for the hourly card (shared/install-caps.js).
   if (perMinute >= (pro ? PRO_PER_MINUTE : lines.perMinute)) { if (!pro) await later(ctx, installHit(env, 'free-ai-minute', access.who, null, null, {now, reached: true})); return error(429, 'Free AI: too many requests in a minute. Jobadabra will retry.', 'rate_limit_error'); }
   const mine = pro ? null : installCap(lines, access, {life, installMonth, installDay, tokens});
@@ -151,7 +151,7 @@ async function answerCall(request, env, now, ctx, fetcher, trace) {
     }
   } catch (caught) {
     if (caught instanceof Full) { trace.cause = 'Workers AI full (3040) twice'; return busyNow(); }
-    if (/daily free allocation|4006/i.test(String(caught?.message))) { await later(ctx, capCheck(env, 'free-ai-neurons', null, {now, fetcher, reached: true})); return error(503, BUSY); }
+    if (/daily free allocation|4006/i.test(String(caught?.message))) { await later(ctx, capCheck(env, 'free-ai-neurons', null, {now, fetcher, reached: true})); return usedUp(503, BUSY); }
     if (caught instanceof Unsupported) return error(422, `${caught.message} Add your own key in Settings → Connections → AI for this step.`, 'invalid_request_error');
     return failed(`Workers AI failed: ${String(caught?.message || caught).slice(0, 200)}`);
   }

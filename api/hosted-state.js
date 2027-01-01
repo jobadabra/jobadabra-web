@@ -1,7 +1,7 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
-import {heldThere} from '../shared/store/only-copy.js';
+import {heldThere, movedWrite} from '../shared/store/only-copy.js';
 import {hostOf} from '../shared/added-boards.js';
 import {dropKept, keepPrevious} from '../shared/hosted-kept.js';
 import {claim, forgetOwner, markDeleted, seen, wasDeleted} from '../shared/hosted-owner.js';
@@ -71,6 +71,8 @@ export async function config(request, env, now = new Date()) {
   if (request.method !== 'PUT') return Response.json({ok: false, error: 'Use GET or PUT'}, {status: 405});
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
+  const moved = await movedWrite(request, env, account.id, now);
+  if (moved) return moved;
   const text = await request.text();
   let given;
   try { given = JSON.parse(text); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }

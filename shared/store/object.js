@@ -169,7 +169,7 @@ export class AccountStoreObject {
 
   // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
   // its next push would not know of the press (the move's state, shared/store/move.js).
-  async press(account, {phone, opId, job, what, of, found}, versions) {
+  async press(account, {phone, opId, job, what, of, when, notes, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const codec = await codecOf(this.env, account);
     if (!codec) return json(403, {ok: false, error: 'no consent'});
@@ -180,7 +180,7 @@ export class AccountStoreObject {
     const {state} = moveOf(this.state.storage);
     if (state === 'moving') return json(503, {ok: false, error: 'moving'});
     if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
-    const done = await act(store, {opId, job, what, of}, {full: databaseFull(this.state.storage), found});
+    const done = await act(store, {opId, job, what, of, when, notes}, {full: databaseFull(this.state.storage), found});
     return json(done.ok ? 200 : {gone: 404, sent: 409, 'bad body': 400}[done.error] || 503, done);
   }
 

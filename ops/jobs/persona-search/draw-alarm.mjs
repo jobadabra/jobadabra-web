@@ -15,7 +15,8 @@ export function caseOf(info, presses, verdict, run = '') {
   const judged = verdict?.ok ? verdict : judge([row])[0];
   return {source: 'random-draw', field: row.family, role: row.role, place_kind: row.place_kind, place: row.place_kind ? row.place : `${row.city}, ${row.country}`,
     path: row.path || 'first', engine: row.engine, date: row.draw_date, severity: judged.severity, why: judged.alarm || [], run,
-    counts: {'Jobs in the places': row.in_places, 'Scored': row.scored, 'Relevant (fit 70+)': row.fit70}, funnel: row.funnel};
+    counts: {'Jobs in the places': row.in_places, 'Scored': row.scored, 'Relevant (fit 70+)': row.fit70,
+      ...Object.fromEntries(Object.entries(info.free_ai?.refused_steps || {}).map(([step, n]) => [`Free AI refused: ${step}`, n]))}, funnel: row.funnel};
 }
 
 async function main() {

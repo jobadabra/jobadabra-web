@@ -11,6 +11,7 @@ import {digest} from './hosted-notify.js';
 import {wasHere} from './hosted-away.js';
 import {claim, forgetOwner, liftDeleted, ownerOf, seen, wasDeleted} from './hosted-owner.js';
 import {PHONE_TELEGRAM, drop, keyOf} from './hosted-storage.js';
+import {movedWrite} from './store/only-copy.js';
 import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
 
@@ -67,6 +68,8 @@ export async function schedule(request, env, now = new Date()) {
   // Why (1 Jan 2027): a database that did not answer is not "no account": that would say there is no copy, and that "off" was done when nothing was.
   let account;
   try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
+  const moved = account && request.method === 'PUT' && await movedWrite(request, env, account.id, now);
+  if (moved) return moved;
   if (account) await seen(env, install, now);
   if (request.method === 'GET') {
     const copy = Boolean(account && await env.HOSTED_STATE?.head?.(keyOf(account.id, 'config.json')));
