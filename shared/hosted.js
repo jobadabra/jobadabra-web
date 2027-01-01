@@ -168,7 +168,8 @@ export async function result(request, env, now = new Date()) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }
   const failed = body.status === 'failed';
-  const matches = failed || !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
+  // A failed run's jobs are kept too: a search stopped at its limit found real ones and counts them as seen (1 Jan 2027).
+  const matches = !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
   // The run closes first (finished_at is the one-post latch): a second post finds no open run.
   const closed = await env.STATS.prepare("UPDATE hosted_runs SET finished_at = ?, status = ?, new_count = ? WHERE id = ? AND finished_at IS NULL")
     .bind(now.toISOString(), failed ? 'failed' : 'ok', matches.length, run.id).run();

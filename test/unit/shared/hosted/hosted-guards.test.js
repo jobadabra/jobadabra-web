@@ -296,3 +296,15 @@ test('wrangler.toml binds the state bucket and the queue, and the runner config 
   assert.match(toml, /binding = "HOSTED_QUEUE"\nqueue = "find-jobs-runs"/);
   assert.match(runner, /"queue": "find-jobs-runs"/);
 });
+
+// Why (1 Jan 2027): the app hands over the jobs a stopped search had saved (23 Dec 2026), and they were dropped here, although the next search counts them as seen.
+test('a search stopped at its limit still gives the person the jobs it found; it costs nothing', async () => {
+  const e = env({HOSTED_RUN_MICRO: '11000'});
+  await on(e, 'install-aaaa1', 'a@example.com');
+  await tick(e, later(1.5));
+  const body = {status: 'failed', error: 'stopped after 13 min, its time limit', matches: [{job: 'j1', title: 'Night Nurse', url: 'https://a/1', fit: 70}]};
+  await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${e.HOSTED_QUEUE.sent[0].token}`}, body: JSON.stringify(body)}), e, later(1.6));
+  assert.deepEqual({...rows(e, 'SELECT status, new_count FROM hosted_runs')[0]}, {status: 'failed', new_count: 1});
+  assert.deepEqual(rows(e, 'SELECT job FROM hosted_inbox').map(row => row.job), ['j1']);
+  assert.equal(e.WAITLIST.m.get(`freeai:life:${await digestOf('install-aaaa1')}`), undefined);
+});
