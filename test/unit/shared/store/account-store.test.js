@@ -129,13 +129,34 @@ test('one claim per job: two cannot both send, only a failure before Send frees 
   const [a, b] = await Promise.all([store.claimSend('k', {writer: 'mac'}), store.claimSend('k', {writer: 'server'})]);
   assert.deepEqual([a.ok, b.ok].sort(), [false, true]);
   const {claim} = a.ok ? a : b;
-  assert.equal((await store.finishSend('k', 'not-the-claim', 'sent')).ok, false);
+  assert.equal((await store.finishSend('k', 'not-the-claim', 'unknown')).ok, false);
   assert.equal((await store.finishSend('k', claim, 'failed_before_send')).ok, true);
   const again = await store.claimSend('k', {writer: 'mac'});
   assert.equal(again.ok, true);
   await store.finishSend('k', again.claim, 'unknown');
   assert.deepEqual(await store.claimSend('k', {writer: 'server'}), {ok: false, state: 'unknown'});
   assert.equal((await store.finishSend('k', again.claim, 'failed_before_send')).ok, false);
+  // A proof of sending needs no claim and wins over any word before it; nothing after it changes it.
+  assert.equal((await store.finishSend('k', 'not-the-claim', 'sent')).ok, true);
+  for (const end of ['unknown', 'failed_before_send']) assert.equal((await store.finishSend('k', again.claim, end)).ok, false);
+  assert.deepEqual(await store.claimSend('k', {writer: 'mac', by: 'person'}), {ok: false, state: 'sent'});
+});
+
+test('in the account store too, "not sent" is for the person\'s own Send; computers seen keep the newest', async () => {
+  const {store} = open();
+  const first = await store.claimSend('n', {writer: 'server', attempt: 'one'});
+  await store.finishSend('n', first.claim, 'unknown');
+  assert.deepEqual(await store.answerNotSent('n', 'one'), {ok: true});
+  assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
+  const own = await store.claimSend('n', {writer: 'mac', by: 'person', attempt: 'two'});
+  assert.deepEqual(await store.answerNotSent('n', 'one'), {ok: false}, 'the old answer again frees nothing of the newer claim');
+  assert.equal((await store.finishSend('n', own.claim, 'failed_before_send')).ok, true);
+  assert.deepEqual(await store.claimSend('n', {writer: 'server'}), {ok: false, state: 'not_sent'});
+  assert.equal(store.lastSeen(), '');
+  store.computerSeen('one');
+  const seen = store.lastSeen();
+  store.computerSeen('two');
+  assert.equal(store.lastSeen() >= seen && !!seen, true);
 });
 
 test('destroy leaves no table and no row', async () => {

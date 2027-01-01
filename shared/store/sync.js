@@ -17,6 +17,7 @@ const sent = async (store, table, id) => table === 'applications' && !['failed_b
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
 function barred(op) {
+  if (op.table === 'files') return 'file route';   // a file's record and its sealed object change together (shared/store/account-files.js)
   if (op.delete) return null;
   if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
   return op.table === 'texts' && op.id === 'sensitive' ? 'not kept' : null;
@@ -41,6 +42,7 @@ async function change(store, op, writer, id, held) {
   }
   const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs');
   const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
+  if (op.table === 'lists') data.rowId = String(op.id).replace(/^\w+:/, '');
   const locked = held && await sent(store, op.table, held.id);
   for (const [field, value] of whole ? [] : Object.entries(op.set)) {
     if (same(data[field], value)) continue;
@@ -70,17 +72,19 @@ async function one(store, op, writer) {
   return {status: 'busy'};   // not kept, so the same op can be pushed again
 }
 
-/** Applies one push, op by op in order. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
-export async function push(store, ops, {writer} = {}) {
+/** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
+export async function push(store, ops, {writer, full = false} = {}) {
   if (!PUSHERS.includes(writer)) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
     let result;
     try {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
-      const why = barred(op);
+      const why = barred(op) ?? (full && !op.delete && !(await store.opResult(op.opId)) ? 'full' : null);
       // Not kept under the opId: a later version of the site may take it.
       result = why ? {status: 'refused', why} : await one(store, op, writer);
+      // A list row is kept under a keyed id (account-store.js place()); the computer goes on calling it by its own, sealed inside the record for the phone.
+      if (op.table === 'lists' && result.id) result = {...result, id: op.id};
     } catch (error) {
       result = {status: error instanceof BadRecord ? 'invalid' : 'busy'};   // 'busy' is not kept: the computer pushes it again
     }

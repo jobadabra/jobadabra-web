@@ -63,7 +63,7 @@ async function dispatch(env, id, now) {
   let hold = false;
   try {
     const row = await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first();
-    hold = await mayHold(env, row);
+    hold = await mayHold(env, row, now);
     await env.READY_QUEUE.send({batch: id, token, site: env.READY_SITE || SITE, task: row?.task || 'fill', ...(hold ? {hold} : {})});
   } catch {
     await env.STATS.prepare("UPDATE ready_batches SET state = 'queued', expires_at = NULL WHERE id = ? AND state = 'running'").bind(id).run();

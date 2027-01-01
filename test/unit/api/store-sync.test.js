@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {sync} from '../../../api/store-sync.js';
+import {sync, writerOf} from '../../../api/store-sync.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
@@ -47,8 +47,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -85,8 +87,8 @@ test('the first computer pushes and pulls; a second one is not trusted by signin
   const first = await call(env, {ops: [op]});
   assert.deepEqual([first.status, first.results[0].status, first.changes[0].data.markdown, first.more], [200, 'ok', 'Secret Profile', false]);
   assert.equal((await call(env, {since: first.rev})).changes.length, 0);
-  assert.equal((await call(env, {since: 0}, TWO)).status, 403);
-  assert.equal((await call(env, {erase: true}, TWO)).status, 403);
+  assert.equal((await call(env, {since: 0}, TWO)).status, 409);
+  assert.equal((await call(env, {erase: true}, TWO)).status, 409);
   assert.equal((await call(env, {since: 0})).status, 200);   // the refused computer took nothing back
 });
 
@@ -94,7 +96,8 @@ test('a sync overtaken by a deletion rebuilds nothing', async () => {
   const {env, objects} = await world();
   await yes(env);
   await call(env, {ops: [op]});
-  const object = objects.get('acc_a'), ask = body => object.fetch(new Request('https://store/sync', {method: 'POST', body: JSON.stringify({account: 'acc_a', install: ONE, versions: words, ...body})}));
+  const writer = await writerOf(await request(env, ONE, null));
+  const object = objects.get('acc_a'), ask = body => object.fetch(new Request('https://store/sync', {method: 'POST', body: JSON.stringify({account: 'acc_a', writer, versions: words, ...body})}));
   // Both have passed the route's own checks: the deletion is first in turn, the sync behind it.
   const [deleted, late] = await Promise.all([ask({erase: true}), ask({ops: [{...op, opId: 'op-000009'}]})]);
   assert.deepEqual([deleted.status, late.status], [200, 403]);
@@ -126,4 +129,27 @@ test('the Profile is kept as written, with no mark; private form answers never',
   const {results, changes} = await call(env, {ops: [text(1, 'profile', {markdown: 'x'}), text(2, 'sensitive', {health: 'x'})]});
   assert.deepEqual(results.map(r => [r.status, r.why]), [['ok', undefined], ['refused', 'not kept']]);
   assert.deepEqual(changes.map(c => c.id), ['profile']);
+});
+
+// An export "with keys" carries the install number and the device secret, so a second computer passes every account check. Its writer identity is not in the export.
+test('two computers from one export (one install, one device secret, two writers): the second one gets "taken" and changes nothing', async () => {
+  const {env} = await world();
+  await yes(env);
+  const as = async (writer, body) => {
+    const made = await request(env, ONE, body);
+    for (const [name, value] of Object.entries(writer)) value === null ? made.headers.delete(name) : made.headers.set(name, value);
+    const answer = await sync(made, env, words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const first = writerHeaders(ONE), copy = writerHeaders(TWO);
+  const made = await as(first, {ops: [op]});
+  assert.equal(made.status, 200);
+  for (const writer of [copy, {...first, 'x-store-writer-secret': copy['x-store-writer-secret']}, {'x-store-writer': null, 'x-store-writer-secret': null}, {...first, 'x-store-writer': 'short'}]) {
+    for (const body of [{ops: [{...op, opId: 'op-000002', base: 1, set: {markdown: 'From the copy', screen}}]}, {since: 0}, {erase: true}]) {
+      const answer = await as(writer, body);
+      assert.deepEqual([answer.status, answer.error, answer.changes], [409, 'taken', undefined]);
+    }
+  }
+  const still = await as(first, {since: 0});
+  assert.deepEqual([still.store, still.changes.map(one => one.data.markdown)], [made.store, ['Secret Profile']]);
 });

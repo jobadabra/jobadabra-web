@@ -76,7 +76,7 @@ export async function phoneLists(store, found = [], now = Date.now()) {
   const [matches, applications, records] = [await held(store, 'matches', " AND status = 'Open'"), await held(store, 'applications'), await held(store, 'lists')];
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
-    .map((one, order) => ({list: 'focus', id: one.id.slice('focus:'.length), ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
+    .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
   const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...await applyingOf(store, applications, matches, records, now)]};
   return {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
 }

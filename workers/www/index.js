@@ -2,6 +2,7 @@
 // POST /api/waitlist which keeps Pro early-access
 // sign-ups in Cloudflare KV (binding WAITLIST). List them: npx wrangler@4 kv key list --binding WAITLIST --remote
 // Optional: with TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID set as secrets, each new sign-up is also sent to Telegram.
+import {sweepKept} from '../../shared/hosted-kept.js';
 import {mediaRange} from './range.js';
 import {waitlistCard} from '../../shared/owner-cards.js';
 import {videoIngest, videoView} from '../../admin/lab-video.js';
@@ -159,6 +160,8 @@ import * as hostedRestore from '../../api/hosted-restore.js';
 import {sync as storeSync} from '../../api/store-sync.js';
 import {phoneStore} from '../../api/store-phone.js';
 import {consent as storeConsent} from '../../api/store-consent.js';
+import {file as storeFile} from '../../api/store-file.js';
+import {takeoverStore as storeTakeover} from '../../api/store-takeover.js';
 export {AccountStoreObject} from '../../shared/store/object.js';   // the server store's Durable Object (wrangler.toml; reached only through shared/store/place.js)
 import * as hostedGmail from '../../api/hosted-gmail.js';
 import {phoneCopy, sweepPhones} from '../../api/phone-copy.js';
@@ -402,6 +405,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/restore/take') return hostedRestore.take(request, env);   // the profile, search and boards, once
   if (pathname === '/api/store/sync') return storeSync(request, env);   // the account's server store: push and pull (api/store-sync.js; 404 while STORE is off)
   if (pathname === '/api/store/consent') return storeConsent(request, env);   // the person's yes to that store (api/store-consent.js; nothing open while STORE is off)
+  if (pathname === '/api/store/file') return storeFile(request, env);   // the files of that store (api/store-file.js; 404 while STORE is off)
+  if (pathname === '/api/store/takeover') return storeTakeover(request, env);   // that store moves to the computer asking, after a restore (api/store-takeover.js; 404 until its mail exists)
   if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
@@ -466,6 +471,7 @@ export default {
       ctx.waitUntil(runnerCheck(env).catch(error => console.error(`runner check: ${error.message}`)));   // the two cloud runners near or at their container ceiling: 🟠 / 🔴 to the owner (shared/cap-alerts.js)
       ctx.waitUntil(cloudHealth(env).then(done => { if (done.told.length || done.skipped.length) console.log(`cloud health: ${JSON.stringify(done)}`); }).catch(error => console.error(`cloud health: ${error.message}`)));   // memory/CPU/disk, Worker errors, failed runs: 🟠 / 🔴 (shared/cloud-health.js)
       ctx.waitUntil(readyTick(env).then(done => { if (done.started || done.finished) console.log(`ready tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`ready tick: ${error.message}`)));   // Ready to send: due nights to the Queue, over-time nights finished (api/ready-tick.js; nothing while READY_TO_SEND is off)
+      ctx.waitUntil(sweepKept(env).catch(error => console.error(`kept profiles sweep: ${error.message}`)));   // a replaced Always on profile past its days (shared/hosted-kept.js)
       ctx.waitUntil(readySweep(env).catch(error => console.error(`ready sweep: ${error.message}`)));   // Ready to send: a batch older than a day loses its data (api/ready.js)
       ctx.waitUntil(daily.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.sent || done.kept) console.log(`daily message: ${JSON.stringify(done)}`); }).catch(error => console.error(`daily message: ${error.message}`)));   // the one daily message at 10:00 each person's time (api/daily.js)
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));

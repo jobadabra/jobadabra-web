@@ -38,7 +38,9 @@ const A = {account: 'acc_a', install: '11111111-2222-4333-8444-555555555555', se
 const B = {account: 'acc_b', install: '99999999-2222-4333-8444-555555555555', secret: 'b'.repeat(64), phone: 'q'.repeat(22), key: 't'.repeat(43), word: 'BRAVO'};
 const GATES = [A.account, B.account];
 
-const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret});
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
+const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret, ...writerHeaders(who.install)});
 const answer = async response => ({status: response.status, text: await response.text()});
 const computer = async (env, who, {path, method = 'POST', body, fn, more = {}, secret, gate = who.account}) => {
   const lifted = {...env, STORE_OWNER_ACCOUNT: gate};

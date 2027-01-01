@@ -2,7 +2,8 @@
 // give everyone, while both stay off. Owner, 13 Dec 2026 (relayed by the coordinator): "Test copy, then one install", and at most $4 for these runs.
 // Invariants: an empty, unreadable or malformed list names nobody; a named install is ALWAYS a test install: its jobs may only be our own catching form (api/ready-form.js), whatever else is on, and it stops at its money limit.
 // Guard: test/unit/api/ready/ready-test-installs.test.js.
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // the app's install id (desktop/lib/pool-share.js installId)
+import {INSTALL_ID, holdsReal} from './ready-hold-real.js';
+
 export const MAX_LISTED = 3, MAX_USD = 4;
 export const FORM_PATH = '/api/ready/form/';
 /** The address of the made-up person: shared/mail.js never mails it. */
@@ -13,7 +14,7 @@ const SITE = 'https://www.jobadabra.top';
 export function testInstalls(value) {
   if (typeof value !== 'string' || !value.trim()) return [];
   const names = value.trim().split(',').map(name => name.trim());
-  return names.length <= MAX_LISTED && names.every(name => UUID.test(name)) ? names : [];
+  return names.length <= MAX_LISTED && names.every(name => INSTALL_ID.test(name)) ? names : [];
 }
 
 /** Is this install named in the list? Never throws: unknown is no. */
@@ -41,10 +42,12 @@ export async function ownsForm(env, job, installs = testInstalls(env.READY_TEST_
 }
 
 /**
- * Does this run's filled form stay open on our servers for up to 24 hours (workers/ready-runner/held.mjs)? Only while READY_HOLD is on, and only a named test install's scheduled fill: no person's form is held yet.
+ * Does this run's filled form stay open on our servers for up to 24 hours (workers/ready-runner/held.mjs)? Only while READY_HOLD is on, and only a scheduled fill of a named test install, or of the owner's own install for real employers (shared/ready-hold-real.js).
  * Owner, 21 Dec 2026: the trial costs at most $5, in production: "let's skip staging. Let's go directly in production and test this in production".
  */
-export const holds = (env, row) => env.READY_HOLD === 'on' && row?.task === 'fill' && !!row.run && listed(env, row.install);
+export const holds = (env, row) => env.READY_HOLD === 'on' && row?.task === 'fill' && !!row.run && (listed(env, row.install) || holdsReal(env, row.install));
+/** Have the test runs reached their money limit? Only a named test install's holds end by it: a real form's limit is its number a day (ready-hold-real.js). */
+export const testSpent = async (env, install) => listed(env, install) && (await testCost(env)).micro >= maxMicro(env);
 /** What a form held its whole 24 hours costs, at the nights' price of a container second (api/ready-read-access.js MICRO_PER_SECOND): counted in full from the start, since an idle container reports nothing. */
 export const HOLD_MICRO = 24 * 3600 * 12;
 
