@@ -106,3 +106,15 @@ test('the mail about deleted data reaches the account also when the device\'s ro
   await tellOwner(env, 'store-deleted', `dev_${'1'.repeat(32)}`, NOW, 'acc_a');
   assert.equal(sent.length, 1);
 });
+
+test('a device of a kind nobody placed is refused, and a mail for a device with no account given is an error said aloud', async () => {
+  const {env, call, yes} = await world();
+  await yes(MAC);
+  env.STATS.db.prepare("UPDATE devices SET kind = 'watch' WHERE id = ?").run(`dev_${'2'.repeat(32)}`);
+  assert.equal((await call(PHONE, {ops: [note('op-000001', 'x')]})).error, 'unknown device kind');
+  assert.equal((await call(MAC, {since: 0})).changes.length, 0);
+  const logged = [], real = console.error;
+  console.error = text => logged.push(text);
+  try { await tellOwner(env, 'store-deleted', `dev_${'1'.repeat(32)}`, NOW); } finally { console.error = real; }
+  assert.match(logged.join(), /no account given/);
+});

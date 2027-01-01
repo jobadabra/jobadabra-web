@@ -70,6 +70,7 @@ export class AccountStoreObject {
       // A signed-in device needs no claim: any device of the account may write. The older one-writer rule stays for computers without a token.
       if (!revoke && !writer.device && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
       const pusher = writer?.device ? CLASS_OF[writer.kind] : 'mac';
+      if (!pusher) return json(400, {ok: false, error: 'unknown device kind'});
       const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
       const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, writer?.device ? `device:${writer.device}` : 'computer');
       if (wait) return tooMany(wait);
