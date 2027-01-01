@@ -99,8 +99,8 @@ async function heldOps(store, application, events, notes, at) {
   const data = application.data, stage = data.stage ?? '', coming = Date.parse(data.next_interview), past = coming <= Date.parse(at);
   const day = (past ? data.next_interview : at).slice(0, 10);
   const transcript = String(notes || '').trim() || NO_NOTES;
-  // Said already: the same words for that day, or, once the job names no interview, the same words at all. Other words are always kept.
-  const saved = (await rows(store, 'interviews')).some(one => one.data.app_id === application.id && one.data.input === 'Notes' && one.data.transcript === transcript && (one.data.at === day || !data.next_interview));
+  // Said already: a record for that day (or any, once the job names no interview) and no other words with this press. Other words are always kept.
+  const saved = (await rows(store, 'interviews')).some(one => one.data.app_id === application.id && one.data.input === 'Notes' && (!notes?.trim() || one.data.transcript === transcript) && (one.data.at === day || !data.next_interview));
   const record = {table: 'interviews', base: 0, set: {app_id: application.id, title: `${data.company || data.via || 'Interview'} · ${String(data.title || 'interview').replace(/ · via .*$/, '')}`.slice(0, 200),
     at: day, input: 'Notes', transcript, created_at: at}};
   const ops = saved ? [] : [record];

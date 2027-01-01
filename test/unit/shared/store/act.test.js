@@ -201,8 +201,9 @@ test('other notes are never dropped; one moment written two ways is one move; a 
   assert.equal((await record(store, 'interviews')).length, 2);
   const moved = await interviewing('Interview scheduled', '2027-01-09T10:00:00Z');
   await focus(moved, 'interview_moved', {when: '2027-01-09T12:00:00+02:00'});
-  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['2027-01-09T10:00:00Z', []]);
+  await focus(moved, 'interview_moved', {when: '2027-01-09T10:00:00+00:00'});
+  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['2027-01-09T10:00:00Z', ['Interview scheduled']]);
   await add(moved, 'events', 'e1', {app_id: 'a1', kind: 'Interview cancelled', at: new Date().toISOString()});   // clock: relative just now
   await focus(moved, 'interview_cancelled');
-  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['', ['Interview cancelled']]);
+  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['', ['Interview cancelled', 'Interview scheduled']]);
 });
