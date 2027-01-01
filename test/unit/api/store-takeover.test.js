@@ -45,11 +45,11 @@ const answer = async response => ({status: response.status, text: await response
 const computer = async (env, who, {path, method = 'POST', body, fn, more = {}, secret, gate = who.account}) => {
   const lifted = {...env, STORE_OWNER_ACCOUNT: gate};
   const made = new Request(`https://x${path}`, {method, headers: {...await headers(env, who, secret), ...more}, body: body && JSON.stringify(body)});
-  return answer(await fn(made, lifted, new Date(), words));
+  return answer(await fn(made, lifted, new Date(), words));   // clock: relative to the same clock the route reads
 };
 const syncAs = (env, who, body, more = {}) => computer(env, who, {path: '/api/store/sync', body, fn: (request, e) => sync(request, e, words), ...more});
 const give = (env, who, body, more = {}) => computer(env, who, {path: '/api/app/phone/store', method: 'PUT', body, fn: phoneStore, ...more});
-const phone = async (env, bearer, {gate, query = '', more = {}}) => answer(await phoneStore(new Request(`https://x/api/phone/store${query}`, {headers: {authorization: `Bearer ${bearer}`, ...more}}), {...env, STORE_OWNER_ACCOUNT: gate}, new Date(), words));
+const phone = async (env, bearer, {gate, query = '', more = {}}) => answer(await phoneStore(new Request(`https://x/api/phone/store${query}`, {headers: {authorization: `Bearer ${bearer}`, ...more}}), {...env, STORE_OWNER_ACCOUNT: gate}, new Date(), words));   // clock: relative to the same clock the route reads
 const bearer = (id, key) => `JPH1.${id}.${key}`;
 
 async function world() {
@@ -79,13 +79,13 @@ const run = async (env, who, body) => { const got = await syncAs(env, who, body,
 const read = env => phone(env, bearer(A.phone, A.key), {gate: 'acc_a'});
 
 const take = async (env, who) => {
-  const got = await computer(env, who, {path: '/api/store/takeover', body: {}, fn: (request, e) => takeoverStore(request, e, new Date(), words), gate: 'acc_a'});
+  const got = await computer(env, who, {path: '/api/store/takeover', body: {}, fn: (request, e) => takeoverStore(request, e, new Date(), words), gate: 'acc_a'});   // clock: relative to the same clock the route reads
   return {status: got.status, ...JSON.parse(got.text)};
 };
 const mailed = async (env, who, minutesAgo = 0, writer = who) => {
   const {'x-store-writer': id, 'x-store-writer-secret': secret} = writerHeaders(writer.install);
   env.STATS.db.prepare('INSERT INTO hosted_restores (id, account, install, at, until, writer) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(crypto.randomUUID(), who.account, who.install, new Date(Date.now() - minutesAgo * 60000).toISOString(), 'x', `${id}:${await sha(secret)}`);
+    .run(crypto.randomUUID(), who.account, who.install, new Date(Date.now() - minutesAgo * 60000).toISOString(), 'x', `${id}:${await sha(secret)}`);   // clock: relative to the same clock the route reads
 };
 
 // A has the store, allows its phone and holds something of every removed kind.
