@@ -3,7 +3,7 @@
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
 import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
-import {accountOf, newAccount, link} from './pro.js';
+import {accountOf, newAccount, link, readAccount} from './pro.js';
 import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from './pro-now.js';
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
@@ -64,7 +64,9 @@ export async function schedule(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): a database that did not answer is not "no account": that would say there is no copy, and that "off" was done when nothing was.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (account) await seen(env, install, now);
   if (request.method === 'GET') {
     const copy = Boolean(account && await env.HOSTED_STATE?.head?.(keyOf(account.id, 'config.json')));
@@ -198,7 +200,9 @@ export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  const account = await accountOf(env, install);
+  // "Nothing new" only when that is known: the app fetches what was found before it deletes.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (!account) return Response.json({ok: true, matches: []});
   // Opening the app wakes a schedule that absence paused (the pause mail says so); a trial-over or guard pause stays.
   await wasHere(env, account.id, now);

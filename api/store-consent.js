@@ -5,7 +5,7 @@
 // A delete that reaches us late says how long ago it was asked (`age`, seconds): a yes given after that stays, with its copy, and the answer says `kept`.
 // Guard: test/unit/api/store-consent.test.js.
 import {proofOf} from '../shared/install-proof.js';
-import {accountOf} from '../shared/pro.js';
+import {readAccount} from '../shared/pro.js';
 import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
@@ -16,7 +16,10 @@ export async function consent(request, env, now = new Date(), versions = VERSION
   if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return json(405, {ok: false});
   if (!env.RECORDS || !env.STATS) return json(404, {ok: false});
   const {install, state} = await proofOf(request, env);
-  const account = state === 'proven' && await accountOf(env, install);
+  // Why (1 Jan 2027): the app drops a delete it still owes on "no account", so a database that did not answer must never read as that.
+  if (state === 'unknown') return json(503, {ok: false, error: 'later'});
+  let account;
+  try { account = state === 'proven' && await readAccount(env, install); } catch { return json(503, {ok: false, error: 'later'}); }
   if (!account) return json(401, {ok: false, error: 'unauthorized'});
   const open = env.STORE === 'owner' && account.id === env.STORE_OWNER_ACCOUNT;
   try {

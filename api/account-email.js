@@ -14,7 +14,7 @@ import {joinsDaily} from '../shared/daily-mail.js';
 import {CADENCES, deliver, hold, testAlert} from './mail-held.js';
 import {withPresses} from './mail-press.js';
 import {page, switchOff} from './mail-unsub.js';
-import {accountOf, newAccount, link} from '../shared/pro.js';
+import {accountOf, newAccount, link, readAccount} from '../shared/pro.js';
 import {escTags} from '../shared/html.js';
 import {cleanPart} from '../shared/daily-mail.js';
 import {alertOwner} from '../shared/notify-send.js';
@@ -49,7 +49,9 @@ async function tellOwner(env, fetcher, {email, install, changed}) {
 export async function address(request, env, now = new Date(), fetcher = fetch, ctx = null) {
   const install = await who(request, env);
   if (!install || !env.STATS) return json(401, {ok: false, error: 'unauthorized'});
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): the app reads "no address" as a computer with no account, so a database that did not answer says "later" instead.
+  let account;
+  try { account = await readAccount(env, install); } catch { return json(503, {ok: false, code: 'later'}); }
   if (request.method === 'GET') {
     // Why (5 Nov 2026, the owner's box showed ticked with no tick stored): each box shows what the site holds (shared/mail-lists.js), never "no stop on file". `marketing` is for apps already out there.
     const facts = account?.email_hash ? await newsFacts(env, account.email_hash, account.email) : null;
