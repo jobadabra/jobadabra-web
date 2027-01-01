@@ -338,3 +338,18 @@ test('a job carries what its posting says, and Applying shows the job\'s current
     ['What the posting says.', 'CHF 120,000', 'Permanent', '100%', 'Senior', 'English, German (a plus)', 'Go, Kubernetes', ['Run it', 'Fix it'], 'Europe', 'No', 'Yes', '2027-01-20']);
   assert.equal(items.find(item => item.list === 'applying').fit, 92);
 });
+
+// The public repo's shared list (jobadabra desktop/test/unit/main/phone-lists.test.js reads the same file), so the computer's copy and this one choose the same jobs in the same order.
+test('the shared list: which jobs go to the phone, and in what order', async () => {
+  const {cases} = JSON.parse(readFileSync(new URL('desktop/test/fixtures/phone-jobs-order.json', ROOT), 'utf8'));
+  assert.ok(cases?.length >= 2, 'the shared list has its cases');
+  for (const {name, jobs, order} of cases) {
+    const {env} = await phoneWorld();
+    await yes(env);
+    const ops = [...jobs].reverse().flatMap((one, i) => [push('matches', undefined, {url: one.url, title: `Role ${i}`, status: 'Open', fit: one.fit, first_seen: one.day}, `o${i}`),
+      ...(one.saved ? [push('applications', `o${i}`, {url: one.url, title: `Role ${i}`, stage: 'Saved'}, `o${i}`)] : [])]);
+    for (let at = 0; at < ops.length; at += 100) assert.ok((await call(env, {ops: ops.slice(at, at + 100)})).results.every(done => done.status === 'ok'));
+    await give(env, true);
+    assert.deepEqual((await read(env)).items.filter(one => one.list === 'jobs').map(one => one.link), order, name);
+  }
+});

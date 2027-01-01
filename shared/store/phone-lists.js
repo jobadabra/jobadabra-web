@@ -39,10 +39,11 @@ async function held(store, table, where = '') {
 
 /**
  * Saved jobs up to LIMITS.jobs, and new ones too: at least LIMITS.newJobs of them, more when the saved ones leave room, the strong ones first.
- * The phone keeps the first 100 by order, so the new ones' share comes before the last saved ones. The same rule as jobadabra desktop/lib/phone-lists.js chosenJobs.
+ * The phone keeps the first 100 by order, so the new ones' share comes before the last saved ones. Jobs of one day and score go by their code.
+ * The same rule as jobadabra desktop/lib/phone-lists.js chosenJobs; one shared list tests both.
  */
 function chosen(rows) {
-  const newest = (a, b) => b.found.localeCompare(a.found) || (b.fit ?? -1) - (a.fit ?? -1), strong = row => (row.fit ?? -1) >= STRONG;
+  const newest = (a, b) => b.found.localeCompare(a.found) || (b.fit ?? -1) - (a.fit ?? -1) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0), strong = row => (row.fit ?? -1) >= STRONG;
   const saved = rows.filter(row => row.saved).sort(newest).slice(0, LIMITS.jobs);
   const fresh = rows.filter(row => !row.saved).sort((a, b) => strong(b) - strong(a) || newest(a, b)).slice(0, Math.max(LIMITS.newJobs, LIMITS.jobs - saved.length));
   const first = LIMITS.jobs - Math.min(LIMITS.newJobs, fresh.length);
@@ -66,7 +67,8 @@ async function jobsOf(matches, applications, found) {
   // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
-  return Promise.all(chosen(rows.filter(row => row.url)).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
+  const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
+  return chosen(coded).map((row, order) => ({list: 'jobs', id: row.id, order, ...row.item}));
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
