@@ -17,15 +17,16 @@ export const MIN_FIT = 50;
 const worthMailing = m => { const fit = scoreOf(m.fit); return fit === null || fit >= MIN_FIT; };   // the same score the mail shows (a "20" string is 20; NaN is unscored)
 
 // Why (1 Jan 2027): a run's jobs go into the inbox before the mail, and only jobs new to the inbox are mailed, so a mail the service did not take was never sent.
-// A failed send now keeps its jobs for the next search's digest; a limit of ours (gap, rate, off) leaves what already waits and holds nothing new.
-const LATER = ['gap', 'rate', 'off', 'rule_held', 'full'];
+// A send that failed, or that our own cap held back (rate, full), keeps its jobs for the next search's digest. They stop waiting once mailed or handed to the daily
+// message, or when the person's job mail is off.
+const KEEP = ['failed', 'rate', 'full'], OVER = ['daily', 'suppressed', 'unsubscribed', 'no_channel'];
 // -> {sent: true} or {sent: false, why}. Never throws: a mail problem must not fail the run's result post.
 export async function digest(env, account, matches, now = new Date()) {
-  const held = await waiting(env, account, now), known = new Set(held.map(m => m.job));
+  const found = await waiting(env, account, now), held = found || [], known = new Set(held.map(m => m.job));
   const all = [...held, ...matches.filter(m => !known.has(m.job))];
   const done = await attempt(env, account, all, now);
-  if (done.why === 'failed') await keep(env, account, all.filter(worthMailing), now);
-  else if (held.length && !LATER.includes(done.why)) await keep(env, account, [], now);
+  if (found && KEEP.includes(done.why)) await keep(env, account, all.filter(worthMailing), now);
+  else if (held.length && (done.sent || OVER.includes(done.why))) await keep(env, account, [], now);
   return done;
 }
 

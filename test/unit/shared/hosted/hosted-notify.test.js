@@ -129,7 +129,7 @@ test('an unreadable config names the digest failure; results are still stored', 
   const done = await finish(e, matches(1), later(1));
   assert.deepEqual([done.ok, done.stored, done.mailed], [true, 1, false]);
   assert.equal(e.sent.length, 0);
-  assert.ok(errors.includes('hosted digest: R2 unavailable'), errors.join(' | '));
+  assert.deepEqual(errors, ['hosted digest: the waiting jobs were not read: R2 unavailable', 'hosted digest: R2 unavailable']);
 });
 
 test('the hosted fixture saved search names its legacy keyword roles in the digest', async () => {
@@ -239,5 +239,38 @@ test('Delete everything removes the waiting jobs', async () => {
   const {id} = e.STATS.db.prepare('SELECT id FROM pro_accounts').get();
   assert.ok([...e.HOSTED_STATE.held.keys()].some(key => key.endsWith('/mail-retry.json')));
   await wipe(e, id, later(2));
+  assert.ok(![...e.HOSTED_STATE.held.keys()].some(key => key.endsWith('/mail-retry.json')));
+});
+
+test('jobs our own daily cap held back are in the next digest', async () => {
+  const e = await setup();
+  e.HOSTED_STATE = bucket();
+  e.HOSTED_KEK = 'test-key';
+  const addr = await addrOf('a@example.com');
+  const full = e.STATS.db.prepare("INSERT INTO mail_log (at, addr, list, template, status) VALUES (?, ?, 'service', 'other', 'sent')");
+  for (let n = 0; n < 50; n++) full.run(later(1).toISOString(), addr);
+  assert.equal((await finish(e, matches(2), later(1), 0)).mailed, false);
+  assert.equal((await finish(e, [], later(30), 1)).mailed, true);
+  assert.match(e.sent[0].subject, /^2 new job matches$/);
+});
+
+test('an unreadable waiting object is not written over', async () => {
+  const e = await withRefusals(2);
+  await finish(e, matches(2), later(1), 0);
+  const [[key, sealed]] = [...e.HOSTED_STATE.held];
+  const get = e.HOSTED_STATE.get;
+  e.HOSTED_STATE.get = async () => { throw new Error('R2 unavailable'); };
+  await finish(e, matches(1), later(2), 1);
+  e.HOSTED_STATE.get = get;
+  assert.equal(e.HOSTED_STATE.held.get(key), sealed);
+});
+
+test('Delete everything during a send that then fails leaves nothing behind', async () => {
+  const e = await setup();
+  e.HOSTED_STATE = bucket();
+  e.HOSTED_KEK = 'test-key';
+  const {id} = e.STATS.db.prepare('SELECT id FROM pro_accounts').get();
+  e.EMAIL.send = async () => { await wipe(e, id, later(1)); throw new Error('no answer'); };
+  await finish(e, matches(2), later(1), 0);
   assert.ok(![...e.HOSTED_STATE.held.keys()].some(key => key.endsWith('/mail-retry.json')));
 });
