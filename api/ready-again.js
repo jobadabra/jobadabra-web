@@ -6,6 +6,8 @@ import {stoppedAt} from './ready-stop-all.js';
 import {requeue} from './ready-line.js';
 import {closeNight} from './ready-morning.js';
 import {startBatch} from './ready-tick.js';
+import {OFF} from './ready-off.js';
+import {installOff} from '../shared/store/off.js';
 
 export const GONE = 'gone: the server no longer holds this form';
 
@@ -13,6 +15,7 @@ export const GONE = 'gone: the server no longer holds this form';
 export async function fillAgain(env, install, job, now = new Date()) {
   if (!env.READY_QUEUE) return {status: 503, body: {ok: false, error: 'not wired: the Queue is not set up'}};
   if (await stoppedAt(env)) return {status: 503, body: {ok: false, error: 'our servers fill no forms right now'}};
+  if (await installOff(env, install).catch(() => true)) return {status: 503, body: OFF};
   const row = await env.STATS.prepare("SELECT b.*, j.state AS job_state FROM ready_batches b JOIN ready_jobs j ON j.batch = b.id WHERE b.install = ? AND b.task = 'fill' AND j.job = ? AND j.cleared_at IS NULL ORDER BY b.created_at DESC LIMIT 1")
     .bind(install, job).first();
   if (['queued', 'filling'].includes(row?.job_state) && ['queued', 'running'].includes(row?.state)) return {status: 409, body: {ok: false, error: 'already filling'}};
