@@ -115,8 +115,8 @@ export async function freeUnwritten(env, account, urlKey, now = new Date()) {
   }
   if (inStore) {
     const done = await ask(env, account, {notSent: {urlKey, attempt: inStore.attempt, was: {call: inStore.call, at: inStore.at}}});
-    if (done.ok) found = 'freed';
-    else if (!found) return 'young';
+    if (!done.ok) return 'young';   // half freed is not freed: the same "No" is asked again, and frees what is left
+    found = 'freed';
   }
   return found;
 }

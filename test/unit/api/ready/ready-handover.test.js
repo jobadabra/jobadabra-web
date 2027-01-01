@@ -105,6 +105,7 @@ test('"No" while that Send is still on its way keeps its claim; once it is over,
   w.e.STATS.db.exec("UPDATE ready_jobs SET state = 'prepared'");
   assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200);
   assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['not_sent'], 'not_sent']);
+  assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200, 'the same "No" again');
 });
 
 test('the yes taken back, or a store that does not answer, means no next step and no Send', async () => {
@@ -592,8 +593,11 @@ test('the ledger freed and the store not: refused for both computers, also for t
     if (JSON.parse(init.body).notSent) throw new Error('the store did not answer');
     return stub.fetch(url, init);
   }}; }}; }};
-  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'freed');
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(4)), 'young', 'half freed is not freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['claimed']]);
   assert.equal((await press(w, MY_SECOND, B)).status, 409);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
+  w.e.ACCOUNT_STORE = {jurisdiction: real};
+  assert.equal(await freeUnwritten(w.e, ACC, URL_KEY, minutes(5)), 'freed', 'asked again, what is left is freed');
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
 }));
