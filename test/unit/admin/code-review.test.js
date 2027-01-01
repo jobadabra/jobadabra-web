@@ -46,3 +46,24 @@ test('a tool with no price says so, never $0; a priced one and the best pair are
   assert.match(priced, /Gitar \+ Codex <span class="cr-tag">★ best pair/);
   assert.match(priced, /Gitar \+ Claude<\/td>(.|\n)*?price not set/);
 });
+
+// The same table feeds the Agent coding page and the Agent Coding overview: these rows must not change either.
+test('the review rows change nothing on the Agent coding page or the overview', async () => {
+  const e = env(), at = path => worker.fetch(new Request(`https://www.jobpilotto.top${path}`, owner), e, {}).then(response => response.text());
+  const pages = ['/admin/agents/agent-coding', '/admin/agents/agent-coding?tab=sdlc', '/admin/agents/overview'];
+  const today = new Date().toISOString().slice(0, 10); // clock: relative (the Agent coding pages draw the last 8 weeks from the real clock, so the row must be recent)
+  const write = (kind, card, stamp) => e.STATS.db.prepare('INSERT INTO agent_coding_days (kind, day, card, updated_at) VALUES (?, ?, ?, ?)').run(kind, today, JSON.stringify(card), stamp);
+  write('ci', {prs: {merged: 6, ci: 4}, reds: {product: 3, test: 2, ci: 1, form: 2, nofix: 1}, fixPrs: {}, wall: [10], queue: [1], cancelledMin: 0}, '2026-01-01T08:00:00Z');
+  const before = [];
+  for (const path of pages) before.push(await at(path));
+  write('reviews-table', numbers, '2099-01-01T00:00:00Z');
+  write('review-prices', {gitar: {extra: true, usd: 7}}, '2099-01-01T00:00:00Z');
+  for (const [i, path] of pages.entries()) assert.equal(await at(path), before[i], path);
+});
+
+test('a read that fails says so, and is not shown as no numbers', async () => {
+  const e = env(), broken = {...e, STATS: {prepare: sql => { if (sql.includes('reviews-table')) throw new Error('down'); return e.STATS.prepare(sql); }}};
+  const answer = await call(broken, owner);
+  assert.equal(answer.status, 503);
+  assert.match(await answer.text(), /Could not read the numbers/);
+});

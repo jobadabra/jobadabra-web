@@ -22,7 +22,7 @@ const table = (head, rows) => `<div class="cr-scroll"><table><thead><tr>${head.m
 
 function body(data, prices) {
   const tools = (Array.isArray(data.tools) ? data.tools : []).filter(row => TOOLS.includes(row.id));
-  const combos = (Array.isArray(data.combos) ? data.combos : []).map(row => ({...row, tools: (Array.isArray(row.tools) ? row.tools : []).filter(tool => TOOLS.includes(tool))})).filter(row => row.tools.length);
+  const combos = (Array.isArray(data.combos) ? data.combos : []).map(row => ({...row, tools: [...new Set(Array.isArray(row.tools) ? row.tools : [])].filter(tool => TOOLS.includes(tool))})).filter(row => row.tools.length);
   // The best pair, by the bugs that hurt users, then all real bugs: all three together is 100% by definition, so it is not marked.
   const best = combos.filter(row => row.tools.length === 2).sort((a, b) => count(b.hurt) - count(a.hurt) || count(b.caught) - count(a.caught))[0];
   const perTool = tools.map(row => `<tr><td>${NAMES[row.id]}</td><td>${share(row.caught, data.real)}</td><td>${share(row.hurt, data.hurt)}</td><td>${share(row.real, row.notes)}</td><td>${share(row.noise, row.notes)}</td><td>${extraCost([row.id], prices)}</td></tr>`).join('');
@@ -31,7 +31,7 @@ function body(data, prices) {
 <section class="card"><h2>Each tool</h2>${table(['Tool', 'Real bugs caught', 'Caught of those that hurt users', 'Notes that were real bugs', 'Noisiness', 'Extra cost'], perTool)}</section>
 <section class="card"><h2>Which to pay for</h2>${table(['Tools', 'Real bugs caught', 'Caught of those that hurt users', 'Extra cost'], perSet)}</section>
 <p class="muted cr-limits">Only bugs that at least one of the three found can be counted, so all three together is 100% by definition; noise is a note that was rejected, wrong, or the tool repeating itself.<br>
-Which bugs hurt users was sorted by a Claude session reading them, not by a person, and Claude is one of the tools compared; the same is true of the ${count(data.checked)} notes checked by hand.</p>`;
+Which bugs hurt users was sorted by a Claude session reading them, not by a person, and Claude is one of the tools compared; a Claude session also checked the ${count(data.checked)} sample notes.</p>`;
 }
 
 const STYLE = 'section.card{margin-bottom:16px}.cr-scroll{overflow-x:auto}.cr-best td{background:rgba(94,196,122,.12)}.cr-tag{color:#5ec47a;font-size:12px;white-space:nowrap}.cr-limits{font-size:12.5px}td .muted{white-space:nowrap}';
@@ -49,7 +49,9 @@ export async function view(request, env, now = new Date()) {
   if (!await viewer(request, env)) return new Response('Not found', {status: 404});
   const url = new URL(request.url);
   if (url.searchParams.has('key')) return remember(url, env, request);
-  let rows = [];
-  try { rows = env.STATS ? (await env.STATS.prepare('SELECT kind, day, card FROM agent_coding_days WHERE kind IN (\'reviews-table\', \'review-prices\') ORDER BY day').all()).results || [] : []; } catch { rows = []; }
+  // A read that fails is said as such: "no numbers yet" would be untrue.
+  let rows;
+  try { rows = (await env.STATS.prepare('SELECT kind, day, card FROM agent_coding_days WHERE kind IN (\'reviews-table\', \'review-prices\') ORDER BY day').all()).results || []; }
+  catch { return new Response('Could not read the numbers. Try again later.', {status: 503, headers: {'Cache-Control': 'no-store'}}); }
   return new Response(page(rows, now), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
 }
