@@ -1,6 +1,6 @@
 # One Send record
 
-Draft, 1 Jan 2027. The owner asked for it ("yes"); **not approved yet**. Nothing here is built.
+Approved by the owner, 1 Jan 2027 ("yes", to this page with its three decisions). Every merge and every switch is still asked for on its own.
 
 **The rule:** one record on our server decides every Send. Each Mac, the iPhone and our server ask it first. No clear yes, no automatic Send.
 
@@ -36,7 +36,8 @@ Cost: if that database is down, Sends with Always on wait.
 
 #905 fits unchanged: nobody can say yes to the copy yet, so nothing is written in the old places. #906 opens that yes, so it should come after 3.
 
-## Decisions for the owner
-1. Keep the record for everyone with Always on, also without a copy (recommended).
-2. Hold #906 until 3 is live (recommended), or go first and convert a few rows.
-3. Turning Always on off: the numbers of sent jobs stay, as today (recommended).
+## Decided by the owner, 1 Jan 2027
+1. Everyone with Always on gets a record, also without a copy. It holds job numbers, never links or company names.
+2. #906 (the yes to the copy) waits until the app uses the record (3).
+3. The numbers of sent jobs stay after Always on is turned off.
+4. The iPhone app requires Always on.
