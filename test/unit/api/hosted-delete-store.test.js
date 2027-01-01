@@ -235,7 +235,7 @@ for (const move of STANDS) {
     env.STATS.db.prepare("INSERT INTO devices VALUES ('dev_a', 'acc_a', 'h', 'mac', 'n', '2020', '2020')").run();
     moveStands(objects, move);
     const before = everything(env, objects);
-    const sentence = move.to === 'server' ? 'A move of your data is not finished, so nothing was deleted.' : KEPT_HERE;
+    const sentence = move.to === 'server' ? 'A move of your data is not finished, so nothing was deleted. Finish the move first, then try again.' : KEPT_HERE;
     for (const [name, got] of [['delete everything', await remove(env)], ['stop and delete', await takeBack(env)], ['erase', await call(env, {erase: true})]]) {
       assert.deepEqual([got.status, got.ok, got.error, got.why], [409, false, sentence, move.state], name);
       assert.deepEqual(everything(env, objects), before, name);
