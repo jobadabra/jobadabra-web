@@ -41,6 +41,7 @@ export const PAGES = [
   {path: '/admin/job-search/benchmark', group: 'Job search', question: 'How does our job search compare with other tools on the same random searches across Europe?', title: 'Benchmark Job Search', old: ['/admin/benchmark-job-search'], name: 'Benchmark', icon: '🏁'},
   {path: '/admin/agents/overview', group: 'Agent Coding', question: 'How is engineering doing: build, self-healing, errors and AI cost at a glance, and where the time goes?', old: ['/admin/operations/overview'], name: 'Overview', icon: '⏱️', overview: true},
   {path: '/admin/agents/agent-coding', group: 'Agent Coding', question: 'How does our agent code, ship and verify, and where does it go in circles?', old: ['/admin/operations/agent-coding'], name: 'Agent coding', icon: '🧭'},
+  {path: '/admin/agents/ai-code-review', group: 'Agent Coding', question: 'Which code reviewer catches the real bugs, and what does each cost?', name: 'AI code review', icon: '🔍'},
   {path: '/admin/agents/build-log', group: 'Agent Coding', question: 'What did we build each day, in plain words?', old: ['/admin/operations/build-log'], name: 'Build log', icon: '🗓️'},
   {path: '/admin/ai/agents', group: 'AI', question: 'Which AI jobs on the CI act by themselves, and are they running and green?', name: 'Agents', icon: '🤖'},
   {path: '/admin/ai/steps', group: 'AI', question: 'Which CI jobs use AI to answer a question, on which engine, and did they run?', slug: 'steps', name: 'AI steps', icon: '⚙️'},
