@@ -36,6 +36,13 @@ async function holder(env, email, now) {
   return !to.none && to.addr === await addrOf(email) ? {account, ...to} : null;
 }
 
+/**
+ * Drops sign-in code rows bound to no account once their day is over and their code has run out, so no address someone merely typed stays with us.
+ * Never sooner: until then the row's count and answer are what make such an address look like the real one.
+ */
+const forget = (env, now) => env.STATS.prepare("DELETE FROM address_codes WHERE purpose = 'device' AND bound = '' AND day < ? AND expires_at < ?")
+  .bind(now.toISOString().slice(0, 10), now.toISOString()).run();
+
 async function start(request, env, body, now, ctx) {
   const email = clean(body.email);
   if (!validAddress(email)) return no(400, 'bad_address');
@@ -43,6 +50,7 @@ async function start(request, env, body, now, ctx) {
   const ask = hex(16);
   // Why (#945): looked up and mailed after the answer, so the time it takes tells nobody whether the address has an account.
   const mail = (async () => {
+    await forget(env, now).catch(error => console.error(`old code rows not removed: ${error.message}`));
     const found = await holder(env, email, now);
     if (!found) { await issue(env, {addr: await addrOf(email), purpose: 'device', install: ask, silent: true}, now); return; }
     const sent = await issue(env, {addr: found.addr, email: found.email, purpose: 'device', install: ask, bound: found.account.id, template: 'account-code', locale: body.language}, now);

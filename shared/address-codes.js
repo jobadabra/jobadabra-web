@@ -14,8 +14,6 @@ const dayOf = now => now.toISOString().slice(0, 10);
  */
 export async function issue(env, {addr, email, purpose, install, bound = '', template, data = {}, locale, silent = false}, now) {
   const day = dayOf(now);
-  // Any address at all makes a silent row, so those of earlier days go here: they can hold no code and no count that still matters.
-  if (silent) await env.STATS.prepare("DELETE FROM address_codes WHERE code_hash = 'no code' AND day < ?").bind(day).run();
   const slot = await env.STATS.prepare(`INSERT INTO address_codes (addr, purpose, install, bound, code_hash, expires_at, tries, sent, day) VALUES (?, ?, ?, ?, '', '', 0, 1, ?)
     ON CONFLICT (addr, purpose) DO UPDATE SET sent = CASE WHEN day = excluded.day THEN sent + 1 ELSE 1 END, tries = CASE WHEN day = excluded.day THEN tries ELSE 0 END, day = excluded.day
     WHERE day != excluded.day OR (sent < ? AND tries < ?) RETURNING sent`).bind(addr, purpose, install, bound, day, SENDS_PER_DAY, MAX_TRIES).first();

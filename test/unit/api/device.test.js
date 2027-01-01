@@ -214,12 +214,14 @@ test('wrong codes answer the same whether or not the address may sign in, and on
   assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM devices').get().n, 0);
 });
 
-test('the rows of addresses that may not sign in go after their day', async () => {
+test('a typed address stays no longer than its day: any later ask removes it, the account\'s own row stays', async () => {
   const {env, call} = await world();
-  const rows = () => env.STATS.db.prepare('SELECT COUNT(*) AS n FROM address_codes').get().n;
-  await call('/api/device/start', {email: 'nobody@example.com'});
-  await call('/api/device/start', {email: 'other@example.com'});
-  assert.equal(rows(), 2);
-  await call('/api/device/start', {email: 'third@example.com'}, {now: later(25)});
-  assert.equal(rows(), 1);
+  const bound = () => env.STATS.db.prepare('SELECT bound FROM address_codes ORDER BY bound').all().map(row => row.bound);
+  const ask = (email, now) => call('/api/device/start', {email}, {now});
+  await ask('nobody@example.com', new Date('2027-01-01T23:55:00Z'));
+  await ask(EMAIL, new Date('2027-01-01T23:56:00Z'));
+  await ask('other@example.com', new Date('2027-01-02T00:01:00Z'));
+  assert.deepEqual(bound(), ['', '', 'acc_a'], 'a code still running past midnight is kept, like the real one');
+  await ask(EMAIL, later(48));
+  assert.deepEqual(bound(), ['acc_a']);
 });
