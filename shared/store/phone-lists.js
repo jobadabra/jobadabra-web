@@ -31,11 +31,21 @@ const hex = async (algorithm, words) => [...new Uint8Array(await crypto.subtle.d
 /** The app's short code of a job (jobadabra src/notion/client.py job_code): the same id the locked copy gives it. */
 export const jobCode = async url => (await hex('SHA-1', String(url).trim())).slice(0, 8);
 
-// The live records of a table with their link's hash, which joins a job's match to its application.
-async function held(store, table, where = '') {
-  const rows = store.rows(`SELECT * FROM ${table} WHERE deleted = 0${where}`);
-  return Promise.all(rows.map(async row => ({id: row.id, hash: row.url_hash, data: await store.unseal(table, row)})));
+// The live records of a table with their link's hash, which joins a job's match to its application. A few at a time, keeping only what `slim` returns: the object has 128 MB, and thousands of
+// postings held at once took several times that. The posting's text is read again for the chosen jobs only (`full`).
+const BATCH = 50;
+async function held(store, table, slim = data => data, where = '') {
+  const out = [];
+  for (let last = 0; ;) {
+    const rows = store.rows(`SELECT rowid AS n, * FROM ${table} WHERE deleted = 0 AND rowid > ?${where} ORDER BY rowid LIMIT ${BATCH}`, last);
+    for (const row of rows) out.push({table, id: row.id, hash: row.url_hash, data: slim(await store.unseal(table, row))});
+    if (rows.length < BATCH) return out;
+    last = rows.at(-1).n;
+  }
 }
+const full = (store, {table, id}) => store.unseal(table, store.rows(`SELECT * FROM ${table} WHERE id = ?`, id)[0]);
+const ofMatch = ({url, status, first_seen, fit, title, company, location}) => ({url, status, first_seen, fit, title, company, location});
+const ofApplication = ({posting_text, ...data}) => data;
 
 /**
  * Saved jobs up to LIMITS.jobs, and new ones too: at least LIMITS.newJobs of them, more when the saved ones leave room, the strong ones first.
@@ -50,25 +60,28 @@ function chosen(rows) {
   return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
 }
 
-async function jobsOf(matches, applications, found) {
+async function jobsOf(store, matches, applications, found) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
-  const add = (url, data, saved) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), item: {role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
-    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)}});
+  const add = (url, data, saved, from = null) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), data, from});
+  const item = (url, data, saved) => ({role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
+    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)});
   for (const one of matches) {
     if (one.data.status !== 'Open') continue;
     const stage = applied.get(one.hash)?.data.stage ?? '';
-    if (stage === '' || SAVED.includes(stage)) add(one.data.url, one.data, stage !== '');
+    if (stage === '' || SAVED.includes(stage)) add(one.data.url, one.data, stage !== '', one);
   }
   for (const one of applications) {   // a job added by hand has an application and no match
     const match = matched.get(one.hash);
-    if (SAVED.includes(one.data.stage) && !match) add(one.data.url, one.data, true);
+    if (SAVED.includes(one.data.stage) && !match) add(one.data.url, one.data, true, one);
   }
   // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
-  return chosen(coded).map((row, order) => ({list: 'jobs', id: row.id, order, ...row.item}));
+  const out = [];
+  for (const [order, row] of chosen(coded).entries()) out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
+  return out;
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
@@ -93,14 +106,21 @@ async function applyingOf(store, applications, matches, records, now) {
   return Promise.all(rows.slice(0, LIMITS.applying).map(async (row, order) => ({list: 'applying', order, ...row.item, id: row.url ? await jobCode(row.url) : row.item.id})));
 }
 
-/** -> {rev, made, language, items}. `found`: Always on's finds no record may hold yet. `rev` names this exact answer, so an unchanged one is not sent again. */
-export async function phoneLists(store, found = [], now = Date.now()) {
+/**
+ * -> {rev, made, language, items}. `found`: Always on's finds no record may hold yet. `rev` names this exact answer, so an unchanged one is not sent again.
+ * `kept`: where the last answer built is held. It stands while the account's revision and store, the finds and the hour are the same (the hour: a sent job leaves Applying after some days).
+ */
+export async function phoneLists(store, found = [], now = Date.now(), kept = {}) {
   // GET /api/store/focus asks through the same read (api/store-phone.js): Focus alone, worked out here from the records.
   if (found.focus) return {...await phoneFocus(store, found.focus), made: '', language: ''};
-  const [matches, applications, records] = [await held(store, 'matches', " AND status = 'Open'"), await held(store, 'applications'), await held(store, 'lists')];
+  const key = JSON.stringify([store.storeId(), store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value, Math.floor(now / 3_600_000), found]);
+  if (kept.key === key) return kept.out;
+  const matches = await held(store, 'matches', ofMatch, " AND status = 'Open'"), applications = await held(store, 'applications', ofApplication), records = await held(store, 'lists');
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(matches, applications, found), ...await applyingOf(store, applications, matches, records, now)]};
-  return {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found), ...await applyingOf(store, applications, matches, records, now)]};
+  const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
+  Object.assign(kept, {key, out: answer});
+  return answer;
 }
