@@ -6,6 +6,7 @@ import {addrOf, mailAllowed, send} from './mail.js';
 import {joinsDaily} from './daily-mail.js';
 import {hold} from './mail-hold.js';
 import {mailText} from './mail-copy.js';
+import {keep, waiting} from './hosted-mail-retry.js';
 import {SITE, jobRows, jobText} from './mail-frame.js';
 import {recipientNotificationLanguage} from './notification-preference.js';
 
@@ -15,8 +16,20 @@ export const DIGEST_GAP_MS = 4 * 60 * 60 * 1000, TOP = 5;
 export const MIN_FIT = 50;
 const worthMailing = m => { const fit = scoreOf(m.fit); return fit === null || fit >= MIN_FIT; };   // the same score the mail shows (a "20" string is 20; NaN is unscored)
 
+// Why (1 Jan 2027): a run's jobs go into the inbox before the mail, and only jobs new to the inbox are mailed, so a mail the service did not take was never sent.
+// A failed send now keeps its jobs for the next search's digest; a limit of ours (gap, rate, off) leaves what already waits and holds nothing new.
+const LATER = ['gap', 'rate', 'off', 'rule_held', 'full'];
 // -> {sent: true} or {sent: false, why}. Never throws: a mail problem must not fail the run's result post.
 export async function digest(env, account, matches, now = new Date()) {
+  const held = await waiting(env, account, now), known = new Set(held.map(m => m.job));
+  const all = [...held, ...matches.filter(m => !known.has(m.job))];
+  const done = await attempt(env, account, all, now);
+  if (done.why === 'failed') await keep(env, account, all.filter(worthMailing), now);
+  else if (held.length && !LATER.includes(done.why)) await keep(env, account, [], now);
+  return done;
+}
+
+async function attempt(env, account, matches, now) {
   try {
     const good = matches.filter(worthMailing);
     if (!good.length) return {sent: false, why: matches.length ? 'below_bar' : 'empty'};

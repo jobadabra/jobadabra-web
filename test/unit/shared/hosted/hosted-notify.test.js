@@ -6,7 +6,7 @@ import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
 import {result, schedule, startRun} from '../../../../shared/hosted.js';
 import {addrOf} from '../../../../shared/mail.js';
-import {config} from '../../../../api/hosted-state.js';
+import {config, wipe} from '../../../../api/hosted-state.js';
 
 const sql = file => readFileSync(new URL(`../../../../db/migrations/${file}`, import.meta.url), 'utf8');
 function d1() {
@@ -129,7 +129,7 @@ test('an unreadable config names the digest failure; results are still stored', 
   const done = await finish(e, matches(1), later(1));
   assert.deepEqual([done.ok, done.stored, done.mailed], [true, 1, false]);
   assert.equal(e.sent.length, 0);
-  assert.deepEqual(errors, ['hosted digest: R2 unavailable']);
+  assert.ok(errors.includes('hosted digest: R2 unavailable'), errors.join(' | '));
 });
 
 test('the hosted fixture saved search names its legacy keyword roles in the digest', async () => {
@@ -192,4 +192,52 @@ test('a new count that cannot be corrected is logged, and the new job is still m
   const done = await finish(e, [job(1), job(2)], later(5.5), 5);   // job 1 is in the inbox, so the count is corrected
   assert.deepEqual([done.ok, done.mailed, e.sent.length], [true, true, 2]);
   assert.match(logged.mock.calls[0].arguments[0], /new count was not corrected: D1 is away/);
+});
+
+const bucket = () => {
+  const held = new Map();
+  return {held, put: async (key, value) => { held.set(key, value); }, get: async key => held.has(key) ? {arrayBuffer: async () => held.get(key).buffer ?? held.get(key)} : null,
+    head: async key => held.has(key) ? {} : null, delete: async key => { held.delete(key); }, list: async () => ({objects: []})};
+};
+async function withRefusals(times) {
+  const e = await setup();
+  e.HOSTED_STATE = bucket();
+  e.HOSTED_KEK = 'test-key';
+  const send = e.EMAIL.send;
+  e.EMAIL.send = async message => { if (times > 0) { times -= 1; throw new Error('the mail service did not answer'); } return send(message); };
+  return e;
+}
+
+test('jobs whose e-mail the mail service refused are in the next digest, once', async () => {
+  const e = await withRefusals(1), found = matches(2);
+  assert.equal((await finish(e, found, later(1), 0)).mailed, false);
+  assert.equal(e.sent.length, 0);
+  assert.equal((await finish(e, [], later(2), 1)).mailed, true);
+  assert.equal(e.sent.length, 1);
+  assert.match(e.sent[0].subject, /^2 new job matches$/);
+  assert.equal((await finish(e, [], later(8), 2)).mailed, false);
+  assert.equal(e.sent.length, 1);
+});
+
+test('a job found again while it waits is in the mail once, beside the new ones', async () => {
+  const e = await withRefusals(1), found = matches(2);
+  await finish(e, found, later(1), 0);
+  await finish(e, [...found, ...matches(1)], later(2), 1);
+  assert.match(e.sent[0].subject, /^3 new job matches$/);
+});
+
+test('jobs older than three days are not mailed late', async () => {
+  const e = await withRefusals(1);
+  await finish(e, matches(2), later(1), 0);
+  assert.equal((await finish(e, [], later(80), 1)).mailed, false);
+  assert.equal(e.sent.length, 0);
+});
+
+test('Delete everything removes the waiting jobs', async () => {
+  const e = await withRefusals(1);
+  await finish(e, matches(2), later(1), 0);
+  const {id} = e.STATS.db.prepare('SELECT id FROM pro_accounts').get();
+  assert.ok([...e.HOSTED_STATE.held.keys()].some(key => key.endsWith('/mail-retry.json')));
+  await wipe(e, id, later(2));
+  assert.ok(![...e.HOSTED_STATE.held.keys()].some(key => key.endsWith('/mail-retry.json')));
 });

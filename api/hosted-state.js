@@ -5,6 +5,7 @@ import {hostOf} from '../shared/added-boards.js';
 import {dropKept, keepPrevious} from '../shared/hosted-kept.js';
 import {claim, forgetOwner, markDeleted, seen, wasDeleted} from '../shared/hosted-owner.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
+import {RETRY_NAME} from '../shared/hosted-mail-retry.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
 import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
@@ -98,7 +99,7 @@ export async function wipe(env, account, now = new Date(), {keepTelegram = false
   await markDeleted(env, account, now);   // first: an upload on its way sees it and takes itself back
   await forgetOwner(env, account);
   let objects = 0;
-  for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
+  for (const name of ['state.tgz', 'config.json', RETRY_NAME]) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
   objects += await dropKept(env, account);   // the profile another computer replaced (shared/hosted-kept.js)
   objects += keepTelegram ? 0 : await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
