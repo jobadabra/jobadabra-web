@@ -13,6 +13,7 @@ import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
 export {EXPORT_PAUSED};
 import {agreedAfter, withdrawAccount} from './ready-consent.js';
 import {agreedSince, answered, askedAt, badAge, withdraw} from '../shared/store/consent.js';
+import {proofOf} from '../shared/install-proof.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
@@ -121,11 +122,27 @@ async function turnedOnSince(env, account, asked) {
   return !!row && row.state !== 'off' && row.turned_on_at > asked.toISOString();
 }
 
+const storeAnswer = (env, account) => answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
+
+// Why (1 Jan 2027, found by a read and reproduced): two computers can carry one install number (copied app data), and an old app on the second knows nothing of the account's copy: its "Turn off Always on" deleted all of it
+// with the key alone. So while a yes to the copy stands, a delete is done only for the computer that proves its own secret, as taking the yes back is (api/store-consent.js), whatever PROOF_GATE says. Without proof NOTHING
+// is deleted, Always on included: apps 0.9.122 and later repeat a refused delete at every start, and it would wipe again what the person had turned back on. A computer that lost its secret keeps its number and the site
+// keeps the first secret, so it deletes from another computer of the account. No standing yes = no proof asked.
+// -> the refusal, or null to go on.
+async function unprovenDelete(request, env, account) {
+  if (!env.RECORDS) return null;
+  try { if (!(await storeAnswer(env, account)).since || (await proofOf(request, env)).state === 'proven') return null; } catch (error) {
+    console.error(`nothing deleted: ${error.message}`);   // whether there is a copy cannot be read: later
+    return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
+  }
+  return Response.json({ok: false, error: DELETE_LATER, reason: 'proof'}, {status: 503});   // an error is the one answer every released app shows truthfully: before 0.9.122 any ok read as "deleted", a 401 as "nothing held"
+}
+
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, or 'kept' when agreed to after `asked`.
 async function eraseAccountStore(env, account, install, asked, now) {
   if (!env.RECORDS) return false;
-  const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
+  const {ever} = await storeAnswer(env, account);
   if (!ever) return false;
   await withdraw(env, account, 'store', now, asked);   // first, so nothing is stored again while it is emptied
   if (await agreedSince(env, account, asked)) return 'kept';
@@ -156,6 +173,8 @@ export async function own(request, env, now = new Date()) {
     return Response.json({ok: true, everything: !newer, ...(newer && {kept: ['applications']}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications: removed}});
   }
   if (request.method === 'DELETE') {
+    const refused = await unprovenDelete(request, env, account.id);
+    if (refused) return refused;
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const alwaysOn = await turnedOnSince(env, account.id, asked);
     // Why (1 Jan 2027, #937 review): the Telegram key is the account's, so it stays with whatever stays: Always on, or a newer yes to applications.
