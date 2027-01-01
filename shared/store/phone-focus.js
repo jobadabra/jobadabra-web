@@ -3,7 +3,7 @@
 import {focusItems} from '../focus.js';
 
 const known = zone => { try { new Intl.DateTimeFormat('en-GB', {timeZone: zone}); return !!zone; } catch { return false; } };
-const live = async (store, table) => Promise.all(store.rows(`SELECT * FROM ${table} WHERE deleted = 0`).map(async row => ({id: row.id, ...await store.unseal(table, row)})));
+const live = async (store, table) => Promise.all(store.rows(`SELECT * FROM ${table} WHERE deleted = 0`).map(async row => ({...await store.unseal(table, row), id: row.id})));
 
 /** -> {rev, items}. `rev` names this exact answer. */
 export async function phoneFocus(store, {tz = '', now = Date.now()} = {}) {

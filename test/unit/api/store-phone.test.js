@@ -231,7 +231,7 @@ test('Focus is worked out from the records, in the person\'s time zone or else t
   assert.equal((await focus()).error, 'not allowed');
   await give(env, true);
   const utc = await focus();
-  assert.deepEqual([Object.keys(utc).sort(), utc.items.map(one => [one.kind, one.app, one.title])], [['items', 'ok', 'rev', 'status'], [['prepare', utc.items[0]?.app, 'Prepare for Example']]]);
+  assert.deepEqual([Object.keys(utc).sort(), utc.items.map(one => [one.kind, one.app, one.title])], [['items', 'ok', 'rev', 'status'], [['prepare', 'a9', 'Prepare for Example']]]);
   assert.match(utc.rev, /^[0-9a-f]{12}$/);
   assert.equal(utc.items[0].due, 'Interview Fri 23:30');
   assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 08:30', 'no zone of the person yet: the phone\'s');
