@@ -20,3 +20,29 @@ export function overLimit(storage, minutes, who, now = Date.now()) {
 
 /** Whether the database takes nothing more. */
 export const databaseFull = storage => (storage.sql.databaseSize ?? 0) >= LIMITS.databaseBytes;
+
+// The hard cap on jobs in our database (owner, 1 Jan 2027): the same for every account, the owner's too; raised for one account only when they ask, by a row in store_job_limits (no deploy).
+// It refuses NEW jobs only: changes, applications, answers and deletes go on, and nothing is ever deleted to make room.
+export const JOBS_MAX = 10_000;
+
+/** How many jobs this account may have here. A row that cannot be read leaves the common number: a new job refused for a moment is sent again. */
+export async function jobLimit(env, account) {
+  try {
+    const row = await env.STATS.prepare('SELECT jobs FROM store_job_limits WHERE account = ?').bind(account).first();
+    return Math.max(JOBS_MAX, Number(row?.jobs) || 0);
+  } catch (error) { console.error(`job limit not read: ${error.message}`); return JOBS_MAX; }
+}
+
+/** The room left for new jobs through one request: counted once (the database bills each row it reads), and the account's own number asked only at the common one. */
+export function jobRoom(env, storage, account) {
+  let have, limit;
+  return {
+    async full() {
+      have ??= storage.sql.exec('SELECT COUNT(*) AS n FROM matches WHERE deleted = 0').toArray()[0].n;
+      if (have < JOBS_MAX) return false;
+      limit ??= await jobLimit(env, account);
+      return have >= limit;
+    },
+    added() { if (have !== undefined) have += 1; },
+  };
+}

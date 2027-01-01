@@ -70,11 +70,14 @@ async function change(store, op, writer, id, held) {
 // A result is kept with the time (`at`), so a repeat of the same op says the age as it is by then.
 const aged = (store, theirs) => Object.fromEntries(Object.entries(theirs).map(([field, {at, ...rest}]) => [field, {...rest, age: at ? Math.max(0, Math.round((store.now().getTime() - Date.parse(at)) / 1000)) : null}]));
 
-async function one(store, op, writer) {
+async function one(store, op, writer, room) {
   const seen = await store.opResult(op.opId);
   if (seen) return seen;
   const {id} = await store.place(op.table, {id: op.id, urlKey: op.urlKey, data: op.set ?? {}});
   const before = await store.get(op.table, id);
+  // A job not here yet, by its id and by its link: only that counts against the cap (limits.js). Not kept under the opId, so it goes in once there is room.
+  const fresh = !!room && op.table === 'matches' && !op.delete && !before && !(op.urlKey && await store.byLink('matches', op.urlKey));
+  if (fresh && await room.full()) return {status: 'refused', why: 'job limit', id};
   // A sent job's link cannot change under it: its claim is found by the link.
   if (!op.delete && before && await sent(store, op.table, id, {any: true}) && !(await store.linkOf(id, op.urlKey))) return {status: 'refused', why: 'sent', id};
   for (let tries = 0; tries < 3; tries++) {
@@ -84,14 +87,15 @@ async function one(store, op, writer) {
       // Not the date header: it comes every quarter of an hour, so its ids would pile up for good, and a repeat only writes it again (the next one sets the date right). Every other id is kept: the app
       // resends an unanswered change however late, and applying it twice could undo a later change or bring a deleted row back.
       if (!(op.table === 'lists' && op.id === 'lists:meta')) await store.keepOp(op.opId, result);
+      if (fresh && result.status === 'ok') room.added();
       return result;
     }
   }
   return {status: 'busy'};   // not kept, so the same op can be pushed again
 }
 
-/** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, theirs, why}]. */
-export async function push(store, ops, {writer, full = false, run = false} = {}) {   // run: our own server's search (run.js), the only other one to push
+/** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. With `room` (limits.js jobRoom) a new job over the account's cap is 'refused' 'job limit'. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, theirs, why}]. */
+export async function push(store, ops, {writer, full = false, run = false, room} = {}) {   // run: our own server's search (run.js), the only other one to push
   if (!PUSHERS.includes(writer) && !(run && writer === 'server')) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
@@ -100,7 +104,7 @@ export async function push(store, ops, {writer, full = false, run = false} = {})
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
       const why = barred(op) ?? (full && !op.delete && !(await store.opResult(op.opId)) ? 'full' : null);
       // Not kept under the opId: a later version of the site may take it.
-      result = why ? {status: 'refused', why} : await one(store, op, writer);
+      result = why ? {status: 'refused', why} : await one(store, op, writer, room);
       // A list row is kept under a keyed id (account-store.js place()); the computer goes on calling it by its own, sealed inside the record for the phone.
       if (op.table === 'lists' && result.id) result = {...result, id: op.id};
       if (result.theirs) result = {...result, theirs: aged(store, result.theirs)};

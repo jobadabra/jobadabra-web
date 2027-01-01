@@ -3,6 +3,7 @@
 // Invariants: begin to 'server' empties and marks in one turn of the object, and a repeat with the same id empties nothing; commit changes nothing unless the caller counted what the database holds;
 // commit and drop are the beginning device's, except a drop `lost` after LOST_MS without a word from it; a move to 'mac' is never taken over by time. Guard: test/unit/api/store-move.test.js.
 import {dropFiles} from './files.js';
+import {jobLimit} from './limits.js';
 import {migrate} from './schema.js';
 
 export const LOST_MS = 7 * 86400000;
@@ -50,25 +51,28 @@ async function empty(env, storage, account) {
   });
 }
 
-const answer = (storage, store, extra = {}) => {
+const answer = (storage, store, jobs, extra = {}) => {
   const move = moveOf(storage);
-  return json(200, {ok: true, state: move.state, store: store(), since: move.since ?? null, ...(move.state === 'moving' ? {moveId: move.moveId, to: move.to} : move.done ? {moveId: move.done} : {}), ...extra});
+  return json(200, {ok: true, state: move.state, store: store(), jobLimit: jobs, since: move.since ?? null, ...(move.state === 'moving' ? {moveId: move.moveId, to: move.to} : move.done ? {moveId: move.done} : {}), ...extra});
 };
 const no = (why, extra = {}) => json(409, {ok: false, error: 'refused', why, ...extra});
 
-/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?}. `store()` -> the database's id now. */
-export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost}, device, store, now) {
+/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?, expect?}. `store()` -> the database's id now.
+ *  Every answer says the account's `jobLimit`; a begin that says it brings more jobs (`expect.matches`) is refused before anything is touched (owner, 1 Jan 2027: never stop half way). */
+export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost, expect}, device, store, now) {
   migrate(storage);
-  if (what === 'state') return answer(storage, store);
+  const jobs = await jobLimit(env, account);
+  if (what === 'state') return answer(storage, store, jobs);
   if (!['begin', 'commit', 'drop'].includes(what) || !MOVE_ID.test(moveId ?? '') || !['server', 'mac'].includes(to)) return json(400, {ok: false, error: 'bad body'});
   const move = moveOf(storage), at = now.getTime(), mine = move.state === 'moving' && move.moveId === moveId && move.by === device;
 
   if (what === 'begin') {
+    if (to === 'server' && move.state !== 'moving' && expect?.matches > jobs) return no('job limit', {jobLimit: jobs, have: expect.matches});
     if (move.state === 'moving') {
       if (mine && move.to === to) {
         if (move.emptying) await empty(env, storage, account);   // the wipe of the first try did not finish
         keep(storage, {...move, emptying: undefined, seen: at});
-        return answer(storage, store);
+        return answer(storage, store, jobs);
       }
       // Only the half that fills the database is taken over: it is a copy, its source whole. A move back may already have switched on the computer.
       if (!(move.to === 'server' && to === 'server' && move.moveId !== moveId && at - move.seen >= LOST_MS)) return no('other');
@@ -84,12 +88,12 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
       await empty(env, storage, account);
     }
     keep(storage, begun);   // the wipe takes the mark with it
-    return answer(storage, store);
+    return answer(storage, store, jobs);
   }
 
   if (move.state !== 'moving') {
-    if (what === 'commit') return move.done === moveId ? answer(storage, store) : no('other');   // said again, its answer having been lost
-    return move.done === moveId ? no('done') : answer(storage, store);
+    if (what === 'commit') return move.done === moveId ? answer(storage, store, jobs) : no('other');   // said again, its answer having been lost
+    return move.done === moveId ? no('done') : answer(storage, store, jobs);
   }
   if (what === 'commit') {
     if (!mine) return no('other');
@@ -97,10 +101,10 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
     const have = counts(storage);
     if (COUNTED.some(table => have[table] !== told[table])) return no('counts', {have});
     keep(storage, {state: move.to === 'server' ? 'moved' : 'mac', since: now.toISOString(), done: moveId});
-    return answer(storage, store);
+    return answer(storage, store, jobs);
   }
   if (move.moveId !== moveId || (!mine && !(lost === true && at - move.seen >= LOST_MS))) return no('other');
   if (move.to === 'server') await empty(env, storage, account);
   keep(storage, {state: move.to === 'server' ? 'mac' : 'moved', since: now.toISOString(), done: move.done});
-  return answer(storage, store);
+  return answer(storage, store, jobs);
 }
