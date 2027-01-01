@@ -34,6 +34,6 @@ test('"Delete everything" removes the Gmail connection and more than a page of g
   for (let n = 0; n < 1005; n++) await bucket.put(`hosted/${ACCOUNT}/gmail-decisions/20261215000000-${String(n).padStart(16, '0')}`, new Uint8Array([2]));
   await bucket.put('hosted/someone-else/gmail.json', new Uint8Array([3]));
   const receipt = await wipe(env, ACCOUNT);
-  assert.deepEqual([...bucket.map.keys()], ['hosted/someone-else/gmail.json'], 'everything of this account is gone, another account\'s stays');
+  assert.deepEqual([...bucket.map.keys()], ['hosted/someone-else/gmail.json', `hosted-deleted/${ACCOUNT}`], 'everything of this account is gone but the note that it was deleted; another account\'s stays');
   assert.equal(receipt.objects, 2 + 2 + 1005);
 });

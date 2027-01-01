@@ -33,5 +33,5 @@ export async function drop(env, account, name) {
   await env.HOSTED_STATE?.delete?.(key);
   return there ? 1 : 0;
 }
-/** Encrypt and store account bytes using the existing hosted key format. */
-export const write = async (env, account, name, bytes) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes));
+/** Encrypt and store account bytes using the existing hosted key format. `meta`: notes beside the object, never personal data. */
+export const write = async (env, account, name, bytes, meta) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes), ...(meta ? [{customMetadata: meta}] : []));

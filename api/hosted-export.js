@@ -8,6 +8,7 @@ import {issue, redeem, CODE_MINUTES} from '../shared/address-codes.js';
 import {databasesOnly, streamed} from '../shared/export-databases.js';
 import {provenAddress} from '../shared/address-history.js';
 import {hostedOn, installOf} from '../shared/hosted.js';
+import {readKept} from '../shared/hosted-kept.js';
 import {read} from '../shared/hosted-storage.js';
 import {proofOf} from '../shared/install-proof.js';
 import {computerOf} from '../shared/install-names.js';
@@ -127,12 +128,14 @@ async function held(env, account, now, mark) {
   const packed = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
   const saved = packed ? await databasesOnly(packed) : null;
   const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
+  const previous = env.HOSTED_STATE ? await readKept(env, account.id, now) : null;   // the profile another computer replaced (shared/hosted-kept.js)
   const computers = await rows('SELECT install, added_at, last_seen FROM pro_devices WHERE account = ? ORDER BY added_at');
   const data = {
     email: account.email,
     computers: await Promise.all(computers.map(async row => ({name: await computerOf(env, row.install), added_at: row.added_at, last_seen: row.last_seen}))),
     inbox: (await rows('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id')).map(row => ({job: row.job, at: row.at, ...JSON.parse(row.payload)})),
     config: config ? withoutCredentials(JSON.parse(new TextDecoder().decode(config))) : null,
+    ...(previous ? {previousConfig: withoutCredentials(previous)} : {}),
     stateTgzBase64: saved ? mark : null,
     mailsNotSentYet: await rows('SELECT at, subject, text FROM mail_held WHERE account = ? ORDER BY id'),
     schedule: (await rows('SELECT state, pause_reason, freq_hours, next_run_at, last_seen_at, created_at FROM hosted_schedules WHERE account = ?'))[0] || null,

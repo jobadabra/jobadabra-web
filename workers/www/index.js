@@ -2,6 +2,7 @@
 // POST /api/waitlist which keeps Pro early-access
 // sign-ups in Cloudflare KV (binding WAITLIST). List them: npx wrangler@4 kv key list --binding WAITLIST --remote
 // Optional: with TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID set as secrets, each new sign-up is also sent to Telegram.
+import {sweepKept} from '../../shared/hosted-kept.js';
 import {mediaRange} from './range.js';
 import {waitlistCard} from '../../shared/owner-cards.js';
 import {videoIngest, videoView} from '../../admin/lab-video.js';
@@ -473,6 +474,7 @@ export default {
       ctx.waitUntil(cloudHealth(env).then(done => { if (done.told.length || done.skipped.length) console.log(`cloud health: ${JSON.stringify(done)}`); }).catch(error => console.error(`cloud health: ${error.message}`)));   // memory/CPU/disk, Worker errors, failed runs: 🟠 / 🔴 (shared/cloud-health.js)
       ctx.waitUntil(readyTick(env).then(done => { if (done.started || done.finished) console.log(`ready tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`ready tick: ${error.message}`)));   // Ready to send: due nights to the Queue, over-time nights finished (api/ready-tick.js; nothing while READY_TO_SEND is off)
       ctx.waitUntil(forgetOld(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`address history: ${error.message}`)));   // earlier addresses kept 30 days (shared/address-history.js)
+      ctx.waitUntil(sweepKept(env).catch(error => console.error(`kept profiles sweep: ${error.message}`)));   // a replaced Always on profile past its days (shared/hosted-kept.js)
       ctx.waitUntil(readySweep(env).catch(error => console.error(`ready sweep: ${error.message}`)));   // Ready to send: a batch older than a day loses its data (api/ready.js)
       ctx.waitUntil(daily.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.sent || done.kept) console.log(`daily message: ${JSON.stringify(done)}`); }).catch(error => console.error(`daily message: ${error.message}`)));   // the one daily message at 10:00 each person's time (api/daily.js)
       ctx.waitUntil(sentryAlert.check(env).catch(error => console.error(`sentry alert: ${error.message}`)));

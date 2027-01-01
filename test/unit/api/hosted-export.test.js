@@ -7,6 +7,7 @@ import {gunzipSync, gzipSync} from 'node:zlib';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
 import {register} from '../../../shared/install-proof.js';
+import {KEPT_DAYS} from '../../../shared/hosted-kept.js';
 import {forgetOld, remember} from '../../../shared/address-history.js';
 import {write} from '../../../shared/hosted-storage.js';
 import {address} from '../../../api/account-email.js';
@@ -22,8 +23,9 @@ function d1() {
     all: async () => ({results: db.prepare(text).all(...args).map(r => ({...r}))}), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
   return {db, prepare: text => statement(text), batch: async list => Promise.all(list.map(one => one.run()))};
 }
-const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(k, new Uint8Array(v)); }, get: async k => (m.has(k) ? {arrayBuffer: async () => new Uint8Array(m.get(k)).buffer} : null),
-  head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); }, list: async () => ({objects: [], truncated: false})}; };
+const r2 = () => { const m = new Map(), notes = new Map(), object = k => ({customMetadata: notes.get(k), arrayBuffer: async () => new Uint8Array(m.get(k)).buffer});
+  return {m, put: async (k, v, options) => { m.set(k, new Uint8Array(v)); notes.set(k, options?.customMetadata); }, get: async k => (m.has(k) ? object(k) : null),
+    head: async k => (m.has(k) ? object(k) : null), delete: async k => { m.delete(k); }, list: async () => ({objects: [], truncated: false})}; };
 const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }}; };
 const now = new Date('2026-10-16T10:00:00Z'), SECRET = 'a'.repeat(64), INSTALL = 'install-aaaa1';
 /** One tar entry as Python writes it. `type`: '0' a file, 'x' a pax block about the next one. */
@@ -90,6 +92,19 @@ test('with the secret and the mailed code the person gets the file, and it says 
   assert.deepEqual(got.config.search, {target_roles: ['analyst'], board_discovery_keywords: ['data'], sources: [{}]});
   assert.ok(!JSON.stringify(got).includes(INSTALL));   // no computer's number in the file
   assert.deepEqual(await ask(take, {code: code()}), refusal('expired'));   // used once
+});
+
+test('the file has the profile another computer replaced while it is kept, and it too takes the mailed code', async () => {
+  const {env, key, account, ask, code} = await setup();
+  const other = {'x-api-key': `JPF1.install-bbbb2.${await tokenFor('install-bbbb2', env, 'ai')}`};
+  env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES ('install-bbbb2', ?, 'x', 'x')").run(account);
+  const push = async (headers, profile, replace) => (await config(new Request('https://x', {method: 'PUT', headers, body: JSON.stringify({search: {telegramToken: 'BOT-TOKEN'}, profile, replace})}), env, now)).status;
+  assert.equal(await push(other, 'second words', true), 200);
+  await ask(start, {});
+  const [status, got] = await ask(take, {code: code()});
+  assert.deepEqual([status, got.config.profile, got.previousConfig.config.profile, got.previousConfig.config.search.telegramToken], [200, 'second words', 'private words', undefined]);
+  await ask(start, {}, undefined, env, days(KEPT_DAYS));
+  assert.equal((await ask(take, {code: code()}, undefined, env, days(KEPT_DAYS)))[1].previousConfig, undefined);
 });
 
 test('the switch: off, on, or one account only', async () => {
