@@ -541,7 +541,7 @@ Approved by the owner on 31 Dec 2026, the last sentence (what stays after a dele
 
 In "In short", "We keep no database of your job search" becomes "Unless you turn on your copy on our servers (below), we keep no database of your job search" (shown to the owner as information).
 
-**Withdrawn the same day:** the approval of 30 Dec and a first new paragraph of 31 Dec. Checked against the code, they promised things that are not true yet: a recovery code (dropped), connections kept (not built), restore on a new computer (not switched on), a number per applied job (only the server handover writes one, and nothing calls it), and no readable copy in backups (dates, stages and ids stay readable for 30 days).
+**Withdrawn the same day:** the approval of 30 Dec and a first new paragraph of 31 Dec. Checked against the code, they promised things that are not true yet: a recovery code (dropped), connections kept (not built), restore on a new computer (not switched on), a number per applied job (at that time only the server handover wrote one, and nothing called it), and no readable copy in backups (dates, stages and ids stay readable for 30 days).
 
 **Each later change brings its own sentence:** files and the Profile (the app's upload), restore, the record per applied job, connections.
 
