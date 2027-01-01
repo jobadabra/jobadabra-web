@@ -11,7 +11,7 @@ export const BODY_MAX = 16 * 1024 * 1024;
 const ACTIONS = ['read', 'ai', 'keep', 'end'];
 export const STEPS = ['kit', 'tailor', 'job_cover_letter', 'ready-night'];   // the last: a fill's answers and page reading   // the app's own step names: a Pro account's model is picked by them (shared/pro-claude.js)
 export const MAX_TOKENS = 16000;
-const SITE = 'https://jobadabra.app';
+const SITE = 'https://www.jobadabra.top';   // the one origin our container accepts (ops/hosted/prepare/main.mjs)
 const no = (status, error) => Response.json({ok: false, error}, {status, headers: {'cache-control': 'no-store'}});
 
 const on = (env, account) => env.STORE === 'owner' && !!env.STORE_OWNER_ACCOUNT && account === env.STORE_OWNER_ACCOUNT && hasStore(env) && !!(env.STATS_SALT || env.STATS_KEY);

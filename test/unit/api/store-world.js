@@ -92,8 +92,8 @@ export const CODE = createHash('sha1').update('https://jobs.example/1').digest('
 
 export async function pressed(more) {
   const w = await world(more);
-  const started = [];
-  Object.assign(w.env, {PREPARE_JOBS: 'owner', PREPARE_RUNNER: {fetch: async (url, init) => { started.push(JSON.parse(init.body).token); return Response.json({ok: true}, {status: 202}); }}});
+  const started = [], sites = [];
+  Object.assign(w.env, {PREPARE_JOBS: 'owner', PREPARE_RUNNER: {fetch: async (url, init) => { const sent = JSON.parse(init.body); started.push(sent.token); sites.push(sent.site); return Response.json({ok: true}, {status: 202}); }}});
   const fill = async (method = 'POST', headers = null) => {
     const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/fill${method === 'GET' ? `?job=${CODE}` : ''}`, {method, headers: headers ?? await w.headers(), body: method === 'POST' ? JSON.stringify({job: CODE}) : undefined}), w.env, new Date(), words);   // clock: relative to this run, whose records are made now
     return {status: answer.status, ...await answer.json()};
@@ -112,5 +112,5 @@ export async function pressed(more) {
     return {status: got.status, ...await got.json()};
   };
   const application = set => w.push([{opId: `op-app-${Math.random().toString(36).slice(2, 10)}`, table: 'applications', id: 'app-1', urlKey: 'jobs.example/1', base: 0, set: {url: 'https://jobs.example/1', title: 'Nurse', ...set}}]);
-  return {...w, started, route, documents, fill, answer, application, takeBack: w.turnOff};
+  return {...w, sites, started, route, documents, fill, answer, application, takeBack: w.turnOff};
 }

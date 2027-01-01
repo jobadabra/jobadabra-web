@@ -238,8 +238,10 @@ test('they go when the account is moved back to a computer', async () => {
   assert.equal(w.env.STORE_FILES.held.size, before, 'kept until the computer has everything');
   const zero = Object.fromEntries(COUNTED.map(table => [table, 0]));
   const {have} = await move({do: 'commit', moveId: 'move-back-1', counts: zero});
+  storage.sql.exec("INSERT INTO runs (run, job, name, kind, ends) VALUES ('late', 'j', 'n', 'fill', '2999-01-01')");
   assert.equal((await move({do: 'commit', moveId: 'move-back-1', counts: have})).state, 'mac');
   assert.equal(w.env.STORE_FILES.held.size, before - 3);
+  assert.deepEqual(storage.sql.exec('SELECT run FROM runs').toArray(), [], 'no run that was going on can write a form back');
 });
 
 test('they go with all the account\'s data', async () => {
@@ -277,4 +279,10 @@ test('a private answer no run read is deleted at the next look', async () => {
   [...w.stores.values()][0].sql.exec('DELETE FROM runs');   // the run died before reading
   await fill(w, 'GET');
   assert.deepEqual((await w.names()).filter(name => name.includes('once')), []);
+});
+
+test('a run is told a site our container accepts', async () => {
+  const w = await ready();
+  await fill(w);
+  assert.equal(w.sites[0], 'https://www.jobadabra.top');   // ops/hosted/prepare/main.mjs OWN_SITE
 });

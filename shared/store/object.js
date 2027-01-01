@@ -121,7 +121,10 @@ export class AccountStoreObject {
     if (wait) return tooMany(wait);
     const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
     const done = await moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
-    if (done.ok && given.do === 'commit' && moveOf(this.state.storage).state === 'mac') await dropFills(this.env, account, new AccountStore(this.state.storage, codec));   // moved back
+    if (done.ok && given.do === 'commit' && moveOf(this.state.storage).state === 'mac') {   // moved back: a run still going on ends first, so nothing of it is written after
+      this.state.storage.sql.exec('DELETE FROM runs');
+      await dropFills(this.env, account, new AccountStore(this.state.storage, codec));
+    }
     return done;
   }
 
