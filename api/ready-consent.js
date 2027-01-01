@@ -67,7 +67,7 @@ export async function withdraw(env, install, now = new Date(), keeping) {
 export async function agreedAfter(env, account, install, asked) {
   if (!asked) return false;
   const row = await env.STATS.prepare('SELECT 1 AS yes FROM ready_consents WHERE (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)) AND withdrawn_at IS NULL AND agreed_at > ?').bind(install, account, asked.toISOString()).first()
-    .catch(error => { if (/no such table: ready_consents\b/i.test(error.message)) return null; throw error; });   // any other fault keeps the key
+    .catch(error => { if (/no such table: ready_consents\b/i.test(error.message)) return null; throw error; });   // any other fault fails the delete, so nothing is deleted and the key stays
   return !!row;
 }
 

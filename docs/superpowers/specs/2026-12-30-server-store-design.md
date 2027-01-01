@@ -352,6 +352,10 @@ A press in the person's own browser asks for no permit (31 Dec 2026): its word w
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
+**Two presses with an open outcome (1 Jan 2027).** The claim row holds one attempt, so every press reported with its outcome open is also listed in `sent_presses` (account, job hash, attempt id; the same kind of data as `sent_jobs`, kept as long). Freeing the row hands it to another listed attempt in the same statement, so a "No" about one press frees no job another press may have sent, whatever job id each computer uses.
+
+**Our server's own Send (1 Jan 2027).** A night's press and a held form's press claim the job in the ledger and the store before pressing (`api/ready-server-claim.js`) and close the claim when they end. The server names the job by the link key the app sends with it (`urlKey` per job in `/api/ready`); without it, or without a readable claim, our server does not press (`no_key` is counted).
+
 **How long a sent record counts (1 Jan 2027).** For good: no age ends it, also another computer's. Only nothing pressed, or the person's "No", frees it. Known limits: the same job at another address is another record; a person who says no to the copy has no record across computers (a job-code check is the noted option, not built); a computer without the copy never says it is here, so a job whose hold it let run out is never started by our server, and nobody is told.
 
 ## Handover between the Mac and the server

@@ -46,6 +46,7 @@ function world() {
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
+  records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0005_sent_presses.sql', import.meta.url), 'utf8'));
   const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
@@ -619,11 +620,12 @@ test('a "No" about another computer\'s claim does not free it once its retry has
   const arrived = new Promise(done => { reached = done; }), gate = new Promise(done => { go = done; });
   w.e.RECORDS.prepare = text => {
     const statement = prepare(text);
-    if (!text.includes("SET state = 'not_sent', at = ?")) return statement;
+    if (!/UPDATE sent_jobs SET state = CASE/.test(text)) return statement;
     return {bind: (...values) => ({run: async () => { reached(); await gate; return statement.bind(...values).run(); }})};
   };
   const no = mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(4), MY_SECOND);
-  await arrived;
+  // The "No" must stop at the ledger's statement: if it ends first, the hook above no longer matches it (it hung the file, and CI, without saying so).
+  assert.equal(await Promise.race([arrived.then(() => 'held'), no.then(() => 'ended')]), 'held');
   w.e.RECORDS.prepare = prepare;
   assert.equal((await mac(w, ask, minutes(4))).status, 200);
   go();
@@ -955,10 +957,62 @@ test('with the real store: A pressed, B pressed in Chrome, B says "No": nobody s
   await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
   await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
   assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
-  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['unknown']], 'A\'s claim stays in the store');
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']], 'A\'s open press holds the claim again');
   const onB = await press(w, MY_SECOND, E, theirs);
   assert.deepEqual([onB.status, onB.sent.attempt, onB.sent.other], [409, C, true], 'B is asked about A\'s attempt');
   assert.equal((await press(w, ME, D, theirs)).status, 409);
   assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
   assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+// Why (1 Jan 2027, Coordinator's question on #905): A had pressed with no word, B's press in Chrome found the row open and left no trace, and A's "No" then freed the job.
+test('with the real store: B presses in Chrome after A pressed with no word, and A\'s "No" alone frees nothing', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+// Why (1 Jan 2027, Coordinator): a job id is made from the raw address (a tracking link gives another one); only the link key is the same on two computers.
+test('with the real store: the two computers know the job by different ids, and A\'s "No" alone still frees nothing', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY, job: 'j9'}, now, MY_SECOND);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY, job: 'j9'}, now, MY_SECOND)).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+test('with the real store: a "No" the ledger could not write is answered "later", and said again it is taken and guards the same', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  const whole = w.records.prepare;
+  w.records.prepare = sql => { if (/UPDATE sent_jobs SET state = CASE/.test(sql)) throw new Error('the database is away'); return whole.call(w.records, sql); };
+  const no_ = () => mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY});
+  assert.equal((await no_()).status, 503);
+  w.records.prepare = whole;
+  assert.equal((await no_()).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+}));
+
+// Why (1 Jan 2027, Codex on #938): an old report said again listed the answered press once more, and a later "No" handed the job back to it.
+test('with the real store: an old "no word" said again after their "No" does not ask about it a second time', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs), old = {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim};
+  await mac(w, old);
+  await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY}, minutes(5));
+  await mac(w, old, minutes(5));
+  const second = await press(w, MY_SECOND, B, theirs, minutes(6));
+  assert.equal(second.status, 200);
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY, claim: second.claim}, minutes(7), MY_SECOND);
+  await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(12), MY_SECOND);
+  assert.equal((await press(w, MY_SECOND, D, theirs, minutes(13))).status, 200);
 }));
