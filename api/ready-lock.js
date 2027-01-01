@@ -162,7 +162,8 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   const now_ = done.meta?.changes ? null : await attemptOf(env, install, job);
   if (!done.meta?.changes && !(now_ && (now_.state === 'submitted') === sent)) return reply(409, {error: now_ ? 'settled' : 'no send'});
   if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
-  if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);
+  // Why (#919, 1 Jan 2027): a "No" that changed nothing is about a Send still on its way; freeing its claim would let the job be sent twice.
+  if (own && done.meta?.changes) await notSent(env, account, String(urlKey || ''), own.attempt, now);
   return reply(200, {});
 }
 

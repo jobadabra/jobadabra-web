@@ -94,6 +94,17 @@ test('a store taken over or started again stops the server at its next step and 
   assert.deepEqual([ledger(two), [...two.store.claims]], [[], []]);
 });
 
+test('"No" while that Send is still on its way keeps its claim; once it is over, "No" frees it', async () => {
+  const w = world(), {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  w.e.STATS.db.exec("INSERT INTO ready_batches (id, install, night, created_at) VALUES ('b1', '" + ME + "', 'n', 'x'); INSERT INTO ready_jobs (batch, job, state, attempt) VALUES ('b1', 'j1', 'filling', '" + A + "')");
+  await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY});
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['claimed'], 'claimed']);
+  w.e.STATS.db.exec("UPDATE ready_jobs SET state = 'prepared'");
+  assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200);
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['not_sent'], 'not_sent']);
+});
+
 test('the yes taken back, or a store that does not answer, means no next step and no Send', async () => {
   for (const [spoil, why] of [[w => { w.store.consent = false; }, 'consent'], [w => { w.store.down = true; }, 'unknown']]) {
     const w = world(), hold = await held(w);
