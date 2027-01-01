@@ -37,7 +37,7 @@ function answer(row, last, who, ahead, now, timeZone) {
   const link = gmail(last.source_id) || inMailOrChat(row.url), email = link.includes('mail.google');
   if (kind === 'offer') return item(kind, 1, row, {title: `Answer ${who}'s offer`, due: 'Offer', tone: 'good', button: link ? 'Open email' : '', link});
   if (kind === 'book') {
-    const booking = bookingLink(last.note);
+    const booking = web(bookingLink(last.note));   // one the phone can't open is no button
     return item(kind, 1, row, {title: `Book a call with ${who}`, due: 'Book the call', tone: 'bad', button: booking ? 'Open booking link' : email ? 'Open email' : 'Open', link: booking || link});
   }
   return item(kind, 1, row, {title: last.kind === 'Recruiter lead' ? `Reply to ${who} recruiter` : `Reply to ${who}`, due: 'Reply today', tone: 'bad',
@@ -92,7 +92,7 @@ export function focusItems({applications = [], events = [], interviews = []}, {n
   }
   for (const list of histories.values()) list.sort((a, b) => (a.time ?? 0) - (b.time ?? 0));
   for (const one of interviews) if (one.app_id) {
-    const info = seen.get(key(one.app_id)) || seen.set(key(one.app_id), {day: '', reviewed: ''}).get(key(one.app_id)), day = String(one.at || '').slice(0, 10);
+    const info = seen.get(key(one.app_id)) || seen.set(key(one.app_id), {day: '', reviewed: ''}).get(key(one.app_id)), when = at(one.at), day = when === null ? '' : local(when, timeZone).day;
     if (day > info.day) info.day = day;
     if (one.overall && day >= info.reviewed) info.reviewed = day;
   }

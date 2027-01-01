@@ -40,3 +40,11 @@ test('the interview\'s time is said in the person\'s own zone', () => {
   const rows = {applications: [job({next_interview: '2027-01-02T23:30:00Z'})]};
   assert.deepEqual(['UTC', 'Europe/Zurich'].map(timeZone => focusItems(rows, {now: NOW, timeZone})[0].due), ['Interview Sat 23:30', 'Interview Sun 00:30']);
 });
+test('an interview\'s day is the person\'s day, not the server\'s', () => {
+  const rows = {applications: [job({next_interview: '2026-12-25T23:30:00Z'})], events: [said('Replied', 48)], interviews: [{app_id: 'a', at: '2026-12-25T23:30:00Z'}]};
+  assert.deepEqual([kinds(rows, 'Europe/Zurich'), kinds(rows, 'UTC')], [['follow_up'], ['follow_up']]);   // held that day in either zone, so not asked about again
+});
+test('a booking link the phone cannot open is no booking button', () => {
+  const [one] = focusItems({applications: [job()], events: [said('Reply received', 2, {note: 'Booking link: http://example.com/b', asks_to_book: true})]}, {now: NOW});
+  assert.deepEqual([one.button, one.link], ['Open email', 'https://mail.google.com/mail/u/0/#all/m1']);
+});
