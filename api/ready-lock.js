@@ -4,7 +4,7 @@
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {readAccount} from '../shared/pro.js';
-import {WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
+import {PRESS_MS, WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
 import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere, pressKept} from './ready-handover.js';
@@ -236,7 +236,7 @@ const deviceOfInstall = async install => `computer:app:${(await hexOf(install)).
  * their "No" = only their own press, anything not proven = open. Said again it adds nothing. Why (1 Jan 2027, the Coordinator on #946): on the day of the switch the record is empty.
  */
 export async function carryOver(env, account, install, job, names, now) {
-  const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
+  const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended, a.at, (SELECT until FROM ready_locks l WHERE l.install = a.install AND l.job = a.job) AS held FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
   if (!results.length) return;
   const known = new Set((await pressesOf(env, account, names)).map(row => row.press));
   for (const row of results) {
@@ -244,7 +244,10 @@ export async function carryOver(env, account, install, job, names, now) {
     if (known.has(press) || row.ended === 'not_taken') continue;
     const said = {press, names, device: await deviceOfInstall(row.install)};
     if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
-    await pressedAnyway(env, account, said, now);
+    // Why (#946 review): a Send with no word yet may be going out this minute. It keeps its time, so a "No" from another computer is refused until it can no longer be on its way.
+    const live = !row.state && !row.ended ? [new Date(Date.parse(row.at) + PRESS_MS || 0).toISOString(), row.held || ''].sort().at(-1) : '';
+    await pressedAnyway(env, account, {...said, until: live}, now);
+    if (live > now.toISOString()) continue;
     await pressEnded(env, account, {...said, how: WORDS.includes(row.ended) ? row.ended : 'no_word'}, now);
     if (row.state === 'not_submitted') await answerPress(env, account, {press, sent: false}, now);
   }
