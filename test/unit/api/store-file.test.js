@@ -125,7 +125,7 @@ test('nothing about a file or its writer rides in the address or a header on the
   assert.equal((await send(env, {action: 'get', id: kept.id})).bytes, 'the words');
   assert.equal((await send(env, {action: 'delete', id: kept.id})).status, 200);
   assert.equal(seen.length, 3);
-  // The writer's whole id, dashed and not: a few of its digits also turn up by chance in a multipart boundary, which is random.
+  // Why (#930): a few digits of the writer's id turn up by chance in the random multipart boundary, so the whole id is searched.
   const personal = new RegExp(`Jane|Roe|app-7|x-file|x-store|${ONE}|${ONE.replaceAll('-', '')}|acc_a`);
   for (const id of [ONE, writerHeaders(ONE)['x-store-writer'], writerHeaders(ONE)['x-store-writer-secret']]) {
     for (const leak of [`https://store/file?writer=${id}`, `https://store/file\nauthorization: ${id}`]) assert.ok(personal.test(leak), `would be caught: ${leak}`);
