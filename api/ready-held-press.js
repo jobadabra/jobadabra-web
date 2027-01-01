@@ -8,6 +8,7 @@ import {equal, tokenFor} from '../shared/guard.js';
 import {holds, testSpent} from '../shared/ready-test.js';
 import {ownSubmits, submitsHit} from './ready-auto.js';
 import {CONSENT_VERSION, agreed} from './ready-consent.js';
+import {claimPress} from './ready-server-claim.js';
 import {holding} from './ready-hold.js';
 import {count, takenFrom} from './ready-turn.js';
 
@@ -43,10 +44,15 @@ export async function heldFor(env, install, job, now = new Date()) {
  * POST /api/ready/reserve {job, attempt} with a held run's token: the job's one attempt, for the person's press. `attempt` is made by the container, once per open form: asked again after an answer that got lost, it finds its own
  * attempt and not a locked job (the container lets one request go per attempt: desktop/ready-fill/held-press.mjs). -> {status, body: {ok, attempt} | {ok: false, error}}.
  */
-export async function reservePress(env, row, given, now = new Date()) {
+export async function reservePress(env, row, given, now = new Date(), urlKey = '') {
   const job = String(given?.job || ''), attempt = String(given?.attempt || ''), at = now.toISOString(), day = at.slice(0, 10), max = ownSubmits(env);
   if (!/^[\w.:-]{1,64}$/.test(job) || !/^[0-9a-f-]{36}$/.test(attempt)) return no(400, 'bad job');
   if (await mayNotSend(env)) return no(503, 'reserve failed');   // everything is stopped: nothing went out, and the person may press again later
+  // Their own press, so their "not sent" earlier is no bar; the account's copy must hold the job for this attempt before it (api/ready-server-claim.js). A refusal leaves no attempt: they may press again.
+  const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: true}, now);
+  if (!claim.ok && claim.why === 'no_key') { console.error('server send refused: the job came without its link key'); await count(env, 'no_key', now); }
+  if (!claim.ok) return claim.why === 'already' ? no(409, 'already') : no(503, 'reserve failed');
+  const refused = async reply => { await claim.undo(); return reply; };
   try {
     // One transaction, every condition read inside it (early review, 21 Dec 2026): a yes taken back, a form cleared, the day's last place taken, or a write that failed between two steps leaves either the whole attempt or none of it.
     const mine = 'EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ? AND attempt = ?)';
@@ -60,9 +66,9 @@ export async function reservePress(env, row, given, now = new Date()) {
     const got = await env.STATS.prepare(`SELECT (SELECT attempt FROM ready_attempts WHERE install = ? AND job = ?) AS attempt, ${HELD} AS held, ${SENT} AS sent, ${TAKEN} AS taken, (SELECT submits FROM ready_read_days WHERE install = ? AND day = ?) AS submits`)
       .bind(row.install, job, row.id, job, CONSENT_VERSION, row.id, job, row.install, job, row.id, row.install, day).first();
     if (got.taken) await count(env, 'old_turn', now);
-    if (got.attempt && (got.attempt !== attempt || got.sent)) return no(409, 'already');
-    if (!got.held) return no(409, 'not held');
+    if (got.attempt && (got.attempt !== attempt || got.sent)) return refused(no(409, 'already'));
+    if (!got.held) return refused(no(409, 'not held'));
     await submitsHit(env, row.install, got.attempt ? got.submits : null, max, now);
-    return got.attempt ? {status: 200, body: {ok: true, attempt}} : no(429, 'ceiling');
-  } catch (error) { console.error(`held press not reserved: ${error.message}`); return no(503, 'reserve failed'); }
+    return got.attempt ? {status: 200, body: {ok: true, attempt}} : refused(no(429, 'ceiling'));
+  } catch (error) { console.error(`held press not reserved: ${error.message}`); return refused(no(503, 'reserve failed')); }
 }

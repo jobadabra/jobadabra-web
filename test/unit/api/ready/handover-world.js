@@ -37,14 +37,14 @@ export function storeObject() {
   return s;
 }
 
-export function world() {
+export function world(list = '') {
   const store = storeObject(), records = d1();
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0005_sent_presses.sql', import.meta.url), 'utf8'));
-  const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
+  const w = trial(list, {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
   for (const install of [ME, MY_SECOND]) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, ?, 'x', 'x')").run(install, ACC);
@@ -70,8 +70,8 @@ export async function press(w, install, attempt, extra = {}, at = now) {
 }
 // The same calls against the account's real store object, not the stand-in above (it knows nothing of who holds a claim): a route asking for something the object does not answer refuses every Send that names its job.
 /** Runs `work(w, store)` with the real object. `store.state()` is its claim on the one job; `store.lose(kind, times)` carries out the next `claim`s or `finish`es and loses their answers. */
-export async function withRealStore(work) {
-  const w = world(), before = VERSIONS.store, objects = new Map(), lost = {};
+export async function withRealStore(work, list) {
+  const w = world(list), before = VERSIONS.store, objects = new Map(), lost = {};
   let db;
   const bucket = () => { const m = new Map(); return {get: async n => (m.has(n) ? {arrayBuffer: async () => m.get(n).slice().buffer} : null), put: async (n, bytes) => { m.set(n, new Uint8Array(bytes)); return {}; },
     head: async n => (m.has(n) ? {} : null), delete: async n => { m.delete(n); }, list: async () => ({objects: []})}; };

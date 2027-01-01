@@ -3,6 +3,7 @@
 // "~500/day + alert (Recommended)": an abuse ceiling only, about 500 cloud submits per install a day, the owner told once when one is hit. No normal daily limit (owner, 29 Oct 2026: "remove all checks").
 // Invariants: each job of an `auto` batch carries the Mac's own queued item (its stamp); the site checks it and never makes, copies or fills in one, nor reads a setting. The press itself is the container's gate
 // (desktop/ready-fill/submit-gate.js); the site only reserves each job's ONE attempt and counts it toward the ceiling, in one statement. An outcome is sealed and deleted once the app takes it. Guard: test/unit/api/ready/ready-auto.test.js.
+import {claimPress, closePress} from './ready-server-claim.js';
 import {namedPress} from './ready-named.js';
 import {open, seal} from './hosted-state.js';
 import {keptKey} from './ready-kept.js';
@@ -13,7 +14,7 @@ import {installHit} from '../shared/install-caps.js';
 import {autoOn, cloudOn} from './ready-consent.js';
 import {dataRefusal} from './ready-scheduled.js';
 import {mayNotSend} from './ready-stop-all.js';
-import {confirmed, takenFrom} from './ready-turn.js';
+import {confirmed, count, takenFrom} from './ready-turn.js';
 
 export const OWN_SUBMITS = 500;   // the abuse-only ceiling per install and UTC day (owner, 10 Nov 2026: "~500/day + alert")
 export const AUTO_OUTCOMES = ['submitted', 'not_submitted', 'unknown', 'failed'];   // what an auto night may report: pressed with a receipt, not pressed (why), pressed without a receipt, could not run
@@ -59,7 +60,7 @@ export const kitOf = job => ({stage: text(job?.stage, 40), eligible: typeof job?
  * Refused: a night that is not running (capped, finished), READY_AUTO off or Pro lapsed since it started, a job no longer live, an item already pressed (`already`), the day's ~500 used (`ceiling`, the owner told once a day).
  * Every refusal is final: the container never presses; a job refused once it was reserved ends `not_submitted` with the reason.
  */
-export async function reserve(env, row, given, now = new Date()) {
+export async function reserve(env, row, given, now = new Date(), urlKey = '') {
   const job = String(given?.job || ''), at = now.toISOString();
   if (row.task !== 'auto') return {status: 400, body: {ok: false, error: 'not an auto night'}};
   if (!/^[\w.:-]{1,64}$/.test(job)) return {status: 400, body: {ok: false, error: 'bad job'}};
@@ -71,13 +72,24 @@ export async function reserve(env, row, given, now = new Date()) {
   const attempt = crypto.randomUUID();
   const taken = await env.STATS.prepare(`UPDATE ready_jobs SET attempt = ?, at = ? WHERE batch = ? AND job = ? AND attempt IS NULL AND session IS NOT NULL AND cleared_at IS NULL AND state IN ${LIVE} AND NOT ${takenFrom('?', '?', '?')}`).bind(attempt, at, row.id, job, row.install, job, row.id).run();   // the computer may have taken the job since (api/ready-lock.js)
   if (!taken.meta?.changes) return {status: 409, body: {ok: false, error: 'already'}};
+  let claimed = false;   // the account's copy holds this attempt's claim (api/ready-server-claim.js): an end that did not press frees it
   const end = (wall, status, error) => env.STATS.prepare("UPDATE ready_jobs SET state = 'not_submitted', wall = ?, at = ?, step = NULL, step_n = NULL WHERE batch = ? AND job = ?").bind(wall, at, row.id, job).run()
-    .then(() => markAttempt(env, row, job, 'not_submitted'))
+    .then(() => markAttempt(env, row, job, 'not_submitted', now, claimed ? urlKey : ''))
     .then(() => ({status, body: {ok: false, error}}));
   try {
     const owned = await env.STATS.prepare('INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, session, job, ?, batch, ? FROM ready_jobs WHERE batch = ? AND job = ? AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING')
       .bind(row.install, attempt, at, row.id, job, row.install, job).run();   // Why (13 Dec 2026): the lock was per queued item, so a job queued again (a new session) could be pressed a second time; one attempt per install AND job, in one statement
     if (!owned.meta?.changes) return end('already', 409, 'already');   // this queued item was pressed in another night
+    // Before the press, the account's copy must hold the job for this attempt: a computer of theirs may have sent it, or be sending it.
+    const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: false}, now);
+    if (!claim.ok && claim.why === 'already') return end('already', 409, 'already');
+    if (!claim.ok && claim.why === 'no_key') {
+      console.error('server send refused: the job came without its link key');
+      await count(env, 'no_key', now);
+      return end('no_key', 503, 'reserve failed');
+    }
+    if (!claim.ok) return end('reserve', 503, 'reserve failed');
+    claimed = claim.claimed;
     const day = dayOf(now), max = ownSubmits(env);
     // Why (10 Nov 2026, owner "~500/day + alert"): one statement takes the slot, so two jobs cannot both slip under the ceiling; the attempt above stays used either way (a refused job is never tried again).
     const counted = await env.STATS.prepare('INSERT INTO ready_read_days (install, day, submits) VALUES (?, ?, 1) ON CONFLICT (install, day) DO UPDATE SET submits = submits + 1 WHERE submits + 1 <= ? RETURNING submits').bind(row.install, day, max).first();
@@ -92,12 +104,13 @@ export async function reserve(env, row, given, now = new Date()) {
 }
 
 /** How the job's one press ended, beside its lock: kept after the outcome is deleted, so the app can always learn a job was applied to (api/ready-scheduled.js `runs`). The first word stands, unless this one confirms it was sent. Never throws. */
-export async function markAttempt(env, row, job, state, now = new Date()) {
+export async function markAttempt(env, row, job, state, now = new Date(), urlKey = '') {
   try {
     const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
     if (!mine) return;
     if (state === 'submitted') await confirmed(env, row.install, job, mine, now);
     else await env.STATS.prepare('UPDATE ready_attempts SET state = ? WHERE state IS NULL AND install = ? AND job = ? AND attempt = ?').bind(state, row.install, job, mine).run();
+    await closePress(env, {install: row.install, attempt: mine, urlKey}, state, now);
   } catch { /* the outcome itself is kept and told (keepSubmit) */ }
 }
 
