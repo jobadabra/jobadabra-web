@@ -1,6 +1,7 @@
 // Guard: a move must never show or keep half an account, lose the rows of one already moved, or let two computers fill one database.
 // Plays /api/store/move, /sync and /file through the real object, with a signed-in device's token. Made-up data only.
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
@@ -135,4 +136,14 @@ test('no yes, no move; the switch off or a stranger, nothing at all', async () =
   assert.equal((await go('state', undefined, {}, token(9))).status, 401);
   env.STORE = 'off';
   assert.equal((await go('state')).status, 404);
+});
+
+test('what a move compares and carries: each file with its sha256, and the app\'s three settings', async () => {
+  const {go, call, keep} = await world();
+  await go('begin', FIRST);
+  await keep('cv.pdf', FIRST);
+  const set = ['fill_switches', 'permit_questions', 'unconfirmed_lines'].map((id, n) => ({opId: `op-00000${n}`, table: 'settings', id, base: 0, set: {v: n}}));
+  assert.deepEqual((await call({move: FIRST, ops: set})).results.map(r => r.status), ['ok', 'ok', 'ok']);
+  const file = (await call({move: FIRST, since: 0})).changes.find(c => c.table === 'files');
+  assert.equal(file.data.sha256, createHash('sha256').update('bytes').digest('hex'));
 });

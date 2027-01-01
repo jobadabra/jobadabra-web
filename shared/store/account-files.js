@@ -14,7 +14,9 @@ const NAME_MAX = 200;
  */
 export async function keepFile(env, account, codec, store, {app = '', name, bytes, base}, {writer}) {
   if (typeof name !== 'string' || !name || name.length > NAME_MAX || typeof app !== 'string') throw new BadRecord('a file needs a name');
-  const data = {app_id: app, name, size: bytes.byteLength};
+  // sha256 of the bytes as given: it arrives in the changes, so a move can compare every file without fetching it.
+  const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
+  const data = {app_id: app, name, size: bytes.byteLength, sha256};
   const {id} = await store.place('files', {data});
   const held = await store.get('files', id), before = held?.data.blob;
   if (base !== undefined && base !== (held?.rev ?? 0)) return {moved: held?.rev ?? 0};
