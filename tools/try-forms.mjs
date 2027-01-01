@@ -1,4 +1,5 @@
 // By hand: several public forms through "Try one form", one at a time, each counted first in the machine-wide ledger of live visits (3 a host a day, a host that showed a block page rests).
+// --go starts hand-started runs that use AI and visit real employers' forms, so it needs the owner's yes each time.
 // Usage: node tools/try-forms.mjs <list of https addresses, one per line> <results.tsv> [--go]. Without --go it only says what it would run. Nothing is sent: the workflow fills and never submits.
 // Run it through tools/site-run.sh (it imports the app's ledger). An address already in the results file is not visited again.
 import {execFileSync} from 'node:child_process';
@@ -26,7 +27,9 @@ async function runOne(url, ref) {
   let id = before;
   for (let i = 0; i < 20 && id === before; i++) { await sleep(15000); id = newest(); }
   if (id === before) throw new Error('the dispatched run did not appear');
-  for (let i = 0; i < 40 && gh('run', 'view', id, '-R', REPO, '--json', 'status', '--jq', '.status') !== 'completed'; i++) await sleep(45000);
+  let state = '';
+  for (let i = 0; i < 40 && state !== 'completed'; i++) { await sleep(45000); state = gh('run', 'view', id, '-R', REPO, '--json', 'status', '--jq', '.status'); }
+  if (state !== 'completed') throw new Error(`run ${id} did not finish in time`);
   const line = gh('run', 'view', id, '-R', REPO, '--log').match(/\{"vcpu".*\}/)?.[0];
   return {id, summary: line ? JSON.parse(line) : null};
 }
@@ -39,7 +42,10 @@ async function main([list, results, flag], ref = process.env.TRY_REF || 'main') 
   for (const url of todo) {
     const counted = take(url);
     if (!counted.ok) { console.log(`left for later: ${counted.why}`); continue; }
-    const {id, summary} = await runOne(url, ref);
+    let run;
+    try { run = await runOne(url, ref); }
+    catch (error) { console.log(`${url}: ${error.message}; its visit stays counted: stopped`); return; }
+    const {id, summary} = run;
     fs.appendFileSync(results, `${url}\t${id}\t${JSON.stringify(summary)}\n`);
     if (summary?.humanCheck || summary?.wall) markBlocked(url, summary.wall || 'a robot check');
     if (!summary) { console.log(`run ${id} printed no summary: stopped, look at it first`); return; }
