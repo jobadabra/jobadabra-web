@@ -130,3 +130,11 @@ test('over the request limit and full, taking a phone\'s view away and deleting 
   assert.equal((await ask({phone: 'p'.repeat(22), allow: false})).status, 200);
   assert.equal((await call(env, {erase: true})).status, 200);
 }));
+
+test('taking a phone\'s view away from an account with no key makes no key', async () => {
+  const {env} = await world();
+  const keys = env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size;
+  const out = await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_none').fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_none', phone: 'p'.repeat(22), allow: false})});
+  assert.equal(out.status, 200);
+  assert.equal(env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size, keys, 'no key was made');
+});
