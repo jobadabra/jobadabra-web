@@ -294,6 +294,10 @@ test('Save on a job Always on found lands in the database though the computer ha
     : real.prepare(text))};
   const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId: 'press-0001', job: await jobCode('https://jobs.example/found'), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words);
   assert.equal(answer.status, 200);
+  // The lookup failing: a job in the records is still written, and an unknown one is kept by the phone to try again.
+  env.HOSTED_STATE = {}; env.STATS = {...real, prepare: text => { if (/hosted_/.test(text)) throw new Error('down'); return real.prepare(text); }};
+  const press = async (opId, link) => (await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: await jobCode(link), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words)).status;
+  assert.deepEqual([await press('press-0002', 'https://jobs.example/1'), await press('press-0003', 'https://jobs.example/unknown')], [200, 503]);
   env.STATS = real; env.HOSTED_ALWAYS_ON = 'off';
   assert.ok((await read(env)).items.some(one => one.list === 'jobs' && one.role === 'Found role' && one.saved));
 });

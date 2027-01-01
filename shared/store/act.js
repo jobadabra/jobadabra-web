@@ -35,7 +35,7 @@ const prepared = (store, application) => !!application.data.next_step || store.r
 
 /** A job Always on found that no record holds yet, in the shape of a match. Why (PR 952): it is on the phone's list, so its Save and Dismiss must land with the computer off. */
 async function foundAs(found, wanted) {
-  for (const job of found) if (job.link && await jobCode(job.link) === wanted) return {data: {url: job.link, title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit}};
+  for (const job of found || []) if (job.link && await jobCode(job.link) === wanted) return {data: {url: job.link, title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit}};
   return null;
 }
 
@@ -47,7 +47,7 @@ async function opFor(store, {job, what}, found) {
     return {table: 'events', base: 0, set: {app_id: job, kind: 'Replied', at, source: APP, note: DONE_NOTE[what], source_id: '', created_at: at}};
   }
   const held = await jobOf(store, job), application = held.application, match = held.match || (application ? null : await foundAs(found, job));
-  if (!match && !application) return {error: 'gone'};
+  if (!match && !application) return {error: found ? 'gone' : 'later'};   // not looked up: never 'gone', which drops the press
   const stage = application?.data.stage ?? '';
   const set = to => ({table: 'applications', id: application.id, urlKey: urlKey(application.data.url), base: application.rev, set: {stage: to, updated_at: at}, was: {stage}, age: {stage: 0}});
   if (what === 'unsave') return ['', 'Dismissed', 'Recruiter lead'].includes(stage) ? null : stage === 'Saved' && !prepared(store, application) ? set('') : {error: 'sent'};   // nothing was saved, or it is under way

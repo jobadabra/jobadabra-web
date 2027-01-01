@@ -43,7 +43,8 @@ async function press(request, env, now, versions) {
   const {opId, job, what} = given;
   let answer, body;
   try {
-    const found = (await live(env, row.install, '', now)).jobs ?? [];   // as the read: a job Always on found may be on the list and in no record yet
+    // As the read: a job Always on found may be on the list and in no record yet. null when that lookup fails, so presses on records still go.
+    const found = await live(env, row.install, '', now).then(said => said.jobs ?? [], error => { console.error(`found jobs not read: ${error.message}`); return null; });
     answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what, found}, versions});
     body = await answer.json();
   } catch (error) {
