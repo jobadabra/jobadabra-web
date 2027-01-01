@@ -16,7 +16,7 @@ const json = (status, body) => Response.json(body, {status, headers: {'cache-con
 const MAX_PRESS = 2000;
 const ask = (env, account, body) => storeOf(env, account).fetch('https://store/phone', {method: 'POST', body: JSON.stringify({account, ...body})});
 
-// The gates a phone's calls share: the switches, the method, the phone's own secret, allowed by its computer, the owner's account. -> {row, account} or {refused}.
+// Why (PR 952): the phone's read and press go through one set of gates, so they cannot drift apart. -> {row, account} or {refused}.
 async function phoneCaller(request, env, now, method) {
   const no = (status, error) => ({refused: json(status, {ok: false, error})});
   if (env.STORE !== 'owner' || !['on', 'owner'].includes(env.PHONE_COPY)) return no(404, 'not found');
@@ -49,7 +49,7 @@ async function press(request, env, now, versions) {
     console.error(`phone press not written: ${error.message}`);
     return json(503, {ok: false, error: 'later'});
   }
-  return await phoneOf(env, request, now) ? json(answer.status, body) : json(410, {ok: false, error: 'disconnected'});
+  return json(answer.status, body);   // written already: a phone disconnected meanwhile is still told so, and the answer holds nothing of the account's
 }
 
 export async function phoneStore(request, env, now = new Date(), versions = VERSIONS) {
