@@ -210,3 +210,26 @@ test('other notes are never dropped; one moment written two ways is one move; a 
   await focus(moved, 'interview_cancelled');
   assert.deepEqual(await kinds(moved), ['Interview cancelled', 'Interview cancelled', 'Interview scheduled', 'Interview scheduled']);
 });
+
+test('Dismiss by the application id a Focus row carries: outreach is dismissed and taken back; one that was applied to stays', async () => {
+  const store = await withJob('Recruiter lead'), once = {opId: opId(), job: 'a1', what: 'dismiss'};
+  assert.deepEqual([(await act(store, once)).ok, await stageOf(store)], [true, 'Dismissed']);
+  assert.deepEqual([(await act(store, {opId: opId(), job: 'a1', what: 'undismiss', of: once.opId})).ok, await stageOf(store)], [true, 'Recruiter lead']);
+  const sent = await withJob('Applied');
+  assert.deepEqual([await act(sent, {opId: opId(), job: 'a1', what: 'dismiss'}), await stageOf(sent)], [{ok: false, error: 'sent'}, 'Applied']);
+});
+
+test('Not now and Not true are kept as the Mac keeps them, one answer row to a key; the daily target goes into the search settings and nowhere else', async () => {
+  const store = await withJob('Applied'), press = (job, what) => act(store, {opId: opId(), job, what});
+  const answers = async () => (await record(store, 'insights')).map(one => [one.category, one.fields.input_hash, one.fields.state, !!one.fields.hidden_until]);
+  await press('tune', 'not_now');
+  assert.deepEqual(await answers(), [['Suggestion', 'tune', 'Not now', true]]);
+  await press('tune', 'not_true');
+  assert.deepEqual(await answers(), [['Suggestion', 'tune', 'Not true', false]]);
+  assert.deepEqual(await press('row:nothing', 'not_now'), {ok: false, error: 'gone'});
+  assert.deepEqual(await press('7', 'daily_target'), {ok: false, error: 'gone'});   // no search settings yet
+  await add(store, 'settings', 'search', {role_keywords: ['nurse'], preferences: {remote: 'yes'}});
+  assert.equal((await press('7', 'daily_target')).ok, true);
+  assert.deepEqual((await store.get('settings', 'search')).data, {role_keywords: ['nurse'], preferences: {remote: 'yes', daily_applications_target: 7}});
+  for (const bad of ['0', '201', 'x']) assert.deepEqual(await press(bad, 'daily_target'), {ok: false, error: 'bad body'});
+});
