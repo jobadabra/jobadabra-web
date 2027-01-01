@@ -419,7 +419,7 @@ test('after a move the signed-in computer gives the phone its view and keeps its
   assert.deepEqual([shown.moved, shown.items.filter(one => one.list === 'applying').map(one => [one.role, one.step])], [true, [['Role 1', 'filling']]]);
 
   assert.equal((await moving('begin', 'move-bbbb', {to: 'mac'})).state, 'moving');
-  assert.equal((await moving('commit', 'move-bbbb', {counts: {...counts, lists: undefined}})).state, 'mac');
+  assert.equal((await moving('commit', 'move-bbbb', {counts})).state, 'mac');
   assert.equal((await call(env, {ops: []})).status, 200, 'the old way again');
   assert.equal((await give(env, true)).status, 200, 'and once it has synced, as before a move, its key gives the view too');
 });
