@@ -157,3 +157,23 @@ test('the same attempt again after its page took nothing, while the other comput
   const again = await press(w, ME, {attempt: one.attempt});
   assert.deepEqual([again.status, again.error, again.sent.state], [409, 'already', 'unknown']);
 });
+
+test('a Send still going out on the other computer when the switch goes on: a "No" cannot free it before its time (#946)', async () => {
+  const w = site({mode: 'off'});
+  const live = await press(w, TWO);
+  w.e.SEND_RECORD = 'on';
+  assert.equal((await press(w, ME, {person: true})).status, 409);
+  const no = at => post(w, ME, {do: 'answer', job: '1a2b3c4d', attempt: live.attempt, sent: false}, at);
+  assert.equal((await no(now)).error, 'sending');
+  const later = new Date(now.getTime() + 3600000);
+  await no(later);
+  assert.equal(w.e.RECORDS.db.prepare('SELECT state FROM send_record WHERE press = ?').get(live.attempt).state, 'not_sent');
+});
+
+test('a Send with no readable time is taken as just started (#951)', async () => {
+  const w = site({mode: 'off'}), live = await press(w, TWO);
+  w.e.STATS.db.exec("UPDATE ready_attempts SET at = ''; UPDATE ready_locks SET until = ''");
+  w.e.SEND_RECORD = 'on';
+  await press(w, ME, {person: true});
+  assert.equal((await post(w, ME, {do: 'answer', job: '1a2b3c4d', attempt: live.attempt, sent: false})).error, 'sending');
+});

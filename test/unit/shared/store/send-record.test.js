@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {PRESS_MS, answerPress, askToSend, pressEnded, pressedAnyway, pressesOf} from '../../../../shared/store/send-record.js';
+import {PRESS_MS, answerPress, askAgain, askToSend, pressEnded, pressedAnyway, pressesOf} from '../../../../shared/store/send-record.js';
 
 const ME = 'acc_a', LINK = `link:${'a'.repeat(64)}`, OTHER = `link:${'b'.repeat(64)}`, FORM = `form:${'c'.repeat(64)}`, CODE = 'code:1a2b3c4d';
 const T0 = Date.parse('2027-01-01T10:00:00Z'), after = ms => new Date(T0 + ms), LATER = after(PRESS_MS);
@@ -221,4 +221,26 @@ test('what the person is asked about: every press of the job, newest first', asy
   await mac2.browser(two, {names: [LINK, CODE]}, after(5));
   await mac.ended(one, {how: 'no_word', names: [LINK, CODE]});
   assert.deepEqual((await pressesOf(env, ME, [LINK, CODE])).map(row => [row.press, row.state, row.device, row.word]), [[two, 'open', 'mac2', 'browser'], [one, 'open', 'mac', 'no_word']]);
+});
+
+test('a link learnt only on the second ask is tied to the press: nobody else sends under it (#946)', async () => {
+  const {env} = world(), ask = (press, names, device, fn = askAgain) => fn(env, ME, {press, names, device, by: 'automatic'}, after(0));
+  assert.equal(why(await ask('press-one', [CODE], 'mac')), 'yes');
+  assert.equal(why(await ask('press-one', [CODE, LINK], 'mac')), 'yes');
+  assert.equal(why(await ask('press-two', ['code:other', LINK], 'mac2', askToSend)), 'open');
+  // Another press already holds the name: the repeat is refused, and takes the name from nobody.
+  assert.equal(why(await ask('press-three', [OTHER], 'phone')), 'yes');
+  assert.equal(why(await ask('press-one', [CODE, OTHER], 'mac')), 'open');
+});
+
+test('a press heard of again after it was told as nothing takes the new time with it (#951)', async () => {
+  const {env, answer} = world(), say = {press: 'press-one', names: [LINK], device: 'mac'};
+  await askToSend(env, ME, {...say, by: 'person'}, after(0));
+  await pressEnded(env, ME, {...say, how: 'nothing_pressed'}, after(0));
+  await pressedAnyway(env, ME, {...say, until: after(3 * PRESS_MS).toISOString()}, after(0));
+  assert.equal(why(await answer('press-one', false, after(2 * PRESS_MS))), 'young');
+  // Said again with no time of its own: the held one stays.
+  await pressEnded(env, ME, {...say, how: 'nothing_pressed'}, after(0));
+  await pressedAnyway(env, ME, say, after(0));
+  assert.equal(why(await answer('press-one', false, after(2 * PRESS_MS))), 'young');
 });
