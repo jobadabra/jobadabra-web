@@ -5,7 +5,7 @@
 // Which change is newer is the computer's call, without comparing clocks: an op may say how many seconds ago the person set the stage or status (`age: {field: seconds}`),
 // and a kept one is answered with `theirs: {field: {value, age: seconds | null, locked?}}`. null: no person's time is known. locked: it would undo a Send.
 // Invariants: the server's value wins a true conflict and the losing one is kept in `conflicts`; a delete against a newer edit is refused; a deleted record is not brought back;
-// while a job has a send claim that was not "nothing pressed", no push deletes it, moves it back to a stage before Send, clears applied_on or changes its link; a repeated opId does nothing.
+// while a job has a send claim that may mean it went (not "nothing pressed", not the person's "not sent"), no push deletes it, moves it back to a stage before Send or clears applied_on, and any claim but "nothing pressed" holds its link; a repeated opId does nothing.
 // Guard: test/unit/shared/store/sync.test.js.
 import {BadRecord} from './account-store.js';
 import {listItem} from './phone-lists.js';
@@ -17,7 +17,8 @@ const AGE_MAX = 10 * 365 * 24 * 3600;
 const BEFORE_SEND = ['', 'Saved', 'Kit ready', 'Applying', 'Recruiter lead', 'Dismissed'];
 const sorted = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : Array.isArray(value) ? value.map(sorted) : value);
 const same = (a, b) => JSON.stringify(sorted(a ?? '')) === JSON.stringify(sorted(b ?? ''));
-const sent = async (store, table, id) => table === 'applications' && !['failed_before_send', null].includes(await store.sendState(id));
+// Locked while a claim may mean it went. 'not_sent' is the person's word (or their own press that pressed nothing): the job is theirs to delete or move back. Not its link (`any`): the claim is found by it, and only their own Send may follow.
+const sent = async (store, table, id, {any = false} = {}) => table === 'applications' && ![...(any ? [] : ['not_sent']), 'failed_before_send', null].includes(await store.sendState(id));
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
 function barred(op) {
@@ -75,7 +76,7 @@ async function one(store, op, writer) {
   const {id} = await store.place(op.table, {id: op.id, urlKey: op.urlKey, data: op.set ?? {}});
   const before = await store.get(op.table, id);
   // A sent job's link cannot change under it: its claim is found by the link.
-  if (!op.delete && before && await sent(store, op.table, id) && !(await store.linkOf(id, op.urlKey))) return {status: 'refused', why: 'sent', id};
+  if (!op.delete && before && await sent(store, op.table, id, {any: true}) && !(await store.linkOf(id, op.urlKey))) return {status: 'refused', why: 'sent', id};
   for (let tries = 0; tries < 3; tries++) {
     const held = tries ? await store.get(op.table, id) : before;
     const result = op.delete ? await remove(store, op, writer, held) : await change(store, op, writer, id, held);
