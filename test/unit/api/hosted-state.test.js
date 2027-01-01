@@ -138,6 +138,6 @@ test('with Always on kept, application data agreed to before the delete was aske
     for (const [job, at] of [['old', after(1)], ['new', after(61)]]) e.STATS.db.prepare("INSERT INTO hosted_inbox (account, run, job, payload, at) SELECT account, 'r', ?, '{}', ? FROM hosted_schedules").run(job, at.toISOString());
     const answer = await (await own(removal(app, 600), e, after(65))).json();
     assert.deepEqual([answer.receipt.inbox, e.STATS.db.prepare('SELECT job FROM hosted_inbox').all().map(row => row.job)], [1, ['new']]);
-    assert.deepEqual([answer.kept, !!e.STATS.db.prepare('SELECT withdrawn_at FROM ready_consents').get().withdrawn_at], [['alwaysOn'], withdrawn], `agreed at ${agreed}`);
+    assert.deepEqual([answer.kept, !!e.STATS.db.prepare("SELECT withdrawn_at FROM ready_consents WHERE install = 'install-aaaa1'").get().withdrawn_at], [['alwaysOn'], withdrawn], `agreed at ${agreed}`);
   }
 });

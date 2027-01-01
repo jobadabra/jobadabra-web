@@ -107,7 +107,6 @@ export async function wipe(env, account, now = new Date()) {
   return {objects, inbox, runs, schedules};
 }
 
-// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // Always on turned on after the delete was asked stays, with what it runs on (profile, search memory, connections: their files carry no date to judge by). What it found and ran before `asked` has one, and goes.
 async function wipeOlder(env, account, asked) {
   const gone = async (table, dated) => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ? AND ${dated} < ?`).bind(account, asked.toISOString()).run()).meta?.changes ?? 0;
@@ -122,6 +121,7 @@ async function turnedOnSince(env, account, asked) {
   return !!row && row.state !== 'off' && row.turned_on_at > asked.toISOString();
 }
 
+// The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, or 'kept' when agreed to after `asked`.
 async function eraseAccountStore(env, account, install, asked, now) {
   if (!env.RECORDS) return false;
