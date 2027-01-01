@@ -80,7 +80,8 @@ test('too many requests are told to wait, and another computer of the account ca
 test('the day has its own limit, per computer and phone, and starts again the next day', () => lowered({computer: {perMinute: 100, perDay: 2}, phone: {perMinute: 100, perDay: 2}}, async () => {
   const {env, held} = await world();
   await call(env);
-  const day = Date.parse('2027-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
+  // Why (#930): the call above is counted on the real clock, so this day must never be the real one.
+  const day = Date.parse('2999-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
   assert.deepEqual([count('computer', day), count('computer', day), count('computer', day) > 0, count('phone:a', day), count('phone:b', day), count('phone:a', day), count('phone:b', day), count('computer', day + 86_400_000)], [0, 0, true, 0, 0, 0, 0, 0]);
   assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:%'").toArray()[0].n, 1, 'old days are dropped');
 }));
@@ -130,3 +131,11 @@ test('over the request limit and full, taking a phone\'s view away and deleting 
   assert.equal((await ask({phone: 'p'.repeat(22), allow: false})).status, 200);
   assert.equal((await call(env, {erase: true})).status, 200);
 }));
+
+test('taking a phone\'s view away from an account with no key makes no key', async () => {
+  const {env} = await world();
+  const keys = env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size;
+  const out = await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_none').fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_none', phone: 'p'.repeat(22), allow: false})});
+  assert.equal(out.status, 200);
+  assert.equal(env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size, keys, 'no key was made');
+});

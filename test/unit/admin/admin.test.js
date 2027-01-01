@@ -27,6 +27,11 @@ const owner = {headers: {Cookie: 'jp_stats=k3y'}};
 const get = (e, path, init = {}) => worker.fetch(new Request(`https://www.jobpilotto.top${path}`, init), e, {});
 const now = new Date('2026-10-12T12:00:00Z');
 
+test('the owner-only Endpoints link is hidden from an invited admin and shown to the owner', () => {
+  assert.ok(!nav('/admin', {role: 'admin', name: 'x'}).includes('/admin/operations/endpoints'));
+  assert.ok(nav('/admin', {role: 'superadmin'}).includes('/admin/operations/endpoints'));
+});
+
 test('the menu: every page has a group, no group row has more than 11 pages, Access is a lock link for the super admin only', () => {
   const names = GROUPS.map(([name]) => name);
   for (const page of PAGES) assert.ok(names.includes(page.group), `${page.path} has a group from GROUPS`);
