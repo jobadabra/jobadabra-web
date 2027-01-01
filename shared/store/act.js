@@ -68,16 +68,16 @@ async function focusOps(store, job, what, at) {
     return events.some(one => one.source_id === key) ? [] : [event(job, 'Details skipped', "You don't know the employer yet", at, {source_id: key})];
   }
   const [status, kind, note] = FEEDBACK[what];
-  if (events.some(one => one.kind === kind) || data.feedback_status === status) return [];
+  if (data.feedback_status === status) return [];
+  const noted = events.some(one => one.kind === kind);   // a press cut off after its event: only the record is still to write
   const rejected = Math.min(...events.filter(one => one.kind === 'Rejected').map(one => Date.parse(one.at)).filter(time => !Number.isNaN(time)), Infinity);
   const reached = data.feedback_status === 'Not asked' || events.some(one => UNDER_WAY.includes(one.kind) && Date.parse(one.at) <= rejected);
   if (stage !== 'Rejected' || !ASKABLE.includes(data.feedback_status ?? '') || !reached) return {error: 'sent'};
-  return [event(job, kind, note, at), onApplication(application, {feedback_status: status}, at)];
+  return [...(noted ? [] : [event(job, kind, note, at)]), onApplication(application, {feedback_status: status}, at)];
 }
 
-/** The one record a press on a listed job writes -> {ops, was?} (`was`: the stage a dismissal replaced), or {error}. */
-async function jobOps(store, {job, what, of}, found) {
-  const at = store.now().toISOString();
+/** The one record a press on a listed job writes -> {ops, was?} (`was`: the stage a dismissal replaced, null when it changed nothing), or {error}. */
+async function jobOps(store, {job, what, of}, found, at) {
   const held = await jobOf(store, job), application = held.application, match = held.match || (application ? null : await foundAs(found, job));
   if (!match && !application) return {error: found ? 'gone' : 'later'};   // not looked up: never 'gone', which drops the press
   const stage = application?.data.stage ?? '';
@@ -86,10 +86,11 @@ async function jobOps(store, {job, what, of}, found) {
   if (what === 'undismiss') {
     const noted = await store.opResult(`${of}:was`);   // what the server saw before that dismissal, never a stage the phone names
     if (!noted || noted.job !== job) return {error: 'gone'};
-    return {ops: application && ['Dismissed', 'Closed'].includes(stage) ? [set(noted.was)] : []};
+    // Only while the job still stands as that dismissal left it: one that failed, or anything written since, leaves nothing to take back.
+    return {ops: noted.was !== null && application && ['Dismissed', 'Closed'].includes(stage) && application.data.updated_at === noted.at ? [set(noted.was)] : []};
   }
   if (what === 'save' && ['Saved', 'Kit ready', 'Recruiter lead'].includes(stage)) return {ops: []};
-  if (what === 'dismiss' && ['Dismissed', 'Closed'].includes(stage)) return {ops: []};
+  if (what === 'dismiss' && ['Dismissed', 'Closed'].includes(stage)) return {ops: [], was: null};
   if (application) {
     const decidable = [...UNDECIDED, 'Dismissed'].includes(stage), under = what === 'dismiss' && UNDER_WAY.includes(stage);
     if (!decidable && !under) return {error: 'sent'};
@@ -109,11 +110,12 @@ export async function act(store, {opId, job, what, of} = {}, {full = false, foun
   if (!ID.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what) || (what === 'undismiss' && !ID.test(of ?? ''))) return {ok: false, error: 'bad body'};
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
-  const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found) : await focusOps(store, job, what, store.now().toISOString());
+  const kept = await store.opResult(`${opId}:was`), at = kept?.at ?? store.now().toISOString();   // a dismissal sent again writes the time its note names
+  const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found, at) : await focusOps(store, job, what, at);
   if (made.error) return {ok: false, error: made.error};
   const ops = Array.isArray(made) ? made : made.ops;
   // Noted before the write: a dismissal cut off here is still one that can be taken back.
-  if (made.was !== undefined) await store.keepOp(`${opId}:was`, {job, was: made.was});
+  if (made.was !== undefined) await store.keepOp(`${opId}:was`, {job, was: made.was, at});
   let rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
   for (const [at, op] of ops.entries()) {
     const id = at === ops.length - 1 ? opId : `${opId.slice(0, 62)}_${at}`;   // the press is done when its last write is
