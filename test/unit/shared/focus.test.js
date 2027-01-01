@@ -1,0 +1,42 @@
+// The server's Focus rule (shared/focus.js) against the Mac's own (the public tree this repo is laid over), and the rules a random account seldom shows.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {focusItems} from '../../../shared/focus.js';
+
+const root = fileURLToPath(new URL('../../../', import.meta.url));
+const NOW = Date.parse('2027-01-01T10:00:00Z'), ago = hours => new Date(NOW - hours * 3600_000).toISOString();
+const job = (more = {}) => ({id: 'a', title: 'Made-up Engineer', company: 'Quarry', stage: 'Applied', url: 'https://example.com/a', ...more});
+const said = (kind, hours, more = {}) => ({app_id: 'a', kind, at: ago(hours), note: '', source_id: 'm1', source: 'Gmail', ...more});
+const kinds = (rows, timeZone = 'UTC') => focusItems(rows, {now: NOW, timeZone}).map(one => one.kind);
+
+test('the same steps as the Mac, for 500 made-up accounts', () => {
+  const home = mkdtempSync(path.join(tmpdir(), 'focus-'));
+  const run = spawnSync(process.platform === 'win32' ? 'python' : 'python3', [path.join(root, 'test/unit/shared/focus-mac-cases.py'), '0', '500'],
+    {cwd: root, encoding: 'utf8', maxBuffer: 1 << 26, env: {...process.env, PYTHONPATH: root, TZ: 'UTC', JOBADABRA_DATA_DIR: home, CONFIG_DIR: home, PYTHONUTF8: '1'}});
+  rmSync(home, {recursive: true, force: true});
+  assert.equal(run.status, 0, run.stderr);
+  const {now, cases} = JSON.parse(run.stdout), seen = new Set();
+  cases.forEach(({applications, events, interviews, mac}, n) => {
+    const asked = events.map(one => ({...one, asks_to_book: one.note.includes('Booking link')}));
+    assert.deepEqual(focusItems({applications, events: asked, interviews}, {now: Date.parse(now), timeZone: 'UTC'}), mac, `account ${n}`);
+    mac.forEach(one => seen.add(one.kind));
+  });
+  assert.deepEqual([...seen].sort(), ['book', 'follow_up', 'offer', 'prepare', 'reply'], 'the accounts must show every kind');
+});
+test('whether a reply asks to book is the event\'s own answer, never read off its words', () => {
+  const rows = more => ({applications: [job()], events: [said('Reply received', 2, {note: 'Booking link: https://example.com/b', ...more})]});
+  assert.deepEqual([kinds(rows()), kinds(rows({asks_to_book: true}))], [['reply'], ['book']]);
+});
+test('a rejected job shows nothing, and an unanswered offer stays however old', () => {
+  assert.deepEqual(kinds({applications: [job({stage: 'Rejected'})], events: [said('Reply received', 2)]}), []);
+  assert.deepEqual([kinds({applications: [job()], events: [said('Offer', 24 * 40)]}), kinds({applications: [job()], events: [said('Reply received', 24 * 40)]})], [['offer'], []]);
+});
+test('the interview\'s time is said in the person\'s own zone', () => {
+  const rows = {applications: [job({next_interview: '2027-01-02T23:30:00Z'})]};
+  assert.deepEqual(['UTC', 'Europe/Zurich'].map(timeZone => focusItems(rows, {now: NOW, timeZone})[0].due), ['Interview Sat 23:30', 'Interview Sun 00:30']);
+});
