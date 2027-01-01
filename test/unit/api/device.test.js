@@ -187,3 +187,11 @@ test('a mail that fails, or that takes long, does not hold up or fail the sign-i
   assert.equal(waiting.length, 1);
   await Promise.all(waiting);
 });
+
+test('the word is in the account\'s saved language, whatever the signing device says', async () => {
+  const {env, call, code, mails} = await world();
+  env.STATS.db.prepare("UPDATE pro_accounts SET notification_language = 'de' WHERE id = 'acc_a'").run();
+  const {ask} = await call('/api/device/start', {email: EMAIL, language: 'fr'});
+  await call('/api/device/verify', {email: EMAIL, code: code(), ask, kind: 'mac', name: 'Demo Mac', language: 'fr'});
+  assert.equal(mails.at(-1).subject, 'Ein neues Gerät hat sich bei Jobadabra angemeldet');
+});
