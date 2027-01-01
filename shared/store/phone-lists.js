@@ -2,6 +2,8 @@
 // Focus, and where each application stands before Send, only the computer can say, and it pushes those into the `lists` table.
 // Invariants: every field of an item is picked by name and is one the owner approved for the phone's locked copy (24 Dec 2026; jobadabra desktop/lib/phone-lists.js), so no
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
+import {phoneFocus} from './phone-focus.js';
+
 export const LIMITS = {focus: 20, jobs: 100, applying: 100, about: 4000, line: 300, sentDays: 7};
 const PUSHED = {focus: ['kind', 'title', 'company', 'line', 'due', 'tone', 'button', 'link', 'job'], applying: ['urlKey', 'step', 'section', 'mark', 'form'], meta: ['made', 'language', 'version']};
 const SAVED = ['Saved', 'Kit ready', 'Recruiter lead'], OUT = ['Dismissed', 'Closed'], META = 'lists:meta', DAY = 86400_000;
@@ -73,6 +75,8 @@ async function applyingOf(store, applications, matches, records, now) {
 
 /** -> {rev, made, language, items}. `found`: Always on's finds no record may hold yet. `rev` names this exact answer, so an unchanged one is not sent again. */
 export async function phoneLists(store, found = [], now = Date.now()) {
+  // GET /api/store/focus asks through the same read (api/store-phone.js): Focus alone, worked out here from the records.
+  if (found.focus) return {...await phoneFocus(store, found.focus), made: '', language: ''};
   const [matches, applications, records] = [await held(store, 'matches', " AND status = 'Open'"), await held(store, 'applications'), await held(store, 'lists')];
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)

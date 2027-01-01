@@ -1,5 +1,6 @@
 // An allowed iPhone reads Focus, Jobs and Applying from its account's store, read only (spec "The phone's read path"):
 // GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
+// GET /api/store/focus?tz= (the phone's secret) -> {ok, rev, items}: Focus worked out from the account's records, through the same gates (shared/store/phone-focus.js).
 // `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
@@ -26,11 +27,13 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
   let account;
   try { account = await readAccount(env, row.install); } catch { return json(503, {ok: false, error: 'later'}); }
   if (!account || account.id !== env.STORE_OWNER_ACCOUNT) return json(403, {ok: false, error: 'not allowed'});
+  const focus = url.pathname === '/api/store/focus';
   let answer, body;
   try {
-    const found = (await live(env, row.install, '', now)).jobs ?? [];
-    answer = await ask(env, account.id, {read: {phone: row.id, after: url.searchParams.get('after') || '', found}, versions});
+    const found = focus ? {focus: {tz: (url.searchParams.get('tz') || '').slice(0, 60), now: now.getTime()}} : (await live(env, row.install, '', now)).jobs ?? [];
+    answer = await ask(env, account.id, {read: {phone: row.id, after: focus ? '' : url.searchParams.get('after') || '', found}, versions});
     body = await answer.json();
+    if (focus && body.ok) body = {ok: true, rev: body.rev, items: body.items};
   } catch (error) {
     console.error(`phone store not read: ${error.message}`);
     return json(503, {ok: false, error: 'later'});

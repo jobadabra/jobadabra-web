@@ -217,3 +217,26 @@ test('an empty store id is a bad request, not a request without one', async () =
   const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow: true, store: ''})}), env, new Date(), words);   // clock: relative only the refusal of the body is asked
   assert.deepEqual([answer.status, (await answer.json()).error], [400, 'bad body']);
 });
+
+test('Focus is worked out from the records, in the person\'s time zone or else the phone\'s, behind the same gates', async () => {
+  const {env} = await phoneWorld(), now = new Date('2026-12-31T20:00:00Z');
+  const focus = async (tz = '', world = env) => {
+    const answer = await phoneStore(new Request(`https://x/api/store/focus?tz=${tz}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), world, now, words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await focus('', {...env, STORE: 'off'})).status, 404);
+  assert.equal((await focus()).error, 'no consent');
+  await yes(env);
+  await call(env, {ops: [push('applications', 'a9', {url: 'https://jobs.example/9', title: 'Role 9', company: 'Example', stage: 'Interview scheduled', next_interview: '2027-01-01T23:30:00Z', notes: 'a private note'}, 'k9')]});
+  assert.equal((await focus()).error, 'not allowed');
+  await give(env, true);
+  const utc = await focus();
+  assert.deepEqual([Object.keys(utc).sort(), utc.items.map(one => [one.kind, one.app, one.title])], [['items', 'ok', 'rev', 'status'], [['prepare', utc.items[0]?.app, 'Prepare for Example']]]);
+  assert.match(utc.rev, /^[0-9a-f]{12}$/);
+  assert.equal(utc.items[0].due, 'Interview Fri 23:30');
+  assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 08:30', 'no zone of the person yet: the phone\'s');
+  assert.equal((await focus('Not/AZone')).items[0].due, 'Interview Fri 23:30');
+  await call(env, {ops: [push('settings', 'preferences', {time_zone: 'Europe/Zurich'})]});
+  assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 00:30', 'the person\'s own zone wins');
+  assert.ok(!/private note/.test(JSON.stringify(utc)));
+});
