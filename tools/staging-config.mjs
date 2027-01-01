@@ -6,6 +6,7 @@
 // Why (13 Dec 2026, owner: "Test copy, then one install"): staging also runs Apply nights of a made-up person. READY_SITE makes its runner call staging, never the real site; its own clock (TICK_ONLY) starts Apply runs only;
 // mail cannot leave (no EMAIL binding, MAIL off); and the four buckets it still shared with production are its own now, so a test app's report or screenshot cannot land beside a real person's.
 import {readFileSync, writeFileSync} from 'node:fs';
+import {VERSIONS} from '../shared/store/consent.js';
 import {ACCOUNT} from './staging-store-check.mjs';
 
 export const STAGING_DATA = {
@@ -64,11 +65,11 @@ export function stagingToml(toml, name = 'www-staging', {openStore = false} = {}
   return toml;
 }
 
-/** shared/store/consent.js with the store's words open (version 3), so the check can say yes. Changes the staging checkout only, which is thrown away. */
+/** shared/store/consent.js with the store's words open (the current version), so the check can say yes. Changes the staging checkout only, which is thrown away. */
 export function openWords(source) {
   const line = /(export const VERSIONS = \{store: )\d+/;
   if (!line.test(source)) throw new Error('staging config: the consent versions were not found');
-  return source.replace(line, '$13');
+  return source.replace(line, (_, before) => `${before}${VERSIONS.store}`);
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').href) {

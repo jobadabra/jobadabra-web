@@ -1,6 +1,6 @@
 // The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store; answers to private form questions are never stored.
 // Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store';
-// a yes is to one version of the words, and version 0 means no screen shows the words yet, so nobody can say yes. Rows are never deleted or rewritten, only stamped as taken back.
+// a yes is to one version of the words, and only to the current one. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
 export const KINDS = ['store', 'sending'];
 /** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' is 3 (the owner's words of 1 Jan 2027: only what the copy does today; 1 and 2 promised more and no yes
