@@ -5,3 +5,5 @@ CREATE INDEX IF NOT EXISTS install_addresses_install ON install_addresses (insta
 CREATE TABLE IF NOT EXISTS address_codes (addr TEXT NOT NULL, purpose TEXT NOT NULL, install TEXT NOT NULL, bound TEXT NOT NULL, code_hash TEXT NOT NULL, expires_at TEXT NOT NULL, tries INTEGER NOT NULL, sent INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (addr, purpose));
 -- When the remembering of earlier addresses began (one row, written by the first tick after the deploy).
 CREATE TABLE IF NOT EXISTS address_history_since (id INTEGER PRIMARY KEY CHECK (id = 1), at TEXT NOT NULL);
+-- Files of Always on data handed out to an account on one day (api/hosted-export.js). Earlier days are deleted at the next download.
+CREATE TABLE IF NOT EXISTS export_days (account TEXT NOT NULL, day TEXT NOT NULL, files INTEGER NOT NULL, PRIMARY KEY (account, day));

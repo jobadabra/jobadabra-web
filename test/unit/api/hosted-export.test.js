@@ -3,10 +3,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
+import {gunzipSync, gzipSync} from 'node:zlib';
 import {tokenFor} from '../../../shared/guard.js';
 import {schedule, startRun} from '../../../shared/hosted.js';
 import {register} from '../../../shared/install-proof.js';
 import {forgetOld, remember} from '../../../shared/address-history.js';
+import {write} from '../../../shared/hosted-storage.js';
 import {address} from '../../../api/account-email.js';
 import {config, state} from '../../../api/hosted-state.js';
 import {EXPORTS_PER_DAY, WORDS, start, take} from '../../../api/hosted-export.js';
@@ -23,6 +25,36 @@ const r2 = () => { const m = new Map(); return {m, put: async (k, v) => { m.set(
   head: async k => (m.has(k) ? {} : null), delete: async k => { m.delete(k); }, list: async () => ({objects: [], truncated: false})}; };
 const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }}; };
 const now = new Date('2026-10-16T10:00:00Z'), SECRET = 'a'.repeat(64), INSTALL = 'install-aaaa1';
+/** One tar entry as Python writes it. `type`: '0' a file, 'x' a pax block about the next one. */
+function entry(name, content, type = '0') {
+  const body = Buffer.from(content), block = Buffer.alloc(512);
+  block.write(name.slice(0, 100), 0);
+  block.write(`${body.length.toString(8).padStart(11, '0')}\0`, 124);
+  block.fill(' ', 148, 156);
+  block.write(type, 156);
+  block.write('ustar\u000000', 257);
+  block.write(`${block.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0')}\0 `, 148);
+  return Buffer.concat([block, body, Buffer.alloc((512 - body.length % 512) % 512)]);
+}
+const pax = (key, value) => { let n = 0, line; do { line = `${n} ${key}=${value}\n`; n = Buffer.byteLength(line); } while (line !== `${n} ${key}=${value}\n`); return entry('./PaxHeaders/x', line, 'x'); };
+const tgz = (...entries) => gzipSync(Buffer.concat([...entries, Buffer.alloc(1024)]));
+/** -> {name: content} of a tar.gz. */
+function untar(bytes) {
+  const tar = gunzipSync(bytes), found = {};
+  for (let at = 0, named = null; tar[at];) {
+    const name = tar.toString('utf8', at, at + 100).split('\0')[0], size = parseInt(tar.toString('utf8', at + 124, at + 135), 8), type = String.fromCharCode(tar[at + 156]);
+    const content = tar.toString('utf8', at + 512, at + 512 + size);
+    if (type === 'x') named = content.match(/ path=([^\n]*)\n/)?.[1] || named;
+    else { found[named || name] = content; named = null; }
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return found;
+}
+const LARGE = 'row '.repeat(100_000), LONG = `data/${'n'.repeat(120)}.sqlite`;
+// The cloud run's data folder as it is packed: a database, what the engine keeps beside it, and a long name.
+const STATE = tgz(pax('mtime', '1700000000.5'), entry('data/jobs.sqlite', LARGE), entry('data/site_tokens.json', '{"recipes":{"value":"SITE-TOKEN"}}'), entry('data/install_id', 'RUN-INSTALL\n'),
+  pax('path', 'data/site_tokens.json'), entry('data/x.sqlite', 'SITE-TOKEN'), pax('path', LONG), entry(LONG.slice(0, 100), 'long'), entry('data/jobs.sqlite-wal', 'log'),
+  entry('config/notes.sqlite', 'not of data'), entry('data/../x.sqlite', 'outside'));
 const post = (body, headers) => new Request('https://x/api/hosted/export', {method: 'POST', headers, body: JSON.stringify(body || {})});
 
 const days = n => new Date(now.getTime() + n * 86400000), LONG_AGO = days(-40).toISOString();
@@ -34,8 +66,8 @@ async function setup({confirmed = LONG_AGO} = {}) {
   await schedule(new Request('https://x/s', {method: 'PUT', headers: key, body: JSON.stringify({on: true, email: 'anna@example.com'})}), env, now);
   if (confirmed) env.STATS.db.prepare('UPDATE pro_accounts SET email_confirmed_at = ?').run(confirmed);
   const run = await startRun(env, env.STATS.db.prepare('SELECT * FROM hosted_schedules').get(), now);
-  await state(new Request('https://x', {method: 'PUT', headers: {authorization: `Bearer ${run.token}`}, body: 'db'}), env, now);
-  await config(new Request('https://x', {method: 'PUT', headers: key, body: JSON.stringify({search: {}, profile: 'private words'})}), env, now);
+  await state(new Request('https://x', {method: 'PUT', headers: {authorization: `Bearer ${run.token}`}, body: STATE}), env, now);
+  await config(new Request('https://x', {method: 'PUT', headers: key, body: JSON.stringify({search: {target_roles: ['analyst'], board_discovery_keywords: ['data'], sources: [{api_key: 'SEARCH-KEY'}], telegramToken: 'BOT-TOKEN'}, profile: 'private words'})}), env, now);
   await register(new Request('https://x/api/install-proof', {method: 'POST', headers: mine}), env, now);
   const account = env.STATS.db.prepare('SELECT id FROM pro_accounts').get().id;
   const sent = () => mails.filter(mail => /download your data/.test(mail.subject));
@@ -51,7 +83,9 @@ test('with the secret and the mailed code the person gets the file, and it says 
   assert.equal(sent().length, 1);
   assert.deepEqual(await ask(take, {code: '000000' === code() ? '111111' : '000000'}), refusal('wrong'));
   const [status, got] = await ask(take, {code: code()});
-  assert.deepEqual([status, got.config.profile, got.email, got.computers.length, atob(got.stateTgzBase64), got.schedule.state, got.notIncluded.length > 0], [200, 'private words', 'anna@example.com', 1, 'db', 'on', true]);
+  assert.deepEqual([status, got.config.profile, got.email, got.computers.length, got.schedule.state, got.notIncluded.length > 0], [200, 'private words', 'anna@example.com', 1, 'on', true]);
+  assert.deepEqual(untar(Buffer.from(got.stateTgzBase64, 'base64')), {'data/jobs.sqlite': LARGE, [LONG]: 'long', 'data/jobs.sqlite-wal': 'log'});
+  assert.deepEqual(got.config.search, {target_roles: ['analyst'], board_discovery_keywords: ['data'], sources: [{}]});
   assert.ok(!JSON.stringify(got).includes(INSTALL));   // no computer's number in the file
   assert.deepEqual(await ask(take, {code: code()}), refusal('expired'));   // used once
 });
@@ -114,5 +148,37 @@ test('a few files a day, and nothing goes when the count cannot be kept', async 
   for (let i = 0; i < EXPORTS_PER_DAY; i++) { await ask(start, {}); assert.equal((await ask(take, {code: code()}))[0], 200, `file ${i + 1}`); }
   assert.deepEqual(await ask(take, {code: code()}), refusal('day'));
   assert.deepEqual(await ask(start, {}), refusal('day'));
-  assert.deepEqual(await ask(start, {}, undefined, {...env, WAITLIST: undefined}), refusal('later'));
+  env.STATS.db.exec('DROP TABLE export_days');
+  assert.deepEqual(await ask(start, {}), refusal('later'));
+});
+
+const filesToday = (env, account) => env.STATS.db.prepare('SELECT files FROM export_days WHERE account = ?').get(account)?.files || 0;
+
+test('a saved search that cannot be read costs none of the day\'s files and says to ask for a new code', async () => {
+  const {env, ask, code, account} = await setup();
+  const broken = {...env, HOSTED_STATE: {...env.HOSTED_STATE, get: async () => { throw new Error('storage down'); }}};
+  await ask(start, {});
+  assert.deepEqual(await ask(take, {code: code()}, undefined, broken), refusal('again'));
+  assert.equal(filesToday(env, account), 0);
+  assert.deepEqual(await ask(take, {code: code()}), refusal('expired'));   // used up, on the safe side
+  await ask(start, {});
+  assert.equal((await ask(take, {code: code()}))[0], 200);
+  assert.equal(filesToday(env, account), 1);
+});
+
+test('a saved search in another shape is never passed through', async () => {
+  for (const bad of [Buffer.from('db SITE-TOKEN'), gzipSync('SITE-TOKEN'.repeat(100)), gzipSync(entry('data/jobs.sqlite', LARGE).subarray(0, 900))]) {
+    const {env, ask, code, account} = await setup();
+    await write(env, account, 'state.tgz', new Uint8Array(bad));
+    await ask(start, {});
+    assert.deepEqual(await ask(take, {code: code()}), refusal('again'));
+  }
+});
+
+test('one code hands out one file, also when it is sent twice at once', async () => {
+  const {env, ask, code, account} = await setup();
+  await ask(start, {});
+  const both = await Promise.all([ask(take, {code: code()}), ask(take, {code: code()})]);
+  assert.deepEqual(both.map(([status]) => status).sort(), [200, 400]);
+  assert.equal(filesToday(env, account), 1);
 });

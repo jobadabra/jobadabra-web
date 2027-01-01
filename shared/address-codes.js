@@ -28,6 +28,7 @@ export async function redeem(env, {addr, purpose, install, bound = '', code}, no
   if (!row || !row.code_hash || row.install !== install || row.bound !== bound || Date.parse(row.expires_at) < now.getTime()) return 'expired';
   if (!await env.STATS.prepare('UPDATE address_codes SET tries = tries + 1 WHERE addr = ? AND purpose = ? AND tries < ? RETURNING tries').bind(addr, purpose, MAX_TRIES).first()) return 'locked';
   if (!equal(await hashOf(env, addr, String(code || '').replace(/\s+/g, '')), row.code_hash)) return 'wrong';
-  await env.STATS.prepare("UPDATE address_codes SET tries = tries - 1, code_hash = '' WHERE addr = ? AND purpose = ?").bind(addr, purpose).run();
-  return 'ok';
+  // Only the request that clears the code gets 'ok': two that compared it at once must not both be let through.
+  const used = await env.STATS.prepare("UPDATE address_codes SET tries = tries - 1, code_hash = '' WHERE addr = ? AND purpose = ? AND code_hash = ? RETURNING tries").bind(addr, purpose, row.code_hash).first();
+  return used ? 'ok' : 'expired';
 }

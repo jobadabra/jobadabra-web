@@ -1,9 +1,11 @@
 // "Download my data" for Always on: what our servers keep for the account, as one JSON file.
 // Design: POST /api/hosted/export/start mails a 6-digit code, POST /api/hosted/export {code} hands the file over. Both need the install key and the computer's own secret, whatever PROOF_GATE says.
 // The code goes to a confirmed address only, and not to one a recent change brought (shared/address-history.js). HOSTED_EXPORT = "off", "on", or one account's id (the owner opens it for that account).
-// Invariants: EXPORTS_PER_DAY files a day; a proof or a count that cannot be read lets nothing out; nothing of the file is logged; keys and connections are never in it. Guard: test/unit/api/hosted-export.test.js.
+// Invariants: EXPORTS_PER_DAY files a day, counted only for a file that was built; a proof or a count that cannot be read lets nothing out; nothing of the file is logged;
+// keys and connections are never in it (of the saved search only its databases, shared/export-databases.js; of the settings nothing named like a credential). Guard: test/unit/api/hosted-export.test.js.
 import {waiting as gmailWaiting} from './hosted-gmail.js';
 import {issue, redeem, CODE_MINUTES} from '../shared/address-codes.js';
+import {databasesOnly} from '../shared/export-databases.js';
 import {provenAddress} from '../shared/address-history.js';
 import {hostedOn, installOf} from '../shared/hosted.js';
 import {read} from '../shared/hosted-storage.js';
@@ -20,6 +22,7 @@ export const WORDS = {
   other: [403, 'other-computer', `We cannot confirm that this computer is yours. ${WRITE_TO_US}`],
   paused: [503, 'paused', EXPORT_PAUSED],
   later: [503, 'later', 'That did not work just now. Try again in a minute.'],
+  again: [503, 'later', 'That did not work just now. Ask for a new code and try again.'],
   address: [409, 'no-address', `Your account has no confirmed e-mail address to send a code to. ${WRITE_TO_US}`],
   unsure: [409, 'no-address', `We cannot send a code to your e-mail address yet. ${WRITE_TO_US}`],
   wait: [429, 'wait', 'We sent you several codes today. Try again tomorrow.'],
@@ -55,8 +58,17 @@ async function addressOf(env, account, now) {
 }
 const NO_ADDRESS = {'no-address': 'address', unknown: 'unsure', later: 'later'};
 
-const dayKey = (account, now) => `hosted-export:${account}:${now.toISOString().slice(0, 10)}`;
-const usedToday = async (env, account, now) => (env.WAITLIST ? Number(await env.WAITLIST.get(dayKey(account, now))) || 0 : null);
+const dayOf = now => now.toISOString().slice(0, 10);
+/** -> files handed out today, or null when that cannot be read. */
+async function usedToday(env, account, now) {
+  try { return (await env.STATS.prepare('SELECT files FROM export_days WHERE account = ? AND day = ?').bind(account, dayOf(now)).first())?.files || 0; } catch (error) { console.error(`export count not read: ${error.message}`); return null; }
+}
+/** Takes one of today's files, in one statement, so two downloads at once cannot share it. -> false when there is none left. */
+async function count(env, account, now) {
+  await env.STATS.prepare('DELETE FROM export_days WHERE account = ? AND day != ?').bind(account, dayOf(now)).run();
+  return !!await env.STATS.prepare('INSERT INTO export_days (account, day, files) VALUES (?, ?, 1) ON CONFLICT (account, day) DO UPDATE SET files = files + 1 WHERE files < ? RETURNING files')
+    .bind(account, dayOf(now), EXPORTS_PER_DAY).first();
+}
 
 /** POST /api/hosted/export/start {language?} -> {ok, minutes, to}: a code is on its way to `to` (shortened). */
 export async function start(request, env, now = new Date()) {
@@ -83,22 +95,34 @@ export async function take(request, env, now = new Date()) {
   if (to.none) return refuse(NO_ADDRESS[to.none]);
   const said = await redeem(env, {addr: to.addr, purpose: 'export', install, bound: account.id, code: body.code}, now);
   if (said !== 'ok') return refuse(said);
-  await env.WAITLIST.put(dayKey(account.id, now), String(used + 1), {expirationTtl: 2 * 86400});
-  return new Response(JSON.stringify({ok: true, ...await held(env, account, now), notIncluded: NOT_INCLUDED}, null, 1),
+  // Built before it is counted: a read that fails costs the person none of the day's files. The code stays used up, so the sentence asks for a new one.
+  let file;
+  try {
+    file = JSON.stringify({ok: true, ...await held(env, account, now), notIncluded: NOT_INCLUDED}, null, 1);
+    if (!await count(env, account.id, now)) return refuse('day');
+  } catch (error) { console.error(`export not built: ${error.message}`); return refuse('again'); }
+  return new Response(file,
     {headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
 }
 
 export const NOT_INCLUDED = [
   {what: 'Your Telegram bot key and your Gmail connection', why: 'They are keys that open your other accounts. They are never sent back.'},
+  {what: "The search's working files, and the keys it uses to talk to our own service", why: 'Of the saved search you get the databases of your jobs. The rest is made again by the next search.'},
   {what: 'The copy of your lists for your iPhone', why: 'It is locked with a key only your computer and phone have. We cannot open it.'},
   {what: 'Payments, the record of e-mails we sent, technical reports and the daily list', why: 'They are not part of Always on. Ask us and we send them.'},
   {what: 'A copy of your account on our servers, if you agreed to one', why: 'It is kept apart from Always on. Ask us and we send it.'},
 ];
 
+const CREDENTIAL = /token|secret|password|cookie|session|api[_-]?key/i;
+/** The settings as the app sent them, without anything named like a credential: the app keeps its keys in the computer's keychain, and this holds should that change. */
+const withoutCredentials = value => (Array.isArray(value) ? value.map(withoutCredentials)
+  : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => !CREDENTIAL.test(name)).map(([name, inner]) => [name, withoutCredentials(inner)])) : value);
+
 /** Everything Always on keeps for the account: the search's files, what it found, when it runs, restores, waiting mail and the facts from job e-mails not yet collected. */
 async function held(env, account, now) {
   const rows = async sql => (await env.STATS.prepare(sql).bind(account.id).all().catch(error => { if (/no such table/i.test(error.message)) return {results: []}; throw error; })).results || [];
-  const bytes = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
+  const saved = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
+  const bytes = saved ? await databasesOnly(saved) : null;
   const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
   let state = '';
   for (let at = 0; bytes && at < bytes.length; at += 0x8000) state += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -107,7 +131,7 @@ async function held(env, account, now) {
     email: account.email,
     computers: await Promise.all(computers.map(async row => ({name: await computerOf(env, row.install), added_at: row.added_at, last_seen: row.last_seen}))),
     inbox: (await rows('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id')).map(row => ({job: row.job, at: row.at, ...JSON.parse(row.payload)})),
-    config: config ? JSON.parse(new TextDecoder().decode(config)) : null,
+    config: config ? withoutCredentials(JSON.parse(new TextDecoder().decode(config))) : null,
     stateTgzBase64: bytes ? btoa(state) : null,
     mailsNotSentYet: await rows('SELECT at, subject, text FROM mail_held WHERE account = ? ORDER BY id'),
     schedule: (await rows('SELECT state, pause_reason, freq_hours, next_run_at, last_seen_at, created_at FROM hosted_schedules WHERE account = ?'))[0] || null,
