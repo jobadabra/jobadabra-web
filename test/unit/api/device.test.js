@@ -49,7 +49,7 @@ test('a code signs a device in; its token names the account, and only its hash i
   assert.deepEqual([got.status, got.account], [200, 'acc_a']);
   assert.equal(mails.length, 1);
   const me = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token}`}}), env);
-  assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a'});
+  assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a', kind: 'mac'});
   assert.ok(!JSON.stringify(env.STATS.db.prepare('SELECT * FROM devices').all()).includes(got.token.split('.').at(-1)));
   const wrong = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token.slice(0, -1)}${got.token.endsWith('0') ? '1' : '0'}`}}), env);
   assert.equal(wrong.state, 'out');

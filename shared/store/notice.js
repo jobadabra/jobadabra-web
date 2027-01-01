@@ -6,9 +6,11 @@ import {accountOf} from '../pro.js';
 
 export async function tellOwner(env, template, install, now = new Date()) {
   try {
-    const account = await accountOf(env, install);
+    // A signed-in device (`dev_…`) names itself and its account; a computer is known by its install number.
+    const device = String(install).startsWith('dev_') ? await env.STATS.prepare('SELECT account, name FROM devices WHERE id = ?').bind(install).first() : null;
+    const account = device ? await env.STATS.prepare('SELECT * FROM pro_accounts WHERE id = ?').bind(device.account).first() : await accountOf(env, install);
     if (!account?.email) return console.error(`store notice ${template} not sent: no address`);
-    const told = await send(env, template, account.email, {computer: await computerOf(env, install)}, {now});
+    const told = await send(env, template, account.email, {computer: device ? device.name : await computerOf(env, install)}, {now});
     if (!told.ok) console.error(`store notice ${template} not sent: ${told.reason}`);
   } catch (error) {
     console.error(`store notice ${template} not sent: ${error.message}`);

@@ -4,10 +4,12 @@
 // the switch says, and deletes the whole store in the same request (no data is held without a yes). A removal that fails answers "later", and asking again finishes it.
 // A delete that reaches us late says how long ago it was asked (`age`, seconds): a yes given after that stays, with its copy, and the answer says `kept`.
 // Guard: test/unit/api/store-consent.test.js.
+import {hasToken} from '../shared/device-token.js';
 import {proofOf} from '../shared/install-proof.js';
 import {readAccount} from '../shared/pro.js';
 import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
+import {signedIn} from './store-sync.js';
 
 const KINDS = ['store'];   // 'sending' has no words yet
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
@@ -15,11 +17,18 @@ const json = (status, body) => Response.json(body, {status, headers: {'cache-con
 export async function consent(request, env, now = new Date(), versions = VERSIONS) {
   if (!['GET', 'PUT', 'DELETE'].includes(request.method)) return json(405, {ok: false});
   if (!env.RECORDS || !env.STATS) return json(404, {ok: false});
-  const {install, state} = await proofOf(request, env);
-  // Why (1 Jan 2027): the app drops a delete it still owes on "no account", so a database that did not answer must never read as that.
-  if (state === 'unknown') return json(503, {ok: false, error: 'later'});
-  let account;
-  try { account = state === 'proven' && await readAccount(env, install); } catch { return json(503, {ok: false, error: 'later'}); }
+  // A signed-in device (its yes is noted under its id), or the computer's proof.
+  let account, install, state;
+  if (hasToken(request)) {
+    const me = await signedIn(request, env);
+    if (me.state === 'unknown') return json(503, {ok: false, error: 'later'});
+    [account, install] = [me.account, me.device];
+  } else {
+    ({install, state} = await proofOf(request, env));
+    // Why (1 Jan 2027): the app drops a delete it still owes on "no account", so a database that did not answer must never read as that.
+    if (state === 'unknown') return json(503, {ok: false, error: 'later'});
+    try { account = state === 'proven' && await readAccount(env, install); } catch { return json(503, {ok: false, error: 'later'}); }
+  }
   if (!account) return json(401, {ok: false, error: 'unauthorized'});
   const open = env.STORE === 'owner' && account.id === env.STORE_OWNER_ACCOUNT;
   try {

@@ -9,7 +9,7 @@ import {migrate} from './schema.js';
 export const KEPT = {
   tables: ['applications', 'sections', 'files', 'documents', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'sends', 'ops', 'meta', 'schema_migrations'],
   texts: ['profile', 'answers', 'knowledge'],
-  settings: ['search', 'boards', 'preferences', 'prepare_inputs'],
+  settings: ['search', 'boards', 'preferences', 'prepare_inputs', 'safe_questions'],
   keys: ['data'],
 };
 export const REMOVED = {

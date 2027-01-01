@@ -12,7 +12,7 @@ const json = (status, body) => Response.json(body, {status, headers: {'cache-con
 const revision = value => { if (!Number.isInteger(value) || value < 0) throw new Error('bad base'); return value; };
 
 export async function file(request, env, versions = VERSIONS) {
-  const {account, writer, refused} = await caller(request, env);
+  const {account, writer, refused} = await caller(request, env, 'POST', {devices: true});
   if (refused) return refused;
   if (Number(request.headers.get('content-length')) > FILE_MAX + 64 * 1024) return json(413, {ok: false, error: 'too large'});
   if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
