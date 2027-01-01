@@ -42,11 +42,11 @@ async function give(request, env, versions) {
   if (refused) return refused;
   if (!copyOn(env, install)) return json(404, {ok: false});
   const {id, allow, store} = await request.json().catch(() => ({})) || {};
-  if (typeof id !== 'string' || !id || typeof allow !== 'boolean' || (store !== undefined && typeof store !== 'string')) return json(400, {ok: false, error: 'bad body'});
+  if (typeof id !== 'string' || !id || typeof allow !== 'boolean' || (store !== undefined && (typeof store !== 'string' || !store))) return json(400, {ok: false, error: 'bad body'});
   // Taking it back needs no yes and no connected phone; giving needs both.
   if (allow) {
     if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     if (!await env.STATS.prepare('SELECT 1 AS x FROM phones WHERE id = ? AND install = ? AND allowed_at IS NOT NULL').bind(id, install).first()) return json(409, {ok: false, error: 'not connected'});
   }
-  return ask(env, account.id, {writer, phone: id, allow, known: allow ? store || undefined : undefined, versions});   // taking back is never refused for an old id
+  return ask(env, account.id, {writer, phone: id, allow, known: allow ? store : undefined, versions});   // taking back is never refused for an old id
 }

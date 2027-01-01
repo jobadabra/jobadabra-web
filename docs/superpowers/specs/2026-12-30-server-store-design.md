@@ -350,6 +350,8 @@ A press in the person's own browser asks for no permit (31 Dec 2026): its word w
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
+**How long a sent record counts (1 Jan 2027).** For good: no age ends it, also another computer's. Only nothing pressed, or the person's "No", frees it. Known limits: the same job at another address is another record; a person who says no to the copy has no record across computers (a job-code check is the noted option, not built).
+
 ## Handover between the Mac and the server
 
 The owner agreed the rule on 31 Dec 2026 (relayed by the Coordinator session): with Always on, the store is the main copy; the Mac keeps a full copy and syncs both ways; the server searches (LinkedIn stays on the Mac); the Mac prepares, fills and sends while it is on with the app open; the server takes over only while the Mac is off or asleep. **All of it is built switched off.** Server sending still needs the owner's separate yes. It extends the [one-owner lock](2026-12-23-one-owner-per-application-design.md) and the Send claim below; no second lock and no second ledger.
