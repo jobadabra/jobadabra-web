@@ -26,8 +26,8 @@ async function world(where = 'moved') {
   w.e.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => { if (w.where === 'down') throw new Error('down'); return Response.json({ok: true, held: held()}); }})})};
   const headers = {...await keyOf(ME), 'x-device-secret': SECRET};
   assert.equal((await register(new Request(`${SITE}/api/install-proof`, {method: 'POST', headers}), w.e)).status, 200);
-  w.flip = async on => {
-    const answer = await schedule(new Request(`${SITE}/api/hosted/schedule`, {method: 'PUT', headers: {...headers, 'x-account-device': TOKEN}, body: JSON.stringify(on ? {on, email: 'a@example.com'} : {on})}), w.e, now);
+  w.flip = async (on, body = on ? {on, turnOn: true, email: 'a@example.com'} : {on}) => {
+    const answer = await schedule(new Request(`${SITE}/api/hosted/schedule`, {method: 'PUT', headers: {...headers, 'x-account-device': TOKEN}, body: JSON.stringify(body)}), w.e, now);
     return {status: answer.status, ...await answer.json()};
   };
   return w;
@@ -105,3 +105,27 @@ for (const [name, set] of [['Only when I ask', "UPDATE hosted_schedules SET freq
     assert.equal((await send(w, batch)).ok, true);
   });
 }
+
+const schedules = w => w.e.STATS.db.prepare('SELECT state, freq_hours FROM hosted_schedules').all().map(row => [row.state, row.freq_hours]);
+
+test('hours from a second computer while off are kept and it stays off; only the person\'s press turns it on', async () => {
+  const w = await world();
+  await w.flip(false);
+  for (const body of [{on: true, freqHours: 6}, {on: true, email: 'a@example.com', freqHours: 6}]) {   // its own hours update, and a start that names the address
+    const said = await w.flip(true, body);
+    assert.deepEqual([said.status, said.ok, said.state, said.nextRunAt], [200, true, 'off', null]);
+    assert.deepEqual(schedules(w), [['off', 6]]);
+  }
+  assert.equal((await call(w.e, 'POST', 'batch', fill())).status, 503);
+  assert.equal((await w.flip(true)).state, 'on');
+  assert.equal(schedules(w)[0][0], 'on');
+});
+
+test('not moved, or moved and not off: hours are sent as before, with no mark', async () => {
+  for (const [where, off] of [['mac', true], ['moved', false]]) {
+    const w = await world(where);
+    if (off) await w.flip(false);
+    assert.equal((await w.flip(true, {on: true, freqHours: 6})).state, 'on');
+    assert.equal(schedules(w)[0][0], 'on');
+  }
+});

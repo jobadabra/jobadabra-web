@@ -1,8 +1,10 @@
 // Turning Always on off once the account's data is on our servers (shared/store/off.js). The switch itself is shared/hosted.js's; this takes back what our servers were still going to do before "off" is answered:
 // every run not started ends and gives its jobs back, a running one stops before its next Send (a Send already out goes on to its result and is recorded). Nothing is deleted, and nothing that was taken back starts
 // again when Always on is turned on. A form held open for its person stays: its Send is their own press. Accounts that have not moved are as before. Guard: test/unit/api/ready/ready-off.test.js.
-import {installOf, schedule as set} from '../shared/hosted.js';
+import {hostedOn, installOf, schedule as set} from '../shared/hosted.js';
 import {readAccount} from '../shared/pro.js';
+import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, scheduleHours} from '../shared/pro-now.js';
+import {movedWrite} from '../shared/store/only-copy.js';
 import {installOff, offThere} from '../shared/store/off.js';
 import {LIVE, endRows} from './ready-line.js';
 
@@ -30,9 +32,35 @@ export async function offRun(env, run, now = new Date()) {
   return true;
 }
 
+/** A moved account that is off stays off unless the person's own press says so (`turnOn: true`): a second computer sending its hours would else turn it on. Its hours are kept, and the answer says 'off' so that
+ * computer shows it. -> the answer, or null where the switch decides as always (not moved, not off, no such computer). */
+async function stayOff(request, env, asked, now) {
+  if (!hostedOn(env)) return null;
+  try {
+    const install = await installOf(request, env), account = install && (await readAccount(env, install))?.id;
+    if (!await offThere(env, account)) return null;
+    const refused = await movedWrite(request, env, account, now);   // only a signed-in computer of the account writes
+    if (refused) return refused;
+    if (typeof asked.freqHours === 'number') {
+      const hours = asked.freqHours === 0 ? 0 : Math.max(MIN_FREQ_HOURS, Math.min(24, Math.floor(asked.freqHours) || TRIAL_FREQ_HOURS));   // as shared/hosted.js keeps them
+      await env.STATS.prepare('UPDATE hosted_schedules SET freq_hours = ? WHERE account = ?').bind(hours, account).run();
+    }
+    const row = await env.STATS.prepare('SELECT freq_hours FROM hosted_schedules WHERE account = ?').bind(account).first();
+    const freqHours = await scheduleHours(env, account, now);
+    return Response.json({ok: true, state: 'off', freqHours, ...(row.freq_hours !== freqHours && {askedHours: row.freq_hours}), nextRunAt: null});
+  } catch (error) {
+    console.error(`Always on off not read: ${error.message}`);
+    return Response.json({ok: false, code: 'later'}, {status: 503});
+  }
+}
+
 /** PUT or GET /api/hosted/schedule. For a moved account "off" is answered only when it is stored and everything above is done; else 503 `later`, and the app asks again (the row already says off, so nothing new starts meanwhile). */
 export async function schedule(request, env, now = new Date()) {
   const asked = request.method === 'PUT' ? await request.clone().json().catch(() => null) : null;
+  if (asked?.on && asked.turnOn !== true) {
+    const kept = await stayOff(request, env, asked, now);
+    if (kept) return kept;
+  }
   const answer = await set(request, env, now);
   if (!asked || asked.on || !answer.ok) return answer;
   try {
