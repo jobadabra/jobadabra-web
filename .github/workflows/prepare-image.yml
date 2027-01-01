@@ -1,0 +1,35 @@
+name: CI · Prepare image
+# Builds the image that prepares a job with the computer off and checks it inside (ops/hosted/prepare/image-check.mjs): fictional data, recorded AI, no network, no keys, nothing deployed.
+# Like ready-fill-image.yml it boots a real image, so it runs after the merge; a PR runs it only when it changes the image or this check.
+# Why (1 Nov 2026): the image is this repo's ops/hosted laid over the public tree (tools/tree.sh), so a change to the PUBLIC files it copies cannot start it here.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ops/hosted/prepare/**'
+      - '.github/workflows/prepare-image.yml'
+  pull_request:
+    paths:
+      - 'ops/hosted/prepare/Dockerfile'
+      - 'ops/hosted/prepare/image-check.mjs'
+      - '.github/workflows/prepare-image.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: prepare-image-${{ github.run_id }}   # one group per run: every merge to main is checked, none is replaced by a newer one
+  cancel-in-progress: false   # a cancelled run is a red cross on main (tests/test_main_runs_finish.py)
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: .private
+      - name: Lay the public repo's tree under this one
+        run: .private/tools/tree.sh
+      - name: Build the image
+        run: docker build -f hosted/prepare/Dockerfile -t prepare:check .
+      - name: One made-up job, inside, with no network
+        run: docker run --rm --network none prepare:check node hosted/prepare/image-check.mjs

@@ -98,3 +98,23 @@ test('the Always on image has the headless browser for script-built pages', () =
   assert.ok(docker.includes('requirements-render.txt'));
   assert.match(docker, /playwright install --with-deps chromium/);
 });
+
+test('the prepare image carries every file its scripts import, and the packages', () => {
+  const docker = readFileSync(new URL('hosted/prepare/Dockerfile', root), 'utf8');
+  const {files} = imageFiles(docker);
+  const missing = [], seen = new Set();
+  // Folders copied whole (desktop/shared is made by the stage step): in the image, and walked into from here.
+  const whole = [...[...docker.matchAll(/^COPY (\S+) (\S+)$/gm)].filter(([, from, to]) => from === to && statSync(new URL(from, root)).isDirectory()).map(([, from]) => from), 'desktop/shared'];
+  const visit = image => {
+    if (seen.has(image)) return; seen.add(image);
+    const local = image.replace(/^\/night\//, ''), repo = files.get(image) ?? (whole.some(each => local.startsWith(`${each}/`)) && existsSync(new URL(local, root)) ? local : undefined);
+    // desktop/shared is written by the image's own stage step.
+    if (!repo) { if (!local.startsWith('desktop/shared/')) missing.push(image); return; }
+    for (const [, spec] of readFileSync(new URL(repo, root), 'utf8').matchAll(/(?:from\s+|import\s*\(\s*)'(\.\.?\/[^']+)'/g)) visit(path.posix.join(path.posix.dirname(image), spec));
+  };
+  for (const file of mjs('hosted/prepare/').filter(file => file !== 'mac-side.mjs')) visit(`/night/hosted/prepare/${file}`);
+  assert.deepEqual(missing, []);
+  const deps = JSON.parse(readFileSync(new URL('hosted/prepare/package.json', root), 'utf8')).dependencies;
+  assert.ok(deps.playwright && deps['@anthropic-ai/sdk']);
+  assert.match(docker, /COPY hosted\/prepare\/package\.json \.\//);
+});

@@ -1,0 +1,42 @@
+// The prepare container's server: POST /run {token, site} starts one job (run.mjs), answers 202 at once and works on; what came of it is in the account's copy. One run at a time, as the Worker gives a
+// container one job (off; not deployed).
+import http from 'node:http';
+import {draftInPython, runPrepare} from './run.mjs';
+import {BROWSER_ARGS, headlessWindows} from './window.mjs';
+
+const sender = (site, token) => async body => (await fetch(`${site}/api/store/prepare`, {method: 'POST', headers: {'x-run-token': token, 'content-type': 'application/json'}, body: JSON.stringify(body)})).json();
+
+/** A headless Chromium of this run's own. -> {BrowserWindow, close}. */
+async function openWindows() {
+  const {chromium} = await import('playwright');
+  const browser = await chromium.launch({args: BROWSER_ARGS}), windows = await headlessWindows(browser);
+  return {BrowserWindow: windows.BrowserWindow, close: () => browser.close()};
+}
+
+export function server({open = openWindows, run = runPrepare, allowed = /^https:\/\//, finished = () => {}} = {}) {
+  let busy = false;
+  const work = async (site, token) => {
+    let windows;
+    try {
+      windows = await open(); finished(await run(sender(site, token), {draft: () => draftInPython({site, token}), BrowserWindow: windows.BrowserWindow, log: () => {}}));
+    } catch (error) {
+      console.error(`prepare run failed: ${error.name}`);   // the name only: a message may quote the person's facts
+      await sender(site, token)({action: 'end'}).catch(() => {});
+      finished({ok: false, error: 'failed'});
+    } finally { await windows?.close(); busy = false; }
+  };
+  return http.createServer(async (request, response) => {
+    const say = (status, body) => { response.writeHead(status, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };
+    if (request.method !== 'POST' || request.url !== '/run') return say(404, {ok: false});
+    let given;
+    try { let text = ''; for await (const chunk of request) text += chunk; given = JSON.parse(text); } catch { return say(400, {ok: false}); }
+    const token = String(given?.token || ''), site = String(given?.site || '');
+    if (!token || !allowed.test(site)) return say(400, {ok: false});
+    if (busy) return say(409, {ok: false, error: 'busy'});
+    busy = true;
+    say(202, {ok: true});
+    work(site, token);
+  });
+}
+
+if (process.argv[1] === new URL(import.meta.url).pathname) server().listen(8080);

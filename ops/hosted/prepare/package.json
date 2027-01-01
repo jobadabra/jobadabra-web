@@ -1,0 +1,6 @@
+{
+  "name": "jp-prepare",
+  "private": true,
+  "type": "module",
+  "dependencies": {"@anthropic-ai/sdk": "^0.128.0", "playwright": "1.55.1"}
+}
