@@ -30,6 +30,8 @@ const SAMPLES = {
   'restore-code': {code: '482913'},
   'export-code': {code: '482913'},
   'data-restored': {computer: 'Demo <Mac>'},
+  'store-deleted': {computer: 'Demo <Mac>'},
+  'store-taken': {computer: 'Demo <Mac>'},
   'digest': {matches, total: 3},
   'welcome': {confirmUrl: 'https://www.jobadabra.top/confirm?a=0123456789abcdef&t=abc'},
   'confirm-resend': {confirmUrl: 'https://www.jobadabra.top/confirm?a=0123456789abcdef&t=abc'},

@@ -40,6 +40,14 @@ export const messages = {
   "restoredOn": "Your profile, search settings and found jobs were restored on {computer}, with a code sent to this address.",
   "restoredBody": "Your profile, search settings and found jobs were restored on a computer, with a code sent to this address.",
   "restoredNotYou": "If this was you, there is nothing to do. If not, change your e-mail password first: someone read a code in this inbox. Then reply to this e-mail and we will take that computer off your account.",
+  "storeDeletedTitle": "Your copy on Jobadabra was deleted",
+  "storeDeletedOn": "The copy of your data on our servers was just deleted, from {computer}.",
+  "storeDeletedBody": "The copy of your data on our servers was just deleted, from one of your computers.",
+  "storeDeletedNotYou": "If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected.",
+  "storeTakenTitle": "Another computer now uses your copy on Jobadabra",
+  "storeTakenOn": "{computer} now uses your copy on our servers, after a code sent to this address.",
+  "storeTakenBody": "A computer now uses your copy on our servers, after a code sent to this address.",
+  "storeTakenNotYou": "Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer.",
   "digestSubject": {
     "one": "{count} new job match",
     "other": "{count} new job matches"
