@@ -22,9 +22,9 @@ function d1() {
 }
 const kv = () => { const map = new Map(); return {map, get: async key => map.get(key) ?? null, put: async (key, value) => { map.set(key, String(value)); }, delete: async key => { map.delete(key); },
   list: async ({prefix = ''} = {}) => ({keys: [...map.keys()].filter(key => key.startsWith(prefix)).map(name => ({name}))})}; };
-export const r2 = () => { const map = new Map(); const object = bytes => ({arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)});
-  return {map, get: async key => map.has(key) ? object(map.get(key)) : null, head: async key => map.has(key) ? {} : null, delete: async key => { map.delete(key); },
-    put: async (key, value) => { map.set(key, new Uint8Array(value instanceof Uint8Array ? value : await new Response(value).arrayBuffer())); },
+export const r2 = () => { const map = new Map(), notes = new Map(); const object = key => { const bytes = map.get(key); return {size: bytes.byteLength, customMetadata: notes.get(key), arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength)}; };
+  return {map, get: async key => map.has(key) ? object(key) : null, head: async key => map.has(key) ? object(key) : null, delete: async key => { map.delete(key); notes.delete(key); },
+    put: async (key, value, options) => { notes.set(key, options?.customMetadata); map.set(key, new Uint8Array(value instanceof Uint8Array ? value : await new Response(value).arrayBuffer())); },
     // R2's own list (HOSTED_STATE is an R2 bucket, workers/www/wrangler.toml): keys in order, at most `limit` a page, {objects: [{key}], truncated, cursor}. Why (web#753,
     // 15 Dec 2026): api/hosted-gmail.js lists gmail-decisions/* on "Delete everything", and this fake had no list, so the hosted e2e's DELETE /api/hosted/data answered 500.
     list: async ({prefix = '', cursor, limit = 1000} = {}) => {
