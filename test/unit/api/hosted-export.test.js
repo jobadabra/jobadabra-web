@@ -13,6 +13,7 @@ import {write} from '../../../shared/hosted-storage.js';
 import {address} from '../../../api/account-email.js';
 import {config, state} from '../../../api/hosted-state.js';
 import {EXPORTS_PER_DAY, WORDS, start, take} from '../../../api/hosted-export.js';
+import {MAX_TRIES} from '../../../shared/address-codes.js';
 import {streamed} from '../../../shared/export-databases.js';
 
 const DIR = new URL('../../../db/migrations/', import.meta.url);
@@ -208,4 +209,34 @@ test('the saved search sent in pieces is the same base64 however the pieces are 
     const source = new ReadableStream({start(out) { for (const piece of pieces) out.enqueue(piece); out.close(); }});
     assert.equal(await new Response(streamed('<', source, '>')).text(), `<${Buffer.from(bytes).toString('base64')}>`, String(sizes));
   }
+});
+
+// Why (1 Jan 2027, review of #931): the limits were read, then the mail awaited, then written back: 10 starts at once sent 10 mails, and reset the wrong tries.
+test('calls sent at once get no more codes and no more tries than one after the other', async () => {
+  const {ask, code, sent} = await setup();
+  const starts = await Promise.all(Array.from({length: 10}, () => ask(start, {})));
+  assert.deepEqual([sent().length, starts.filter(([status]) => status === 200).length, starts.filter(([, got]) => got.code === 'wait').length], [5, 5, 5]);
+  const wrong = '000000' === code() ? '111111' : '000000';
+  const guesses = await Promise.all(Array.from({length: 20}, () => ask(take, {code: wrong})));
+  assert.equal(guesses.filter(([, got]) => got.code === 'wrong-code').length, MAX_TRIES);
+  assert.deepEqual(await ask(take, {code: code()}), refusal('locked'));
+});
+
+test('a start beside wrong guesses does not give the guesses back', async () => {
+  const {ask, code, env} = await setup();
+  await ask(start, {});
+  const wrong = '000000' === code() ? '111111' : '000000';
+  await Promise.all([ask(start, {}), ...Array.from({length: MAX_TRIES}, () => ask(take, {code: wrong}))]);
+  assert.equal(env.STATS.db.prepare('SELECT tries FROM address_codes').get().tries, MAX_TRIES);
+  assert.deepEqual(await ask(start, {}), refusal('locked'));
+});
+
+test('a mail that did not go costs none of the day’s codes and leaves the code before it', async () => {
+  const {ask, code, env, sent} = await setup();
+  await ask(start, {});
+  const before = code(), broken = {...env, EMAIL: {send: async () => { throw new Error('down'); }}};
+  for (let i = 0; i < 10; i++) assert.equal((await ask(start, {}, undefined, broken))[0], 503);
+  assert.equal(env.STATS.db.prepare('SELECT sent FROM address_codes').get().sent, 1);
+  assert.equal((await ask(take, {code: before}))[0], 200);
+  assert.equal(sent().length, 1);
 });
