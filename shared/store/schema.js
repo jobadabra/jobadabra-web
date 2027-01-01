@@ -66,6 +66,11 @@ export const MIGRATIONS = [
   ['CREATE TABLE seen (install TEXT PRIMARY KEY, at TEXT NOT NULL)', 'ALTER TABLE sends ADD COLUMN attempt TEXT'],   // when each computer last said it is awake, for the handover to our server; never synced
   ['ALTER TABLE sends ADD COLUMN call TEXT'],   // which request holds a claim, so only it can take it back (account-store.js claimSend); never synced
   Object.keys(PERSON_FIELD).map(table => `ALTER TABLE ${table} ADD COLUMN person_at TEXT`),
+  [   // a run on our server (run.js): the parts of a save not committed yet, and what the search remembers; neither is ever synced
+    'CREATE TABLE staged (kind TEXT NOT NULL, save TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save, part))',
+    'CREATE TABLE applied (kind TEXT NOT NULL, save TEXT NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save))',
+    'CREATE TABLE memory (tbl TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tbl, id))',
+  ],
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

@@ -2,8 +2,8 @@
 // GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
 // GET /api/store/focus?tz= (the phone's secret) -> {ok, rev, items}: Focus worked out from the account's records, through the same gates (shared/store/phone-focus.js).
 // POST /api/phone/act {opId, job, what} (the phone's secret) -> {ok, rev}: Save, its undo, Dismiss, Done (shared/store/act.js), only once the account has moved to this database.
-// `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
-// Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
+// A signed-in device's token does as a computer. `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
+// Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer or a signed-in device of the account;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
 import {readAccount} from '../shared/pro.js';
 import {agreed, VERSIONS} from '../shared/store/consent.js';
@@ -74,16 +74,22 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
   return await phoneOf(env, request, now) ? json(answer.status, body) : json(410, {ok: false, error: 'disconnected'});
 }
 
+// A computer gives the view of a phone it connected itself. A signed-in device (the only one that may write once the account has moved) gives it for a phone any computer of the account connected.
 async function give(request, env, versions) {
-  const {account, install, writer, refused} = await caller(request, env, 'PUT');
+  const {account, install, writer, refused} = await caller(request, env, 'PUT', {devices: true});
   if (refused) return refused;
-  if (!copyOn(env, install)) return json(404, {ok: false});
+  const device = !!writer?.device;
+  if (!device && !copyOn(env, install)) return json(404, {ok: false});
   const {id, allow, store} = await request.json().catch(() => ({})) || {};
   if (typeof id !== 'string' || !id || typeof allow !== 'boolean' || (store !== undefined && (typeof store !== 'string' || !store))) return json(400, {ok: false, error: 'bad body'});
   // Taking it back needs no yes and no connected phone; giving needs both.
   if (allow) {
     if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-    if (!await env.STATS.prepare('SELECT 1 AS x FROM phones WHERE id = ? AND install = ? AND allowed_at IS NOT NULL').bind(id, install).first()) return json(409, {ok: false, error: 'not connected'});
+    const phone = await (device
+      ? env.STATS.prepare('SELECT p.install FROM phones p JOIN pro_devices d ON d.install = p.install WHERE p.id = ? AND d.account = ? AND p.allowed_at IS NOT NULL').bind(id, account.id)
+      : env.STATS.prepare('SELECT install FROM phones WHERE id = ? AND install = ? AND allowed_at IS NOT NULL').bind(id, install)).first();
+    if (!phone) return json(409, {ok: false, error: 'not connected'});
+    if (device && !copyOn(env, phone.install)) return json(404, {ok: false});
   }
   return ask(env, account.id, {writer, phone: id, allow, known: allow ? store : undefined, versions});   // taking back is never refused for an old id
 }

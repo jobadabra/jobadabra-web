@@ -7,6 +7,7 @@ import {test} from 'node:test';
 import {consent} from '../../../api/store-consent.js';
 import {file} from '../../../api/store-file.js';
 import {sync} from '../../../api/store-sync.js';
+import {phoneStore} from '../../../api/store-phone.js';
 import {move} from '../../../api/store-move.js';
 import {COUNTED} from '../../../shared/store/move.js';
 import {secretHash} from '../../../shared/device-token.js';
@@ -129,4 +130,16 @@ test('a device of a kind nobody placed is refused, and a mail for a device with 
   console.error = text => logged.push(text);
   try { await tellOwner(env, 'store-deleted', `dev_${'1'.repeat(32)}`, NOW); } finally { console.error = real; }
   assert.match(logged.join(), /no account given/);
+});
+
+test('after the move a signed-in device gives a phone the lists, for a phone any computer of the account connected', async () => {
+  const {env, ask, yes, moved} = await world();
+  await yes(MAC);
+  await moved(MAC);
+  env.PHONE_COPY = 'on';
+  const give = async id => { const answer = await phoneStore(new Request('https://x/api/app/phone/store', {method: 'PUT', headers: {authorization: `Bearer ${MAC}`}, body: JSON.stringify({id, allow: true})}), env, NOW, words); return {status: answer.status, ...await answer.json()}; };
+  assert.equal((await give('ph_1')).error, 'not connected');
+  env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES ('11111111-2222-4333-8444-555555555555', 'acc_a', 'x', 'x')").run();
+  env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES ('ph_1', '11111111-2222-4333-8444-555555555555', 'x', 'iPhone', 'x', 'x', 'x', 'x', 'x')").run();
+  assert.equal((await give('ph_1')).status, 200);
 });

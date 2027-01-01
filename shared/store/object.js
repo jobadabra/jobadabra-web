@@ -16,6 +16,7 @@ import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
+import {running} from './run.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
 
@@ -47,13 +48,14 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs}) {
     try {
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
       if (move) return writer?.device ? await this.move(account, writer, move, versions) : taken();
+      if (runs) return await this.run(account, runs, versions);
       if (take) {
         if (!writer) return taken();
         const closed = gate(this.state.storage, {}, this.clock());
@@ -107,6 +109,16 @@ export class AccountStoreObject {
     if (wait) return tooMany(wait);
     const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
     return moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+  }
+
+  // A run on our server (api/store-run.js). The yes is asked again here, in turn.
+  async run(account, asked, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    migrate(this.state.storage);
+    const wait = overLimit(this.state.storage, this.minutes, `run:${account}`);
+    if (wait) return tooMany(wait);
+    const open = async () => { const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)); return {codec, store: new AccountStore(this.state.storage, codec)}; };
+    return running(this.env, this.state.storage, open, asked, this.clock());
   }
 
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
