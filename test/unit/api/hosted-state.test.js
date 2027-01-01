@@ -141,3 +141,11 @@ test('with Always on kept, application data agreed to before the delete was aske
     assert.deepEqual([answer.kept, !!e.STATS.db.prepare("SELECT withdrawn_at FROM ready_consents WHERE install = 'install-aaaa1'").get().withdrawn_at], [['alwaysOn'], withdrawn], `agreed at ${agreed}`);
   }
 });
+
+// Why (1 Jan 2027, #937 review): application data agreed to after the delete was asked stayed, and the answer still said everything was deleted.
+test('application data agreed to after the delete was asked stays, and the answer does not say everything went', async () => {
+  const {e, app} = await setup();
+  e.STATS.db.prepare('INSERT INTO ready_consents (install, version, agreed_at) VALUES (?, 1, ?)').run('install-aaaa1', after(60).toISOString());
+  const answer = await (await own(removal(app, 600), e, after(65))).json();
+  assert.deepEqual([answer.everything, answer.kept, answer.receipt.applications], [false, ['applications'], {objects: 0, jobs: 0}]);
+});

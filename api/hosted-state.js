@@ -151,7 +151,9 @@ export async function own(request, env, now = new Date()) {
     // Why (1 Jan 2027): never ok and never a 401 while the account is unread, also when this computer's application data just went: installed apps read ok as "deleted" (they ignore `everything`)
     // and a 401 as "nothing held", while the account's data may be there. The next try deletes the rest.
     if (unread && request.method === 'DELETE') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
-    return applications ? Response.json({ok: true, everything: true, receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications}}) : deny();
+    if (!applications) return deny();
+    const {newer, ...removed} = applications;
+    return Response.json({ok: true, everything: !newer, ...(newer && {kept: ['applications']}), receipt: {objects: 0, inbox: 0, runs: 0, schedules: 0, applications: removed}});
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
@@ -162,8 +164,9 @@ export async function own(request, env, now = new Date()) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
-    const kept = [...(store === 'kept' ? ['copy'] : []), ...(alwaysOn ? ['alwaysOn'] : [])];
-    return Response.json({ok: true, everything: !kept.length, ...(kept.length ? {kept} : {}), receipt: {...receipt, ...(applications ? {applications} : {}), ...(store === true ? {store: true} : {})}});
+    const {newer, ...removed} = applications || {};
+    const kept = [...(store === 'kept' ? ['copy'] : []), ...(alwaysOn ? ['alwaysOn'] : []), ...(newer ? ['applications'] : [])];
+    return Response.json({ok: true, everything: !kept.length, ...(kept.length ? {kept} : {}), receipt: {...receipt, ...(applications ? {applications: removed} : {}), ...(store === true ? {store: true} : {})}});
   }
   if (request.method !== 'GET') return Response.json({ok: false, error: 'Use GET or DELETE'}, {status: 405});
   return oldDownload(env, account);   // the download itself takes a mailed code now (api/hosted-export.js)
