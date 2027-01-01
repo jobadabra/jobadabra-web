@@ -289,6 +289,8 @@ The computer makes the removed things again where it can.
 
 ### Two mails
 
+**Still to build with restore (1 Jan 2027):** the app has no button for taking the copy over, so the second mail names none (its approved sentence stays). The mail can name the button once the app has it.
+
 | When | Subject | Text |
 |---|---|---|
 | The store is deleted, also by the person's own "Delete everything" or turning Always on off | Your copy on Jobadabra was deleted | "The copy of your data on our servers was just deleted, from {computer}. If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected." |
@@ -350,7 +352,7 @@ A press in the person's own browser asks for no permit (31 Dec 2026): its word w
 
 Existing `ready_attempts` rows of the account's installs, and the Mac's applied jobs, are claimed first. The job link is normalised by the app's one function; the server does not write a second one.
 
-**How long a sent record counts (1 Jan 2027).** For good: no age ends it, also another computer's. Only nothing pressed, or the person's "No", frees it. Known limits: the same job at another address is another record; a person who says no to the copy has no record across computers (a job-code check is the noted option, not built).
+**How long a sent record counts (1 Jan 2027).** For good: no age ends it, also another computer's. Only nothing pressed, or the person's "No", frees it. Known limits: the same job at another address is another record; a person who says no to the copy has no record across computers (a job-code check is the noted option, not built); a computer without the copy never says it is here, so a job whose hold it let run out is never started by our server, and nobody is told.
 
 ## Handover between the Mac and the server
 

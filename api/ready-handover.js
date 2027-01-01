@@ -130,16 +130,17 @@ async function claimsOf(env, account, urlKey, now) {
 /**
  * The person's "No" from computer `install` about a claim it has no row for: another computer's Send that was never proven, or a request that died between the claim and the permit. Any computer of the account may
  * answer for it, once the claim is older than a lock (a permit still on its way), and only while the request that holds it is the one read here. It opens the job for their own Send only.
- * `own`: this computer has a row of its own for the job (its own claim and our server's, when it has none, are answered from their rows). -> 'freed' | 'young' | 'later' | ''.
+ * `own`: this computer has a row of its own for the job (its own claim and our server's, when it has none, are answered from their rows). `about`: the attempt the answer names.
+ * Why (1 Jan 2027): an answer about this computer's own Send frees no other attempt that has a row: the person was not asked about that one, and it may have gone. -> 'freed' | 'young' | 'later' | ''.
  */
-export async function settleElsewhere(env, account, install, own, urlKey, now = new Date()) {
+export async function settleElsewhere(env, account, install, own, about, urlKey, now = new Date()) {
   const claims = await claimsOf(env, account, urlKey, now);
   if (!claims) return 'later';
   // Every claim is judged before any is freed: one that is young in one place frees nothing in the other.
-  const open = [];
+  const open = [], mine = own && (!about || about === own.attempt) ? own.attempt : '';
   for (const claim of claims) {
     const row = await rowOf(env, account, claim.attempt), server = row?.install === accountRow(account);
-    if (row && (row.install === install || (server && !own) || row.ended === 'confirmed' || row.state === 'submitted')) continue;
+    if (row && (row.install === install || (server && !own) || row.ended === 'confirmed' || row.state === 'submitted' || (mine && claim.attempt !== mine))) continue;
     if (!(now.getTime() - Date.parse(claim.at) >= LOCK_MS)) return 'young';
     if (server && await env.STATS.prepare('SELECT 1 AS x FROM ready_locks l JOIN ready_attempts a ON a.install = l.install AND a.job = l.job WHERE a.install = ? AND a.attempt = ? AND l.until > ?').bind(accountRow(account), claim.attempt, now.toISOString()).first()) return 'young';
     open.push(claim);

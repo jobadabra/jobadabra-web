@@ -574,7 +574,7 @@ test('the same attempt gets its permit between the "No" reading an old claim and
   const {turn} = await mac(w, {do: 'take'});
   await claimed(w);
   between(w, 'held', async () => assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).status, 200));
-  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, false, URL_KEY, minutes(4)), 'young');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'young');
   assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
 }));
@@ -582,14 +582,14 @@ test('the same attempt gets its permit between the "No" reading an old claim and
 test('a retry only as far as the ledger, between the reading and the freeing: the store is left alone too', () => withRealStore(async (w, store) => {
   await claimed(w);
   between(w, 'held', () => sent.claimJob(w.e, ACC, URL_KEY, minutes(4), {attempt: A, call: ME + '/again'}));
-  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, false, URL_KEY, minutes(4)), 'young');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'young');
   assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
 }));
 
 test('freed first, the late retry of that attempt is refused', () => withRealStore(async (w, store) => {
   const {turn} = await mac(w, {do: 'take'});
   await claimed(w);
-  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, false, URL_KEY, minutes(4)), 'freed');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
   assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY}, minutes(4))).error, 'already');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
@@ -602,12 +602,12 @@ test('the ledger freed and the store not: refused for both computers, also for t
     if (JSON.parse(init.body).notSent) throw new Error('the store did not answer');
     return stub.fetch(url, init);
   }}; }}; }};
-  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, false, URL_KEY, minutes(4)), 'later', 'half freed is not freed');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(4)), 'later', 'half freed is not freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['claimed']]);
   assert.equal((await press(w, MY_SECOND, B)).status, 409);
   assert.equal((await press(w, MY_SECOND, B, {person: true})).status, 409);
   w.e.ACCOUNT_STORE = {jurisdiction: real};
-  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, false, URL_KEY, minutes(5)), 'freed', 'asked again, what is left is freed');
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, undefined, URL_KEY, minutes(5)), 'freed', 'asked again, what is left is freed');
   assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['not_sent']]);
 }));
 
@@ -892,3 +892,16 @@ test('a standing yes is read once: a second read that fails cannot turn it into 
   assert.equal((await press(w, ME, A)).status, 200);
   assert.deepEqual(ledger(w), ['claimed']);
 });
+
+test('a "No" about this computer\'s own press frees no other attempt: our server\'s unproven Send stays unproven', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w), pressed = await send(w, hold, hold.at, B);
+  assert.equal(pressed.press, true);
+  await finishJob(w.e, ACC, 'j1', {turn: hold.turn, attempt: B, claim: pressed.claim, urlKey: URL_KEY, ended: 'no_word'}, hold.at);
+  await mac(w, {do: 'take'}, minutes(10));
+  assert.equal((await press0(w, A, {}, minutes(11))).status, 200);   // sent by hand in their own Chrome: the claim is refused, the press is noted
+  for (const more of [{attempt: A}, {}]) {
+    assert.equal((await no(w, minutes(30), ME, more)).status, 200);
+    assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']]);
+    assert.deepEqual(w.e.STATS.db.prepare('SELECT ended FROM ready_attempts WHERE attempt = ?').all(B).map(row => row.ended), ['no_word']);
+  }
+}));

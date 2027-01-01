@@ -168,7 +168,7 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
   const own = await attemptOf(env, install, job), account = urlKey ? (await accountOf(env, install))?.id : '';
-  const freed = !sent && handoverOn(env, account) ? await settleElsewhere(env, account, install, !!own, String(urlKey), now) : '';
+  const freed = !sent && handoverOn(env, account) ? await settleElsewhere(env, account, install, own, attempt, String(urlKey), now) : '';
   if (freed === 'young') return reply(409, {error: 'sending'});
   if (freed === 'later') return reply(503, {error: 'later'});
   if (!own && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
