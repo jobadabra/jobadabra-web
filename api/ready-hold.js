@@ -79,7 +79,8 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
  * that ends between ticks is at most 5 minutes short. Never throws: the count must not keep a form from being closed.
  */
 async function holdCost(env, row, now) {
-  const ms = Math.max(0, now.getTime() - (Date.parse(row.expires_at) - RUN_MS)), at = now.toISOString();
+  const ms = Math.max(0, now.getTime() - began(row)), at = now.toISOString();
+  if (!Number.isFinite(ms)) return;   // no start on the row: nothing to count
   await env.STATS.prepare(`INSERT INTO ai_cost_runs (job, run_id, day, at, usd, calls, repo, provider) VALUES ('ready-hold', ?, ?, ?, ?, 0, '', 'anthropic')
     ON CONFLICT (job, run_id) DO UPDATE SET at = excluded.at, usd = excluded.usd`).bind(row.id, at.slice(0, 10), at, HOLD_MICRO * Math.min(ms, HOLD_MS) / (24 * 3600_000) / 1e6).run().catch(error => console.error(`held form's cost not kept: ${error.message}`));
 }
