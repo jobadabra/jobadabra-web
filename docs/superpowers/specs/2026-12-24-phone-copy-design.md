@@ -42,7 +42,7 @@ Owner-approved design, 30 Dec 2026: the phone shows live only what our servers a
 - The phone's read is not app contact: it does not keep the 14-day pause away.
 
 ## Progress
-- [ ] 1/2 The site route (`api/phone-live.js`).
+- [x] 1/2 The site route (`api/phone-live.js`).
 - [ ] 2/2 The iPhone app (`jobadabra-phone`): "New from Always on" in Jobs and Focus, the Mac-away note in Applying. Screens need the owner's yes.
 
 ## Which computer

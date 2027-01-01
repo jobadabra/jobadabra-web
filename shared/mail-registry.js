@@ -15,7 +15,10 @@ export const OWNERS = [
 export const MAILS = [
   {id: 'account-code', owner: 'account', name: 'Sign-in code', when: 'the person asks to sign in', locked: true},
   {id: 'restore-code', owner: 'account', name: 'Restore code', when: 'the person asks to restore their profile from Always on', locked: true},
+  {id: 'export-code', owner: 'account', name: 'Download code', when: 'the person asks to download their Always on data', locked: true},
   {id: 'data-restored', owner: 'account', name: 'Profile restored', when: 'a computer took the profile with a restore code', locked: true},
+  {id: 'store-deleted', owner: 'account', name: 'Server copy deleted', when: 'the copy on our servers was deleted', locked: true},
+  {id: 'store-taken', owner: 'account', name: 'Server copy moved', when: 'another computer took the copy over with a mailed code', locked: true},
   {id: 'welcome', owner: 'account', name: 'Confirm your address', when: 'the person gives an address', locked: true},
   {id: 'confirm-resend', owner: 'account', name: 'Confirm link, again', when: 'the person asks for it again', locked: true},
   {id: 'feedback-update', owner: 'account', name: 'About your feedback', when: 'a report the person sent changes'},

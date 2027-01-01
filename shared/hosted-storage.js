@@ -18,7 +18,7 @@ export async function seal(env, account, bytes, secret) {
 }
 /** Decrypt an account object; reject wrong accounts, secrets or corrupted data. */
 export async function open(env, account, bytes, secret) {
-  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.slice(0, 12)}, await aesKey(env, account, secret), bytes.slice(12)));
+  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.subarray(0, 12)}, await aesKey(env, account, secret), bytes.subarray(12)));   // views, not copies: a saved search may be 50 MB
 }
 /** Read and decrypt an account object, or return null when it has not been stored. */
 export async function read(env, account, name) {
@@ -33,5 +33,5 @@ export async function drop(env, account, name) {
   await env.HOSTED_STATE?.delete?.(key);
   return there ? 1 : 0;
 }
-/** Encrypt and store account bytes using the existing hosted key format. */
-export const write = async (env, account, name, bytes) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes));
+/** Encrypt and store account bytes using the existing hosted key format. `meta`: notes beside the object, never personal data. */
+export const write = async (env, account, name, bytes, meta) => env.HOSTED_STATE.put(keyOf(account, name), await seal(env, account, bytes), ...(meta ? [{customMetadata: meta}] : []));

@@ -48,8 +48,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -92,4 +94,20 @@ test('taking the yes back deletes the whole store in the same request, and a sec
   assert.equal(env.STORE_KEYS.held.size, 0);
   await ask(env, 'PUT', {kind: 'store', version: 1});
   assert.deepEqual((await call(env, {})).changes, []);
+});
+
+test('a delete asked before the yes was given leaves the copy and says so; asked after it, or with no age, it deletes', async () => {
+  const {env} = await consentWorld();
+  await ask(env, 'PUT', {kind: 'store', version: 1});
+  await call(env, {ops: [op]});
+  await new Promise(done => setTimeout(done, 5));
+  const late = await ask(env, 'DELETE', {kind: 'store', age: 3600});
+  assert.deepEqual([late.status, late.ok, late.kept], [200, true, ['copy']]);
+  assert.equal(env.STORE_KEYS.held.size > 0, true);
+  assert.equal((await ask(env, 'GET')).store.agreed, true);
+  await new Promise(done => setTimeout(done, 1100));
+  const asked = await ask(env, 'DELETE', {kind: 'store', age: 1});
+  assert.deepEqual([asked.ok, asked.kept], [true, undefined]);
+  assert.equal(env.STORE_KEYS.held.size, 0);
+  assert.equal((await ask(env, 'GET')).store.agreed, false);
 });

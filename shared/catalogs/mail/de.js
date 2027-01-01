@@ -25,6 +25,8 @@ export const messages = {
   "feedbackFixedTitle": "Deine gemeldete Störung ist behoben",
   "feedbackThanksTitle": "Danke für deine Rückmeldung",
   "feedbackQuoted": "Du hast am {on} geschrieben: \"{excerpt}\"",
+  "exportCodeSubject": "Dein Code zum Herunterladen deiner Daten",
+  "exportCodeBody": "Gib ihn innerhalb von 10 Minuten in der App ein. Er lädt das, was wir für Always on speichern, auf den Computer herunter, der darum gebeten hat. Gib ihn nie weiter. Wenn du ihn nicht angefordert hast, ignoriere diese E-Mail: Ohne den Code wird nichts heruntergeladen.",
   "codeSubject": "Dein Jobadabra-Code",
   "codeTitle": "Dein Anmeldecode",
   "codeLine": "Dein Jobadabra-Code lautet {code}.",
@@ -38,6 +40,14 @@ export const messages = {
   "restoredOn": "Dein Profil, deine Sucheinstellungen und die gefundenen Jobs wurden auf {computer} wiederhergestellt, mit einem Code an diese Adresse.",
   "restoredBody": "Dein Profil, deine Sucheinstellungen und die gefundenen Jobs wurden auf einem Computer wiederhergestellt, mit einem Code an diese Adresse.",
   "restoredNotYou": "Warst du das, musst du nichts tun. Wenn nicht, ändere zuerst dein E-Mail-Passwort: Jemand hat einen Code in diesem Postfach gelesen. Antworte dann auf diese E-Mail, und wir entfernen den Computer aus deinem Konto.",
+  "storeDeletedTitle": "Deine Kopie bei Jobadabra wurde gelöscht",
+  "storeDeletedOn": "Die Kopie deiner Daten auf unseren Servern wurde gerade gelöscht, von {computer} aus.",
+  "storeDeletedBody": "Die Kopie deiner Daten auf unseren Servern wurde gerade gelöscht, von einem deiner Computer aus.",
+  "storeDeletedNotYou": "Warst du das, musst du nichts tun. Wenn nicht, kann vielleicht jemand deine E-Mails lesen: Ändere das Passwort. Was auf deinem eigenen Computer liegt, ist nicht betroffen.",
+  "storeTakenTitle": "Ein anderer Computer nutzt jetzt deine Kopie bei Jobadabra",
+  "storeTakenOn": "{computer} nutzt jetzt deine Kopie auf unseren Servern, nach einem Code, der an diese Adresse ging.",
+  "storeTakenBody": "Ein Computer nutzt jetzt deine Kopie auf unseren Servern, nach einem Code, der an diese Adresse ging.",
+  "storeTakenNotYou": "Dein anderer Computer und dein Telefon nutzen sie nicht mehr. Warst du das, musst du nichts tun. Wenn nicht, ändere zuerst dein E-Mail-Passwort und öffne dann Jobadabra auf deinem Computer.",
   "digestSubject": {
     "one": "{count} neue passende Stelle",
     "other": "{count} neue passende Stellen"

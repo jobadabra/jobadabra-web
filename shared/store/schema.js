@@ -1,7 +1,8 @@
 // The tables of one account's database and their migrations (spec docs/superpowers/specs/2026-12-30-server-store-design.md).
 // Names follow the app's store (jobadabra src/stores/base.py and sqlite.py), so a record means the same on both sides.
 // Invariants: a shipped migration is never edited, a change is a new step; everything personal is inside the sealed `data`; a clear column holds only ids,
-// fixed words and times; `rev` is the account's change number; `writer` is who wrote the row last (`by` is an SQL word).
+// fixed words and times; `person_at` is when the person themselves set the row's stage or status (null: not known) and never leaves but as an age (sync.js);
+// `rev` is the account's change number; `writer` is who wrote the row last (`by` is an SQL word).
 
 /** Every column each record table needs beside its own: the sealed record, the change number, the last writer, the tombstone mark. */
 const COMMON = 'data BLOB, rev INTEGER NOT NULL, writer TEXT NOT NULL, deleted INTEGER NOT NULL DEFAULT 0';
@@ -28,6 +29,9 @@ export const TABLES = {
   conflicts: {clear: [], hashed: {}},   // the losing side of a sync conflict, kept for the person to read (shared/store/sync.js)
   lists: {clear: [], hashed: {}},   // what only the computer can work out for the phone: Focus, and each application's step (phone-lists.js)
 };
+
+/** The one field of a table where the newer of two persons' changes can matter: {table: its clear column}. */
+export const PERSON_FIELD = {applications: 'stage', matches: 'status'};
 
 const columnsOf = table => [...table.clear, ...Object.keys(table.hashed)];
 const createRecordTable = (name, table) => `CREATE TABLE ${name} (id TEXT PRIMARY KEY, ${columnsOf(table).map(c => `${c} TEXT, `).join('')}${COMMON})`;
@@ -57,6 +61,11 @@ export const MIGRATIONS = [
     'CREATE INDEX lists_rev ON lists(rev)',
     'CREATE TABLE phones (id TEXT PRIMARY KEY, at TEXT NOT NULL)',   // the phones a trusted computer gave the account's lists to; never synced
   ],
+  // The one computer that writes is known by its own writer id and the hash of its own secret, not by the install number, which a copy of the app's data carries along.
+  ['DROP TABLE trusted', 'CREATE TABLE trusted (writer TEXT PRIMARY KEY, secret TEXT NOT NULL, at TEXT NOT NULL)'],
+  ['CREATE TABLE seen (install TEXT PRIMARY KEY, at TEXT NOT NULL)', 'ALTER TABLE sends ADD COLUMN attempt TEXT'],   // when each computer last said it is awake, for the handover to our server; never synced
+  ['ALTER TABLE sends ADD COLUMN call TEXT'],   // which request holds a claim, so only it can take it back (account-store.js claimSend); never synced
+  Object.keys(PERSON_FIELD).map(table => `ALTER TABLE ${table} ADD COLUMN person_at TEXT`),
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

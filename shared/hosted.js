@@ -3,13 +3,14 @@
 // Switch: env.HOSTED_ALWAYS_ON = off | on (off: every route answers 404). The container holds no long-lived secret: a run token is bound to one run, lives 30 minutes, posts once.
 import {PAUSE_AFTER_DAYS} from '../app-core/src/always-on.js';
 import {authorize, digestOf, equal, tokenFor} from './guard.js';
-import {accountOf, newAccount, link} from './pro.js';
+import {accountOf, newAccount, link, readAccount} from './pro.js';
 import {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS, hoursNow, proNow, scheduleHours} from './pro-now.js';
 export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
 import {digest} from './hosted-notify.js';
 import {wasHere} from './hosted-away.js';
-import {PHONE_TELEGRAM, drop} from './hosted-storage.js';
+import {claim, forgetOwner, liftDeleted, ownerOf, seen, wasDeleted} from './hosted-owner.js';
+import {PHONE_TELEGRAM, drop, keyOf} from './hosted-storage.js';
 import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
 
@@ -23,6 +24,8 @@ const slotOf = ms => iso(ms).slice(0, 13);
 const parseKey = key => { const [tag, install, token] = String(key || '').split('.'); return tag === 'JPF1' && install && token ? {install, token} : null; };
 const notFound = () => new Response('Not found', {status: 404});
 const deny = () => Response.json({ok: false, error: 'unauthorized'}, {status: 401});
+export const DELETED = 'You deleted your data from our servers. Turn on Always on again to send it.';
+export const gone = () => Response.json({ok: false, code: 'deleted', error: DELETED}, {status: 410});
 
 export async function installOf(request, env) {
   const given = parseKey(request.headers.get('x-api-key'));
@@ -61,11 +64,16 @@ export async function schedule(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  let account = await accountOf(env, install);
+  // Why (1 Jan 2027): a database that did not answer is not "no account": that would say there is no copy, and that "off" was done when nothing was.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
+  if (account) await seen(env, install, now);
   if (request.method === 'GET') {
+    const copy = Boolean(account && await env.HOSTED_STATE?.head?.(keyOf(account.id, 'config.json')));
+    const owner = account && await ownerOf(env, account.id);   // `yours` is left out when nobody can say
     const row = account && await env.STATS.prepare('SELECT state, pause_reason, freq_hours, next_run_at, email_channel, last_seen_at FROM hosted_schedules WHERE account = ?').bind(account.id).first();
     const hours = row ? await scheduleHours(env, account.id, now) : 0;   // what applies today; asked_hours is what the person chose
-    return Response.json({ok: true, schedule: row ? {...row, freq_hours: hours, asked_hours: row.freq_hours, next_run_at: hours > 0 ? row.next_run_at : null} : null});
+    return Response.json({ok: true, copy, ...(owner && {yours: owner.install === install}), schedule: row ? {...row, freq_hours: hours, asked_hours: row.freq_hours, next_run_at: hours > 0 ? row.next_run_at : null} : null});
   }
   if (request.method !== 'PUT') return Response.json({ok: false, error: 'Use GET or PUT'}, {status: 405});
   let body;
@@ -77,6 +85,9 @@ export async function schedule(request, env, now = new Date()) {
     }
     return Response.json({ok: true, state: 'off'});
   }
+  // Why (1 Jan 2027): an app's own start sends its hours without the e-mail; only a person switching it on sends that, and only that stores anything again after a delete.
+  const turnOn = Boolean(String(body.email || '').trim()) || body.replace === true;
+  if (account && !turnOn && await wasDeleted(env, account.id)) return gone();
   if (!account) {
     const email = String(body.email || '').trim().toLowerCase();
     if (email.length > 254 || !EMAIL.test(email)) return Response.json({ok: false, error: 'Enter an email address like you@example.com.'}, {status: 400});
@@ -93,11 +104,27 @@ export async function schedule(request, env, now = new Date()) {
   const asked = onlyAsked ? 0 : Math.max(MIN_FREQ_HOURS, Math.min(24, Math.floor(Number(body.freqHours)) || TRIAL_FREQ_HOURS));   // kept as chosen, whatever the plan (shared/pro-now.js)
   const freq = hoursNow(await proNow(env, {plan: account.plan, payment: account.status, install}, now), asked);
   const next = iso(now.getTime() + HOUR);   // first run within the hour of switching on
+  if (turnOn) await liftDeleted(env, account.id);
+  // Hours are the person's setting, so any of their computers may change them; whose copy it is changes only as shared/hosted-owner.js says.
+  const yours = await claim(env, account.id, install, {turnOn, aware: typeof body.replace === 'boolean', replace: body.replace === true}, now);
+  const keeper = yours ? install : (await ownerOf(env, account.id))?.install;
+  if (!keeper) return gone();   // the other computer's copy was deleted just now
+  const was = await env.STATS.prepare('SELECT state FROM hosted_schedules WHERE account = ?').bind(account.id).first();
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
     next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
-    .bind(account.id, install, asked, next, now.toISOString(), now.toISOString()).run();
-  return Response.json({ok: true, state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
+    .bind(account.id, keeper, asked, next, now.toISOString(), now.toISOString()).run();
+  if (!turnOn && await wasDeleted(env, account.id)) {   // deleted while this was being written
+    await env.STATS.prepare('DELETE FROM hosted_schedules WHERE account = ?').bind(account.id).run();
+    await forgetOwner(env, account.id);
+    return gone();
+  }
+  // The person turning it on, not the app's own update of the hours: it sends the address only then. A delete asked before this leaves Always on alone (api/hosted-state.js).
+  if (body.email || !was || was.state === 'off') {
+    await env.STATS.prepare('UPDATE hosted_schedules SET turned_on_at = ? WHERE account = ?').bind(now.toISOString(), account.id).run()
+      .catch(error => { if (!/no such column/i.test(error.message)) throw error; });   // the migration not applied yet
+  }
+  return Response.json({ok: true, ...(!yours && {yours}), state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
 }
 
 // POST /api/hosted/result (Bearer run token) {status, error?, matches: [{job, title, company, url, fit, line}], computeSeconds?}: the container's one post. The token stops working with it.
@@ -173,10 +200,13 @@ export async function inbox(request, env, now = new Date()) {
   if (!hostedOn(env)) return notFound();
   const install = await installOf(request, env);
   if (!install) return deny();
-  const account = await accountOf(env, install);
+  // "Nothing new" only when that is known: the app fetches what was found before it deletes.
+  let account;
+  try { account = await readAccount(env, install); } catch { return Response.json({ok: false, code: 'later'}, {status: 503}); }
   if (!account) return Response.json({ok: true, matches: []});
   // Opening the app wakes a schedule that absence paused (the pause mail says so); a trial-over or guard pause stays.
   await wasHere(env, account.id, now);
+  await seen(env, install, now);
   const after = Math.max(0, Math.floor(Number(new URL(request.url).searchParams.get('after'))) || 0);
   const {results} = await env.STATS.prepare('SELECT id, job, payload, at FROM hosted_inbox WHERE account = ? AND id > ? ORDER BY id LIMIT ?').bind(account.id, after, INBOX_MAX).all();
   return Response.json({ok: true, matches: results.map(r => ({id: r.id, job: r.job, at: r.at, ...JSON.parse(r.payload)}))});

@@ -2,13 +2,17 @@
 // The Profile and search settings are kept as written (owner, 31 Dec 2026). Answers to private form questions stay on the computer: the texts/sensitive record is never kept.
 // One record is replaced whole, not merged: settings/prepare_inputs, which one computer derives from the facts, so its parts must never be mixed.
 // Design: an op names the fields it changed (`set`) and their old values (`was`); a field is merged when the server still holds `was`, so no per-field history is kept.
+// Which change is newer is the computer's call, without comparing clocks: an op may say how many seconds ago the person set the stage or status (`age: {field: seconds}`),
+// and a kept one is answered with `theirs: {field: {value, age: seconds | null, locked?}}`. null: no person's time is known. locked: it would undo a Send.
 // Invariants: the server's value wins a true conflict and the losing one is kept in `conflicts`; a delete against a newer edit is refused; a deleted record is not brought back;
 // while a job has a send claim that was not "nothing pressed", no push deletes it, moves it back to a stage before Send, clears applied_on or changes its link; a repeated opId does nothing.
 // Guard: test/unit/shared/store/sync.test.js.
 import {BadRecord} from './account-store.js';
 import {listItem} from './phone-lists.js';
+import {PERSON_FIELD} from './schema.js';
 
 const PUSHERS = ['mac', 'phone'];
+const AGE_MAX = 10 * 365 * 24 * 3600;
 // The app's stages before (or instead of) a Send; every other stage means it happened.
 const BEFORE_SEND = ['', 'Saved', 'Kit ready', 'Applying', 'Recruiter lead', 'Dismissed'];
 const sorted = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : Array.isArray(value) ? value.map(sorted) : value);
@@ -17,6 +21,7 @@ const sent = async (store, table, id) => table === 'applications' && !['failed_b
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
 function barred(op) {
+  if (op.table === 'files') return 'file route';   // a file's record and its sealed object change together (shared/store/account-files.js)
   if (op.delete) return null;
   if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
   return op.table === 'texts' && op.id === 'sensitive' ? 'not kept' : null;
@@ -41,19 +46,28 @@ async function change(store, op, writer, id, held) {
   }
   const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs');
   const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
+  if (op.table === 'lists') data.rowId = String(op.id).replace(/^\w+:/, '');
   const locked = held && await sent(store, op.table, held.id);
+  const timed = PERSON_FIELD[op.table], age = timed && Object.hasOwn(op.set, timed) ? op.age?.[timed] : null;
+  const theirsAt = held && timed ? store.personAt(op.table, held.id) : null;
+  let theirs;
   for (const [field, value] of whole ? [] : Object.entries(op.set)) {
     if (same(data[field], value)) continue;
     const undoes = locked && ((field === 'stage' && BEFORE_SEND.includes(value) && !BEFORE_SEND.includes(data.stage ?? '')) || (field === 'applied_on' && !value && data.applied_on));
     if (undoes) kept.push(field);
     else if (held && held.rev !== op.base && !(op.was && Object.hasOwn(op.was, field) && same(data[field], op.was[field]))) { lost[field] = value; kept.push(field); }
     else data[field] = value;
+    if (field === timed && kept.includes(field)) theirs = {[field]: {value: data[field] ?? '', at: theirsAt, ...(undoes ? {locked: true} : {})}};
   }
-  const done = await store.put(op.table, {id: op.id, urlKey: op.urlKey, data}, {writer, base: held?.rev ?? 0});
+  const mine = Number.isFinite(age) && age >= 0 && age <= AGE_MAX && !kept.includes(timed) ? new Date(store.now().getTime() - age * 1000).toISOString() : undefined;
+  const done = await store.put(op.table, {id: op.id, urlKey: op.urlKey, data, personAt: mine}, {writer, base: held?.rev ?? 0});
   if (!done.ok) return done.error === 'taken' ? {status: 'taken', id: done.current.id, rev: done.current.rev} : null;
   await keepLost(store, op, writer, done.id, lost);
-  return {status: 'ok', id: done.id, rev: done.rev, ...(kept.length ? {kept} : {})};
+  return {status: 'ok', id: done.id, rev: done.rev, ...(kept.length ? {kept} : {}), ...(theirs ? {theirs} : {})};
 }
+
+// A result is kept with the time (`at`), so a repeat of the same op says the age as it is by then.
+const aged = (store, theirs) => Object.fromEntries(Object.entries(theirs).map(([field, {at, ...rest}]) => [field, {...rest, age: at ? Math.max(0, Math.round((store.now().getTime() - Date.parse(at)) / 1000)) : null}]));
 
 async function one(store, op, writer) {
   const seen = await store.opResult(op.opId);
@@ -65,22 +79,30 @@ async function one(store, op, writer) {
   for (let tries = 0; tries < 3; tries++) {
     const held = tries ? await store.get(op.table, id) : before;
     const result = op.delete ? await remove(store, op, writer, held) : await change(store, op, writer, id, held);
-    if (result) { await store.keepOp(op.opId, result); return result; }
+    if (result) {
+      // Not the date header: it comes every quarter of an hour, so its ids would pile up for good, and a repeat only writes it again (the next one sets the date right). Every other id is kept: the app
+      // resends an unanswered change however late, and applying it twice could undo a later change or bring a deleted row back.
+      if (!(op.table === 'lists' && op.id === 'lists:meta')) await store.keepOp(op.opId, result);
+      return result;
+    }
   }
   return {status: 'busy'};   // not kept, so the same op can be pushed again
 }
 
-/** Applies one push, op by op in order. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
-export async function push(store, ops, {writer} = {}) {
+/** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, theirs, why}]. */
+export async function push(store, ops, {writer, full = false} = {}) {
   if (!PUSHERS.includes(writer)) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
     let result;
     try {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
-      const why = barred(op);
+      const why = barred(op) ?? (full && !op.delete && !(await store.opResult(op.opId)) ? 'full' : null);
       // Not kept under the opId: a later version of the site may take it.
       result = why ? {status: 'refused', why} : await one(store, op, writer);
+      // A list row is kept under a keyed id (account-store.js place()); the computer goes on calling it by its own, sealed inside the record for the phone.
+      if (op.table === 'lists' && result.id) result = {...result, id: op.id};
+      if (result.theirs) result = {...result, theirs: aged(store, result.theirs)};
     } catch (error) {
       result = {status: error instanceof BadRecord ? 'invalid' : 'busy'};   // 'busy' is not kept: the computer pushes it again
     }

@@ -8,6 +8,10 @@ import {KINDS, VERSIONS, agree, agreed, withdraw} from '../../../../shared/store
 function env() {
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../../../../db/record-migrations/0001_store_records.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
+  db.exec(readFileSync(new URL('../../../../db/record-migrations/0005_sent_presses.sql', import.meta.url), 'utf8'));
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), run: async () => db.prepare(text).run(...args), first: async () => { const r = db.prepare(text).get(...args); return r ? {...r} : null; }});
   return {db, RECORDS: {prepare: text => statement(text)}};
 }

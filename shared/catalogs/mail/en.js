@@ -25,6 +25,8 @@ export const messages = {
   "feedbackFixedTitle": "Your feedback is fixed",
   "feedbackThanksTitle": "Thanks for your feedback",
   "feedbackQuoted": "You wrote on {on}: \"{excerpt}\"",
+  "exportCodeSubject": "Your code to download your data",
+  "exportCodeBody": "Type it in the app within 10 minutes. It downloads what we keep for Always on to the computer that asked. Never share it. If you did not ask for it, ignore this email; nothing is downloaded without the code.",
   "codeSubject": "Your Jobadabra code",
   "codeTitle": "Your sign-in code",
   "codeLine": "Your Jobadabra code is {code}.",
@@ -38,6 +40,14 @@ export const messages = {
   "restoredOn": "Your profile, search settings and found jobs were restored on {computer}, with a code sent to this address.",
   "restoredBody": "Your profile, search settings and found jobs were restored on a computer, with a code sent to this address.",
   "restoredNotYou": "If this was you, there is nothing to do. If not, change your e-mail password first: someone read a code in this inbox. Then reply to this e-mail and we will take that computer off your account.",
+  "storeDeletedTitle": "Your copy on Jobadabra was deleted",
+  "storeDeletedOn": "The copy of your data on our servers was just deleted, from {computer}.",
+  "storeDeletedBody": "The copy of your data on our servers was just deleted, from one of your computers.",
+  "storeDeletedNotYou": "If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected.",
+  "storeTakenTitle": "Another computer now uses your copy on Jobadabra",
+  "storeTakenOn": "{computer} now uses your copy on our servers, after a code sent to this address.",
+  "storeTakenBody": "A computer now uses your copy on our servers, after a code sent to this address.",
+  "storeTakenNotYou": "Your other computer and your phone have stopped using it. If this was you, there is nothing to do. If not, change your e-mail password first, then open Jobadabra on your computer.",
   "digestSubject": {
     "one": "{count} new job match",
     "other": "{count} new job matches"

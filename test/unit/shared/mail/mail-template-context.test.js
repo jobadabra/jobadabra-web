@@ -57,6 +57,6 @@ test('credit copy uses only the existing measured numeric result and keeps no-cr
   }
 });
 test('template transport policy metadata remains canonical',()=>{
-  const extra={'confirm-resend':{essential:true},'account-code':{essential:true},'restore-code':{essential:true},'data-restored':{essential:true},'feedback-update':{heldByStops:true},'always-on-test':{heldByStops:true},'pro-launch':{waitlistToo:true}};
+  const extra={'confirm-resend':{essential:true},'account-code':{essential:true},'restore-code':{essential:true},'data-restored':{essential:true},'export-code':{essential:true},'store-deleted':{essential:true},'store-taken':{essential:true},'feedback-update':{heldByStops:true},'always-on-test':{heldByStops:true},'pro-launch':{waitlistToo:true}};
   for(const [name,spec] of Object.entries(TEMPLATES)){const {subject,title,button,text,html,...policy}=spec;assert.deepEqual(policy,{list:name==='release'?'releases':name==='pro-launch'?'tips':'service',...extra[name]},name);}
 });

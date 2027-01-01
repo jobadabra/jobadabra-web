@@ -2,9 +2,10 @@
 // Owner, 23 Dec 2026: "Send in our drawer" for a held form. The words below are agreed with the app side; the server reports them (POST /api/ready/press), the app reads them (GET /api/ready/form?job=).
 // Invariants: fixed codes and times only; "Sent" is only ever shown on `confirmed`; a press the site cannot account for asks the person, never "not sent". Guard: test/unit/api/ready/ready-held-state.test.js.
 import {equal, tokenFor} from '../shared/guard.js';
-import {holds, maxMicro, testCost} from '../shared/ready-test.js';
+import {holds, testSpent} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {keptUntil} from './ready-held-copy.js';
+import {closePress} from './ready-server-claim.js';
 import {holding, heldUntil} from './ready-hold.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {confirmed, takenFrom} from './ready-turn.js';
@@ -25,13 +26,13 @@ export async function heldRunOf(env, bearer) {
 export async function whyNot(env, row, now = new Date()) {
   if (!await agreed(env, row.install)) return 'consent_withdrawn';
   if (row.held_ended) return row.held_ended;
-  if (row.held === 1 && !row.deleted_at && !holding(row, now)) return 'hold_over';
-  const open = row.held === 1 && !row.deleted_at && env.READY_HOLD === 'on' && holds(env, row) && (await testCost(env)).micro < maxMicro(env);
+  if (row.held === 1 && !row.deleted_at && !holding(env, row, now)) return 'hold_over';
+  const open = row.held === 1 && !row.deleted_at && env.READY_HOLD === 'on' && holds(env, row) && !await testSpent(env, row.install);
   return open ? '' : 'not_held';
 }
 
 /** POST /api/ready/press {job, state?, reason?, confirmed?, check?} with the held run's token. A part left out keeps what was reported before. -> {status, body}. */
-export async function report(env, row, given, now = new Date()) {
+export async function report(env, row, given, now = new Date(), urlKey = '') {
   const job = String(given?.job || ''), state = given?.state, reason = given?.reason ?? '', flag = value => value === undefined || typeof value === 'boolean';
   const bad = !JOB.test(job) || (state !== undefined && !STATES.includes(state)) || !REASONS.includes(reason) || !flag(given?.confirmed) || !flag(given?.check);
   if (bad) return {status: 400, body: {ok: false, error: 'bad report'}};
@@ -43,9 +44,14 @@ export async function report(env, row, given, now = new Date()) {
     ON CONFLICT (install, job) DO UPDATE SET batch = excluded.batch, state = excluded.state, reason = excluded.reason, confirmed = excluded.confirmed, check_seen = excluded.check_seen, at = excluded.at`)
     .bind(row.install, job, row.id, press.state, press.reason, press.confirmed, given.check === undefined ? next.check_seen : Number(given.check), now.toISOString()).run();
   // The page confirmed it: the job's one attempt says so too, whatever was answered before (api/ready-lock.js).
-  if (press.state === 'sent' && press.confirmed) {
+  const proven = press.state === 'sent' && press.confirmed;
+  // Only before anything was sent: a late `refused` after `sent` (also said twice, when the row reads `refused` already) frees nothing.
+  const unsent = state === 'refused' && ['idle', 'asking'].includes(next.state);
+  if (proven || unsent) {
     const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
-    if (mine) await confirmed(env, row.install, job, mine, now);
+    if (mine && proven) await confirmed(env, row.install, job, mine, now);
+    // `refused` is final: this form presses no more, so its claim is freed. `idle` may be followed by a press of the same attempt: the claim stays.
+    if (mine) await closePress(env, {install: row.install, attempt: mine, urlKey}, proven ? 'submitted' : 'not_submitted', now);
   }
   return {status: 200, body: {ok: true}};
 }
@@ -57,7 +63,8 @@ export async function formOf(env, install, job, now = new Date()) {
   if (!ended && !await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial') AND NOT " + takenFrom('?', '?', '?')).bind(row.id, job, install, job, row.id).first()) ended = 'not_held';   // or the person's computer took the job (api/ready-lock.js)
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
-  const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
+  const form = {job, held: !ended, until: row ? new Date(heldUntil(env, row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
+  if (ended && row && (await env.STATS.prepare(`SELECT ${takenFrom('?', '?', '?')} AS yes`).bind(install, job, row.id).first().catch(() => null))?.yes) form.taken = true;   // the phone page says where the job went
   if (form.held && await stoppedAt(env).catch(() => null)) form.paused = true;   // sending is paused for everyone (api/ready-stop-all.js): the form is safe, and its person must read why Send waits
   return {form, press: await pressOf(env, install, job, said, !ended)};
 }

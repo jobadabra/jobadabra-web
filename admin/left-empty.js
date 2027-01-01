@@ -20,7 +20,7 @@ export const GROUPS = [
 export const GROUP_OF = {
   no_answer: 'answer', no_data: 'answer', ai_declined: 'answer', ai_unsure: 'answer', ai_off: 'answer', ai_error: 'answer', proposed: 'answer',
   unread: 'read', by_you_unread: 'read', by_you: 'read', page_error: 'read', menu_not_read: 'read',
-  not_taken: 'control', menu_not_clicked: 'control', menu_not_opened: 'control', menu_not_selected: 'control', menu_other_choice: 'control', not_kept_after_tries: 'control', real_click: 'control', no_option: 'control',
+  not_taken: 'control', menu_not_clicked: 'control', menu_not_opened: 'control', menu_not_selected: 'control', menu_other_choice: 'control', menu_given_up: 'control', not_kept_after_tries: 'control', real_click: 'control', no_option: 'control',
   other: 'other',
 };
 // The reason words a learned fix (a recipe: which element is the option, which attribute says "on", the date order and separator) can express; the rest of the control group needs code (a menu that
