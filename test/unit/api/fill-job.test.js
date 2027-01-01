@@ -80,7 +80,7 @@ test('what was filled is kept and shown, a private field without its value; a fr
   const shown = await fill(w, 'GET');
   assert.deepEqual([shown.state, shown.fields.map(each => each.value), shown.picture], ['filled', ['Alex', ''], JPEG]);
   assert.deepEqual([(await fill(w)).state, w.started.length], ['filled', 1]);
-  t.mock.timers.enable({apis: ['Date'], now: Date.now() + (FRESH_MINUTES + 1) * 60000});
+  t.mock.timers.enable({apis: ['Date'], now: Date.now() + (FRESH_MINUTES + 1) * 60000});   // clock: relative to this run, whose records are made now
   assert.deepEqual([(await fill(w)).state, w.started.length], ['started', 2]);
 });
 

@@ -3,7 +3,7 @@
 // and one given up for a new save keeps what it had written. One never committed is dropped; staged ops and memory rows are sealed; memory is in no table a device receives. Guard: test/unit/api/store-run.test.js.
 import {PAGE_MAX} from './account-store.js';
 import {moveOf} from './move.js';
-import {databaseFull} from './limits.js';
+import {databaseFull, jobLimit, jobRoom} from './limits.js';
 import {push} from './sync.js';
 
 export const MEMORY = ['seen_jobs', 'search_memory'];
@@ -50,10 +50,16 @@ async function asServer(store, op) {
   const {status, ...set} = op.set;
   return {...rest, set};
 }
-async function apply(store, env, storage, ops) {
-  const results = [];
-  for (const op of ops) results.push(...await push(store, [await asServer(store, op)], {writer: 'server', run: true, full: databaseFull(storage)}));
+async function apply(store, env, storage, account, ops) {
+  const results = [], room = jobRoom(env, storage, account);
+  for (const op of ops) results.push(...await push(store, [await asServer(store, op)], {writer: 'server', run: true, full: databaseFull(storage), room}));
   return results;
+}
+
+// The run ends well also at the cap, and is told why its finds are not there.
+async function said(env, account, results) {
+  const refused = results.filter(result => result.why === 'job limit').length;
+  return {results, ...(refused ? {jobLimit: {limit: await jobLimit(env, account), refused}} : {})};
 }
 
 // `after` pages through ONE read: a row written again keeps its place, so a run reads from the start each time.
@@ -84,7 +90,7 @@ async function memory(store, codec, storage, asked, now) {
 }
 
 /** One request of a run. `open()` -> {store, codec} (makes the account's key). `asked`: {memory?, after?, save?, ops, commit?, since}. */
-export async function running(env, storage, open, asked, now) {
+export async function running(env, storage, account, open, asked, now) {
   const where = moveOf(storage).state, writes = asked.save !== undefined || asked.ops.length > 0;
   if (where !== 'moved') {
     if (writes) return where === 'moving' ? json(503, {ok: false, error: 'moving'}) : json(409, {ok: false, error: 'not here'});
@@ -94,14 +100,15 @@ export async function running(env, storage, open, asked, now) {
   const {store, codec} = await open();
   if (asked.memory) return memory(store, codec, storage, asked, now);
   const head = {ok: true, moved: true, store: store.storeId()};
-  if (asked.save === undefined) return json(200, {...head, results: await apply(store, env, storage, asked.ops), ...await store.changes(asked.since, 100)});
+  if (asked.save === undefined) return json(200, {...head, ...await said(env, account, await apply(store, env, storage, account, asked.ops)), ...await store.changes(asked.since, 100)});
   const staged = await stage(store, codec, 'records', asked, now);
   if (staged.missing) return json(409, {ok: false, error: 'parts missing'});
-  if (staged.applied) return json(200, {...head, applied: 'already', results: staged.applied.results});
+  if (staged.applied) return json(200, {...head, applied: 'already', ...staged.applied});
   if (!staged.done) return json(200, head);
-  const results = await apply(store, env, storage, staged.all);
+  const results = await apply(store, env, storage, account, staged.all);
   // 'busy' is a write that did not happen: the parts stay and the run commits again (an op already applied is known by its opId).
   if (results.some(result => result.status === 'busy')) return json(503, {ok: false, error: 'later'});
-  await staged.done({results});
-  return json(200, {...head, results});
+  const answer = await said(env, account, results);
+  await staged.done(answer);
+  return json(200, {...head, ...answer});
 }

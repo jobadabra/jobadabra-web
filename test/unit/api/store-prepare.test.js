@@ -61,8 +61,8 @@ async function world({prepareYes = true} = {}) {
   const headers = async () => ({'x-api-key': `JPF1.${ONE}.${(await tokenFor(ONE, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': SECRET, 'x-store-writer': 'b'.repeat(32), 'x-store-writer-secret': 'c'.repeat(64)});
   const request = async (url, body, more = {}) => new Request(`https://x${url}`, {method: 'POST', headers: {...await headers(), ...more}, body});
   assert.equal((await register(await request('/api/install-proof'), env)).status, 200);
-  assert.deepEqual(await agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words), {ok: true});
-  if (prepareYes) await agree(env, {account: 'acc_a', install: ONE, kind: 'prepare', version: 1}, new Date(), words);
+  assert.deepEqual(await agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words), {ok: true});   // clock: relative to this run, whose records are made now
+  if (prepareYes) await agree(env, {account: 'acc_a', install: ONE, kind: 'prepare', version: 1}, new Date(), words);   // clock: relative to this run, whose records are made now
   const push = async ops => (await sync(await request('/api/store/sync', JSON.stringify({ops, since: 0})), env, words)).json();
   const put = async (name, bytes) => {
     const form = new FormData();
@@ -83,7 +83,7 @@ async function world({prepareYes = true} = {}) {
   const posting = (text = 'Wards and nights.', opId = 'op-posting-1') => push([{opId, table: 'sections', base: 0, set: {app_id: '', name: `posting:${job.url}`, text}}]);
   const answersDrafted = async token => { await call(token, {action: 'read'}); return call(token, {action: 'keep', kit: {cover_letter: 'I work on wards.', answers: []}}); };
   const made = async token => { await answersDrafted(token); return call(token, MADE); };
-  const consentCall = async body => (await consent(new Request('https://x/api/store/consent', {method: 'DELETE', headers: await headers(), body: JSON.stringify(body)}), env, new Date(), words)).json();
+  const consentCall = async body => (await consent(new Request('https://x/api/store/consent', {method: 'DELETE', headers: await headers(), body: JSON.stringify(body)}), env, new Date(), words)).json();   // clock: relative to this run, whose records are made now
   const turnOff = () => consentCall({kind: 'prepare'});
   return {env, screen, id, call, start, names, put, push, posting, turnOff, answersDrafted, made, consentCall, stores};
 }

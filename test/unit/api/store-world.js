@@ -59,8 +59,8 @@ async function world({prepareYes = true} = {}) {
   const headers = async () => ({'x-api-key': `JPF1.${ONE}.${(await tokenFor(ONE, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': SECRET, 'x-store-writer': 'b'.repeat(32), 'x-store-writer-secret': 'c'.repeat(64)});
   const request = async (url, body, more = {}) => new Request(`https://x${url}`, {method: 'POST', headers: {...await headers(), ...more}, body});
   assert.equal((await register(await request('/api/install-proof'), env)).status, 200);
-  assert.deepEqual(await agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words), {ok: true});
-  if (prepareYes) await agree(env, {account: 'acc_a', install: ONE, kind: 'prepare', version: 1}, new Date(), words);
+  assert.deepEqual(await agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words), {ok: true});   // clock: relative to this run, whose records are made now
+  if (prepareYes) await agree(env, {account: 'acc_a', install: ONE, kind: 'prepare', version: 1}, new Date(), words);   // clock: relative to this run, whose records are made now
   const push = async ops => (await sync(await request('/api/store/sync', JSON.stringify({ops, since: 0})), env, words)).json();
   const put = async (name, bytes) => {
     const form = new FormData();
@@ -81,7 +81,7 @@ async function world({prepareYes = true} = {}) {
   const posting = (text = 'Wards and nights.', opId = 'op-posting-1') => push([{opId, table: 'sections', base: 0, set: {app_id: '', name: `posting:${job.url}`, text}}]);
   const answersDrafted = async token => { await call(token, {action: 'read'}); return call(token, {action: 'keep', kit: {cover_letter: 'I work on wards.', answers: []}}); };
   const made = async token => { await answersDrafted(token); return call(token, MADE); };
-  const consentCall = async body => (await consent(new Request('https://x/api/store/consent', {method: 'DELETE', headers: await headers(), body: JSON.stringify(body)}), env, new Date(), words)).json();
+  const consentCall = async body => (await consent(new Request('https://x/api/store/consent', {method: 'DELETE', headers: await headers(), body: JSON.stringify(body)}), env, new Date(), words)).json();   // clock: relative to this run, whose records are made now
   const turnOff = () => consentCall({kind: 'prepare'});
   return {headers, env, screen, id, call, start, names, put, push, posting, turnOff, answersDrafted, made, consentCall, stores};
 }
@@ -95,20 +95,20 @@ export async function pressed(more) {
   const started = [];
   Object.assign(w.env, {PREPARE_JOBS: 'owner', PREPARE_RUNNER: {fetch: async (url, init) => { started.push(JSON.parse(init.body).token); return Response.json({ok: true}, {status: 202}); }}});
   const fill = async (method = 'POST', headers = null) => {
-    const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/fill${method === 'GET' ? `?job=${CODE}` : ''}`, {method, headers: headers ?? await w.headers(), body: method === 'POST' ? JSON.stringify({job: CODE}) : undefined}), w.env, new Date(), words);
+    const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/fill${method === 'GET' ? `?job=${CODE}` : ''}`, {method, headers: headers ?? await w.headers(), body: method === 'POST' ? JSON.stringify({job: CODE}) : undefined}), w.env, new Date(), words);   // clock: relative to this run, whose records are made now
     return {status: answer.status, ...await answer.json()};
   };
   const documents = async (headers = null) => {
-    const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/documents?job=${CODE}`, {headers: headers ?? await w.headers()}), w.env, new Date(), words);
+    const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/documents?job=${CODE}`, {headers: headers ?? await w.headers()}), w.env, new Date(), words);   // clock: relative to this run, whose records are made now
     return {status: answer.status, ...await answer.json()};
   };
-  const route = async (method, code = CODE, headers = null, now = new Date()) => {
+  const route = async (method, code = CODE, headers = null, now = new Date()) => {   // clock: relative to this run, whose records are made now
     const answer = await prepareJobRoute(new Request(`https://x/api/store/prepare/job${method === 'GET' ? `?job=${code}` : ''}`, {method, headers: headers ?? await w.headers(), body: method === 'POST' ? JSON.stringify({job: code}) : undefined}), w.env, now, words);
     const {ok, state, error} = await answer.json();
     return [answer.status, ok ? state : error];
   };
   const answer = async (answers, headers = null) => {
-    const got = await prepareJobRoute(new Request('https://x/api/store/prepare/answers', {method: 'POST', headers: headers ?? await w.headers(), body: JSON.stringify({job: CODE, answers})}), w.env, new Date(), words);
+    const got = await prepareJobRoute(new Request('https://x/api/store/prepare/answers', {method: 'POST', headers: headers ?? await w.headers(), body: JSON.stringify({job: CODE, answers})}), w.env, new Date(), words);   // clock: relative to this run, whose records are made now
     return {status: got.status, ...await got.json()};
   };
   const application = set => w.push([{opId: `op-app-${Math.random().toString(36).slice(2, 10)}`, table: 'applications', id: 'app-1', urlKey: 'jobs.example/1', base: 0, set: {url: 'https://jobs.example/1', title: 'Nurse', ...set}}]);

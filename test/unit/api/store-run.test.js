@@ -184,3 +184,13 @@ test('a commit whose answer was lost is still known after another save, and a sa
   assert.deepEqual([again.applied, again.results, await titles(store)], ['already', first.results, ['Job 1', 'Job 2']]);
   assert.equal((await call({save: 'save-0003', parts: 0, commit: true})).status, 400);
 });
+
+test('at the job cap the search\'s save still lands, and says how many finds did not', async () => {
+  const {call, store, held, env} = await world();
+  for (let i = 0; i < 10_000; i++) held.db.prepare("INSERT INTO matches (id, url_hash, status, rev, writer, deleted) VALUES (?, ?, 'Open', 0, 'mac', 0)").run(`seed${i}`, `hash${i}`);
+  const done = await call({save: 'save-0001', part: 1, parts: 1, ops: [one(1), one(2)], commit: true});
+  assert.deepEqual([done.status, done.results.map(r => r.why), done.jobLimit], [200, ['job limit', 'job limit'], {limit: 10_000, refused: 2}]);
+  env.STATS.db.exec("CREATE TABLE IF NOT EXISTS store_job_limits (account TEXT PRIMARY KEY, jobs INTEGER NOT NULL); INSERT INTO store_job_limits VALUES ('acc_a', 20000)");
+  const raised = await call({save: 'save-0002', part: 1, parts: 1, ops: [{...one(3), opId: 'op-000009'}], commit: true});
+  assert.deepEqual([raised.results[0].status, raised.jobLimit, (await store.list('matches', {status: 'new'})).length], ['ok', undefined, 1]);
+});

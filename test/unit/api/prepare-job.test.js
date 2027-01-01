@@ -34,7 +34,7 @@ test('an iPhone a computer gave the lists to starts a run; without that view, or
   w.env.PHONE_COPY = 'on';
   w.env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES (?, ?, ?, 'iPhone', 'x', 'x', 'x', '2999', 'x')").run(phone, ONE, createHash('sha256').update(key).digest('hex'));
   assert.deepEqual(await w.route('POST', CODE, bearer), [403, 'not allowed']);
-  const give = async allow => (await phoneStore(new Request('https://x/api/app/phone/store', {method: 'PUT', headers: await w.headers(), body: JSON.stringify({id: phone, allow})}), w.env, new Date(), words)).status;
+  const give = async allow => (await phoneStore(new Request('https://x/api/app/phone/store', {method: 'PUT', headers: await w.headers(), body: JSON.stringify({id: phone, allow})}), w.env, new Date(), words)).status;   // clock: relative to this run, whose records are made now
   assert.equal(await give(true), 200);
   assert.deepEqual(await w.route('POST', CODE, bearer), [200, 'started']);
   assert.deepEqual(await w.route('GET', CODE, bearer), [200, 'running']);
@@ -56,7 +56,7 @@ test('a run that dies half way is over after its time, and the next one does not
   await w.route('POST');
   await w.answersDrafted(w.started[0]);
   assert.deepEqual(await w.route('GET'), [200, 'running']);
-  const later = new Date(Date.now() + 16 * 60000);
+  const later = new Date(Date.now() + 16 * 60000);   // clock: relative to this run, whose records are made now
   const got = await prepareRun(w.env, w.stores.get('acc_a'), 'acc_a', {action: 'state', job: {code: CODE}}, words, later);
   assert.equal((await got.json()).state, 'none');
   await prepareRun(w.env, w.stores.get('acc_a'), 'acc_a', {action: 'start', run: 'next', job: {code: CODE}}, words, later);
