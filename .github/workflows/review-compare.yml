@@ -1,6 +1,6 @@
 name: CI · AI code review counts
 # Daily (owner, 1 Jan 2027: "let's build a code review analytics tool. Comparing Codex with Claude with Gitar"): what each reviewer caught, missed and wrote as noise, for
-# https://www.jobadabra.top/admin/agents/code-review. Rules only, no AI, $0. Only counts and links leave this job: never a note's text, never a price.
+# the admin's AI code review page (a later change draws these days; today it shows one stored reading). Rules only, no AI, $0. Only counts and links leave this job: never a note's text, never a price.
 # By hand: Actions → run workflow with from/to (YYYY-MM-DD, by the day a pull request was opened) to fill older days.
 on:
   schedule:
@@ -54,5 +54,6 @@ jobs:
           # At most 30 days in one upload (the site takes 60 rows and 400 KB).
           node -e 'const {days} = require(process.argv[1]); const fs = require("fs"); for (let i = 0; i < days.length; i += 30) fs.writeFileSync(`${process.argv[2]}/part-${i}.json`, JSON.stringify({kind: "reviews", days: days.slice(i, i + 30)}));' "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP"
           for part in "$RUNNER_TEMP"/part-*.json; do
+            [ -e "$part" ] || { echo "::notice::no pull request in the window: nothing to store"; break; }
             curl -sS -o /dev/null --fail -X PUT -H "Authorization: Bearer ${SELFHEAL_PUBLISH_KEY}" --data-binary "@$part" "https://www.jobadabra.top/agent-coding/data"
           done
