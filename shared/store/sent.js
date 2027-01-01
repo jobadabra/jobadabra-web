@@ -89,8 +89,9 @@ export async function endJob(env, account, urlKey, state, now = new Date(), atte
   else if (state === 'failed_before_send') {
     // Another press is open on this job: the row is that one's, not free.
     await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'unknown', attempt = ${OTHER}, at = ?, call = NULL WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state IN ('claimed', 'claimed_by_person') AND ${OTHER} IS NOT NULL`).bind(at, account, job, attempt, call).run();
-    await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed'").bind(account, job, attempt, call).run();
-    await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person'").bind(at, account, job, attempt, call).run();
+    // Why (1 Jan 2027, Codex on #938): each release asks in the same statement: a press listed since the one above keeps the row, and its own write then takes it.
+    await env.RECORDS.prepare(`DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed' AND ${OTHER} IS NULL`).bind(account, job, attempt, call).run();
+    await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person' AND ${OTHER} IS NULL`).bind(at, account, job, attempt, call).run();
     await dropPress(env, account, job, attempt);
   } else {
     await listPress(env, account, job, attempt, yes);

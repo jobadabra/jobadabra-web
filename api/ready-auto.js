@@ -82,7 +82,11 @@ export async function reserve(env, row, given, now = new Date(), urlKey = '') {
     if (!owned.meta?.changes) return end('already', 409, 'already');   // this queued item was pressed in another night
     // Before the press, the account's copy must hold the job for this attempt: a computer of theirs may have sent it, or be sending it.
     const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: false}, now);
-    if (!claim.ok && claim.why === 'already') return await heldElsewhere(env, row, job, attempt, claim.state, end, now);
+    // Never to the catch below: it ends the job as not sent, and this one may have been. A row left unwritten is told as unknown (its attempt is there).
+    if (!claim.ok && claim.why === 'already') return await heldElsewhere(env, row, job, attempt, claim.state, end, now).catch(error => {
+      console.error(`job held elsewhere, not written: ${error.message}`);
+      return {status: 409, body: {ok: false, error: 'already'}};
+    });
     if (!claim.ok && claim.why === 'no_key') {
       console.error('server send refused: the job came without its link key');
       await count(env, 'no_key', now);

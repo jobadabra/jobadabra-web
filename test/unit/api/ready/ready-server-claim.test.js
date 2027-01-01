@@ -127,6 +127,18 @@ real('a night: a job already proven sent by their computer ends as sent', async 
   assert.deepEqual(got.submits.map(each => [each.job, each.state]), [['j1', 'submitted']]);
 });
 
+real('a night: a proven "sent" elsewhere is never turned into "not sent" by a database that fails halfway', async w => {
+  await night(w);
+  const first = await press(w, MY_SECOND, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'confirmed', urlKey: URL_KEY, claim: first.claim}, now, MY_SECOND);
+  const whole = w.e.STATS.prepare;
+  w.e.STATS.prepare = sql => { if (/wall = 'elsewhere'/.test(sql)) throw new Error('the database is away'); return whole.call(w.e.STATS, sql); };
+  assert.equal((await nightPress(w))[0], 409);
+  w.e.STATS.prepare = whole;
+  assert.notEqual(one(w).state, 'not_submitted');
+  assert.deepEqual((await call(w.e, 'GET', 'runs')).attempts.map(each => [each.job, each.state]), [['j1', 'unknown']]);
+});
+
 real('a night: after their "No", only their own Send may follow, and the job is told as not sent', async w => {
   await night(w);
   const first = await press(w, MY_SECOND, C, theirs);
