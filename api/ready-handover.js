@@ -8,6 +8,7 @@ import {VERSIONS, storeYes} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
 import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
+import {LIVE} from './ready-line.js';
 import {LOCK_MS, confirmed} from './ready-turn.js';
 
 const ATTEMPT = /^[0-9a-f-]{36}$/;
@@ -149,6 +150,8 @@ export async function settleElsewhere(env, account, install, own, about, urlKey,
     const row = await rowOf(env, account, claim.attempt), server = row?.install === accountRow(account);
     if (row && (row.install === install || (server && !own) || row.ended === 'confirmed' || row.state === 'submitted' || (mine && claim.attempt !== mine))) continue;
     if (!(now.getTime() - Date.parse(claim.at) >= LOCK_MS)) return 'young';
+    // Our server's night keeps its attempt under the computer that handed the job over: while that run still works on the job, a "No" is too early.
+    if (await env.STATS.prepare(`SELECT 1 AS x FROM ready_jobs WHERE attempt = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(claim.attempt).first()) return 'young';
     if (server && await env.STATS.prepare('SELECT 1 AS x FROM ready_locks l JOIN ready_attempts a ON a.install = l.install AND a.job = l.job WHERE a.install = ? AND a.attempt = ? AND l.until > ?').bind(accountRow(account), claim.attempt, now.toISOString()).first()) return 'young';
     open.push(claim);
   }
@@ -197,10 +200,10 @@ async function heldBefore(env, account, urlKey, {person, attempt}) {
   return !row || theirs || (person && row.state === 'not_sent') ? null : {refused: 'already', state: appWord(row.state)};
 }
 
-/** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused.
+/** A computer's Send (or our server's own, `writer`: api/ready-server-claim.js), before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused.
  *  null: no standing yes, so nothing is claimed and the computer goes on as one without a copy. A job recorded earlier is still refused. */
-export async function claimForComputer(env, account, urlKey, {person, attempt, install}, now = new Date()) {
-  const by = person ? 'person' : undefined, call = callOf(install);
+export async function claimForComputer(env, account, urlKey, {person, attempt, install, writer = 'mac', call = callOf(install)}, now = new Date()) {
+  const by = person ? 'person' : undefined;
   try {
     const yes = await storeYes(env, account);
     if (yes === 'never') return null;
@@ -211,10 +214,10 @@ export async function claimForComputer(env, account, urlKey, {person, attempt, i
   }
   const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt, call, yes: VERSIONS.store});
   if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
-  const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by, attempt, call}});
+  const got = await ask(env, account, {claim: {urlKey, writer, by, attempt, call}});
   if (got.status === 200 && got.ok && got.claim) return {claim: got.claim, again: !!sent.again, call};
   // A claim this attempt already held is not this call's to take back.
-  if (!sent.again) await endClaim(env, account, urlKey, null, 'failed_before_send', now, {attempt, writer: 'mac', call});
+  if (!sent.again) await endClaim(env, account, urlKey, null, 'failed_before_send', now, {attempt, writer, call});
   return got.status === 200 ? {refused: 'already', state: appWord(got.state)} : {refused: 'later'};
 }
 
@@ -224,6 +227,11 @@ export async function endClaim(env, account, urlKey, claim, end, now = new Date(
   const write = async () => { if (!(await neverSaid(env, account))) await ledger.endJob(env, account, urlKey, end, now, attempt, call, {yes: VERSIONS.store}); };
   const wrote = await write().then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
   return wrote && got.status !== 503;
+}
+
+/** The person's press heard where the job could not be claimed for it. -> false when not written: the computer says it again. */
+export async function pressKept(env, account, urlKey, attempt, now = new Date()) {
+  return ledger.pressedElsewhere(env, account, urlKey, attempt, now, {yes: VERSIONS.store}).then(() => true, error => { console.error(`press not written: ${error.message}`); return false; });
 }
 
 /** The claim's end for how a computer says its Send ended; '' keeps it (`not_taken`: the same attempt may press again). */

@@ -9,6 +9,17 @@ const ENDS = ['sent', 'unknown', 'failed_before_send'];
 const YES = "(SELECT withdrawn_at IS NULL AND version = ? FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1";
 const onlyWith = (env, sql, values, yes, account) => env.RECORDS.prepare(yes === undefined ? `${sql} VALUES (${values.map(() => '?').join(', ')})` : `${sql} SELECT ${values.map(() => '?').join(', ')} WHERE ${YES}`).bind(...values, ...(yes === undefined ? [] : [yes, account]));
 
+// The claim row holds one attempt. Every press with an open outcome is also listed (sent_presses), and freeing the row hands it to another listed one, in the statement that frees it.
+const OTHER = '(SELECT p.attempt FROM sent_presses p WHERE p.account = sent_jobs.account AND p.job = sent_jobs.job AND p.attempt != sent_jobs.attempt LIMIT 1)';
+const FREED = `state = CASE WHEN ${OTHER} IS NULL THEN 'not_sent' ELSE 'unknown' END, attempt = COALESCE(${OTHER}, attempt)`;
+const dropPress = (env, account, job, attempt) => env.RECORDS.prepare('DELETE FROM sent_presses WHERE account = ? AND job = ? AND attempt = ?').bind(account, job, String(attempt || '')).run();
+// Listed BEFORE the row is written: a release in between then finds it. A new line only with the yes, or beside a row already kept.
+async function listPress(env, account, job, attempt, yes) {
+  if (!attempt) return;
+  const guard = yes === undefined ? ' VALUES (?, ?, ?)' : ` SELECT ?, ?, ? WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
+  await env.RECORDS.prepare(`INSERT OR IGNORE INTO sent_presses (account, job, attempt)${guard}`).bind(account, job, attempt, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+}
+
 async function jobNumber(env, account, urlKey) {
   if (typeof env.SENT_KEY !== 'string' || env.SENT_KEY.length < 32) throw new Error('SENT_KEY is not set');
   if (!account || !urlKey) throw new Error('a sent row needs the account and the job');
@@ -48,6 +59,18 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
   }
 }
 
+/**
+ * A person's press was heard where the job could not be claimed for it: the row becomes that press's, outcome unknown, so another attempt's "it did not go" frees nothing. Throws when it cannot be written.
+ * One statement, also over a row released (or never made) since the refusal: a press must not fall between the two (#905 review). A new row only with the yes.
+ */
+export async function pressedElsewhere(env, account, urlKey, attempt, now = new Date(), {yes} = {}) {
+  const job = await jobNumber(env, account, urlKey), guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
+  await listPress(env, account, job, attempt, yes);
+  const values = [account, job, 'unknown', now.toISOString(), attempt], made = `INSERT INTO sent_jobs (account, job, state, at, attempt)${yes === undefined ? ' VALUES (?, ?, ?, ?, ?)' : ` SELECT ?, ?, ?, ?, ?${guard}`}`;
+  await env.RECORDS.prepare(`${made} ON CONFLICT (account, job) DO UPDATE SET state = 'unknown', at = excluded.at, attempt = excluded.attempt, call = NULL WHERE sent_jobs.state IN ('claimed', 'claimed_by_person', 'not_sent') AND COALESCE(sent_jobs.attempt, '') != excluded.attempt`)
+    .bind(...values, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+}
+
 // A proof over whatever row is there, yes or no; a new row only with the yes. Why (1 Jan 2027, #937 review): one statement, so that no claim or release can fall between the two and lose the proof.
 async function prove(env, account, job, at, attempt, yes) {
   const guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
@@ -64,9 +87,16 @@ export async function endJob(env, account, urlKey, state, now = new Date(), atte
   const job = await jobNumber(env, account, urlKey), at = now.toISOString();
   if (state === 'sent') await prove(env, account, job, at, attempt, yes);
   else if (state === 'failed_before_send') {
-    await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed'").bind(account, job, attempt, call).run();
-    await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person'").bind(at, account, job, attempt, call).run();
-  } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
+    // Another press is open on this job: the row is that one's, not free.
+    await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'unknown', attempt = ${OTHER}, at = ?, call = NULL WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state IN ('claimed', 'claimed_by_person') AND ${OTHER} IS NOT NULL`).bind(at, account, job, attempt, call).run();
+    // Why (1 Jan 2027, Codex on #938): each release asks in the same statement: a press listed since the one above keeps the row, and its own write then takes it.
+    await env.RECORDS.prepare(`DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed' AND ${OTHER} IS NULL`).bind(account, job, attempt, call).run();
+    await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person' AND ${OTHER} IS NULL`).bind(at, account, job, attempt, call).run();
+    await dropPress(env, account, job, attempt);
+  } else {
+    await listPress(env, account, job, attempt, yes);
+    await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
+  }
 }
 
 /** The job's row, whatever its state: {state, attempt} or null. Reads only; throws when it cannot be read. */
@@ -88,6 +118,8 @@ export async function answerNotSent(env, account, urlKey, attempt, now = new Dat
   const job = await jobNumber(env, account, urlKey);
   // `was` {call, at}: only the claim exactly as it was read; one asked for again since is left alone.
   const same = was ? ' AND call IS ? AND at = ?' : '';
-  const done = await env.RECORDS.prepare(`UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')${same}`).bind(now.toISOString(), account, job, String(attempt || ''), ...(was ? [was.call ?? null, was.at] : [])).run();
+  const done = await env.RECORDS.prepare(`UPDATE sent_jobs SET ${FREED}, at = ? WHERE account = ? AND job = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')${same}`).bind(now.toISOString(), account, job, String(attempt || ''), ...(was ? [was.call ?? null, was.at] : [])).run();
+  // Their "No" is about this attempt also where another holds the row; a claim asked for again since it was read (`was`) keeps its line.
+  if (!was || done.meta.changes === 1) await dropPress(env, account, job, attempt);
   return {ok: done.meta.changes === 1};
 }

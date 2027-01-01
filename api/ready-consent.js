@@ -58,22 +58,30 @@ export async function consent(request, env, now = new Date(), {refusedNow = null
 }
 
 /** Takes the yes back first, so nothing new is accepted while the data goes, then deletes. Throws when something could not be deleted: the caller must not say "deleted". */
-export async function withdraw(env, install, now = new Date()) {
+export async function withdraw(env, install, now = new Date(), keeping) {
   await env.STATS.prepare('UPDATE ready_consents SET withdrawn_at = COALESCE(withdrawn_at, ?) WHERE install = ?').bind(now.toISOString(), install).run();
-  return erase(env, install, now);
+  return erase(env, install, now, keeping);
+}
+
+/** Whether a computer of the account agreed after a delete asked at `asked`: what that yes runs on stays. */
+export async function agreedAfter(env, account, install, asked) {
+  if (!asked) return false;
+  const row = await env.STATS.prepare('SELECT 1 AS yes FROM ready_consents WHERE (install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)) AND withdrawn_at IS NULL AND agreed_at > ?').bind(install, account, asked.toISOString()).first()
+    .catch(error => { if (/no such table: ready_consents\b/i.test(error.message)) return null; throw error; });   // any other fault fails the delete, so nothing is deleted and the key stays
+  return !!row;
 }
 
 /**
  * "Turn off and delete" of Always on (api/hosted-state.js): the application data of every computer of the account that ever agreed, so the screen's "all of the above is deleted at once" is true.
  * Also one already withdrawn: a deletion that failed half way is finished by the next press. -> {objects, jobs}, or null when no computer of the account ever agreed.
  */
-export async function withdrawAccount(env, account, install, now = new Date(), asked = null) {
+export async function withdrawAccount(env, account, install, now = new Date(), asked = null, {keepTelegram = false} = {}) {
   const found = await env.STATS.prepare('SELECT install, agreed_at, withdrawn_at FROM ready_consents WHERE install = ? OR install IN (SELECT install FROM pro_devices WHERE account = ?)').bind(install, account).all()
     .catch(error => { if (/no such table/i.test(error.message)) return {results: []}; throw error; });   // the migration not applied yet: nobody can have agreed
   if (!found.results.length) return null;
   // A yes given after a delete that was asked earlier stays (`asked`, shared/store/consent.js askedAt), and the answer says `newer`.
   const stays = row => !!asked && !row.withdrawn_at && row.agreed_at > asked.toISOString();
   const sum = {objects: 0, jobs: 0, ...(found.results.some(stays) && {newer: true})};
-  for (const row of found.results.filter(row => !stays(row))) { const one = await withdraw(env, row.install, now); sum.objects += one.objects; sum.jobs += one.jobs; }
+  for (const row of found.results.filter(row => !stays(row))) { const one = await withdraw(env, row.install, now, {keepTelegram: keepTelegram || !!sum.newer}); sum.objects += one.objects; sum.jobs += one.jobs; }
   return sum;
 }

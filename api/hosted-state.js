@@ -11,7 +11,7 @@ import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
 export {EXPORT_PAUSED};
-import {withdrawAccount} from './ready-consent.js';
+import {agreedAfter, withdrawAccount} from './ready-consent.js';
 import {agreedSince, answered, askedAt, badAge, withdraw} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
@@ -93,13 +93,13 @@ export async function config(request, env, now = new Date()) {
 }
 
 // Everything we hold for an account, gone: R2 objects, schedule, runs, inbox. -> a receipt of what was removed. (The account stays: "Delete my account" is separate.)
-export async function wipe(env, account, now = new Date()) {
+export async function wipe(env, account, now = new Date(), {keepTelegram = false} = {}) {
   await markDeleted(env, account, now);   // first: an upload on its way sees it and takes itself back
   await forgetOwner(env, account);
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
   objects += await dropKept(env, account);   // the profile another computer replaced (shared/hosted-kept.js)
-  objects += await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
+  objects += keepTelegram ? 0 : await drop(env, account, PHONE_TELEGRAM);   // the person's Telegram bot key (shared/phone-telegram.js)
   objects += await forgetGmail(env, account);   // the sealed Gmail connection and its decisions (api/hosted-gmail.js)
   const gone = async table => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ?`).bind(account).run()).meta?.changes ?? 0;
   const inbox = await gone('hosted_inbox'), runs = await gone('hosted_runs'), schedules = await gone('hosted_schedules');
@@ -158,7 +158,9 @@ export async function own(request, env, now = new Date()) {
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const alwaysOn = await turnedOnSince(env, account.id, asked);
-    const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install, now, asked);   // also with Always on kept: what was agreed to before `asked` goes
+    // Why (1 Jan 2027, #937 review): the Telegram key is the account's, so it stays with whatever stays: Always on, or a newer yes to applications.
+    const keepTelegram = alwaysOn || await agreedAfter(env, account.id, install, asked);
+    const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now, {keepTelegram}), applications = await withdrawAccount(env, account.id, install, now, asked, {keepTelegram});   // also with Always on kept: what was agreed to before `asked` goes
     let store = false;
     try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
       console.error(`store not deleted: ${error.message}`);

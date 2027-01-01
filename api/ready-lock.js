@@ -6,7 +6,7 @@
 import {readAccount} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
-import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere} from './ready-handover.js';
+import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere, pressKept} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -128,11 +128,15 @@ async function told(env, install, job, given, now) {
   const pressed = chrome !== true && !claim && end === 'unknown' && !(await answeredAlready(env, install, job, attempt));
   const own = chrome === true || pressed ? await claimForComputer(env, account, key, {person: true, install, ...(pressed ? {attempt} : {})}, now) ?? {} : {claim};
   if (pressed && own.refused === 'later') return reply(503, {error: 'later'});
+  // Why (1 Jan 2027, second read of #5584): another attempt held the job (a lost permit), the press was dropped, and that attempt's "not taken" then freed the job for a second Send.
+  if (pressed && own.refused && !(await pressKept(env, account, key, String(attempt || ''), now))) return reply(503, {error: 'later'});
   // The claimed press is the Send their "No" is about, also when an older one of this computer is still noted for the job.
   if (pressed && own.claim) await env.STATS.prepare("UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, state = 'unknown', ended = ? WHERE install = ? AND job = ? AND attempt != ? AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent') AND COALESCE(state, '') != 'submitted'")
     .bind(attempt, now.toISOString(), ended, install, job, attempt).run();
   let written = true;
-  if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
+  // An old report said again after their "No" about that press changes nothing: listed once more, a later "No" would hand the job back to it (#938 review).
+  const row = end === 'unknown' ? await attemptOf(env, install, job) : null, denied = row?.attempt === attempt && row?.ended === 'person_not_sent';
+  if (end && !own.refused && !denied) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
   return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
 }

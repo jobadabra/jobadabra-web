@@ -17,6 +17,7 @@ import {runNow, startBatch} from './ready-tick.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
+import {copyAccount} from './ready-server-claim.js';
 import {doneWith, endCopies, onlyCopies} from './ready-held-copy.js';
 import {formOf, heldRunOf, report as pressReport, whyNot} from './ready-held-state.js';
 import {closeNight, heldReport, morning, readyToken} from './ready-morning.js';
@@ -86,6 +87,12 @@ const readBlob = async (env, install, id) => {
   const object = await env.HOSTED_STATE.get(keyOf(install, id));
   return object ? JSON.parse(new TextDecoder().decode(await open(env, label(install), new Uint8Array(await object.arrayBuffer()), 'READY_KEK'))) : null;
 };
+// The job's link key as the app sent it: '' when none was sent (or without the copy), null when the sealed batch could not be read. Only read where the handover can be on.
+async function linkOf(env, row, job) {
+  if (env.STORE !== 'owner') return '';
+  const batch = await readBlob(env, row.install, row.id).catch(() => null);
+  return batch ? batch.jobs?.find(one => one.id === job)?.urlKey || '' : null;
+}
 const writeBlob = (env, install, id, data) => seal(env, label(install), new TextEncoder().encode(JSON.stringify(data)), 'READY_KEK').then(bytes => env.HOSTED_STATE.put(keyOf(install, id), bytes));
 const stamp = at => at.toISOString();
 
@@ -176,7 +183,9 @@ async function batch(request, env, now) {
   if (full) return json({ok: false, error: full.error, code: full.code, limit: full.limit}, full.status);
   const id = crypto.randomUUID();
   const reading = task === 'readiness';   // a read needs the page only: no kit, letter, CV, contact or facts are sealed for it
-  const kept = jobs.map((job, index) => ({id: job.id, url: job.url, title: String(job.title || '').slice(0, 200), company: String(job.company || '').slice(0, 200), location: reading ? '' : String(job.location || '').slice(0, 200), fit: num(job.fit), kit: reading ? {} : job.kit || {}, letter: reading ? '' : String(job.letter || ''), cv: reading ? '' : String(job.cv || ''), letterPdf: reading ? '' : String(job.letterPdf || ''), ...(task === 'auto' ? {item: items[index], ...kitOf(job)} : {})}));
+  // With the account's copy, each job keeps the link key the app names it by: our server's Send claims it by that (api/ready-server-claim.js). A malformed one counts as none.
+  const named = !reading && await copyAccount(env, install).catch(() => '');
+  const kept = jobs.map((job, index) => ({...(named && typeof job.urlKey === 'string' && job.urlKey.length <= 2000 && job.urlKey ? {urlKey: job.urlKey} : {}), id: job.id, url: job.url, title: String(job.title || '').slice(0, 200), company: String(job.company || '').slice(0, 200), location: reading ? '' : String(job.location || '').slice(0, 200), fit: num(job.fit), kit: reading ? {} : job.kit || {}, letter: reading ? '' : String(job.letter || ''), cv: reading ? '' : String(job.cv || ''), letterPdf: reading ? '' : String(job.letterPdf || ''), ...(task === 'auto' ? {item: items[index], ...kitOf(job)} : {})}));
   const facts = Object.fromEntries(FACTS.map(name => [name, reading ? '' : String(given.facts?.[name] || '').slice(0, 40000)]));   // what the AI may answer from (profile, standard answers, ...): sealed with the batch, deleted with it
   facts.work = reading ? '' : workTable(given.facts?.work);   // Nationality and the zones: permit questions are answered from it (api/ready-work.js)
   const ai = /^sk-ant-[\w-]{20,300}$/.test(String(given.ai?.key || '')) ? {key: given.ai.key} : undefined;   // the user's own Claude key (BYOK): sealed with the batch, never sent back, deleted with it
@@ -209,7 +218,7 @@ async function result(request, env, now) {
   const checked = reading ? checkRead(given) : auto ? checkSubmit(given) : null;   // the batch's task decides what it may report, whatever the body says (api/ready-read.js, api/ready-auto.js)
   if (!given || (cloud ? !checked : !OUTCOMES.includes(given.state))) return bad('bad outcome');
   if (((reading && checked.read) || auto) && !env.READY_KEK) return notSetUp();
-  if (auto) { await claimAttempt(env, row, String(given.job), checked); await markAttempt(env, row, String(given.job), checked.state, now); }
+  if (auto) { await claimAttempt(env, row, String(given.job), checked); await markAttempt(env, row, String(given.job), checked.state, now, await linkOf(env, row, String(given.job))); }
   const live = reading && checked.read && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();   // Why (Gitar on #504): a repeated result for a form already read must not overwrite or delete its stored read
   const liveAuto = auto && await env.STATS.prepare(`SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ${LIVE}`).bind(row.id, String(given.job)).first();
   let kept = live ? checked : null;   // sealed BEFORE the row takes the outcome, so a take can never find a "read" row without its object (code review of 2/4)
@@ -354,7 +363,8 @@ export async function ready(request, env, now = new Date()) {
     const row = await heldRunOf(env, request.headers.get('authorization'));
     if (!row) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const done = await pressReport(env, row, await request.json().catch(() => null), now);
+    const told = await request.json().catch(() => null);
+    const done = await pressReport(env, row, told, now, await linkOf(env, row, String(told?.job || '')));
     return json(done.body, done.status);
   }
   if (sub === 'consent') return consent(request, env, now, {refusedNow});   // the person's yes to their application data here (api/ready-consent.js)
@@ -421,7 +431,8 @@ export async function ready(request, env, now = new Date()) {
     const night = form || await batchOf(env, bearer, now);
     if (!night) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
-    const done = await (form ? reservePress : reserve)(env, night, await request.json().catch(() => null), now);
+    const asked = await request.json().catch(() => null);
+    const done = await (form ? reservePress : reserve)(env, night, asked, now, await linkOf(env, night, String(asked?.job || '')));
     return json(done.body, done.status);
   }
   if (sub === 'reads') {   // the app takes its reads (api/ready-read.js) and its auto outcomes (api/ready-auto.js): removed from the site once taken, so never a GET
