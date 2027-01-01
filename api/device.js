@@ -1,5 +1,5 @@
 // Signing a device in to its account with a mailed code, and the list of signed-in devices (ONE-DATABASE contract, 1 Jan 2027).
-// POST /api/device/start {email, language?} -> {ok, minutes, ask}; POST /api/device/verify {email, code, ask, kind: 'mac'|'iphone', name} -> {ok, token, device};
+// POST /api/device/start {email, language?} -> {ok, minutes, ask}; POST /api/device/verify {email, code, ask, kind: 'mac'|'iphone', name} -> {ok, token, device, account (opaque, stays when the address changes)};
 // GET /api/device -> {ok, devices}; DELETE /api/device {id} -> {ok}. DEVICE_SIGNIN = "off" (no such routes) or "owner" (the owner's account only).
 // Design: the code goes only to the account's proven address, never one a recent change brought (shared/address-history.js). A code opens the data, never the vault.
 // Invariants: "start" answers the same for any address, so nobody learns who has an account; `ask` ties the code to who asked, so nobody else can use up its tries; per address 5 codes and 5 wrong tries a day
@@ -32,15 +32,19 @@ async function holder(env, email, now) {
   return !to.none && to.addr === await addrOf(email) ? {account, ...to} : null;
 }
 
-async function start(request, env, body, now) {
+async function start(request, env, body, now, ctx) {
   const email = clean(body.email);
   if (!validAddress(email)) return no(400, 'bad_address');
   if (!await within(env, `n:${await network(request, env)}`, HOURLY.startNetwork, now) || !await within(env, `a:${await addrOf(email)}`, HOURLY.startAddress, now)) return no(429, 'wait');
-  const ask = hex(16), found = await holder(env, email, now);
-  if (found) {
+  const ask = hex(16);
+  // Why (#945): looked up and mailed after the answer, so the time it takes tells nobody whether the address has an account.
+  const mail = (async () => {
+    const found = await holder(env, email, now);
+    if (!found) return;
     const sent = await issue(env, {addr: found.addr, email: found.email, purpose: 'device', install: ask, bound: found.account.id, template: 'account-code', locale: body.language}, now);
     if (!sent.ok) console.error(`device code not sent: ${sent.reason}`);
-  }
+  })().catch(error => console.error(`device code not sent: ${error.message}`));
+  if (ctx?.waitUntil) ctx.waitUntil(mail); else await mail;
   return json(200, {ok: true, minutes: CODE_MINUTES, ask});
 }
 
@@ -50,14 +54,13 @@ async function verify(request, env, body, now) {
   if (!validAddress(email) || !KINDS.includes(body.kind) || !name || !/^[0-9a-f]{32}$/.test(body.ask || '')) return no(400, 'bad body');
   const found = await holder(env, email, now);
   if (!found) return no(400, 'expired');
-  const {n} = await env.STATS.prepare('SELECT COUNT(*) AS n FROM devices WHERE account = ?').bind(found.account.id).first();
-  if (n >= DEVICES_MAX) return no(409, 'devices');   // before the code is used up
   const said = await redeem(env, {addr: found.addr, purpose: 'device', install: body.ask, bound: found.account.id, code: body.code}, now);
   if (said !== 'ok') return no(said === 'locked' ? 429 : 400, said);
   const id = `dev_${hex(16)}`, secret = hex(32);
-  await env.STATS.prepare('INSERT INTO devices (id, account, hash, kind, name, created_at, seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, found.account.id, await secretHash(secret), body.kind, name, now.toISOString(), now.toISOString()).run();
-  return json(200, {ok: true, token: `DT1.${id}.${secret}`, device: id});
+  // The most is counted in the insert itself, so two signing in at once cannot pass it. Told only after the code: a stranger learns nothing about the account.
+  const made = await env.STATS.prepare('INSERT INTO devices (id, account, hash, kind, name, created_at, seen_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM devices WHERE account = ?) < ?')
+    .bind(id, found.account.id, await secretHash(secret), body.kind, name, now.toISOString(), now.toISOString(), found.account.id, DEVICES_MAX).run();
+  return made.meta?.changes ? json(200, {ok: true, token: `DT1.${id}.${secret}`, device: id, account: found.account.id}) : no(409, 'devices');
 }
 
 async function devices(request, env, body, now) {
@@ -73,10 +76,10 @@ async function devices(request, env, body, now) {
 
 const ROUTES = {'/api/device/start': {POST: start}, '/api/device/verify': {POST: verify}, '/api/device': {GET: devices, DELETE: devices}};
 
-export async function device(request, env, now = new Date()) {
+export async function device(request, env, now = new Date(), ctx) {
   if (env.DEVICE_SIGNIN !== 'owner' || !env.STATS) return new Response('Not found', {status: 404});
   const run = ROUTES[new URL(request.url).pathname]?.[request.method];
   if (!run) return no(405, 'method');
   const body = request.method === 'GET' ? {} : await request.json().catch(() => ({})) || {};
-  try { return await run(request, env, body, now); } catch (error) { console.error(`device not answered: ${error.message}`); return no(503, 'later'); }
+  try { return await run(request, env, body, now, ctx); } catch (error) { console.error(`device not answered: ${error.message}`); return no(503, 'later'); }
 }

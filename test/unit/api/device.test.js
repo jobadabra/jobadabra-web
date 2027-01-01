@@ -46,7 +46,7 @@ test('switched off, there are no such routes', async () => {
 test('a code signs a device in; its token names the account, and only its hash is kept', async () => {
   const {env, signIn, mails} = await world();
   const got = await signIn();
-  assert.equal(got.status, 200);
+  assert.deepEqual([got.status, got.account], [200, 'acc_a']);
   assert.equal(mails.length, 1);
   const me = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token}`}}), env);
   assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a'});
@@ -77,11 +77,12 @@ test('a wrong code counts; after five the code is locked, and only who asked can
 });
 
 test('per hour: codes per address, codes per network, and tries per network', async () => {
-  const {call} = await world();
+  const {env, call} = await world();
   const ask = (email, ip = '10.0.0.1', now = NOW) => call('/api/device/start', {email}, {ip, now});
   for (let i = 0; i < HOURLY.startAddress; i++) assert.equal((await ask(EMAIL, `10.0.1.${i}`)).status, 200);
   assert.equal((await ask(EMAIL, '10.0.1.99')).status, 429);
   assert.equal((await ask(EMAIL, '10.0.1.99', later(1))).status, 200);
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(DISTINCT hour) AS n FROM device_asks').get().n, 1);   // the hour before has aged out
   for (let i = 0; i < HOURLY.startNetwork; i++) assert.equal((await ask(`p${i}@example.com`, '10.0.2.1')).status, 200);
   assert.equal((await ask('one-more@example.com', '10.0.2.1')).status, 429);
   const tried = () => call('/api/device/verify', {email: EMAIL, code: '1', ask: 'f'.repeat(32), kind: 'mac', name: 'x'}, {ip: '10.0.3.1'});
@@ -107,4 +108,16 @@ test('a database that does not answer is "later", never "signed out"', async () 
   const {token} = await signIn();
   env.STATS = {prepare: () => { throw new Error('down'); }};
   assert.deepEqual(await call('/api/device', null, {method: 'GET', token}), {status: 503, ok: false, error: 'later'});
+});
+
+test('start answers before it looks anyone up or mails, so its time tells nobody who has an account', async () => {
+  const {env, mails} = await world(), later_ = [];
+  let release;
+  env.EMAIL = {send: () => new Promise(done => { release = () => { mails.push(1); done({messageId: 'm'}); }; })};
+  const answer = await device(new Request('https://x/api/device/start', {method: 'POST', body: JSON.stringify({email: EMAIL})}), env, NOW, {waitUntil: work => later_.push(work)});
+  assert.deepEqual([answer.status, mails.length, later_.length], [200, 0, 1]);
+  while (!release) await new Promise(done => setImmediate(done));
+  release();
+  await later_[0];
+  assert.equal(mails.length, 1);
 });

@@ -407,7 +407,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/restore/verify') return hostedRestore.verify(request, env);   // the code lets this install take the data once
   if (pathname === '/api/hosted/restore/take') return hostedRestore.take(request, env);   // the profile, search and boards, once
   if (pathname === '/api/store/sync') return storeSync(request, env);   // the account's server store: push and pull (api/store-sync.js; 404 while STORE is off)
-  if (pathname === '/api/device' || pathname.startsWith('/api/device/')) return device(request, env);   // a device signs in with a mailed code (api/device.js; 404 while DEVICE_SIGNIN is off)
+  if (pathname === '/api/device' || pathname.startsWith('/api/device/')) return device(request, env, new Date(), ctx);   // a device signs in with a mailed code (api/device.js; 404 while DEVICE_SIGNIN is off)
   if (pathname === '/api/store/consent') return storeConsent(request, env);   // the person's yes to that store (api/store-consent.js; nothing open while STORE is off)
   if (pathname === '/api/store/file') return storeFile(request, env);   // the files of that store (api/store-file.js; 404 while STORE is off)
   if (pathname === '/api/store/takeover') return storeTakeover(request, env);   // that store moves to the computer asking, after a restore (api/store-takeover.js; 404 until its mail exists)
