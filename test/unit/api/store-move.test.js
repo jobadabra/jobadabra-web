@@ -138,12 +138,12 @@ test('no yes, no move; the switch off or a stranger, nothing at all', async () =
   assert.equal((await go('state')).status, 404);
 });
 
-test('what a move compares and carries: each file with its sha256, and the app\'s three settings', async () => {
+test('what a move compares and carries: each file with its sha256, and the app\'s settings', async () => {
   const {go, call, keep} = await world();
   await go('begin', FIRST);
   await keep('cv.pdf', FIRST);
-  const set = ['fill_switches', 'permit_questions', 'unconfirmed_lines'].map((id, n) => ({opId: `op-00000${n}`, table: 'settings', id, base: 0, set: {v: n}}));
-  assert.deepEqual((await call({move: FIRST, ops: set})).results.map(r => r.status), ['ok', 'ok', 'ok']);
+  const set = ['fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten'].map((id, n) => ({opId: `op-00000${n}`, table: 'settings', id, base: 0, set: {v: n}}));
+  assert.deepEqual((await call({move: FIRST, ops: set})).results.map(r => r.status), ['ok', 'ok', 'ok', 'ok']);
   const file = (await call({move: FIRST, since: 0})).changes.find(c => c.table === 'files');
   assert.equal(file.data.sha256, createHash('sha256').update('bytes').digest('hex'));
 });
