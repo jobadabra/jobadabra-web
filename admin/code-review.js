@@ -21,7 +21,7 @@ export function extraCost(set, prices) {
 const table = (head, rows) => `<div class="cr-scroll"><table><thead><tr>${head.map(cell => `<th>${cell}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
 // The best pair, by the bugs that hurt users, then all real bugs: all three together is 100% by definition, so it is not marked.
-export const bestPair = combos => combos.filter(row => row.tools.length === 2).sort((a, b) => count(b.hurt) - count(a.hurt) || count(b.caught) - count(a.caught))[0];
+export const bestPair = combos => combos.filter(row => row.tools.length === 2 && count(row.caught) > 0).sort((a, b) => count(b.hurt) - count(a.hurt) || count(b.caught) - count(a.caught))[0];
 export const combosOf = data => (Array.isArray(data?.combos) ? data.combos : []).map(row => ({...row, tools: [...new Set(Array.isArray(row.tools) ? row.tools : [])].filter(tool => TOOLS.includes(tool))})).filter(row => row.tools.length);
 export const pairName = row => name(row.tools);
 

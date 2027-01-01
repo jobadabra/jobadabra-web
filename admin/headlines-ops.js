@@ -68,8 +68,13 @@ async function agentCoding(env, now) {
 
 // AI code review: the share of real bugs the best pair of reviewers caught, from the newest stored reading (admin/code-review.js).
 async function codeReview(env) {
-  const row = await first(env, "SELECT card FROM agent_coding_days WHERE kind = 'reviews-table' ORDER BY day DESC LIMIT 1");
-  const data = json(row?.card), best = bestPair(combosOf(data));
+  // A failed read or a broken card is said as such, as on the page: "nothing stored" would be untrue.
+  let data = {};
+  try {
+    const row = env.STATS ? await env.STATS.prepare("SELECT card FROM agent_coding_days WHERE kind = 'reviews-table' ORDER BY day DESC LIMIT 1").first() : null;
+    if (row) data = JSON.parse(row.card);
+  } catch { return [{label: 'AI code review', value: '–', sub: 'could not read the numbers', status: 'none'}]; }
+  const best = bestPair(combosOf(data));
   if (!best || !data.real) return [{label: 'AI code review', value: 'No data', sub: 'no numbers stored yet', status: 'none', placeholder: true}];
   return [{label: `Best review pair: ${pairName(best)}`, value: `${num(best.caught)} of ${num(data.real)}`, sub: `real bugs caught, on ${num(data.versions)} versions all three reviewed`, status: 'none'}];
 }

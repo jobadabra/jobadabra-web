@@ -61,8 +61,16 @@ test('the review rows change nothing on the Agent coding page or the overview', 
   for (const path of pages) before.push(await at(path));
   write('reviews-table', numbers, '2099-01-01T00:00:00Z');
   write('review-prices', {gitar: {extra: true, usd: 7}}, '2099-01-01T00:00:00Z');
-  const others = html => html.replace(/<div class="tile[^"]*">(?:(?!<div class="tile)[\s\S])*?href="\/admin\/agents\/ai-code-review">[\s\S]*?<\/div>/, '');
-  for (const [i, path] of pages.entries()) assert.equal(others(await at(path)), others(before[i]), path);
+  // The overview's own tile is found by its link and must really be there and be taken out, or the comparison would prove nothing.
+  const tile = /<div class="tile[^"]*">(?:(?!<div class="tile)[\s\S])*?<a href="\/admin\/agents\/ai-code-review">AI code review →<\/a><\/div>/;
+  const others = (html, path) => {
+    if (path !== '/admin/agents/overview') return html;
+    assert.match(html, tile);
+    const rest = html.replace(tile, '');
+    assert.ok(!rest.includes('href="/admin/agents/ai-code-review">AI code review →'));
+    return rest;
+  };
+  for (const [i, path] of pages.entries()) assert.equal(others(await at(path), path), others(before[i], path), path);
 });
 
 test('a read that fails says so, and is not shown as no numbers', async () => {
@@ -70,4 +78,14 @@ test('a read that fails says so, and is not shown as no numbers', async () => {
   const answer = await call(broken, owner);
   assert.equal(answer.status, 503);
   assert.match(await answer.text(), /Could not read the numbers/);
+});
+
+test('the overview tile says a failed read as such, and marks no pair when nothing was caught', async () => {
+  const e = env(), overview = async world => (await worker.fetch(new Request('https://www.jobpilotto.top/admin/agents/overview', owner), world, {})).text();
+  const broken = {...e, STATS: {prepare: sql => { if (sql.includes("kind = 'reviews-table'")) throw new Error('down'); return e.STATS.prepare(sql); }}};
+  assert.match(await overview(broken), /could not read the numbers/);
+  assert.match(await overview(e), /no numbers stored yet/);
+  store(e, 'reviews-table', {...numbers, combos: [{tools: ['gitar', 'codex'], caught: 0, hurt: 0}]});
+  assert.ok(!(await (await call(e, owner)).text()).includes('best pair'));
+  assert.ok(!(await overview(e)).includes('Best review pair'));
 });
