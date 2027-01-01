@@ -226,5 +226,10 @@ export async function endClaim(env, account, urlKey, claim, end, now = new Date(
   return wrote && got.status !== 503;
 }
 
+/** The person's press heard where the job could not be claimed for it. -> false when not written: the computer says it again. */
+export async function pressKept(env, account, urlKey, attempt, now = new Date()) {
+  return ledger.pressedElsewhere(env, account, urlKey, attempt, now, {yes: VERSIONS.store}).then(() => true, error => { console.error(`press not written: ${error.message}`); return false; });
+}
+
 /** The claim's end for how a computer says its Send ended; '' keeps it (`not_taken`: the same attempt may press again). */
 export const claimEnd = ended => ENDS[ended]?.[1] || '';

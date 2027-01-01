@@ -43,6 +43,7 @@ export function world() {
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
+  records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0005_sent_presses.sql', import.meta.url), 'utf8'));
   const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);

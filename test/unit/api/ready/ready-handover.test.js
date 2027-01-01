@@ -46,6 +46,7 @@ function world() {
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0002_sent_key.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0003_sent_attempt.sql', import.meta.url), 'utf8'));
   records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0004_sent_call.sql', import.meta.url), 'utf8'));
+  records.db.exec(readFileSync(new URL('../../../../db/record-migrations/0005_sent_presses.sql', import.meta.url), 'utf8'));
   const w = trial('', {STORE: 'owner', STORE_OWNER_ACCOUNT: ACC, ACCOUNT_STORE: store.binding, RECORDS: records, SENT_KEY: 'k'.repeat(40)});
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES (?, 'h', 'a@example.com', 'pro', 'active', 'x')").run(ACC);
@@ -933,4 +934,70 @@ test('a "No" that names an older attempt leaves our server\'s newer Send alone',
   const before = all(w, store);
   assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(30))).error, 'settled');
   assert.deepEqual(all(w, store), before);
+}));
+
+// Why (1 Jan 2027, second read of #5584): A's permit answer was lost, B's press in Chrome found the job held and left no trace, and A's "not taken" then let A send it again.
+test('a press heard while a lost permit holds the job is kept: the holder\'s "not taken" frees nothing, and the presser\'s own "No" does', async () => {
+  const w = world(), C = '11111111-aaaa-4bbb-8ccc-000000000003', D = '11111111-aaaa-4bbb-8ccc-000000000004';
+  const a = await mac(w, {do: 'take'});
+  const send_ = attempt => mac(w, {do: 'send', turn: a.turn, attempt, person: true, urlKey: URL_KEY});
+  assert.equal((await send_(C)).status, 200);
+  assert.equal((await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+  await mac(w, {do: 'told', attempt: C, ended: 'not_taken', urlKey: URL_KEY});
+  assert.equal((await send_(D)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.equal((await send_(D)).status, 200);
+});
+
+test('with the real store: A pressed, B pressed in Chrome, B says "No": nobody sends until A\'s attempt is answered too', () => withRealStore(async (w, store) => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', E = '11111111-aaaa-4bbb-8ccc-00000000000e', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['unknown'], ['unknown']], 'A\'s open press holds the claim again');
+  const onB = await press(w, MY_SECOND, E, theirs);
+  assert.deepEqual([onB.status, onB.sent.attempt, onB.sent.other], [409, C, true], 'B is asked about A\'s attempt');
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+// Why (1 Jan 2027, Coordinator's question on #905): A had pressed with no word, B's press in Chrome found the row open and left no trace, and A's "No" then freed the job.
+test('with the real store: B presses in Chrome after A pressed with no word, and A\'s "No" alone frees nothing', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+// Why (1 Jan 2027, Coordinator): a job id is made from the raw address (a tracking link gives another one); only the link key is the same on two computers.
+test('with the real store: the two computers know the job by different ids, and A\'s "No" alone still frees nothing', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY, job: 'j9'}, now, MY_SECOND);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY, job: 'j9'}, now, MY_SECOND)).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
+
+test('with the real store: a "No" the ledger could not write is answered "later", and said again it is taken and guards the same', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  const whole = w.records.prepare;
+  w.records.prepare = sql => { if (/UPDATE sent_jobs SET state = CASE/.test(sql)) throw new Error('the database is away'); return whole.call(w.records, sql); };
+  const no_ = () => mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY});
+  assert.equal((await no_()).status, 503);
+  w.records.prepare = whole;
+  assert.equal((await no_()).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
 }));
