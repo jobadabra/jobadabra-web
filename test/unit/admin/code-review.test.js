@@ -42,12 +42,15 @@ test('a tool with no price says so, never $0; a priced one and the best pair are
   const priced = await (await call(e, owner)).text();
   assert.match(priced, /\$7 a month/);
   assert.match(priced, /40 versions all three reviewed/);
+  const overview = await (await worker.fetch(new Request('https://www.jobpilotto.top/admin/agents/overview', owner), e, {})).text();
+  assert.match(overview, /Best review pair: Gitar \+ Codex/);
+  assert.match(overview, /8 of 10/);
   assert.match(priced, /<b>50%<\/b> <span class="muted">5 of 10<\/span>/);
   assert.match(priced, /Gitar \+ Codex <span class="cr-tag">★ best pair/);
   assert.match(priced, /Gitar \+ Claude<\/td>(.|\n)*?price not set/);
 });
 
-// The same table feeds the Agent coding page and the Agent Coding overview: these rows must not change either.
+// The same table feeds the Agent coding page and the Agent Coding overview: these rows must not change either (the overview's own AI code review tile aside).
 test('the review rows change nothing on the Agent coding page or the overview', async () => {
   const e = env(), at = path => worker.fetch(new Request(`https://www.jobpilotto.top${path}`, owner), e, {}).then(response => response.text());
   const pages = ['/admin/agents/agent-coding', '/admin/agents/agent-coding?tab=sdlc', '/admin/agents/overview'];
@@ -58,7 +61,8 @@ test('the review rows change nothing on the Agent coding page or the overview', 
   for (const path of pages) before.push(await at(path));
   write('reviews-table', numbers, '2099-01-01T00:00:00Z');
   write('review-prices', {gitar: {extra: true, usd: 7}}, '2099-01-01T00:00:00Z');
-  for (const [i, path] of pages.entries()) assert.equal(await at(path), before[i], path);
+  const others = html => html.replace(/<div class="tile[^"]*">(?:(?!<div class="tile)[\s\S])*?href="\/admin\/agents\/ai-code-review">[\s\S]*?<\/div>/, '');
+  for (const [i, path] of pages.entries()) assert.equal(others(await at(path)), others(before[i]), path);
 });
 
 test('a read that fails says so, and is not shown as no numbers', async () => {

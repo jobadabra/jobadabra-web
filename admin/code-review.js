@@ -20,11 +20,14 @@ export function extraCost(set, prices) {
 
 const table = (head, rows) => `<div class="cr-scroll"><table><thead><tr>${head.map(cell => `<th>${cell}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 
+// The best pair, by the bugs that hurt users, then all real bugs: all three together is 100% by definition, so it is not marked.
+export const bestPair = combos => combos.filter(row => row.tools.length === 2).sort((a, b) => count(b.hurt) - count(a.hurt) || count(b.caught) - count(a.caught))[0];
+export const combosOf = data => (Array.isArray(data?.combos) ? data.combos : []).map(row => ({...row, tools: [...new Set(Array.isArray(row.tools) ? row.tools : [])].filter(tool => TOOLS.includes(tool))})).filter(row => row.tools.length);
+export const pairName = row => name(row.tools);
+
 function body(data, prices) {
   const tools = (Array.isArray(data.tools) ? data.tools : []).filter(row => TOOLS.includes(row.id));
-  const combos = (Array.isArray(data.combos) ? data.combos : []).map(row => ({...row, tools: [...new Set(Array.isArray(row.tools) ? row.tools : [])].filter(tool => TOOLS.includes(tool))})).filter(row => row.tools.length);
-  // The best pair, by the bugs that hurt users, then all real bugs: all three together is 100% by definition, so it is not marked.
-  const best = combos.filter(row => row.tools.length === 2).sort((a, b) => count(b.hurt) - count(a.hurt) || count(b.caught) - count(a.caught))[0];
+  const combos = combosOf(data), best = bestPair(combos);
   const perTool = tools.map(row => `<tr><td>${NAMES[row.id]}</td><td>${share(row.caught, data.real)}</td><td>${share(row.hurt, data.hurt)}</td><td>${share(row.real, row.notes)}</td><td>${share(row.noise, row.notes)}</td><td>${extraCost([row.id], prices)}</td></tr>`).join('');
   const perSet = combos.map(row => `<tr${row === best ? ' class="cr-best"' : ''}><td>${esc(name(row.tools))}${row === best ? ' <span class="cr-tag">★ best pair</span>' : ''}</td><td>${share(row.caught, data.real)}</td><td>${share(row.hurt, data.hurt)}</td><td>${extraCost(row.tools, prices)}</td></tr>`).join('');
   return `<p class="muted">${esc(data.from)} to ${esc(data.to)} · <b>${count(data.versions)} versions all three reviewed</b> (${count(data.prs)} pull requests) · ${count(data.real)} real bugs, ${count(data.hurt)} of them would hurt a user</p>
