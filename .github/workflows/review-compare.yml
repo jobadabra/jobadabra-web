@@ -1,0 +1,59 @@
+name: CI · AI code review counts
+# Daily (owner, 1 Jan 2027: "let's build a code review analytics tool. Comparing Codex with Claude with Gitar"): what each reviewer caught, missed and wrote as noise, for
+# the admin's AI code review page (a later change draws these days; today it shows one stored reading). Rules only, no AI, $0. Only counts and links leave this job: never a note's text, never a price.
+# By hand: Actions → run workflow with from/to (YYYY-MM-DD, by the day a pull request was opened) to fill older days.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+    inputs:
+      from:
+        description: First day a pull request was opened, YYYY-MM-DD (empty = 3 days ago)
+        default: ''
+      to:
+        description: Last day (empty = today)
+        default: ''
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: read
+
+concurrency:
+  group: review-compare-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  count:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120   # the token gets 1,000 GraphQL points an hour: a long window waits for the next hour
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REVIEW_RESERVE: '50'
+      SELFHEAL_PUBLISH_KEY: ${{ secrets.SELFHEAL_PUBLISH_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Read and count the reviews
+        env:
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
+        run: |
+          # A dispatch input is data, never script text: it comes through env and is checked before use.
+          for day in "$FROM" "$TO"; do case "$day" in ''|[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]) ;; *) echo "::error::a day must be YYYY-MM-DD"; exit 1 ;; esac; done
+          FROM="${FROM:-$(date -u -d '3 days ago' +%F)}"; TO="${TO:-$(date -u +%F)}"
+          for repo in jobadabra jobadabra-web jobadabra-phone jobadabra-lab; do
+            node ops/jobs/review-compare-fetch.mjs --repo "jobadabra/$repo" --from "$FROM" --to "$TO" --out "$RUNNER_TEMP/raw"
+          done
+          node ops/jobs/review-compare.mjs --raw "$RUNNER_TEMP/raw" --cards "$RUNNER_TEMP/reviews.json" --out "$RUNNER_TEMP/report.json"
+      - name: Store it for the admin page
+        run: |
+          if [ -z "$SELFHEAL_PUBLISH_KEY" ]; then echo "::notice::SELFHEAL_PUBLISH_KEY is not set: nothing stored."; exit 0; fi
+          # At most 30 days in one upload (the site takes 60 rows and 400 KB).
+          node -e 'const {days} = require(process.argv[1]); const fs = require("fs"); for (let i = 0; i < days.length; i += 30) fs.writeFileSync(`${process.argv[2]}/part-${i}.json`, JSON.stringify({kind: "reviews", days: days.slice(i, i + 30)}));' "$RUNNER_TEMP/reviews.json" "$RUNNER_TEMP"
+          for part in "$RUNNER_TEMP"/part-*.json; do
+            [ -e "$part" ] || { echo "::notice::no pull request in the window: nothing to store"; break; }
+            curl -sS -o /dev/null --fail -X PUT -H "Authorization: Bearer ${SELFHEAL_PUBLISH_KEY}" --data-binary "@$part" "https://www.jobadabra.top/agent-coding/data"
+          done

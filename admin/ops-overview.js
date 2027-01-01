@@ -151,6 +151,6 @@ export async function view(request, env) {
   const lead = tilesHtml([...await sectionTiles(env, groupOf('/admin/agents/overview')), ...await sectionTiles(env, 'Testing')]);
   // Why (2 Nov 2026, owner): the Checks chart (value and cost) also sits here, small; its rows are the SDLC tab's own (agent_coding_days, the same 63 days).
   let rows = [];
-  try { rows = env.STATS ? (await env.STATS.prepare('SELECT kind, day, card, updated_at FROM agent_coding_days WHERE day >= ? AND kind NOT IN (\'reviews-table\', \'review-prices\') ORDER BY day').bind(new Date(Date.now() - 63 * DAY).toISOString().slice(0, 10)).all()).results || [] : []; } catch { rows = []; }
+  try { rows = env.STATS ? (await env.STATS.prepare('SELECT kind, day, card, updated_at FROM agent_coding_days WHERE day >= ? AND kind NOT IN (\'reviews\', \'reviews-table\', \'review-prices\') ORDER BY day').bind(new Date(Date.now() - 63 * DAY).toISOString().slice(0, 10)).all()).results || [] : []; } catch { rows = []; }
   return new Response(page(snapshot, {range, repo: env.GITHUB_REPO || undefined, lead, checks: checksCard(rows)}), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
 }
