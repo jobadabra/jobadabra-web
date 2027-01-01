@@ -64,11 +64,21 @@ test('the day is counted from when each hold began, not from its upload, and the
   await tick(w.e, later(60));
   const cost = () => w.e.STATS.db.prepare("SELECT usd FROM ai_cost_runs WHERE job = 'ready-hold'").get().usd;
   assert.ok(cost() > 0.04 && cost() < 0.05, `one hour: ${cost()}`);
-  await tick(w.e, later(120));
-  assert.ok(cost() > 0.08 && cost() < 0.09, `two hours: ${cost()}`);
+  assert.equal(w.held(), 1);
   w.e.STATS.db.prepare('UPDATE ready_batches SET created_at = ?').run('2026-12-01T00:00:00.000Z');   // uploaded long before it started
   w.e.STATS.db.prepare("UPDATE ready_batches SET held = 2").run();
   const {HOLDS_COUNTED} = await import('../../../../shared/ready-hold-real.js');
   const count = at => w.e.STATS.db.prepare(`SELECT ${HOLDS_COUNTED} AS n`).get(ME, new Date(at.getTime() - 86400_000 + 3 * 3600_000).toISOString()).n;
   assert.deepEqual([count(later(23 * 60)), count(later(25 * 60))], [1, 0]);
+});
+
+test('a real form stays open 1 hour unless set longer, and is then closed by us', async () => {
+  for (const [hours, open, shut] of [[undefined, 55, 80], ['4', 200, 260]]) {
+    const w = await started({...REAL, ...(hours && {READY_HOLD_REAL_HOURS: hours})});
+    await w.finish(w.batch);
+    await tick(w.e, later(open));
+    assert.deepEqual([w.held(), w.closed], [1, []], `${hours}: still open`);
+    await tick(w.e, later(shut));
+    assert.deepEqual([w.held(), w.closed, await heldFor(w.e, ME, 'j1', later(shut))], [0, ['/close'], null], `${hours}: closed`);
+  }
 });

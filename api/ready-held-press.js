@@ -19,7 +19,7 @@ const SENT = "EXISTS (SELECT 1 FROM ready_held_press WHERE batch = ? AND job = ?
 const HELD = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch JOIN ready_consents c ON c.install = b.install WHERE b.id = ? AND j.job = ? AND c.version = ? AND c.withdrawn_at IS NULL
   AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${takenFrom('b.install', 'j.job', 'b.id')})`;
 /** May this run's form be used by its person now? Asked at each use, not only on the tick that closes it (api/ready-hold.js): its day, its switch, a test run's money and the yes. */
-const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(row, now) && holds(env, row)
+const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(env, row, now) && holds(env, row)
   && !await testSpent(env, row.install) && await agreed(env, row.install);
 
 /** The held run of a container's token. Why (21 Dec 2026): the run's own check (api/ready.js batchOf) ends with its fill, or after 3 hours; the person may press at any time of the held day. -> the row or null. */

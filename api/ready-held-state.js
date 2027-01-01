@@ -25,7 +25,7 @@ export async function heldRunOf(env, bearer) {
 export async function whyNot(env, row, now = new Date()) {
   if (!await agreed(env, row.install)) return 'consent_withdrawn';
   if (row.held_ended) return row.held_ended;
-  if (row.held === 1 && !row.deleted_at && !holding(row, now)) return 'hold_over';
+  if (row.held === 1 && !row.deleted_at && !holding(env, row, now)) return 'hold_over';
   const open = row.held === 1 && !row.deleted_at && env.READY_HOLD === 'on' && holds(env, row) && !await testSpent(env, row.install);
   return open ? '' : 'not_held';
 }
@@ -57,7 +57,7 @@ export async function formOf(env, install, job, now = new Date()) {
   if (!ended && !await env.STATS.prepare("SELECT 1 AS yes FROM ready_jobs WHERE batch = ? AND job = ? AND cleared_at IS NULL AND state IN ('prepared', 'partial') AND NOT " + takenFrom('?', '?', '?')).bind(row.id, job, install, job, row.id).first()) ended = 'not_held';   // or the person's computer took the job (api/ready-lock.js)
   const kept = await env.STATS.prepare('SELECT * FROM ready_held_press WHERE install = ? AND job = ?').bind(install, job).first();
   const said = kept && (!row || kept.batch === row.id) ? kept : null;
-  const form = {job, held: !ended, until: row ? new Date(heldUntil(row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
+  const form = {job, held: !ended, until: row ? new Date(heldUntil(env, row)).toISOString() : null, ended, copyUntil: row && ended && ended !== 'consent_withdrawn' ? await keptUntil(env, row, job, now) : null, check: !!said?.check_seen};
   if (ended && row && (await env.STATS.prepare(`SELECT ${takenFrom('?', '?', '?')} AS yes`).bind(install, job, row.id).first().catch(() => null))?.yes) form.taken = true;   // the phone page says where the job went
   if (form.held && await stoppedAt(env).catch(() => null)) form.paused = true;   // sending is paused for everyone (api/ready-stop-all.js): the form is safe, and its person must read why Send waits
   return {form, press: await pressOf(env, install, job, said, !ended)};
