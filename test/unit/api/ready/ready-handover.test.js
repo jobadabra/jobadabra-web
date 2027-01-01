@@ -1002,3 +1002,17 @@ test('with the real store: a "No" the ledger could not write is answered "later"
   assert.equal((await no_()).status, 200);
   assert.equal((await press(w, ME, D, theirs)).status, 409);
 }));
+
+// Why (1 Jan 2027, Codex on #938): an old report said again listed the answered press once more, and a later "No" handed the job back to it.
+test('with the real store: an old "no word" said again after their "No" does not ask about it a second time', () => withRealStore(async w => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', theirs = {person: true};
+  const first = await press(w, ME, C, theirs), old = {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim};
+  await mac(w, old);
+  await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY}, minutes(5));
+  await mac(w, old, minutes(5));
+  const second = await press(w, MY_SECOND, B, theirs, minutes(6));
+  assert.equal(second.status, 200);
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY, claim: second.claim}, minutes(7), MY_SECOND);
+  await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(12), MY_SECOND);
+  assert.equal((await press(w, MY_SECOND, D, theirs, minutes(13))).status, 200);
+}));

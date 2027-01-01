@@ -134,7 +134,9 @@ async function told(env, install, job, given, now) {
   if (pressed && own.claim) await env.STATS.prepare("UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, state = 'unknown', ended = ? WHERE install = ? AND job = ? AND attempt != ? AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent') AND COALESCE(state, '') != 'submitted'")
     .bind(attempt, now.toISOString(), ended, install, job, attempt).run();
   let written = true;
-  if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
+  // An old report said again after their "No" about that press changes nothing: listed once more, a later "No" would hand the job back to it (#938 review).
+  const row = end === 'unknown' ? await attemptOf(env, install, job) : null, denied = row?.attempt === attempt && row?.ended === 'person_not_sent';
+  if (end && !own.refused && !denied) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
   return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
 }

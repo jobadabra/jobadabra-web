@@ -84,6 +84,25 @@ real('a batch that cannot be read means no press, and is not counted as a job wi
   assert.equal(w.e.STATS.db.prepare("SELECT COUNT(*) AS n FROM ready_lock_days WHERE what = 'no_key'").get().n, 0);
 });
 
+// Why (1 Jan 2027, Codex on #938): the container asks again after 8 s with the same attempt; the slow first request then failed and freed the claim under the press.
+real('a held form asked twice: the slow first request, failing late, frees nothing under the second one\'s press', async (w, store) => {
+  await heldForm(w);
+  const batch = w.e.STATS.batch;
+  let second;
+  w.e.STATS.batch = async list => {
+    if (second) return batch(list);
+    second = 'asking';
+    second = await held(w);
+    throw new Error('the database is away');
+  };
+  assert.deepEqual(await held(w), [503, 'reserve failed']);
+  assert.deepEqual(second, [200, 'ok']);
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal((await press(w, MY_SECOND, C, theirs)).status, 409);
+  await post(w, 'press', {job: 'j1', state: 'refused', reason: 'not_pressed'});
+  assert.deepEqual([ledger(w), store.state()], [[], ['failed_before_send']], 'a final refusal still frees it, whichever request holds it');
+});
+
 real('a night: its press claims the job, and each end closes it', async (w, store) => {
   await night(w);
   const [status, , attempt] = await nightPress(w);
