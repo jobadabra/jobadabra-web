@@ -52,7 +52,7 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     for (const row of results) {
       const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
       if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
-      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install) && !await allTaken(env, row)) continue;
+      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install) && !await allTaken(env, row).catch(() => false)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
       await serverGone(env, row.id);

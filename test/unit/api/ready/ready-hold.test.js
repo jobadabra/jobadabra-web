@@ -216,3 +216,16 @@ test('a server that still holds another job of the person stays open; the taken 
   assert.deepEqual([w.closed, w.held()], [[], 1]);
   assert.deepEqual([(await formNow(w)).form.taken, (await formNow(w, 'j2')).form.held], [true, true]);
 });
+
+test('a fault in asking who has the job stops nothing: the tick goes on, and the phone still gets its form', async t => {
+  const w = await begun(), prepare = w.e.STATS.prepare.bind(w.e.STATS), logged = t.mock.method(console, 'error', () => {});
+  const away = pattern => sql => pattern.test(sql) ? {bind: () => ({first: async () => { throw new Error('away'); }})} : prepare(sql);   // fails when run, as a database does
+  w.e.STATS.prepare = away(/^SELECT 1 AS yes WHERE EXISTS /);
+  await tick(w.e, later(5));
+  assert.deepEqual([w.closed, w.held(), logged.mock.calls.filter(each => /away/.test(each.arguments.join(' '))).length], [[], 1, 0], 'the other held forms are still looked at');
+  w.e.STATS.prepare = prepare;
+  await take(w, 'j1');
+  w.e.STATS.prepare = away(/^SELECT EXISTS /);
+  const got = await formNow(w);
+  assert.deepEqual([got.status, got.form.held, got.form.taken], [200, false, undefined]);
+});
