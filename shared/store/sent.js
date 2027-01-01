@@ -48,10 +48,15 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
   }
 }
 
-/** A person's press was heard for a job another attempt holds unproven: the row becomes that press's, outcome unknown, so the other attempt's "it did not go" frees nothing. Throws when it cannot be written. */
-export async function pressedElsewhere(env, account, urlKey, attempt, now = new Date()) {
-  await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'unknown', at = ?, attempt = ?, call = NULL WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person') AND COALESCE(attempt, '') != ?")
-    .bind(now.toISOString(), attempt, account, await jobNumber(env, account, urlKey), attempt).run();
+/**
+ * A person's press was heard where the job could not be claimed for it: the row becomes that press's, outcome unknown, so another attempt's "it did not go" frees nothing. Throws when it cannot be written.
+ * One statement, also over a row released (or never made) since the refusal: a press must not fall between the two (#905 review). A new row only with the yes.
+ */
+export async function pressedElsewhere(env, account, urlKey, attempt, now = new Date(), {yes} = {}) {
+  const job = await jobNumber(env, account, urlKey), guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
+  const values = [account, job, 'unknown', now.toISOString(), attempt], made = `INSERT INTO sent_jobs (account, job, state, at, attempt)${yes === undefined ? ' VALUES (?, ?, ?, ?, ?)' : ` SELECT ?, ?, ?, ?, ?${guard}`}`;
+  await env.RECORDS.prepare(`${made} ON CONFLICT (account, job) DO UPDATE SET state = 'unknown', at = excluded.at, attempt = excluded.attempt, call = NULL WHERE sent_jobs.state IN ('claimed', 'claimed_by_person', 'not_sent') AND COALESCE(sent_jobs.attempt, '') != excluded.attempt`)
+    .bind(...values, ...(yes === undefined ? [] : [yes, account, account, job])).run();
 }
 
 // A proof over whatever row is there, yes or no; a new row only with the yes. Why (1 Jan 2027, #937 review): one statement, so that no claim or release can fall between the two and lose the proof.

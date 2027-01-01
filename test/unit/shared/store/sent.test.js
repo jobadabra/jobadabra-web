@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {answerNotSent, claimJob, endJob} from '../../../../shared/store/sent.js';
+import {answerNotSent, claimJob, endJob, pressedElsewhere} from '../../../../shared/store/sent.js';
 
 function env() {
   const db = new DatabaseSync(':memory:');
@@ -132,4 +132,22 @@ test('a proof makes a new row only with a standing yes, and closes a row that is
   e.db.exec('DELETE FROM sent_jobs WHERE attempt = \'y\'');
   for (const job of [link, 'https://jobs.example/acme/other']) await endJob(e, 'acc-2', job, 'sent', at, 'z', null, {yes: 1});
   assert.deepEqual(rows(), [['sent', 'z']]);
+});
+
+// Why (#905 review, 1 Jan 2027): the holder let go between the refusal and the write, and the press left no trace.
+test('a press heard elsewhere is kept whatever became of the claim it was refused for: held, released or never made', async () => {
+  const at = new Date('2027-01-01T10:00:00Z');
+  const rows = e => e.db.prepare('SELECT state, attempt FROM sent_jobs').all().map(row => `${row.state}:${row.attempt}`);
+  for (const [prepare, want] of [
+    [e => claimJob(e, 'acc_a', link, at, {attempt: 'a'}), ['unknown:b']],
+    [async e => { await claimJob(e, 'acc_a', link, at, {attempt: 'a'}); await endJob(e, 'acc_a', link, 'failed_before_send', at, 'a'); }, ['unknown:b']],
+    [() => {}, ['unknown:b']],
+    [e => endJob(e, 'acc_a', link, 'sent', at, 'a'), ['sent:a']],
+  ]) {
+    const e = env();
+    await prepare(e);
+    await pressedElsewhere(e, 'acc_a', link, 'b', at);
+    assert.deepEqual(rows(e), want);
+    assert.equal((await claimJob(e, 'acc_a', link, at, {by: 'person', attempt: 'c'})).ok, false);
+  }
 });
