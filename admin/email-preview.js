@@ -13,6 +13,7 @@ export const SAMPLES = {
   'confirm-resend': {confirmUrl: `${SITE}/confirm?example`},
   'account-code': {code: '482913'},
   'restore-code': {code: '482913'},
+  'export-code': {code: '482913'},
   'data-restored': {computer: 'Demo MacBook'},
   'store-deleted': {computer: 'Demo MacBook'},
   'store-taken': {computer: 'Demo MacBook'},

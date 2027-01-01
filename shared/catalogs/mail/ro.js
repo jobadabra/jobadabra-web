@@ -27,6 +27,8 @@ export const messages = {
   "feedbackFixedTitle": "Problema sesizată a fost rezolvată",
   "feedbackThanksTitle": "Mulțumim pentru sesizare",
   "feedbackQuoted": "Ai scris pe {on}: „{excerpt}”",
+  "exportCodeSubject": "Codul tău pentru descărcarea datelor",
+  "exportCodeBody": "Introdu-l în aplicație în 10 minute. Descarcă pe computerul care l-a cerut ceea ce păstrăm pentru Always on. Nu îl da nimănui. Dacă nu l-ai cerut, ignoră acest e-mail: fără cod nu se descarcă nimic.",
   "codeSubject": "Codul tău Jobadabra",
   "codeTitle": "Codul tău de autentificare",
   "codeLine": "Codul tău Jobadabra este {code}.",

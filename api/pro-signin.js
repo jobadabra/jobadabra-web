@@ -6,6 +6,7 @@ import {NOTIFICATION_LANGUAGES} from '../shared/notification-language.js';
 import {authorize, digestOf, equal} from '../shared/guard.js';
 import {addrOf, clean, send, validAddress} from '../shared/mail.js';
 import {DEVICES_PER_ACCOUNT, accountOf, link, planOn} from '../shared/pro.js';
+import {remember} from '../shared/address-history.js';
 import {installHit} from '../shared/install-caps.js';
 import {dropInstall, forgetNames, keepNames, otherInstalls} from '../shared/install-names.js';
 
@@ -162,6 +163,7 @@ async function check(request, env, now, join, restore = null) {
   // Why (Gitar on #721): the refusals a person can meet (code, Pro computer, the choice itself) come before this line, so such a join has stopped nobody. The stop makes the room the checks below
   // count, so after it only another install joining in the same moment can still be refused by them.
   for (const other of stop) await dropInstall(env, account.id, other.install);
+  if (mine && mine.id !== account.id) await remember(env, mine.id, now, [asked.install]);   // the address it had (shared/address-history.js)
   if (mine && mine.id !== account.id) await env.STATS.prepare('DELETE FROM pro_devices WHERE install = ?').bind(asked.install).run();   // its trial identity gives way to this account
   const devices = await devicesOf(env, account.id);
   if (!devices.some(device => device.install === asked.install) && devices.length >= DEVICES_PER_ACCOUNT) {

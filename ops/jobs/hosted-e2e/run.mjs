@@ -154,9 +154,13 @@ async function main() {
     // 5. Turn off deletes everything we hold.
     const off = await turnOff(mac.storage, mac.options);
     assert.ok(off.ok && off.receipt.objects >= 1, JSON.stringify(off));
-    assert.equal([...cloud.env.HOSTED_STATE.map.keys()].filter(key => key.includes(account.id)).length, 0, 'R2 is empty');
+    // Why (1 Jan 2027, #936): one thing stays after a delete, on purpose: the note that it happened, so an installed app cannot store the profile again. Empty, and only its date.
+    assert.deepEqual([...cloud.env.HOSTED_STATE.map.keys()].filter(key => key.includes(account.id)), [`hosted-deleted/${account.id}`], 'only the note of the delete is left: no profile, no kept copy, no owner note');
+    const note = await cloud.env.HOSTED_STATE.head(`hosted-deleted/${account.id}`);
+    assert.deepEqual([note.size, Object.keys(note.customMetadata)], [0, ['at']], 'the note is empty and says only when');
+    assert.match(note.customMetadata.at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     for (const table of ['hosted_schedules', 'hosted_runs', 'hosted_inbox']) assert.equal(rows(cloud, `SELECT * FROM ${table} WHERE account = ?`, account.id).length, 0, `${table} is empty`);
-    log('5 turned off: R2, schedule, runs and inbox deleted');
+    log('5 turned off: R2 (but the note of the delete), schedule, runs and inbox deleted');
 
     // 6. A trial that has used its budget pauses, and the functional notice goes out (no sales line while marketing is off).
     const second = await app(cloud, 'e2e-install-0002');

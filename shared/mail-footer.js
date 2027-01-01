@@ -16,6 +16,7 @@ const ACCOUNT = {
   'account-code': 'footerSecurity',
   'restore-code': 'footerSecurity',
   'data-restored': 'footerSecurity',
+  'export-code': 'footerSecurity',
   'store-deleted': 'footerSecurity',
   'store-taken': 'footerSecurity',
   welcome: 'footerWelcome',
