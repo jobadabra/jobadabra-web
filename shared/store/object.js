@@ -11,7 +11,7 @@ import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
-import {databaseFull, overLimit} from './limits.js';
+import {databaseFull, jobRoom, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
 import {migrate} from './schema.js';
@@ -92,7 +92,9 @@ export class AccountStoreObject {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage)});
+      // A move is asked its size before it starts (move.js); the slack is for what came in since. One that did not say is capped all the same.
+      const room = jobRoom(this.env, this.state.storage, account, {slack: moveOf(this.state.storage).state === 'moving' ? 0.1 : 0});
+      const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -120,7 +122,7 @@ export class AccountStoreObject {
     const wait = overLimit(this.state.storage, this.minutes, `run:${account}`);
     if (wait) return tooMany(wait);
     const open = async () => { const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)); return {codec, store: new AccountStore(this.state.storage, codec)}; };
-    return running(this.env, this.state.storage, open, asked, this.clock());
+    return running(this.env, this.state.storage, account, open, asked, this.clock());
   }
 
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
