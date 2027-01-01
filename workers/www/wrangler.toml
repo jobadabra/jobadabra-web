@@ -53,6 +53,7 @@ STORE = "owner"
 # Whether the account's copy takes part in Sends (api/ready-handover.js handoverOn). It must NEVER be set to "on": the one Send record replaces those claims, Sends made while it is "off" are in none of them,
 # so "on" could send a job twice. Part 6 of docs/superpowers/specs/2027-01-01-one-send-record.md removes it. Guard: test/guards/store-sends-off.test.js.
 STORE_SENDS = "off"
+DEVICE_SIGNIN = "off"   # a device signs in with a mailed code (api/device.js): "off" or "owner" (STORE_OWNER_ACCOUNT); on only at the owner's word, after the new-device mail
 SEND_RECORD = "off"   # the one Send record beside the lock (api/ready-lock.js): "off", "owner" (STORE_OWNER_ACCOUNT) or "on"; needs the SENT_KEY secret, without it Sends wait
 # Staged rollout of learned recipes, wording and page meanings (api/canary-reach.js). OFF for now (owner, 9 Oct 2026): with few installs a
 # learned item reaches every install at once, still validated and rolled back on failure. Set to "on" again once the user base is larger.

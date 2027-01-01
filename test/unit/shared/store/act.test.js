@@ -1,0 +1,90 @@
+// What a press on the iPhone writes into the account's store (shared/store/act.js): the Mac's meaning, once per opId, never over a job that is under way.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {AccountStore} from '../../../../shared/store/account-store.js';
+import {act, jobId} from '../../../../shared/store/act.js';
+import {codecFrom} from '../../../../shared/store/keys.js';
+import {jobCode} from '../../../../shared/store/phone-lists.js';
+import {push} from '../../../../shared/store/sync.js';
+import {urlKey} from '../../../../shared/store/url-key.js';
+
+const root = fileURLToPath(new URL('../../../../', import.meta.url));
+const LINKS = ['https://Jobs.Example.COM/a/1/?utm_source=x&b=2&a=1#apply', 'https://jobs.example.com', 'http://jobs.example.com/?ref=a', 'https://jobs.example.com/x//?q=a+b%20c&q=%C3%A9&empty=&flag',
+  'https://jobs.example.com/b#/jobs/123', 'https://mail.google.com/mail/u/0/#all/abc', 'https://example.com/c#jp-0123456789ab', 'https://example.com/d#job:12', 'not a link', '  https://example.com/é/ü?name=José&x=(1)*!\'~ ',
+  'https://user@Example.com:8443/path/?SRC=1&Source2=2&trk=3&zz=%2F%3D%26', 'https://example.com/?%F0%9F%98%80=1&z=%ZZ'];
+
+test('the link key is the app\'s own, link for link', () => {
+  const run = spawnSync(process.platform === 'win32' ? 'python' : 'python3', ['-c', 'import json,sys; from src.stores.base import url_key; print(json.dumps([url_key(u) for u in json.load(sys.stdin)]))'],
+    {cwd: root, input: JSON.stringify(LINKS), encoding: 'utf8', env: {...process.env, PYTHONPATH: root, PYTHONUTF8: '1'}});
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(LINKS.map(urlKey), JSON.parse(run.stdout));
+});
+
+async function make() {
+  const db = new DatabaseSync(':memory:');
+  const storage = {sql: {exec: (q, ...v) => { const s = db.prepare(q); const rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return {toArray: () => rows.map(r => ({...r}))}; }}, transactionSync: work => work()};
+  return new AccountStore(storage, await codecFrom(new Uint8Array(32).fill(7)));
+}
+const LINK = 'https://jobs.example/acme/1';
+let n = 0;
+const opId = () => `press-${String(n += 1).padStart(6, '0')}`;
+async function withJob(stage) {
+  const store = await make();
+  await push(store, [{opId: opId(), table: 'matches', id: 'm1', urlKey: urlKey(LINK), base: 0, set: {url: LINK, title: 'Made-up Engineer', company: 'Quarry', status: 'Open', fit: 80}}], {writer: 'mac'});
+  if (stage !== undefined) await push(store, [{opId: opId(), table: 'applications', id: 'a1', urlKey: urlKey(LINK), base: 0, set: {url: LINK, title: 'Made-up Engineer', stage}}], {writer: 'mac'});
+  return store;
+}
+const stageOf = async store => (await store.byLink('applications', urlKey(LINK)))?.data.stage;
+const press = async (store, what, more = {}) => act(store, {opId: opId(), job: await jobCode(LINK), what, ...more});
+
+test('Save makes the application the Mac would find, and takes it back; Dismiss ends it', async () => {
+  const store = await withJob();
+  assert.equal((await press(store, 'save')).ok, true);
+  const made = await store.byLink('applications', urlKey(LINK));
+  assert.deepEqual([made.id, made.data.stage, made.data.title, made.data.source], [await jobId(urlKey(LINK)), 'Saved', 'Made-up Engineer', 'Jobadabra app']);
+  assert.deepEqual([(await press(store, 'unsave')).ok, await stageOf(store)], [true, '']);
+  assert.deepEqual([(await press(store, 'dismiss')).ok, await stageOf(store)], [true, 'Dismissed']);
+  assert.deepEqual([(await press(store, 'save')).ok, await stageOf(store)], [true, 'Saved']);
+});
+test('a job under way is not closed, reopened or unsaved from the phone', async () => {
+  for (const stage of ['Applied', 'Interviewing', 'Kit ready', 'Rejected']) {
+    const store = await withJob(stage);
+    for (const what of ['dismiss', 'unsave']) assert.deepEqual(await press(store, what), {ok: false, error: 'sent'}, `${what} at ${stage}`);
+    assert.equal(await stageOf(store), stage);
+  }
+});
+test('the same press twice does nothing the second time, also after the job moved on', async () => {
+  const store = await withJob(), once = {opId: opId(), job: await jobCode(LINK), what: 'dismiss'};
+  const first = await act(store, once);
+  await press(store, 'save');
+  assert.deepEqual(await act(store, once), first);
+  assert.equal(await stageOf(store), 'Saved');
+});
+test('a press that changed nothing stays done with: sent again later, it does not act', async () => {
+  const store = await withJob('Saved'), once = {opId: opId(), job: await jobCode(LINK), what: 'save'};
+  const first = await act(store, once);
+  await press(store, 'dismiss');
+  assert.deepEqual(await act(store, once), first);
+  assert.equal(await stageOf(store), 'Dismissed');
+});
+test('unsaving what was never saved says so to nobody', async () => {
+  for (const stage of ['Dismissed', 'Recruiter lead']) {
+    const store = await withJob(stage);
+    assert.deepEqual([(await press(store, 'unsave')).ok, await stageOf(store)], [true, stage]);
+  }
+});
+test('Done writes the Mac\'s event on the application, once', async () => {
+  const store = await withJob('Applied'), once = {opId: opId(), job: 'a1', what: 'followed_up'};
+  await act(store, once); await act(store, once);
+  const events = await store.list('events');
+  assert.deepEqual(events.map(one => [one.data.app_id, one.data.kind, one.data.source, one.data.note]), [['a1', 'Replied', 'Jobadabra app', 'You followed up (marked done in Focus)']]);
+  assert.deepEqual(await act(store, {opId: opId(), job: 'nobody', what: 'replied'}), {ok: false, error: 'gone'});
+});
+test('a job that is not there is gone, and a strange press is refused', async () => {
+  const store = await withJob();
+  assert.deepEqual(await act(store, {opId: opId(), job: '00000000', what: 'save'}), {ok: false, error: 'gone'});
+  for (const given of [{job: 'a1', what: 'send'}, {job: '', what: 'save'}, {what: 'save'}]) assert.deepEqual(await act(store, {opId: opId(), ...given}), {ok: false, error: 'bad body'});
+});

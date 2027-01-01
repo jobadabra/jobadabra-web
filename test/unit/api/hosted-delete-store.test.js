@@ -207,3 +207,12 @@ test('with no yes ever given, the key alone deletes as before', async () => {
   assert.deepEqual([answer.status, answer.everything], [200, true]);
   assert.equal(env.HOSTED_STATE.held.has(keyOf('acc_a', 'state.tgz')), false);
 });
+
+test('deleting everything signs the account\'s devices out; one signed in after the person asked stays', async () => {
+  const {env} = await filled();
+  const add = (id, at) => env.STATS.db.prepare("INSERT INTO devices VALUES (?, 'acc_a', 'h', 'mac', 'n', ?, ?)").run(id, at, at);
+  add('dev_before', '2020-01-01T00:00:00.000Z');
+  add('dev_after', '2999-01-01T00:00:00.000Z');
+  assert.equal((await remove(env)).status, 200);
+  assert.deepEqual(env.STATS.db.prepare('SELECT id FROM devices').all().map(row => row.id), ['dev_after']);
+});

@@ -181,7 +181,12 @@ export async function own(request, env, now = new Date()) {
     const keepTelegram = alwaysOn || await agreedAfter(env, account.id, install, asked);
     const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now, {keepTelegram}), applications = await withdrawAccount(env, account.id, install, now, asked, {keepTelegram});   // also with Always on kept: what was agreed to before `asked` goes
     let store = false;
-    try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
+    try {
+      store = await eraseAccountStore(env, account.id, install, asked, now);
+      // With the account's data gone, its signed-in devices (api/device.js) are signed out: those signed in before the person asked.
+      if (!alwaysOn && store !== 'kept') await env.STATS.prepare('DELETE FROM devices WHERE account = ? AND created_at <= ?').bind(account.id, (asked || now).toISOString()).run()
+        .catch(error => { if (!/no such table/i.test(error.message)) throw error; });
+    } catch (error) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
