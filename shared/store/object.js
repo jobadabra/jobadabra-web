@@ -59,7 +59,7 @@ export class AccountStoreObject {
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
-      if (!revoke && !(await store.trust(writer))) return taken();
+      if (!revoke && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
       const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
       const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
       if (wait) return tooMany(wait);

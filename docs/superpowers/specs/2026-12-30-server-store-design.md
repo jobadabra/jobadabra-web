@@ -410,7 +410,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 | Step | Rule |
 |---|---|
 | Connect | the existing QR code and 6-digit number, unchanged |
-| Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true}`; the store keeps the list of allowed phones. One yes per phone, never automatic |
+| Give it the account's copy | a **trusted** computer says so: `PUT /api/app/phone/store {id, allow: true, store}` (another store id: `409 store changed`; without one, only the computer that already writes may); the store keeps the list of allowed phones. One yes per phone, never automatic |
 | Then | the phone stays allowed for the account, whichever computer is on |
 | Remove | any computer of the account (`allow: false`), or the phone's own disconnect |
 | Disconnect, removal, "Delete everything" | `410`; the phone's row goes from the account's list |

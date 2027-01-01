@@ -38,7 +38,7 @@ Your install number: the app's Send feedback window, under "Always sent", "insta
 |---|---|---|---|
 | 1 | For `STORE_KEK`, `VAULT_KEK`, `SENT_KEY`, three different random values of 32+ characters: make it in the password manager, **save it first**, then `npx wrangler@4 secret put <NAME> --name www` and paste | `npx wrangler@4 secret list --name www` names all three (values never show) | `npx wrangler@4 secret delete <NAME> --name www`, only while nothing is stored |
 | 2 | Find the account: `npx wrangler@4 d1 execute www-stats --remote --command "SELECT account FROM pro_devices WHERE install = '<your install number>'"`, then `secret put STORE_OWNER_ACCOUNT` with that id | listed by `secret list`. **The query returns exactly one row** (none: sign in on the Mac first; this is also the check that the account change works for you) | `secret delete STORE_OWNER_ACCOUNT` |
-| 3 | `npx wrangler@4 d1 migrations list www-store-records --remote` | nothing left to apply (the deploy applies them) | none needed |
+| 3 | `npx wrangler@4 d1 migrations list www-store-records --remote` | nothing left to apply: the release applies them itself, before it deploys (checked 31 Dec 2026: `0002` was applied a minute after its merge). `0003` and `0004` must be in `d1_migrations` before step 5 | none needed |
 | 4 | PR: `STORE_SECRETS_SAVED = "yes"` in `wrangler.toml`; merging deploys | the Website release is green | PR back to `"no"`: no new account keys are made |
 | 5 | PR: `STORE = "owner"`; merging deploys | without signing in, `curl -s -o /dev/null -w "%{http_code}" -X POST https://www.jobadabra.top/api/store/sync` answers `401` (it was `404`). **Only if the phone-read PR is merged:** `.../api/phone/store` answers `410`: `curl -s -o /dev/null -w "%{http_code}" https://www.jobadabra.top/api/phone/store` (without it there is no such route, so skip this check). `503` from either means a binding or a secret is missing | PR back to `"off"` |
 | 6 | **First** install the app release that shows the screens, **then** a PR: `VERSIONS` `store: 2` (`shared/store/consent.js`) | the app shows the consent question | PR back to `0`: every yes stops counting |
@@ -54,7 +54,7 @@ Nothing can check the first `SENT_KEY`: the first claim pins whatever is set. So
 | It says | Do |
 |---|---|
 | `SENT_KEY is not the one the sent ledger was made with` | `secret put SENT_KEY` with the value from the password manager. If that is not the pinned one: **only while** `SELECT COUNT(*) FROM sent_jobs` on `www-store-records` is 0, `DELETE FROM sent_key`, and the next claim pins the current value. With rows there, emptying it forgets what was sent: decide first |
-| `no such table: sent_key` | apply the record migrations (step 3): the deploy's step for them may fail without stopping it |
+| `no such table: sent_key`, or `no column named attempt` / `call` | apply the record migrations (step 3): the release's step for them may fail without stopping it. It applies them before the deploy, so otherwise there are no minutes where the code runs without them |
 
 ## Going back
 
@@ -63,5 +63,7 @@ Nothing can check the first `SENT_KEY`: the first claim pins whatever is set. So
 | Stop using it, keep the data | `STORE = "off"` |
 | Remove the data too | **first** delete the store from the app (taking everything back), **then** `STORE = "off"`: deleting needs the route on |
 | After the data is gone | secrets may be deleted |
+
+A store that has been opened refuses older code (503 `later`): do not roll the Worker back below the release that added its last store migration (`shared/store/schema.js`).
 
 **Never delete or replace a `*_KEK` while anything is stored:** what it wrapped cannot be opened again.
