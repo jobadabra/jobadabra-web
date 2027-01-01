@@ -17,7 +17,7 @@ const AGE_MAX = 10 * 365 * 24 * 3600;
 const BEFORE_SEND = ['', 'Saved', 'Kit ready', 'Applying', 'Recruiter lead', 'Dismissed'];
 const sorted = value => (value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.keys(value).sort().map(k => [k, sorted(value[k])])) : Array.isArray(value) ? value.map(sorted) : value);
 const same = (a, b) => JSON.stringify(sorted(a ?? '')) === JSON.stringify(sorted(b ?? ''));
-// Locked while a claim may mean it went. 'not_sent' is the person's word (or their own press that pressed nothing): the job is theirs to delete or move back. Not its link (`any`): the claim is found by it, and only their own Send may follow.
+// Why (#967): a job answered 'not_sent' (the person's word, or their own press that pressed nothing) stayed locked for good. `any` keeps its link fixed: the claim is found by it, and only their own Send may follow.
 const sent = async (store, table, id, {any = false} = {}) => table === 'applications' && ![...(any ? [] : ['not_sent']), 'failed_before_send', null].includes(await store.sendState(id));
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
