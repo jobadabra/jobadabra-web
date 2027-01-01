@@ -817,3 +817,78 @@ test('a job given back is started at once; one of two computers still unheard ke
   assert.deepEqual(await startJob(two.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
   assert.ok((await startJob(two.e, ACC, 'j2', 'run-1', later(10))).turn > 0);
 });
+// Why (1 Jan 2027): with the store open for the owner and no yes yet, every Send of their computer answered "later". Without a yes the computer sends as with the handover off; our server still cannot.
+const attempts = w => w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n;
+const yes = records => records.db.prepare("INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES ('acc_me', 'store', 1, 'x', 'x')").run();
+const noYes = () => { const w = world(); w.records.db.exec('DELETE FROM store_consents'); w.store.consent = false; return w; };
+const giveYes = w => { yes(w.records); w.store.consent = true; };
+const takeYes = w => { w.records.db.exec("UPDATE store_consents SET withdrawn_at = 'x'"); w.store.consent = false; };
+
+test('no yes: the computer sends and reports as ever, nothing is recorded, and our server still does not send', async () => {
+  const w = noYes(), got = await press(w, ME, A);
+  assert.deepEqual([got.status, got.claim, attempts(w)], [200, undefined, 1]);
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY})).status, 200);
+  await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
+  assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
+  assert.equal((await startJob(w.e, ACC, 'j2', 'run-1', later(4))).refused, 'consent');
+});
+
+test('the store not answering still means later', async () => {
+  const w = world();
+  w.store.down = true;
+  assert.equal((await press(w, ME, A)).status, 503);
+  const gone = world();
+  gone.records.db.exec('DROP TABLE store_consents');
+  assert.equal((await press(gone, ME, A)).status, 503, 'a yes that cannot be read is not a no');
+});
+
+for (const [ended, state] of [['confirmed', 'sent'], ['no_word', 'unknown']]) {
+  test(`a yes given between a Send and its end (${ended}): the end is recorded, so the job is not sent again`, async () => {
+    const w = noYes();
+    await press(w, ME, A);
+    giveYes(w);
+    assert.equal((await mac(w, {do: 'told', attempt: A, ended, urlKey: URL_KEY})).status, 200);
+    assert.deepEqual(ledger(w), [state]);
+    assert.equal((await press(w, MY_SECOND, B)).status, 409);
+  });
+}
+
+test('a yes taken back after a claim: the end is still recorded there, and the job is not sent again', async () => {
+  const w = world(), first = await press(w, ME, A);
+  takeYes(w);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409, 'while the first is on its way');
+  assert.equal((await press(w, ME, A)).status, 200, 'the same Send, its answer lost');
+  assert.equal((await mac(w, {do: 'told', attempt: A, ended: 'confirmed', claim: first.claim, urlKey: URL_KEY})).status, 200);
+  assert.deepEqual(ledger(w), ['sent']);
+  assert.equal((await press(w, MY_SECOND, B)).status, 409);
+});
+
+test('a yes to other words is no yes: the computer sends, nothing is recorded, also for their own browser', async () => {
+  const w = world();
+  w.records.db.exec('UPDATE store_consents SET version = 2');
+  w.store.consent = false;
+  assert.equal((await press(w, ME, A)).status, 200);
+  await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY});
+  await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
+  assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
+});
+
+test('a late claim the store cannot take answers later, so the report is said again and the Send gets recorded', async () => {
+  const w = noYes();
+  await press(w, ME, A);
+  giveYes(w);
+  w.store.down = true;
+  const report = {do: 'told', attempt: A, ended: 'no_word', urlKey: URL_KEY};
+  assert.equal((await mac(w, report)).status, 503);
+  w.store.down = false;
+  assert.equal((await mac(w, report)).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+});
+
+test('a standing yes is read once: a second read that fails cannot turn it into no yes', async () => {
+  const w = world(), prepare = w.records.prepare.bind(w.records);
+  let reads = 0;
+  w.e.RECORDS = {...w.records, prepare: sql => { if (/^SELECT[^(]* FROM store_consents/.test(sql) && ++reads > 1) throw new Error('down'); return prepare(sql); }};
+  assert.equal((await press(w, ME, A)).status, 200);
+  assert.deepEqual(ledger(w), ['claimed']);
+});

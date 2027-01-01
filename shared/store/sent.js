@@ -64,10 +64,10 @@ export async function endJob(env, account, urlKey, state, now = new Date(), atte
   } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
 }
 
-/** Whether the job is proven sent for this account. Reads only. */
-export async function provenSent(env, account, urlKey) {
+/** The job's row, whatever its state: {state, attempt} or null. Reads only; throws when it cannot be read. */
+export async function jobRow(env, account, urlKey) {
   await sameKey(env);
-  return !!(await env.RECORDS.prepare("SELECT 1 AS x FROM sent_jobs WHERE account = ? AND job = ? AND state = 'sent'").bind(account, await jobNumber(env, account, urlKey)).first());
+  return env.RECORDS.prepare('SELECT state, attempt FROM sent_jobs WHERE account = ? AND job = ?').bind(account, await jobNumber(env, account, urlKey)).first();
 }
 
 /** The open or unproven claim of the job: {attempt, at, call} or null. */

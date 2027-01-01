@@ -4,7 +4,7 @@
 // never after: a fresh hold, then the sent ledger, then the store's claim, then the attempt the computer is refused by. Without the account's standing yes to the store nothing new is written about a job,
 // whatever an app sends: a late word only closes a claim that is there. Guard: test/unit/api/ready/ready-handover.test.js.
 import {accountOf} from '../shared/pro.js';
-import {VERSIONS, agreed, answered} from '../shared/store/consent.js';
+import {VERSIONS, storeYes} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
 import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
@@ -17,11 +17,8 @@ const ENDS = {confirmed: ['submitted', 'sent'], moved_on: ['unknown', 'unknown']
 
 export const handoverOn = (env, account) => !!account && env.STORE === 'owner' && account === env.STORE_OWNER_ACCOUNT && hasStore(env);
 
-/** Whether the account's yes to the store stands now. Throws when the database cannot answer. */
-async function standing(env, account) {
-  await answered(env, account, 'store');   // agreed() alone reads a failing database as "no"
-  return agreed(env, account, 'store');
-}
+/** Whether the account's yes to the store stands now, in one read. Throws when the database cannot answer. */
+const standing = async (env, account) => (await storeYes(env, account)) === 'yes';
 
 /** One `handover` call on the account's store object. -> its answer with `status`; 503 when it could not be asked. */
 async function ask(env, account, body) {
@@ -184,12 +181,19 @@ export async function notSent(env, account, urlKey, attempt, now = new Date()) {
 // A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".
 const appWord = state => (state === 'not_sent' ? 'not_submitted' : state);
 
+// Why (1 Jan 2027): with no standing yes nothing new is recorded, but what was recorded under an earlier one still holds: a job it names is not sent again by itself. Only read here.
+async function heldBefore(env, account, urlKey, {person, attempt}) {
+  const row = await ledger.jobRow(env, account, urlKey);
+  const theirs = row && attempt && row.attempt === attempt && (row.state === 'claimed' || row.state === 'claimed_by_person');   // this very Send asking again
+  return !row || theirs || (person && row.state === 'not_sent') ? null : {refused: 'already', state: appWord(row.state)};
+}
+
 /** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused.
- *  null: no standing yes, so nothing is claimed and the computer goes on as one without a copy. A job already proven sent is still refused. */
+ *  null: no standing yes, so nothing is claimed and the computer goes on as one without a copy. A job recorded earlier is still refused. */
 export async function claimForComputer(env, account, urlKey, {person, attempt, install}, now = new Date()) {
   const by = person ? 'person' : undefined, call = callOf(install);
   try {
-    if (!(await standing(env, account))) return (await ledger.provenSent(env, account, urlKey)) ? {refused: 'already', state: 'sent'} : null;
+    if (!(await standing(env, account))) return await heldBefore(env, account, urlKey, {person, attempt});
   } catch (error) {
     console.error(`send not claimed: ${error.message}`);
     return {refused: 'later'};

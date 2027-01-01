@@ -19,6 +19,13 @@ export async function agreed(env, account, kind, versions = VERSIONS) {
   return true;
 }
 
+/** The yes to the store in one read: 'yes' now, 'past' (given once: taken back, or to other words) or 'never'. Throws when the database cannot answer, for a caller where that is "later" and not "no". */
+export async function storeYes(env, account, versions = VERSIONS) {
+  const row = await latest(env, account, 'store');
+  if (!row) return 'never';
+  return !row.withdrawn_at && versions.store && row.version === versions.store ? 'yes' : 'past';
+}
+
 /** For showing the answer and for taking it back: when the standing yes was given ('' for none), and whether there was ever one. Throws when the database cannot answer. */
 export async function answered(env, account, kind) {
   const row = await latest(env, account, known(kind));
