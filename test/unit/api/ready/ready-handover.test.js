@@ -18,9 +18,9 @@ const A = '11111111-aaaa-4bbb-8ccc-000000000001', B = '11111111-aaaa-4bbb-8ccc-0
 
 /** The store object's `handover` answers: a store id, when a computer was last seen, and one claim per job. */
 function storeObject() {
-  const s = {id: 'store-1', seen: '', claims: new Map(), holders: new Map(), consent: true, down: false, asked: []};
+  const s = {id: 'store-1', seen: '', computers: {}, claims: new Map(), holders: new Map(), consent: true, down: false, asked: []};
   const reply = (status, body) => new Response(JSON.stringify(body), {status});
-  const handover = ({claim, finish, notSent, held, here, known}, at) => {
+  const handover = ({claim, finish, notSent, held, here, away, known}, at) => {
     if (!s.consent) return reply(403, {ok: false, error: 'no consent'});
     const say = got => reply(200, {...got, store: s.id});
     if (known && known !== s.id && !finish && !notSent) return reply(409, {ok: false, error: 'store changed', store: s.id});
@@ -28,8 +28,8 @@ function storeObject() {
     if (finish) { if (finish.state === 'failed_before_send') s.claims.delete(finish.urlKey); else s.claims.set(finish.urlKey, finish.state); return say({ok: true}); }
     if (notSent) { s.claims.set(notSent.urlKey, 'not_sent'); return say({ok: true}); }
     if (held) return say({ok: true, held: null});
-    if (here) s.seen = at;
-    return say({ok: true, lastSeen: s.seen});
+    if (here) s.seen = s.computers[here] = at;
+    return say({ok: true, lastSeen: s.seen, ...(away ? {computers: s.computers} : {})});
   };
   s.binding = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async (_url, options) => {
     const body = JSON.parse(options.body);
@@ -230,12 +230,12 @@ test('an app that sends no link key works as before, and nothing is asked of the
 });
 
 test('taking a job again after `old_turn`: the take says whether anything was sent, so a computer keeps its filled form only when nothing was', async () => {
-  const clean = world(), mine = await mac(clean, {do: 'take'}), hold = await held(clean);
+  const clean = world(), mine = await mac(clean, {do: 'take'}, later(-5)), hold = await held(clean);   // its hold ran out before it was last heard from
   await stepJob(clean.e, ACC, 'j1', hold, hold.at);
   assert.equal((await mac(clean, {do: 'renew', turn: mine.turn}, hold.at)).error, 'old_turn');
   const again = await mac(clean, {do: 'take'}, later(9));
   assert.deepEqual([again.status, again.sent], [200, null]);
-  const w = world(), old = await mac(w, {do: 'take'}), other = await held(w);
+  const w = world(), old = await mac(w, {do: 'take'}, later(-5)), other = await held(w);
   await send(w, other);
   assert.equal((await mac(w, {do: 'renew', turn: old.turn}, other.at)).error, 'old_turn');
   assert.equal((await mac(w, {do: 'take'}, other.at)).status, 409);   // still being pressed
@@ -794,3 +794,26 @@ test('asked about another computer\'s Send: "No", and later "Yes, it was sent" c
   assert.deepEqual([ledger(w), store.state()], [['sent'], ['sent']]);
   assert.equal((await elsewhere(w, minutes(20))).status, 409);
 }));
+
+test('a job a computer took and did not give back is not started until that computer is heard from after the hold ran out', async () => {
+  const w = world();
+  await mac(w, {do: 'here'});
+  await mac(w, {do: 'take'}, later(1));   // taken after its last word, then silent: it may have pressed Submit in its own browser
+  assert.deepEqual(await startJob(w.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  await mac(w, {do: 'here'}, later(2));   // heard while it still held the job: it says nothing of what came after
+  assert.deepEqual(await startJob(w.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  await mac(w, {do: 'here'}, later(5));
+  assert.ok((await startJob(w.e, ACC, 'j1', 'run-1', later(10))).turn > 0);
+});
+
+test('a job given back is started at once; one of two computers still unheard keeps it; another job is not touched', async () => {
+  const back = world(), {turn} = await mac(back, {do: 'take'});
+  await mac(back, {do: 'give', turn});
+  assert.ok((await held(back)).turn > 0);
+  const two = world();
+  await mac(two, {do: 'here'});
+  await mac(two, {do: 'take'}, later(1), MY_SECOND);
+  await mac(two, {do: 'here'}, later(2));
+  assert.deepEqual(await startJob(two.e, ACC, 'j1', 'run-1', later(10)), {refused: 'computer'});
+  assert.ok((await startJob(two.e, ACC, 'j2', 'run-1', later(10))).turn > 0);
+});

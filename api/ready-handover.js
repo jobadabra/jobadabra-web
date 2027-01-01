@@ -43,12 +43,23 @@ export async function here(env, install) {
   return got.status === 200 ? {status: 200, body: {ok: true}} : {status: got.status, body: {ok: false, error: got.error || 'later'}};
 }
 
+/**
+ * Whether a computer of the account took this job, did not give it back, and has not been heard from since that hold ran out: it may have pressed Submit in the person's own browser while offline.
+ * A computer still on the job renews it every minute, so its hold runs out only once it stopped (spec 2026-12-23, "Before our server may send", 3).
+ * A job with a Send already recorded is left to `reserve`, which says `sent`.
+ */
+async function mayHavePressed(env, account, job, computers = {}) {
+  const {results} = await env.STATS.prepare("SELECT install, until FROM ready_locks WHERE job = ? AND owner = 'computer' AND until != '' AND install IN (SELECT install FROM pro_devices WHERE account = ?) AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE job = ? AND install IN (SELECT install FROM pro_devices WHERE account = ?))").bind(job, account, job, account).all();
+  return results.some(row => !(Date.parse(computers[row.install]) >= Date.parse(row.until)));
+}
+
 /** Takes `job` for `run` while every computer of the account has been silent for 3 minutes. -> {turn, until, store}, or {refused} (ready-reserve.js, 'off', 'computer here', 'consent', 'unknown'). */
 export async function startJob(env, account, job, run, now = new Date()) {
   if (!handoverOn(env, account)) return {refused: 'off'};
   const seen = await ask(env, account, {away: true});
   if (seen.status !== 200) return {refused: refusal(seen)};
   if (!(now.getTime() - Date.parse(seen.lastSeen) >= LOCK_MS)) return {refused: 'computer here'};   // never heard from is not away
+  if (await mayHavePressed(env, account, job, seen.computers)) return {refused: 'computer'};
   const hold = await reserve(env, account, job, run, now);
   return hold.refused ? hold : {...hold, store: seen.store};
 }

@@ -236,6 +236,8 @@ export class AccountStore {
   computerSeen(install) { this.storage.sql.exec('INSERT INTO seen (install, at) VALUES (?, ?) ON CONFLICT (install) DO UPDATE SET at = excluded.at', install, this.now().toISOString()); }
   /** When any computer of the account last said so, or ''. */
   lastSeen() { return this.rows('SELECT MAX(at) AS at FROM seen')[0]?.at ?? ''; }
+  /** {install: when that computer last said so}. */
+  computersSeen() { return Object.fromEntries(this.rows('SELECT install, at FROM seen').map(row => [row.install, row.at])); }
 
   /** The state of the send claim on the job this application record is for, or null. By the record's own link, never one a caller names. */
   async sendState(id) { return this.rows('SELECT s.state FROM applications a JOIN sends s ON s.url_hash = a.url_hash WHERE a.id = ?', String(id))[0]?.state ?? null; }
