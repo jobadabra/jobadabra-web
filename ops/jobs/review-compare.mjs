@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Compares the code reviewers (Gitar, Codex, Claude) from what ops/jobs/review-compare-fetch.mjs read: who caught the real bugs, who wrote noise, who was asleep. Rules only, no AI.
-//   node ops/jobs/review-compare.mjs --raw <dir>[,<dir>] [--cards days.json] [--sample 51 --sample-out <file>] [--out report.json]
+//   node ops/jobs/review-compare.mjs --raw <dir>[,<dir>] [--from YYYY-MM-DD --to YYYY-MM-DD] [--cards days.json] [--sample 51 --sample-out <file>] [--out report.json]
 // --cards writes the body review-compare.yml PUTs to /agent-coding/data (kind "reviews", one card per day a pull request was opened; admin/review-counts.js keeps only counts and links).
 // The report holds counts and PR links, never a finding's text; the sample (for checking the rules by hand) holds texts and stays in a private folder.
 import {readdirSync, readFileSync, writeFileSync} from 'node:fs';
@@ -202,7 +202,8 @@ export function sample(prs, size) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const arg = name => { const at = process.argv.indexOf(`--${name}`); return at < 0 ? '' : process.argv[at + 1]; };
-  const prs = load(arg('raw').split(',').filter(Boolean));
+  // Only the pull requests opened from --from to --to, both days whole.
+  const prs = load(arg('raw').split(',').filter(Boolean)).filter(pr => (!arg('from') || pr.day >= arg('from')) && (!arg('to') || pr.day <= arg('to')));
   if (arg('sample')) writeFileSync(arg('sample-out'), sample(prs, Number(arg('sample'))).map((note, i) => [`## ${i + 1} ${note.tool} ${note.severity} group=${note.group} outcome=${note.outcome.state}/${note.outcome.by} repeat=${!!note.repeat}`,
     `${note.url} ${note.path}:${note.line}`, `TITLE ${note.title}`, note.thread.comments.nodes[0].body.replace(/<details>|<summary>|<[^>]+>|!\[[^\]]*\]\([^)]*\)/g, ' ').replace(/\s+/g, ' ').slice(0, 330),
     ...note.thread.comments.nodes.slice(1).map(reply => `  > ${reply.author?.login}: ${reply.body.replace(/\s+/g, ' ').slice(0, 260)}`)].join('\n')).join('\n\n'));
