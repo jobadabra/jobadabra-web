@@ -1,6 +1,6 @@
 // What a run on our server does in one account's database (contract "The server's own work"): read changes, write what it found as one save, and keep its own memory.
-// Invariants: rows are read and written only once the account's data has moved here (move.js), and every answer says which it is; a save is applied on its commit only, in one turn of the object,
-// and one never committed is dropped; staged ops and memory rows are sealed; memory is in no table a device receives. Guard: test/unit/api/store-run.test.js.
+// Invariants: rows are read and written only once the account's data has moved here (move.js), and every answer says which it is; a save is applied on its commit only, row by row: one cut off is finished by committing again,
+// and one given up for a new save keeps what it had written. One never committed is dropped; staged ops and memory rows are sealed; memory is in no table a device receives. Guard: test/unit/api/store-run.test.js.
 import {PAGE_MAX} from './account-store.js';
 import {moveOf} from './move.js';
 import {databaseFull} from './limits.js';
