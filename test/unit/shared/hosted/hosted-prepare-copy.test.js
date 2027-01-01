@@ -39,3 +39,19 @@ test('a PDF that is not the one the facts were read from is refused before any A
   assert.deepEqual(await run({inputs: null, cvPdf: PDF}), ['waits', 'no-inputs']);
   assert.equal(calls, 0);
 });
+
+test('a browser that will not close does not leave the container busy for good', async () => {
+  const {server} = await load('hosted/prepare/main.mjs');
+  let ended;
+  const http = server({allowed: /^https:/, open: async () => ({BrowserWindow: null, close: async () => { throw new Error('already gone'); }}), run: async () => ({ok: true}), finished: () => ended()});
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const post = async () => {
+    const done = new Promise(resolve => { ended = resolve; });
+    const reply = await fetch(`http://127.0.0.1:${http.address().port}/run`, {method: 'POST', body: JSON.stringify({token: 't', site: 'https://jobs.example'})});
+    if (reply.status === 202) await done;
+    await new Promise(resolve => setImmediate(resolve));
+    return reply.status;
+  };
+  assert.deepEqual([await post(), await post()], [202, 202]);
+  http.close();
+});

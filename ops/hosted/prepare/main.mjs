@@ -9,7 +9,8 @@ const sender = (site, token) => async body => (await fetch(`${site}/api/store/pr
 /** A headless Chromium of this run's own. -> {BrowserWindow, close}. */
 async function openWindows() {
   const {chromium} = await import('playwright');
-  const browser = await chromium.launch({args: BROWSER_ARGS}), windows = await headlessWindows(browser);
+  const browser = await chromium.launch({args: BROWSER_ARGS});
+  const windows = await headlessWindows(browser).catch(async error => { await browser.close().catch(() => {}); throw error; });
   return {BrowserWindow: windows.BrowserWindow, close: () => browser.close()};
 }
 
@@ -18,12 +19,15 @@ export function server({open = openWindows, run = runPrepare, allowed = /^https:
   const work = async (site, token) => {
     let windows;
     try {
-      windows = await open(); finished(await run(sender(site, token), {draft: () => draftInPython({site, token}), BrowserWindow: windows.BrowserWindow, log: () => {}}));
+      windows = await open();
+      const result = await run(sender(site, token), {draft: () => draftInPython({site, token}), BrowserWindow: windows.BrowserWindow, log: () => {}});
+      if (result?.ok === false) console.error(`prepare run ended: ${result.error}`);   // a short code from run.mjs or the site, never facts
+      finished(result);
     } catch (error) {
       console.error(`prepare run failed: ${error.name}`);   // the name only: a message may quote the person's facts
       await sender(site, token)({action: 'end'}).catch(() => {});
       finished({ok: false, error: 'failed'});
-    } finally { await windows?.close(); busy = false; }
+    } finally { await windows?.close().catch(() => {}); busy = false; }   // a browser that already died must not leave it busy for good
   };
   return http.createServer(async (request, response) => {
     const say = (status, body) => { response.writeHead(status, {'content-type': 'application/json'}); response.end(JSON.stringify(body)); };

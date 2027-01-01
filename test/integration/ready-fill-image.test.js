@@ -116,6 +116,7 @@ test('the prepare image carries every file its scripts import, and the packages'
   assert.deepEqual(missing, []);
   const deps = JSON.parse(readFileSync(new URL('hosted/prepare/package.json', root), 'utf8')).dependencies;
   assert.ok(deps['@anthropic-ai/sdk']);
+  assert.match(deps.playwright ?? '', /^\d+\.\d+\.\d+$/, 'playwright is pinned to one exact version');
   assert.match(docker, new RegExp(`^FROM mcr\\.microsoft\\.com/playwright:v${deps.playwright.replaceAll('.', '\\.')}-noble$`, 'm'), 'the package and the browsers in the base image are one version');
   assert.match(docker, /COPY hosted\/prepare\/package\.json \.\//);
 });

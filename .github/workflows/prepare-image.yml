@@ -30,6 +30,6 @@ jobs:
       - name: Lay the public repo's tree under this one
         run: .private/tools/tree.sh
       - name: Build the image
-        run: docker build -f hosted/prepare/Dockerfile -t prepare:check .
+        run: docker build -f hosted/prepare/Dockerfile -t prepare:check . && docker image ls prepare:check
       - name: One made-up job, inside, with no network
         run: docker run --rm --network none prepare:check node hosted/prepare/image-check.mjs
