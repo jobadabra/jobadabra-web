@@ -18,7 +18,7 @@ export async function seal(env, account, bytes, secret) {
 }
 /** Decrypt an account object; reject wrong accounts, secrets or corrupted data. */
 export async function open(env, account, bytes, secret) {
-  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.slice(0, 12)}, await aesKey(env, account, secret), bytes.slice(12)));
+  return new Uint8Array(await crypto.subtle.decrypt({name: 'AES-GCM', iv: bytes.subarray(0, 12)}, await aesKey(env, account, secret), bytes.subarray(12)));   // views, not copies: a saved search may be 50 MB
 }
 /** Read and decrypt an account object, or return null when it has not been stored. */
 export async function read(env, account, name) {

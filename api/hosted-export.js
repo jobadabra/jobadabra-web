@@ -5,7 +5,7 @@
 // keys and connections are never in it (of the saved search only its databases, shared/export-databases.js; of the settings nothing named like a credential). Guard: test/unit/api/hosted-export.test.js.
 import {waiting as gmailWaiting} from './hosted-gmail.js';
 import {issue, redeem, CODE_MINUTES} from '../shared/address-codes.js';
-import {databasesOnly} from '../shared/export-databases.js';
+import {databasesOnly, streamed} from '../shared/export-databases.js';
 import {provenAddress} from '../shared/address-history.js';
 import {hostedOn, installOf} from '../shared/hosted.js';
 import {read} from '../shared/hosted-storage.js';
@@ -65,7 +65,7 @@ async function usedToday(env, account, now) {
 }
 /** Takes one of today's files, in one statement, so two downloads at once cannot share it. -> false when there is none left. */
 async function count(env, account, now) {
-  await env.STATS.prepare('DELETE FROM export_days WHERE account = ? AND day != ?').bind(account, dayOf(now)).run();
+  await env.STATS.prepare('DELETE FROM export_days WHERE account = ? AND day != ?').bind(account, dayOf(now)).run().catch(error => console.error(`export days not cleared: ${error.message}`));   // tidying never refuses a file
   return !!await env.STATS.prepare('INSERT INTO export_days (account, day, files) VALUES (?, ?, 1) ON CONFLICT (account, day) DO UPDATE SET files = files + 1 WHERE files < ? RETURNING files')
     .bind(account, dayOf(now), EXPORTS_PER_DAY).first();
 }
@@ -96,10 +96,13 @@ export async function take(request, env, now = new Date()) {
   const said = await redeem(env, {addr: to.addr, purpose: 'export', install, bound: account.id, code: body.code}, now);
   if (said !== 'ok') return refuse(said);
   // Built before it is counted: a read that fails costs the person none of the day's files. The code stays used up, so the sentence asks for a new one.
+  // The saved search goes out in pieces, so its place in the file is marked and filled while sending; everything that can fail has happened by then.
   let file;
   try {
-    file = JSON.stringify({ok: true, ...await held(env, account, now), notIncluded: NOT_INCLUDED}, null, 1);
+    const mark = crypto.randomUUID(), {data, saved} = await held(env, account, now, mark);
+    const text = JSON.stringify({ok: true, ...data, notIncluded: NOT_INCLUDED}, null, 1);
     if (!await count(env, account.id, now)) return refuse('day');
+    file = saved ? streamed(text.slice(0, text.indexOf(mark)), saved(), text.slice(text.indexOf(mark) + mark.length)) : text;
   } catch (error) { console.error(`export not built: ${error.message}`); return refuse('again'); }
   return new Response(file,
     {headers: {'content-type': 'application/json', 'cache-control': 'no-store', 'content-disposition': 'attachment; filename="jobadabra-hosted-data.json"'}});
@@ -119,24 +122,23 @@ const withoutCredentials = value => (Array.isArray(value) ? value.map(withoutCre
   : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).filter(([name]) => !CREDENTIAL.test(name)).map(([name, inner]) => [name, withoutCredentials(inner)])) : value);
 
 /** Everything Always on keeps for the account: the search's files, what it found, when it runs, restores, waiting mail and the facts from job e-mails not yet collected. */
-async function held(env, account, now) {
+async function held(env, account, now, mark) {
   const rows = async sql => (await env.STATS.prepare(sql).bind(account.id).all().catch(error => { if (/no such table/i.test(error.message)) return {results: []}; throw error; })).results || [];
-  const saved = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
-  const bytes = saved ? await databasesOnly(saved) : null;
+  const packed = env.HOSTED_STATE ? await read(env, account.id, 'state.tgz') : null;
+  const saved = packed ? await databasesOnly(packed) : null;
   const config = env.HOSTED_STATE ? await read(env, account.id, 'config.json') : null;
-  let state = '';
-  for (let at = 0; bytes && at < bytes.length; at += 0x8000) state += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
   const computers = await rows('SELECT install, added_at, last_seen FROM pro_devices WHERE account = ? ORDER BY added_at');
-  return {
+  const data = {
     email: account.email,
     computers: await Promise.all(computers.map(async row => ({name: await computerOf(env, row.install), added_at: row.added_at, last_seen: row.last_seen}))),
     inbox: (await rows('SELECT job, payload, at FROM hosted_inbox WHERE account = ? ORDER BY id')).map(row => ({job: row.job, at: row.at, ...JSON.parse(row.payload)})),
     config: config ? withoutCredentials(JSON.parse(new TextDecoder().decode(config))) : null,
-    stateTgzBase64: bytes ? btoa(state) : null,
+    stateTgzBase64: saved ? mark : null,
     mailsNotSentYet: await rows('SELECT at, subject, text FROM mail_held WHERE account = ? ORDER BY id'),
     schedule: (await rows('SELECT state, pause_reason, freq_hours, next_run_at, last_seen_at, created_at FROM hosted_schedules WHERE account = ?'))[0] || null,
     runs: await rows('SELECT slot, started_at, finished_at FROM hosted_runs WHERE account = ? ORDER BY started_at'),
     restores: await rows('SELECT at, taken_at FROM hosted_restores WHERE account = ? ORDER BY at'),
     emails: env.HOSTED_STATE ? await gmailWaiting(env, account.id, now) || [] : [],
   };
+  return {data, saved};
 }

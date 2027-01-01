@@ -40,7 +40,7 @@ function onlyDatabases() {
         const block = rest.subarray(0, BLOCK);
         if (block.every(byte => !byte)) { done = true; break; }
         const entry = header(block), whole = BLOCK + padded(entry.size);
-        if (entry.type === 'x' || entry.type === 'g' || entry.type === 'L') {   // a block about the next entry: read whole
+        if (entry.type === 'x' || entry.type === 'g' || entry.type === 'L' || entry.type === 'K') {   // a block about the next entry: read whole
           if (entry.size > 65536) throw new Error('tar: a name block too large');
           if (rest.length < whole) break;
           const body = rest.subarray(BLOCK, BLOCK + entry.size);
@@ -65,8 +65,41 @@ function onlyDatabases() {
   });
 }
 
-/** state.tgz bytes -> a tar.gz of its databases only. */
+/** The bytes in pieces, as views: `new Response(bytes)` would copy all of them, once for each pass. */
+function pieces(bytes) {
+  let at = 0;
+  return new ReadableStream({pull(out) { if (at >= bytes.length) out.close(); else { out.enqueue(bytes.subarray(at, at + 65536)); at += 65536; } }});
+}
+const filtered = bytes => pieces(bytes).pipeThrough(new DecompressionStream('gzip')).pipeThrough(onlyDatabases());
+
+/** state.tgz bytes -> a function giving a tar.gz of its databases only, as a stream. The state is read through once first, so one that cannot be read throws here,
+ *  before anything is counted or sent; the packed output is then never held whole (the Worker has 128 MB and a saved search may be 50). */
 export async function databasesOnly(bytes) {
-  const stream = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip')).pipeThrough(onlyDatabases()).pipeThrough(new CompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  await filtered(bytes).pipeTo(new WritableStream());
+  return () => filtered(bytes).pipeThrough(new CompressionStream('gzip'));
+}
+
+const base64 = bytes => {
+  let text = '';
+  for (let at = 0; at < bytes.length; at += 0x8000) text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text);
+};
+
+/** -> a stream of `before`, what `source` gives as one base64 text, then `after`: the large part of a file is never held as one string. */
+export function streamed(before, source, after) {
+  const utf8 = new TextEncoder(), reader = source.getReader();
+  let begun = false, carry = new Uint8Array(0);
+  return new ReadableStream({
+    async pull(out) {
+      if (!begun) { begun = true; out.enqueue(utf8.encode(before)); return; }
+      const {done, value} = await reader.read();
+      if (done) { out.enqueue(utf8.encode(base64(carry) + after)); out.close(); return; }
+      const joined = new Uint8Array(carry.length + value.length);
+      joined.set(carry); joined.set(value, carry.length);
+      const whole = joined.length - joined.length % 3;
+      carry = joined.slice(whole);
+      out.enqueue(utf8.encode(base64(joined.subarray(0, whole))));
+    },
+    cancel: reason => reader.cancel(reason),
+  });
 }

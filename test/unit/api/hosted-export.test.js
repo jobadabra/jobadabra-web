@@ -54,6 +54,7 @@ const LARGE = 'row '.repeat(100_000), LONG = `data/${'n'.repeat(120)}.sqlite`;
 // The cloud run's data folder as it is packed: a database, what the engine keeps beside it, and a long name.
 const STATE = tgz(pax('mtime', '1700000000.5'), entry('data/jobs.sqlite', LARGE), entry('data/site_tokens.json', '{"recipes":{"value":"SITE-TOKEN"}}'), entry('data/install_id', 'RUN-INSTALL\n'),
   pax('path', 'data/site_tokens.json'), entry('data/x.sqlite', 'SITE-TOKEN'), pax('path', LONG), entry(LONG.slice(0, 100), 'long'), entry('data/jobs.sqlite-wal', 'log'),
+  pax('path', 'data/after.sqlite'), entry('././@LongLink', 'a/link/target', 'K'), entry('data/short', 'kept under its own name'),
   entry('config/notes.sqlite', 'not of data'), entry('data/../x.sqlite', 'outside'));
 const post = (body, headers) => new Request('https://x/api/hosted/export', {method: 'POST', headers, body: JSON.stringify(body || {})});
 
@@ -84,7 +85,7 @@ test('with the secret and the mailed code the person gets the file, and it says 
   assert.deepEqual(await ask(take, {code: '000000' === code() ? '111111' : '000000'}), refusal('wrong'));
   const [status, got] = await ask(take, {code: code()});
   assert.deepEqual([status, got.config.profile, got.email, got.computers.length, got.schedule.state, got.notIncluded.length > 0], [200, 'private words', 'anna@example.com', 1, 'on', true]);
-  assert.deepEqual(untar(Buffer.from(got.stateTgzBase64, 'base64')), {'data/jobs.sqlite': LARGE, [LONG]: 'long', 'data/jobs.sqlite-wal': 'log'});
+  assert.deepEqual(untar(Buffer.from(got.stateTgzBase64, 'base64')), {'data/jobs.sqlite': LARGE, [LONG]: 'long', 'data/jobs.sqlite-wal': 'log', 'data/after.sqlite': 'kept under its own name'});
   assert.deepEqual(got.config.search, {target_roles: ['analyst'], board_discovery_keywords: ['data'], sources: [{}]});
   assert.ok(!JSON.stringify(got).includes(INSTALL));   // no computer's number in the file
   assert.deepEqual(await ask(take, {code: code()}), refusal('expired'));   // used once
