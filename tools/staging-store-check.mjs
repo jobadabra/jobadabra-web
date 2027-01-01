@@ -9,7 +9,7 @@ export const ACCOUNT = 'acc_staging_store_check';
 export const SITE = 'https://www-staging.jobpilotto.workers.dev';
 
 /** `send(path, init)` answers like fetch; `sql(command)` runs on staging's own D1. -> the lines of the report; throws at the first thing that is not so. */
-export async function check({send, sql, words = 2}) {
+export async function check({send, sql, words = 3}) {
   const install = randomUUID(), secret = randomBytes(32).toString('hex'), lines = [];
   const ask = async (path, method, body, headers = {}) => {
     const answer = await send(path, {method, headers: {'content-type': 'application/json', ...headers}, ...(body ? {body: JSON.stringify(body)} : {})});

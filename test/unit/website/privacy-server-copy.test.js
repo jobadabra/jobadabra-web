@@ -10,7 +10,7 @@ const SAID = [
   'if you agree in the app, we keep a copy of your jobs and applications',
   'your answers to private form questions stay on your computer',
   'We delete the copy when you ask, or when you turn Always on off.',
-  'so none is sent twice, and a note that your account deleted its data',
+  'We keep proof that you agreed, and a note that your account deleted its data',
 ];
 
 test('the store yes can be asked for only when the privacy page describes the server copy', () => {

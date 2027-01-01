@@ -74,7 +74,7 @@ test('closed by default; a proven computer only; a yes to the words shown only, 
   assert.deepEqual(closed.store, {open: false, version: 0, agreed: false, agreedAt: ''});
   assert.equal(closed.sensitive, undefined);
   assert.equal((await ask({...env, STORE: 'off'}, 'PUT', {kind: 'store', version: 1})).status, 404);
-  assert.deepEqual((await ask(env, 'GET', null, VERSIONS)).store, {open: true, version: 2, agreed: false, agreedAt: ''}, 'as shipped the owner is asked the words of version 2');
+  assert.deepEqual((await ask(env, 'GET', null, VERSIONS)).store, {open: true, version: 3, agreed: false, agreedAt: ''}, 'as shipped the owner is asked the words of version 3');
   assert.equal((await ask(env, 'GET', null, words, 'b'.repeat(64))).status, 401);
   assert.equal((await ask(env, 'PUT', {kind: 'store', version: 9})).status, 409);
   for (const kind of ['sensitive', 'sending']) assert.equal((await ask(env, 'PUT', {kind, version: 1})).status, 400, kind);

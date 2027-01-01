@@ -64,11 +64,11 @@ export function stagingToml(toml, name = 'www-staging', {openStore = false} = {}
   return toml;
 }
 
-/** shared/store/consent.js with the store's words open (version 2), so the check can say yes. Changes the staging checkout only, which is thrown away. */
+/** shared/store/consent.js with the store's words open (version 3), so the check can say yes. Changes the staging checkout only, which is thrown away. */
 export function openWords(source) {
   const line = /(export const VERSIONS = \{store: )\d+/;
   if (!line.test(source)) throw new Error('staging config: the consent versions were not found');
-  return source.replace(line, '$12');
+  return source.replace(line, '$13');
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file://').href) {
