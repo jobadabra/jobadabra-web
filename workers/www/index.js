@@ -156,6 +156,8 @@ import {view as promoCodesView} from '../../admin/promo-codes.js';
 import {status as trialStatus} from '../../shared/trial.js';
 import * as hosted from '../../shared/hosted.js';
 import * as hostedState from '../../api/hosted-state.js';
+import * as hostedExport from '../../api/hosted-export.js';
+import {forgetOld} from '../../shared/address-history.js';
 import * as hostedRestore from '../../api/hosted-restore.js';
 import {sync as storeSync} from '../../api/store-sync.js';
 import {phoneStore} from '../../api/store-phone.js';
@@ -417,6 +419,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/gmail/decisions') return hostedGmail.decisions(request, env);   // the Mac takes the cloud's decisions (install key)
   if (pathname === '/api/linkedin/turn') return linkedinTurn.turn(request, env);   // the Always on LinkedIn trial: a turn before each public-search GET (api/linkedin-turn.js; 404 while LINKEDIN_CLOUD_TRIAL is off)
   if (pathname === '/api/linkedin/answer') return linkedinTurn.answer(request, env);   // what LinkedIn answered to that GET (a stop answer stops the cloud for 24 h)
+  if (pathname === '/api/hosted/export/start') return hostedExport.start(request, env);
+  if (pathname === '/api/hosted/export' && request.method === 'POST') return hostedExport.take(request, env);
   if (pathname === '/api/hosted/export' || pathname === '/api/hosted/data') return hostedState.own(request, env);   // download and delete my hosted data
   if (pathname.startsWith('/api/ready/')) return ready(request, env);   // Ready to send, phase 1: the owner's night batch and morning rows (api/ready.js; 404 while READY_TO_SEND is off)
   if (pathname === '/api/hosted/test') return hostedTest(request, env);   // the Test button on our servers' card: one real run now, steps in words (api/hosted-test.js)
@@ -471,6 +475,7 @@ export default {
       ctx.waitUntil(runnerCheck(env).catch(error => console.error(`runner check: ${error.message}`)));   // the two cloud runners near or at their container ceiling: 🟠 / 🔴 to the owner (shared/cap-alerts.js)
       ctx.waitUntil(cloudHealth(env).then(done => { if (done.told.length || done.skipped.length) console.log(`cloud health: ${JSON.stringify(done)}`); }).catch(error => console.error(`cloud health: ${error.message}`)));   // memory/CPU/disk, Worker errors, failed runs: 🟠 / 🔴 (shared/cloud-health.js)
       ctx.waitUntil(readyTick(env).then(done => { if (done.started || done.finished) console.log(`ready tick: ${JSON.stringify(done)}`); }).catch(error => console.error(`ready tick: ${error.message}`)));   // Ready to send: due nights to the Queue, over-time nights finished (api/ready-tick.js; nothing while READY_TO_SEND is off)
+      ctx.waitUntil(forgetOld(env, new Date(event.scheduledTime || Date.now())).catch(error => console.error(`address history: ${error.message}`)));   // earlier addresses kept 30 days (shared/address-history.js)
       ctx.waitUntil(sweepKept(env).catch(error => console.error(`kept profiles sweep: ${error.message}`)));   // a replaced Always on profile past its days (shared/hosted-kept.js)
       ctx.waitUntil(readySweep(env).catch(error => console.error(`ready sweep: ${error.message}`)));   // Ready to send: a batch older than a day loses its data (api/ready.js)
       ctx.waitUntil(daily.tick(env, new Date(event.scheduledTime || Date.now())).then(done => { if (done.sent || done.kept) console.log(`daily message: ${JSON.stringify(done)}`); }).catch(error => console.error(`daily message: ${error.message}`)));   // the one daily message at 10:00 each person's time (api/daily.js)

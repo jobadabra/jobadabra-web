@@ -64,16 +64,15 @@ test('the app pushes its config with its install key; the container reads it wit
   assert.equal((await config(req('GET', undefined, app), e, now)).status, 401);   // the install key does not read it back through this route
 });
 
-test('export gives the person their data; delete removes objects, schedule, runs and inbox and returns a receipt', async () => {
+test('the old download only says a sentence; delete removes objects, schedule, runs and inbox and returns a receipt', async () => {
   const {e, headers, app} = await setup();
   await state(req('PUT', new TextEncoder().encode('db'), headers), e, now);
   await config(req('PUT', JSON.stringify({search: {}, profile: 'P'}), app), e, now);
   e.STATS.db.exec("INSERT INTO hosted_inbox (account, run, job, payload, at) SELECT account, 'r', 'j1', '{\"title\":\"T\"}', '2026-10-16' FROM hosted_schedules");
   const paused = await own(req('GET', undefined, app), e);
-  assert.deepEqual([paused.status, await paused.json()], [503, {ok: false, error: EXPORT_PAUSED}]);   // the app shows this sentence; deleting below stays open
-  const exported = await (await own(req('GET', undefined, app), {...e, HOSTED_EXPORT: 'on'})).json();
-  assert.equal(exported.inbox[0].title, 'T');
-  assert.equal(atob(exported.stateTgzBase64), 'db');
+  assert.deepEqual([paused.status, await paused.json()], [503, {ok: false, code: 'paused', error: EXPORT_PAUSED}]);   // the app shows this sentence; deleting below stays open
+  const open = await own(req('GET', undefined, app), {...e, HOSTED_EXPORT: 'on'});
+  assert.deepEqual([open.status, (await open.json()).code], [403, 'update']);   // the file takes a mailed code now (hosted-export.test.js)
   const gone = await (await own(req('DELETE', undefined, app), e)).json();
   assert.deepEqual(gone.receipt, {objects: 2, inbox: 1, runs: 1, schedules: 1});
   assert.deepEqual([...e.HOSTED_STATE.m.keys()].map(k => k.split('/')[0]), ['hosted-deleted']);   // only that it was deleted (shared/hosted-owner.js)

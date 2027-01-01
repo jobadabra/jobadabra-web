@@ -1,6 +1,7 @@
 // The address a person gives Jobadabra (onboarding, Settings → Notifications) and the mail the app or a run sends to it. The install proves itself with its AI key
 // (x-api-key: JPF1.<install>.<token>); POST /api/notify/email also takes the trial key an Always-on repo holds (JPT1.<handle>.<mac>, no install id: shared/trial-key.js). PUT/GET /api/account/email makes or reads the trial account; POST /api/notify/email mails a Telegram-style message to it;
 // POST /api/account/email/resend sends the confirm link again; /confirm confirms the address. An address another account already holds is refused here (joining it takes a code sent to that address: POST /api/account/email/join, api/pro-signin.js). Guard: test/unit/api/account-email.test.js.
+import {remember} from '../shared/address-history.js';
 import {authorize, digestOf, equal, tokenFor} from '../shared/guard.js';
 import {installOfTrialKey} from '../shared/trial-key.js';
 import {NOTIFICATION_LANGUAGES} from '../shared/notification-language.js';
@@ -67,6 +68,7 @@ export async function address(request, env, now = new Date(), fetcher = fetch, c
   let fresh = false, changed = false;   // a new or changed address: welcomed with the confirm button and told to the owner
   if (account && account.email_hash !== hash) {
     if (holder) return json(409, {ok: false, error: 'taken'});
+    await remember(env, account.id, now);
     // a changed address is a new, unconfirmed one: same account, so its devices, trial start and Always on data stay with it
     await env.STATS.prepare('UPDATE pro_accounts SET email_hash = ?, email = ?, email_confirmed_at = NULL, service_mail_off_at = NULL WHERE id = ?').bind(hash, email, account.id).run();
     changed = !!account.email_hash;

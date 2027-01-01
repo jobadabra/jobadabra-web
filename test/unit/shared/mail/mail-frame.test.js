@@ -28,6 +28,7 @@ const SAMPLES = {
   'message': {subject: 'Rejection from Acme', html: '<b>Acme said no</b>', text: 'Acme said no', buttons: [{text: 'Open the job', url: 'https://x.example/job'}, {text: 'See why', url: 'https://x.example/why'}], confirmUrl: 'https://x.example/confirm'},
   'account-code': {code: '482913'},
   'restore-code': {code: '482913'},
+  'export-code': {code: '482913'},
   'data-restored': {computer: 'Demo <Mac>'},
   'store-deleted': {computer: 'Demo <Mac>'},
   'store-taken': {computer: 'Demo <Mac>'},
