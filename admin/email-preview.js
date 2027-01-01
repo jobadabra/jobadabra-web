@@ -12,6 +12,7 @@ export const SAMPLES = {
   'welcome': {confirmUrl: `${SITE}/confirm?example`},
   'confirm-resend': {confirmUrl: `${SITE}/confirm?example`},
   'account-code': {code: '482913'},
+  'new-device': {name: 'Demo iPhone', kind: 'iphone', at: '2027-01-01T10:00:00Z', timeZone: 'Europe/Zurich'},
   'restore-code': {code: '482913'},
   'export-code': {code: '482913'},
   'data-restored': {computer: 'Demo MacBook'},

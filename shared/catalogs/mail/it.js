@@ -46,6 +46,8 @@ export const messages = {
   "storeDeletedOn": "La copia dei tuoi dati sui nostri server è appena stata eliminata da {computer}.",
   "storeDeletedBody": "La copia dei tuoi dati sui nostri server è appena stata eliminata da uno dei tuoi computer.",
   "storeDeletedNotYou": "Se sei stato tu, non devi fare nulla. Altrimenti qualcuno forse può leggere la tua email: cambia la password. Ciò che è sul tuo computer non viene toccato.",
+  "newDeviceSubject": "Un nuovo dispositivo ha effettuato l’accesso a Jobadabra",
+  "newDeviceBody": "{name} ha effettuato l’accesso al tuo account il {date}, {time}. Se sei stato tu, non devi fare nulla. In caso contrario, apri Impostazioni → Always on → Dispositivi su un dispositivo di cui ti fidi e disconnettilo.",
   "storeTakenTitle": "Un altro computer ora usa la tua copia su Jobadabra",
   "storeTakenOn": "{computer} ora usa la tua copia sui nostri server, dopo un codice inviato a questo indirizzo.",
   "storeTakenBody": "Un computer ora usa la tua copia sui nostri server, dopo un codice inviato a questo indirizzo.",

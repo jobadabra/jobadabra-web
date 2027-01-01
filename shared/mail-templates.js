@@ -39,6 +39,17 @@ const askLines = ({days, away, pausesAt, search, locale} = {}) => {
 
 const restoredLine = (computer, locale) => (computer ? mailText(locale, 'restoredOn', {computer}) : mailText(locale, 'restoredBody'));
 
+// A new device's name is what that device says of itself: no address or markup of it reaches the mail (a mail program would turn "name.tld" into a link). An empty rest is the kind of device.
+const KIND_NAMES = {mac: 'Mac', windows: 'Windows', linux: 'Linux', iphone: 'iPhone'};
+const plainName = (name, kind) => String(name || '').replace(/<[^>]*>/g, ' ').replace(/[a-z][a-z0-9+.-]*:\/\//gi, ' ').replace(/\.local\b/gi, ' ')
+  .replace(/\.(?=\p{L})|(?<=\p{L})\.|[<>&"`*[\]()/\\@:]/gu, ' ').replace(/\s+/g, ' ').trim() || KIND_NAMES[kind] || 'Jobadabra';
+const signedInLine = ({name, kind, at, timeZone = 'UTC', locale} = {}) => {
+  const when = new Date(at || 0), speak = notificationLocale(locale).replace(/^en$/, 'en-GB');
+  return mailText(locale, 'newDeviceBody', {name: plainName(name, kind),
+    date: new Intl.DateTimeFormat(speak, {day: 'numeric', month: 'long', year: 'numeric', timeZone}).format(when),
+    time: new Intl.DateTimeFormat(speak, {hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone, ...(timeZone === 'UTC' && {timeZoneName: 'short'})}).format(when)});
+};
+
 const deletedLine = (computer, locale) => (computer ? mailText(locale, 'storeDeletedOn', {computer}) : mailText(locale, 'storeDeletedBody'));
 const takenLine = (computer, locale) => (computer ? mailText(locale, 'storeTakenOn', {computer}) : mailText(locale, 'storeTakenBody'));
 
@@ -76,6 +87,11 @@ export const TEMPLATES = {
     title: ({locale} = {}) => mailText(locale, 'codeTitle'),
     text: ({code, locale} = {}) => `${mailText(locale, 'codeLine', {code})}\n\n${mailText(locale, 'codeInstructions')}`,
     html: ({code, locale} = {}) => `${codeBox(code)}${muted(mailText(locale, 'codeInstructionsHtml'))}`},
+  'new-device': {list: 'service', essential: true,
+    subject: ({locale} = {}) => mailText(locale, 'newDeviceSubject'),
+    title: ({locale} = {}) => mailText(locale, 'newDeviceSubject'),
+    text: data => signedInLine(data),
+    html: data => `<p>${esc(signedInLine(data))}</p>`},
   'restore-code': {list: 'service', essential: true,
     subject: ({locale} = {}) => mailText(locale, 'restoreCodeSubject'),
     title: ({locale} = {}) => mailText(locale, 'restoreCodeTitle'),

@@ -46,6 +46,8 @@ export const messages = {
   "storeDeletedOn": "La copie de vos données sur nos serveurs vient d’être supprimée, depuis {computer}.",
   "storeDeletedBody": "La copie de vos données sur nos serveurs vient d’être supprimée, depuis l’un de vos ordinateurs.",
   "storeDeletedNotYou": "Si c’était vous, vous n’avez rien à faire. Sinon, quelqu’un peut peut-être lire vos e-mails : changez le mot de passe de votre messagerie. Ce qui est sur votre propre ordinateur n’est pas touché.",
+  "newDeviceSubject": "Un nouvel appareil s’est connecté à Jobadabra",
+  "newDeviceBody": "{name} s’est connecté à votre compte le {date}, {time}. Si c’était vous, il n’y a rien à faire. Sinon, ouvrez Réglages → Always on → Appareils sur un appareil de confiance et déconnectez-le.",
   "storeTakenTitle": "Un autre ordinateur utilise maintenant votre copie sur Jobadabra",
   "storeTakenOn": "{computer} utilise maintenant votre copie sur nos serveurs, après un code envoyé à cette adresse.",
   "storeTakenBody": "Un ordinateur utilise maintenant votre copie sur nos serveurs, après un code envoyé à cette adresse.",
