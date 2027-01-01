@@ -257,6 +257,8 @@ test('looking for an update is told only when 3 computers fail in a day, never b
   const opened = judge([...one, tried('b', 2), tried('c', 3)], now, {});
   assert.deepEqual(opened.events.map(event => [event.kind, event.flow, event.rule, event.installs]), [['down', 'update-check', 'failed', 3]]);
   const list = [...one, tried('b', 2), tried('c', 3)];
+  const another = {...tried('d', 0.5), reason: 'offline-dns'};
+  assert.deepEqual(judge([...list, another], now, opened.state).events, [], 'the 3 told do not count again: one computer with a new cause opens nothing');
   assert.deepEqual(judge(list, now + 40 * HOURS, opened.state).events, []);
   assert.deepEqual(judge(list, now + 49 * HOURS, opened.state).events.map(event => event.kind), ['up']);
   const week = (back, bad) => Array.from({length: 12}, (_, i) => ({...tried(`p${i % 4}`, 24 * back + 30, i < bad ? 'failed' : 'ok')}));

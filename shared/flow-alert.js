@@ -6,7 +6,7 @@
 //   gave up 2 people, or one person 3 times in a row, cancelled after more than a minute: what a stuck person does, but one cancel is no failure.
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline), and it still fails: not when
 //           the last 3 tries of anybody worked. Why (22 Dec 2026, via coordinator 27): "Application kit works less often: 63%, was 85%" came five days after it stopped failing.
-// A flow with `severalOnly` (looking for an update) opens only when that many installs failed in 24 h (31 Dec 2026, coordinator: one computer's network is no alarm), never by `rate`, and works again
+// A flow with `severalOnly` (looking for an update) opens only when that many installs have a failure of the last 24 h not told yet (31 Dec 2026, coordinator: one computer's network is no alarm), never by `rate`, and works again
 // after 2 days without a failure: its good try comes once a version, so 3 in a row could take weeks.
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // It works again when the last 3 tries of anybody worked: one good try proves nothing about a cause met by one form in five. A one-time step: when somebody it failed for got through, or the last 3 did.
@@ -53,7 +53,7 @@ function broken(list, now, entryOf, told) {
   const stuck = installsOf(quit).size >= 2 || [...installsOf(quit)].some(inARow), failing = item => broke(item) || (stuck && gaveUp(item));
   const bad = today.filter(item => failing(item) && fresh(item));
   const several = FLOWS[list[0].flow].severalOnly;
-  if (several && installsOf(today.filter(failing)).size < several) return null;
+  if (several && installsOf(bad).size < several) return null;   // only those not told yet: told computers plus one new one is one computer
   return bad.length ? {bad, failed: today.filter(failing).length, tries: today.filter(item => failing(item) || worked(item)).length} : null;
 }
 
