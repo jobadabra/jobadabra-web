@@ -659,3 +659,13 @@ test('a yes taken back after a claim: the end is still recorded there, and the j
   assert.deepEqual(ledger(w), ['sent']);
   assert.equal((await press(w, MY_SECOND, B)).status, 409);
 });
+
+test('a yes to other words is no yes: the computer sends, nothing is recorded, also for their own browser', async () => {
+  const w = world();
+  w.records.db.exec('UPDATE store_consents SET version = 2');
+  w.store.consent = false;
+  assert.equal((await press(w, ME, A)).status, 200);
+  await mac(w, {do: 'told', attempt: A, ended: 'confirmed', urlKey: URL_KEY});
+  await mac(w, {do: 'told', chrome: true, urlKey: 'jobs.example/2'});
+  assert.deepEqual([ledger(w), [...w.store.claims]], [[], []]);
+});
