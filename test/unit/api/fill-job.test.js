@@ -179,7 +179,7 @@ test('with the day\'s fills used up, an answer is refused and not kept', async (
   const w = await waiting();
   const taken = ['a', 'b', 'c', 'd', 'e'];
   assert.equal(taken.length, FILL_DAY_JOBS);
-  const {sql} = w.stores.get([...w.stores.keys()][0]), day = new Date().toISOString().slice(0, 10);
+  const {sql} = w.stores.get([...w.stores.keys()][0]), day = new Date().toISOString().slice(0, 10);   // clock: relative to the run under test, which counts today's fills
   sql.exec('DELETE FROM fill_days');
   for (const code of taken) sql.exec('INSERT INTO fill_days (day, job) VALUES (?, ?)', day, code);
   assert.equal((await w.answer([{label: 'Team', value: 'Core'}])).error, 'daily limit');
