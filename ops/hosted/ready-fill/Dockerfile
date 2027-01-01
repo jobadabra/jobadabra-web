@@ -12,6 +12,10 @@ COPY hosted/ready-fill/*.mjs ./
 COPY hosted/ready-fill/phone/*.mjs ./phone/
 COPY extension ./extension
 COPY app-core/src ./app-core/src
+# The app's fill for applying from the phone (desktop/ready-fill/review.mjs, copied with the night's *.mjs) reaches this one at /app-core, as it does in the repo.
+# Said to be a module there too; written here, not copied, so a version bump of app-core redeploys nothing.
+RUN mkdir -p /app-core && echo '{"type":"module"}' > /app-core/package.json
+COPY app-core/src/fill-values.js /app-core/src/
 # The app's files the night imports, at /desktop/... so `../../desktop/lib/x.js` resolves from /night as it does in the repo; desktop/package.json says they are ES modules.
 # Why (8 Nov 2026, cloud runner 2/4): form-address.js is the fill's; the rest are the readiness night's (read-night.mjs and down). test/integration/ready-fill-image.test.js follows every import and fails on a file missing here.
 COPY desktop/lib/form-address.js desktop/lib/triage-reader.js desktop/lib/triage-read.js desktop/lib/session-tab.js /desktop/lib/
