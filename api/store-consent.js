@@ -8,6 +8,7 @@ import {hasToken} from '../shared/device-token.js';
 import {proofOf} from '../shared/install-proof.js';
 import {readAccount} from '../shared/pro.js';
 import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
+import {heldThere} from '../shared/store/only-copy.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import {signedIn} from './store-sync.js';
 
@@ -48,6 +49,8 @@ export async function consent(request, env, now = new Date(), versions = VERSION
       return done.ok ? json(200, {ok: true, agreedAt: (await answered(env, account.id, kind)).since}) : json(409, {ok: false, error: done.error, version: done.version});
     }
     if (badAge(age)) return json(400, {ok: false, error: 'bad age'});
+    const held = await heldThere(env, account.id);
+    if (held) return json(409, held);
     const asked = askedAt(age, now);
     await withdraw(env, account.id, kind, now, asked);
     if (await agreedSince(env, account.id, asked)) return json(200, {ok: true, kept: ['copy']});   // agreed to after this delete was asked

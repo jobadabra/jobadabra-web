@@ -4,6 +4,7 @@
 // Taking the yes to the store back (close) deletes everything without the trust a delete from the sync route needs: nothing is held without a yes.
 // One request at a time: a sync awaits the buckets, and one overtaken by a deletion would rebuild what was just deleted. So the consent is asked again here, in turn, and taken back only
 // after the computer is known to be trusted. Anything else that deletes a store must come through this object.
+// Why (1 Jan 2027): after a move the database is the only whole copy, so neither close nor erase empties a store that has moved or is moving (only-copy.js).
 // Guard: test/unit/api/store-sync.test.js.
 import {keepFile, readFile, removeFile} from './account-files.js';
 import {AccountStore, BadRecord} from './account-store.js';
@@ -14,6 +15,7 @@ import {codecFrom, createKey, loadKey} from './keys.js';
 import {databaseFull, jobRoom, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
+import {keptHere} from './only-copy.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {running} from './run.js';
@@ -49,9 +51,10 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where, mayEmpty}) {
     try {
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
+      if (mayEmpty) return json(200, {ok: true, held: keptHere(this.state.storage)});
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
@@ -174,6 +177,8 @@ export class AccountStoreObject {
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.
   async close(account, install) {
+    const only = keptHere(this.state.storage);
+    if (only) return json(409, only);
     const rows = query => this.state.storage.sql.exec(query).toArray();
     const held = String(install).startsWith('dev_') || (rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length);   // no computer ever wrote: there was no copy to tell of
     const {files} = await eraseStore(this.env, account, () => this.emptied(account, held, install));
@@ -203,6 +208,8 @@ export class AccountStoreObject {
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
   async erase(account, writer, install) {
+    const only = keptHere(this.state.storage);
+    if (only) return json(409, only);
     const storage = this.state.storage;
     migrate(storage);
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();

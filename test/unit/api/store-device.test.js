@@ -94,6 +94,11 @@ test('files, and deleting everything, work with the token', async () => {
   const kept = await ask(file, MAC, {method: 'POST', body: form});
   assert.equal(kept.status, 200, JSON.stringify(kept));
   assert.equal((await ask(file, PHONE, {method: 'POST', body: JSON.stringify({action: 'get', id: kept.id})})).bytes, 'bytes');
+  // Why (1 Jan 2027): a moved account's only copy is here, so erasing waits until everything is back on a computer (shared/store/only-copy.js).
+  assert.deepEqual([(await call(PHONE, {erase: true})).status, env.STORE_FILES.held.size], [409, 1]);
+  const back = body => ask(move, MAC, {method: 'POST', body: JSON.stringify({moveId: 'move-back', ...body})});
+  await back({do: 'begin', to: 'mac'});
+  assert.equal((await back({do: 'commit', counts: {...Object.fromEntries(COUNTED.map(table => [table, 0])), files: 1}})).state, 'mac');
   const gone = await call(PHONE, {erase: true});
   assert.equal(gone.status, 200, JSON.stringify(gone));
   assert.equal(env.STORE_FILES.held.size, 0);
