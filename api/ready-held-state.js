@@ -2,7 +2,7 @@
 // Owner, 23 Dec 2026: "Send in our drawer" for a held form. The words below are agreed with the app side; the server reports them (POST /api/ready/press), the app reads them (GET /api/ready/form?job=).
 // Invariants: fixed codes and times only; "Sent" is only ever shown on `confirmed`; a press the site cannot account for asks the person, never "not sent". Guard: test/unit/api/ready/ready-held-state.test.js.
 import {equal, tokenFor} from '../shared/guard.js';
-import {holds, maxMicro, testCost} from '../shared/ready-test.js';
+import {holds, testSpent} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {keptUntil} from './ready-held-copy.js';
 import {holding, heldUntil} from './ready-hold.js';
@@ -26,7 +26,7 @@ export async function whyNot(env, row, now = new Date()) {
   if (!await agreed(env, row.install)) return 'consent_withdrawn';
   if (row.held_ended) return row.held_ended;
   if (row.held === 1 && !row.deleted_at && !holding(row, now)) return 'hold_over';
-  const open = row.held === 1 && !row.deleted_at && env.READY_HOLD === 'on' && holds(env, row) && (await testCost(env)).micro < maxMicro(env);
+  const open = row.held === 1 && !row.deleted_at && env.READY_HOLD === 'on' && holds(env, row) && !await testSpent(env, row.install);
   return open ? '' : 'not_held';
 }
 

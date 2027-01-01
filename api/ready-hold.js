@@ -1,7 +1,8 @@
 // A filled form kept open on our servers for up to 24 hours (workers/ready-runner/held.mjs), the site's side: which run may be held, and when a held one must end before its day is over.
-// Owner, 21 Dec 2026: a trial in production, for a named test install only, at most $5 (shared/ready-test.js).
+// Owner, 21 Dec 2026: a trial in production, for a named test install, at most $5 (shared/ready-test.js); and the owner's own real forms (shared/ready-hold-real.js), off.
 // Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
-import {HOLD_MICRO, holds, listed, maxMicro, testCost} from '../shared/ready-test.js';
+import {HOLD_MICRO, holds, listed, maxMicro, testCost, testSpent} from '../shared/ready-test.js';
+import {holdsReal, holdsUsed} from '../shared/ready-hold-real.js';
 import {notify} from '../shared/notify.js';
 import {readyToken} from './ready-morning.js';
 import {LIVE} from './ready-line.js';
@@ -10,13 +11,18 @@ import {serverGone, takenFrom} from './ready-turn.js';
 const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, TAKEN_CLOSE_MS = 3000, SITE = 'https://www.jobadabra.top';
 
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
-export async function mayHold(env, row) {
+export async function mayHold(env, row, now = new Date()) {
   try {
     if (row?.held) {   // Fill again on a run held before: its server is closed (api/ready-again.js) and never starts twice (held.mjs), so this fill goes to a server of the usual kind
       if (row.held === 1) await env.STATS.prepare('UPDATE ready_batches SET held = 2 WHERE id = ?').bind(row.id).run();
       return false;
     }
     if (!holds(env, row)) return false;
+    if (!listed(env, row.install)) {   // a real employer's form (shared/ready-hold-real.js): one a run, a few a day
+      const {n} = await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ?').bind(row.id).first();
+      if (n !== 1 || await holdsUsed(env, row.install, now)) return false;
+      return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
+    }
     const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
     if (!n || ours !== n) return false;
     const {micro, openMicro} = await testCost(env);   // this run's fill is in it already; its day may not be, when the switch went on after the run was taken (Codex on jobadabra-web #783)
@@ -42,17 +48,16 @@ export async function notHeld(env, id) {
   await env.STATS.prepare('UPDATE ready_batches SET held = 0 WHERE id = ? AND held = 1').bind(id).run().catch(error => console.error(`held form still marked: ${error.message}`));
 }
 
-/** On each 5-minute tick: a held form ends when its run was deleted (the person erased it: a close that failed then is asked again here), the switch is off, its install is no longer named, or the test runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
+/** On each 5-minute tick: a held form ends when its run was deleted (the person erased it: a close that failed then is asked again here), the switch is off, its install is no longer named, or a test install's runs reached their money limit. A close that did not arrive is tried again on the next tick. -> how many were closed */
 export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOSE_MS} = {}) {
   let closed = 0;
   try {
     const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE held = 1').all();
     if (!results.length) return 0;
-    const {micro} = await testCost(env), spent = micro >= maxMicro(env);
     for (const row of results) {
       const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
       if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
-      if (!over && !row.deleted_at && on && !spent && env.READY_HOLD === 'on' && listed(env, row.install) && !await allTaken(env, row).catch(() => false)) continue;
+      if (!over && !row.deleted_at && on && env.READY_HOLD === 'on' && (holdsReal(env, row.install) || listed(env, row.install) && !await testSpent(env, row.install)) && !await allTaken(env, row).catch(() => false)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
       await serverGone(env, row.id);
