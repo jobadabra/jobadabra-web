@@ -245,7 +245,7 @@ export async function carryOver(env, account, install, job, names, now) {
     const said = {press, names, device: await deviceOfInstall(row.install)};
     if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
     // Why (#946 review): a Send with no word yet may be going out this minute. It keeps its time, so a "No" from another computer is refused until it can no longer be on its way.
-    const live = !row.state && !row.ended ? [new Date(Date.parse(row.at) + PRESS_MS || 0).toISOString(), row.held || ''].sort().at(-1) : '';
+    const live = !row.state && !row.ended ? [new Date((Date.parse(row.at) || now.getTime()) + PRESS_MS).toISOString(), row.held || ''].sort().at(-1) : '';
     await pressedAnyway(env, account, {...said, until: live}, now);
     if (live > now.toISOString()) continue;
     await pressEnded(env, account, {...said, how: WORDS.includes(row.ended) ? row.ended : 'no_word'}, now);

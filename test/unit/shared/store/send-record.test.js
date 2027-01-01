@@ -232,3 +232,11 @@ test('a link learnt only on the second ask is tied to the press: nobody else sen
   assert.equal(why(await ask('press-three', [OTHER], 'phone')), 'yes');
   assert.equal(why(await ask('press-one', [CODE, OTHER], 'mac')), 'open');
 });
+
+test('a press heard of again after it was told as nothing takes the new time with it (#951)', async () => {
+  const {env, answer} = world(), say = {press: 'press-one', names: [LINK], device: 'mac'};
+  await askToSend(env, ME, {...say, by: 'person'}, after(0));
+  await pressEnded(env, ME, {...say, how: 'nothing_pressed'}, after(0));
+  await pressedAnyway(env, ME, {...say, until: after(3 * PRESS_MS).toISOString()}, after(0));
+  assert.equal(why(await answer('press-one', false, after(2 * PRESS_MS))), 'young');
+});
