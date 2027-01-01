@@ -2,7 +2,7 @@
 // Owner, 21 Dec 2026: a trial in production, for a named test install, at most $5 (shared/ready-test.js); and the owner's own real forms (shared/ready-hold-real.js), off.
 // Invariants: nothing here ever stops or delays another run: a fault here holds nothing, and says so in the log. Guard: test/unit/api/ready/ready-hold.test.js.
 import {HOLD_MICRO, holds, listed, maxMicro, testCost, testSpent} from '../shared/ready-test.js';
-import {holdsReal, holdsUsed} from '../shared/ready-hold-real.js';
+import {HOLDS_COUNTED, MAX_HOLDS_DAY, holdsReal} from '../shared/ready-hold-real.js';
 import {notify} from '../shared/notify.js';
 import {readyToken} from './ready-morning.js';
 import {LIVE} from './ready-line.js';
@@ -20,8 +20,9 @@ export async function mayHold(env, row, now = new Date()) {
     if (!holds(env, row)) return false;
     if (!listed(env, row.install)) {   // a real employer's form (shared/ready-hold-real.js): one a run, a few a day
       const {n} = await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_jobs WHERE batch = ?').bind(row.id).first();
-      if (n !== 1 || await holdsUsed(env, row.install, now)) return false;
-      return (await env.STATS.prepare('UPDATE ready_batches SET held = 1 WHERE id = ?').bind(row.id).run()).meta.changes === 1;
+      if (n !== 1) return false;
+      const since = new Date(now.getTime() - 86400_000 + RUN_MS).toISOString();
+      return (await env.STATS.prepare(`UPDATE ready_batches SET held = 1 WHERE id = ? AND held = 0 AND ${HOLDS_COUNTED} < ?`).bind(row.id, row.install, since, MAX_HOLDS_DAY).run()).meta.changes === 1;
     }
     const {n, ours} = await env.STATS.prepare('SELECT COUNT(*) AS n, COALESCE(SUM(host = ?), 0) AS ours FROM ready_jobs WHERE batch = ?').bind(new URL(env.READY_SITE || SITE).hostname, row.id).first();
     if (!n || ours !== n) return false;
@@ -55,9 +56,10 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE held = 1').all();
     if (!results.length) return 0;
     for (const row of results) {
+      await holdCost(env, row, now);
       const over = !holding(row, now);   // its server ended by itself (held.mjs HOLD_MS)
       if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
-      if (!over && !row.deleted_at && on && env.READY_HOLD === 'on' && (holdsReal(env, row.install) || listed(env, row.install) && !await testSpent(env, row.install)) && !await allTaken(env, row).catch(() => false)) continue;
+      if (!over && !row.deleted_at && on && env.READY_HOLD === 'on' && (listed(env, row.install) ? !await testSpent(env, row.install) : holdsReal(env, row.install)) && !await allTaken(env, row).catch(() => false)) continue;
       if (!over && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
       await serverGone(env, row.id);
@@ -65,6 +67,16 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     }
   } catch (error) { console.error(`held forms not looked at: ${error.message}`); }
   return closed;
+}
+
+/**
+ * What this held form has cost so far, on /admin/ai/costs beside the other scheduled jobs (job 'ready-hold'): its time held at HOLD_MICRO a day, an estimate, written at every tick while it is held, so a hold
+ * that ends between ticks is at most 5 minutes short. Never throws: the count must not keep a form from being closed.
+ */
+async function holdCost(env, row, now) {
+  const ms = Math.max(0, now.getTime() - (Date.parse(row.expires_at) - RUN_MS)), at = now.toISOString();
+  await env.STATS.prepare(`INSERT INTO ai_cost_runs (job, run_id, day, at, usd, calls, repo, provider) VALUES ('ready-hold', ?, ?, ?, ?, 0, '', 'anthropic')
+    ON CONFLICT (job, run_id) DO UPDATE SET at = excluded.at, usd = excluded.usd`).bind(row.id, at.slice(0, 10), at, HOLD_MICRO * Math.min(ms, HOLD_MS) / (24 * 3600_000) / 1e6).run().catch(error => console.error(`held form's cost not kept: ${error.message}`));
 }
 
 /** Has the person's computer taken a job of this run, with none left that is still our server's? */

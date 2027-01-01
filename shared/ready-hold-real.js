@@ -6,13 +6,14 @@
 export const sendGaps = {closed: false};
 /** Holds of real forms in any 24 hours. A form held all day costs about $1 (shared/ready-test.js HOLD_MICRO). */
 export const MAX_HOLDS_DAY = 5;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/** An install id as the app makes it. */
+export const INSTALL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /** May this install's real forms be held? Unknown is no. */
-export const holdsReal = (env, install) => sendGaps.closed && typeof install === 'string' && UUID.test(install) && install === env.READY_HOLD_REAL && install === env.READY_OWNER;
+export const holdsReal = (env, install) => sendGaps.closed && typeof install === 'string' && INSTALL_ID.test(install) && install === env.READY_HOLD_REAL && install === env.READY_OWNER;
 
-/** Has this install used its holds of the last 24 hours? */
-export async function holdsUsed(env, install, now) {
-  const row = await env.STATS.prepare('SELECT COUNT(*) AS n FROM ready_batches WHERE install = ? AND held > 0 AND created_at > ?').bind(install, new Date(now.getTime() - 86400_000).toISOString().slice(0, 19)).first();
-  return row.n >= MAX_HOLDS_DAY;
-}
+/**
+ * SQL (install, since): how many of this install's holds count now: every form still held, and each ended one whose hold began in the last 24 hours. A hold begins when its run starts (`expires_at` is that plus
+ * RUN_MS, api/ready-hold.js), not when the computer uploaded the run. The count is inside the marking statement, so two runs starting together cannot both take the last place.
+ */
+export const HOLDS_COUNTED = '(SELECT COUNT(*) FROM ready_batches WHERE install = ? AND (held = 1 OR (held = 2 AND expires_at > ?)))';

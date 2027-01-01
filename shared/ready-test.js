@@ -2,9 +2,8 @@
 // give everyone, while both stay off. Owner, 13 Dec 2026 (relayed by the coordinator): "Test copy, then one install", and at most $4 for these runs.
 // Invariants: an empty, unreadable or malformed list names nobody; a named install is ALWAYS a test install: its jobs may only be our own catching form (api/ready-form.js), whatever else is on, and it stops at its money limit.
 // Guard: test/unit/api/ready/ready-test-installs.test.js.
-import {holdsReal} from './ready-hold-real.js';
+import {INSTALL_ID, holdsReal} from './ready-hold-real.js';
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // the app's install id (desktop/lib/pool-share.js installId)
 export const MAX_LISTED = 3, MAX_USD = 4;
 export const FORM_PATH = '/api/ready/form/';
 /** The address of the made-up person: shared/mail.js never mails it. */
@@ -15,7 +14,7 @@ const SITE = 'https://www.jobadabra.top';
 export function testInstalls(value) {
   if (typeof value !== 'string' || !value.trim()) return [];
   const names = value.trim().split(',').map(name => name.trim());
-  return names.length <= MAX_LISTED && names.every(name => UUID.test(name)) ? names : [];
+  return names.length <= MAX_LISTED && names.every(name => INSTALL_ID.test(name)) ? names : [];
 }
 
 /** Is this install named in the list? Never throws: unknown is no. */
