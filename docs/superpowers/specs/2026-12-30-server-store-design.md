@@ -550,22 +550,15 @@ Table `store_consents` in `www-store-records`, append-only: account, kind (`stor
 
 ## The words (approved; publish nothing before the feature works)
 
-Approved 31 Dec 2026 (relayed by the Coordinator session): the privacy page text and the consent texts below. The `store` words have **not yet been rewritten** for the decision above (version 2: the Profile and search settings are stored as written, private form answers never); the owner approves the new words before they ship. `VERSIONS.store` leaves 0 only in the change that shows them; `sending` stays 0.
+Approved by the owner on 31 Dec 2026, the last sentence (what stays after a delete) on 1 Jan 2027 (both relayed by the Coordinator session); published only at step 5 of switching on.
 
-**Privacy page.** The sentence "We keep no database of your job search" becomes, when the store opens:
+> **Your copy on our servers** (in testing, not open to everyone yet): if you agree in the app, we keep a copy of your jobs and applications, and later also of your profile, search settings, CV, letters and ordinary saved answers, on our servers in the EU, in a database of your own, encrypted. Our server can read it: that is how your phone shows your lists while your computer is off. Your profile and CV will be copied as you wrote them; your answers to private form questions stay on your computer. We delete the copy when you ask, or when you turn Always on off. After that its contents can't be read any more; only dates, stages and technical ids, without names, may stay in backups for up to 30 days. We keep proof that you agreed, and a note that your account deleted its data, with the date, so an app cannot send the data back by itself.
 
-> **Your account's store** (optional): if you agree in the app, we keep your profile, CV, letters, saved answers, jobs and applications on our servers, in a database of your own, encrypted. Our server can read it: that is how it searches, fills and restores for you. We delete it when you ask, or when you turn Always on off; after that no copy of it can be read, backups included. We keep that you agreed, and for each job you applied to a number, the date and whether it was sent.
+In "In short", "We keep no database of your job search" becomes "Unless you turn on your copy on our servers (below), we keep no database of your job search" (shown to the owner as information).
 
-> **Connections** (Gmail, Notion, your own AI key): kept under a separate key, used by our server, never shown again to anyone. A new computer needs your recovery code or your iPhone's approval before it can use them.
+**Withdrawn the same day:** the approval of 30 Dec and a first new paragraph of 31 Dec. Checked against the code, they promised things that are not true yet: a recovery code (dropped), connections kept (not built), restore on a new computer (not switched on), a number per applied job (at that time only the server handover wrote one, and nothing called it), and no readable copy in backups (dates, stages and ids stay readable for 30 days).
 
-*The last sentence of "Connections" no longer holds (no recovery code since 31 Dec 2026). The approved words stay above until the owner approves new ones; proposed: "A new computer has to connect them again."*
-
-**Consent in the app.**
-
-| Kind | Text | Buttons |
-|---|---|---|
-| Store | "Keep a copy on Jobadabra's servers? Your profile, CV, letters, answers, jobs and applications, encrypted. You get them back on a new computer, and we can work while this one is off. Our servers can read them. Delete any time." | Keep a copy / Not now |
-| Sending | written with step 5, after the rule below is decided | |
+**Each later change brings its own sentence:** files and the Profile (the app's upload), restore, the record per applied job, connections.
 
 ## The owner's answers
 
@@ -574,7 +567,7 @@ Approved 31 Dec 2026 (relayed by the Coordinator session): the privacy page text
 | # | Question | Answer |
 |---|---|---|
 | 1 | Sensitive answers stored? | never (31 Dec 2026; replaces "only with a separate yes" of 30 Dec) |
-| 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to |
+| 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to (1 Jan 2027: the copy writes no such record, STORE_SENDS is off, so /privacy no longer names one for it) |
 | 4 | May an e-mailed code alone restore CV, answers and history? | yes: CV, letters, ordinary answers, history; never Gmail, Notion, AI keys or sensitive answers |
 | 5 | Data in the EU? | yes, permanently, from the first creation |
 
