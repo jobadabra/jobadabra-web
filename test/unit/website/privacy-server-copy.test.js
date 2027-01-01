@@ -18,3 +18,9 @@ test('the store yes can be asked for only when the privacy page describes the se
   const page = readFileSync(new URL('../../../web/public/privacy.html', import.meta.url), 'utf8').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
   assert.deepEqual(SAID.filter(words => !page.includes(words)), [], `the store consent is version ${VERSIONS.store}, but /privacy does not yet say this: merge the privacy page (website #911) first`);
 });
+
+// Keeping everything on our servers is asked for only once the page says it (shared/store/consent.js); the owner approved these words (1 Jan 2027).
+test('the page says what keeping your data on our servers keeps, in the approved words', () => {
+  const page = readFileSync(new URL('../../../web/public/privacy.html', import.meta.url), 'utf8').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
+  assert.ok(page.includes("If you keep your data on our servers, we store all of it, encrypted. This includes answers about your health or a criminal record, and your recorded calls with the other person's voice. Our servers can read it, to run Jobadabra for you. When you delete it, it stays in our recovery history for up to 30 days."));
+});
