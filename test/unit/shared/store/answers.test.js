@@ -73,3 +73,12 @@ test('a removal that arrives before its answer still wins', async () => {
   assert.equal((await send(store, op({set: answer()}))).status, 'gone');
   assert.equal(await value(store), undefined);
 });
+
+test('an answer made private by a stale change is private, and so is what was kept of it', async () => {
+  const yes = {privateOk: true}, {store, rev} = await seeded();
+  await send(store, op({base: rev, set: {value: 'two'}, was: {value: 'one month'}}));
+  await send(store, op({base: rev, set: {value: 'three'}, was: {value: 'one month'}}));
+  await send(store, op({base: rev, set: {value: 'secret', private: true}, was: {value: 'two'}}), yes);
+  assert.equal((await store.get('answers', 'q1')).data.private, true);
+  assert.deepEqual((await store.list('conflicts')).map(c => c.data.private), [true]);
+});
