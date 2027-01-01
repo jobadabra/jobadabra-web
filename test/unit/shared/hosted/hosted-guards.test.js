@@ -308,3 +308,20 @@ test('a search stopped at its limit still gives the person the jobs it found; it
   assert.deepEqual(rows(e, 'SELECT job FROM hosted_inbox').map(row => row.job), ['j1']);
   assert.equal(e.WAITLIST.m.get(`freeai:life:${await digestOf('install-aaaa1')}`), undefined);
 });
+
+// Why (1 Jan 2027): a search whose state was not saved finds the same jobs on every run.
+test('a job already in the inbox is not counted or mailed as new again', async () => {
+  const e = env();
+  await on(e, 'install-aaaa1', 'a@example.com');
+  const job = (id, title) => ({job: `https://a/${id}`, title, url: `https://a/${id}`, fit: 90});
+  const post = async (hours, matches) => {
+    await tick(e, later(hours));
+    const token = e.HOSTED_QUEUE.sent.at(-1).token;
+    const reply = await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${token}`}, body: JSON.stringify({matches})}), e, later(hours + 0.1));
+    return (await reply.json()).stored;
+  };
+  assert.equal(await post(1.5, [job(1, 'Night Nurse')]), 1);
+  assert.equal(await post(27, [job(1, 'Night Nurse'), job(2, 'Ward Nurse')]), 1);
+  assert.deepEqual(rows(e, 'SELECT new_count FROM hosted_runs ORDER BY started_at').map(row => row.new_count), [1, 1]);
+  assert.equal(rows(e, 'SELECT COUNT(*) n FROM hosted_inbox')[0].n, 2);
+});
