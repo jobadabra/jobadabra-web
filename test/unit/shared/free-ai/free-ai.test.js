@@ -291,6 +291,7 @@ test('past the daily allowance the answer is words, never empty, and the model i
   e.WAITLIST.m.set('freeai:neu:2026-10-16', '10000');
   const response = await call(e, apiKey);
   assert.equal(response.status, 503); assert.match((await response.json()).error.message, /busy today.*own key/i);
+  assert.equal(response.headers.get('x-should-retry'), 'false');   // used up: the app does not ask again
   assert.equal(e.seen.length, 0);
   e.WAITLIST.m.set('freeai:neu:2026-10-17', '0');
   assert.equal((await freeAi(new Request('https://www.jobpilotto.top/api/ai/v1/messages', {method: 'POST', headers: {'x-api-key': apiKey}, body: JSON.stringify({max_tokens: 5, messages: [{role: 'user', content: 'x'}]})}), e, new Date('2026-10-17T00:00:30Z'))).status, 200, 'a new UTC day starts at zero');

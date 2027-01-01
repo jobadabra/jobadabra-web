@@ -119,6 +119,7 @@ jobs:
           curl -sf http://127.0.0.1:8787/__report > "$folder/free-ai.json"
           node -e "const fs=require('fs');const [d,f]=process.argv.slice(1);const draw=JSON.parse(fs.readFileSync(d));draw.free_ai=JSON.parse(fs.readFileSync(f));fs.writeFileSync(d,JSON.stringify(draw))" "$folder/draw.json" "$folder/free-ai.json"
           echo "Free AI: $(cat "$folder/free-ai.json")"
+          grep '^free-ai 502' "$RUNNER_TEMP/free-ai.log" | tail -40 || true   # why each call could not be answered (step, model, cause); nothing else of the relay's log
           exit "$status"
       # boards_read explained (26 Oct 2026: a before/after pair went 12 -> 0 with no log): the engine's "Job boards…" lines of each press, board names and
       # counts only (jobs/persona-search/board-lines.mjs cuts the roles' search words and links); also after a crashed search.
