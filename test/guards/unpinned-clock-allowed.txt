@@ -28,7 +28,7 @@
 2	unit/api/store-consent.test.js
 1	unit/api/store-file.test.js
 2	unit/api/store-limits.test.js
-4	unit/api/store-phone.test.js
+6	unit/api/store-phone.test.js
 2	unit/api/store-restart.test.js
 1	unit/api/store-sync.test.js
 2	unit/api/store-two-accounts.test.js
