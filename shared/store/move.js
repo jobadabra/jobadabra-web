@@ -57,7 +57,7 @@ const answer = (storage, store, jobs, extra = {}) => {
 };
 const no = (why, extra = {}) => json(409, {ok: false, error: 'refused', why, ...extra});
 
-/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?, expect?}. `store()` -> the database's id now.
+/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?, expect?, signedIn?}; `signedIn` (the account's device ids, for a drop) is set by the API from the database, never by the caller. `store()` -> the database's id now.
  *  Every answer says the account's `jobLimit`; a begin that says it brings more jobs (`expect.matches`) is refused before anything is touched (owner, 1 Jan 2027: never stop half way). */
 export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost, expect, signedIn}, device, store, now) {
   migrate(storage);
@@ -88,7 +88,7 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
       keep(storage, {...begun, emptying: true});
       await empty(env, storage, account);
     }
-    keep(storage, begun);   // the wipe takes the mark with it
+    keep(storage, begun);   // written again after the wipe: the mark was set before it (emptying) and is kept through it (KEPT)
     return answer(storage, store, jobs);
   }
 
