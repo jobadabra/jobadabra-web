@@ -52,8 +52,19 @@ async function forget(store, id, secret) {
 async function answerOp(store, op, writer, id, privateOk) {
   const row = store.rows('SELECT rev, deleted, private FROM answers WHERE id = ?', id)[0];
   const held = row && !row.deleted ? await store.get('answers', id) : null;
+  const given = op.set?.private;
+  if (given !== undefined && typeof given !== 'boolean') throw new BadRecord('private is true or false');
   if (op.delete) {
-    if (!held) return {status: 'ok', id, ...(row ? {rev: row.rev} : {})};
+    if (!row) {   // removed before its first version arrived: remembered, so that version does not bring it in
+      const made = await store.put('answers', {id, data: {private: false}}, {writer, base: 0});
+      if (!made.ok) return null;
+      const done = await store.remove('answers', id, {writer, base: made.rev});
+      return done.ok ? {status: 'ok', id, rev: done.rev} : null;
+    }
+    if (!held) {
+      if (row.private === '1') await forget(store, id, true);   // a removal cut off before it forgot is finished by saying it again
+      return {status: 'ok', id, rev: row.rev};
+    }
     const secret = row.private === '1';
     if (!secret && held.rev !== op.base) await keepLost(store, op, writer, id, held.data);
     const done = await store.remove('answers', id, {writer, base: held.rev});
@@ -61,7 +72,8 @@ async function answerOp(store, op, writer, id, privateOk) {
     await forget(store, id, secret);
     return {status: 'ok', id, rev: done.rev};
   }
-  const secret = op.set.private === true || row?.private === '1';
+  if (row?.private === '1' && given === false) throw new BadRecord('a private answer stays private');   // else it would reach a phone, and its removal would keep values
+  const secret = given === true || row?.private === '1';
   if (secret && !privateOk) return {status: 'refused', why: 'no consent', id};
   const back = !!row?.deleted && op.base === row.rev;
   if ((row?.deleted && !back) || (!row && op.base > 0)) {

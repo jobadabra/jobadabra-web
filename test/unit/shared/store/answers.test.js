@@ -58,3 +58,18 @@ test('only a computer writes answers, and one says whether it is private', async
   assert.equal((await push(store, [op({set: answer()})], {writer: 'phone'}))[0].status, 'invalid');
   assert.equal((await send(store, op({set: {value: 'x'}}))).status, 'invalid');
 });
+
+test('private is true or false, and a private answer stays private', async () => {
+  for (const flag of [1, '1', 'true']) assert.equal((await send(await make(), op({set: answer({private: flag})}))).status, 'invalid');
+  const {store, rev} = await seeded();
+  assert.equal((await send(store, op({base: rev, set: {private: 1}}))).status, 'invalid');
+  const yes = {privateOk: true}, secret = await seeded({private: true}, yes);
+  assert.equal((await send(secret.store, op({base: secret.rev, set: {private: false}}), yes)).status, 'invalid');
+});
+
+test('a removal that arrives before its answer still wins', async () => {
+  const store = await make(), gone = await send(store, op({delete: true}));
+  assert.equal(gone.status, 'ok');
+  assert.equal((await send(store, op({set: answer()}))).status, 'gone');
+  assert.equal(await value(store), undefined);
+});

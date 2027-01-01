@@ -99,8 +99,8 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
   if (what === 'commit') {
     if (!mine) return no('other');
     if (!told || COUNTED.some(table => !Number.isInteger(told[table]))) return json(400, {ok: false, error: 'bad body'});
-    // `answers` is counted when the caller says a number: a computer from before the table says none, and must still finish its move.
-    const asked = Number.isInteger(told.answers) ? [...COUNTED, 'answers'] : COUNTED, have = counts(storage, asked);
+    // `answers` is counted when the caller says a number or the database holds some: a computer from before the table sends none and says none, and must still finish its move.
+    const asked = Number.isInteger(told.answers) || counts(storage, ['answers']).answers ? [...COUNTED, 'answers'] : COUNTED, have = counts(storage, asked);
     if (asked.some(table => have[table] !== told[table])) return no('counts', {have});
     keep(storage, {state: move.to === 'server' ? 'moved' : 'mac', since: now.toISOString(), done: moveId});
     return answer(storage, store, jobs);

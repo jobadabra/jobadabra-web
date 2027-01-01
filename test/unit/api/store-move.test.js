@@ -206,10 +206,10 @@ test('what was sent, and what is being sent, outlives a begin, a commit, a drop 
 });
 
 test('a move counts answers when the computer says a number, and finishes for one that says none', async () => {
-  for (const [counts, state] of [[none, 'moved'], [{...none, answers: 1}, 'moved'], [{...none, answers: 2}, undefined]]) {
+  for (const [counts, state, uploaded = counts.answers] of [[{...none, answers: 0}, 'moved', 0], [none, 'moved', 0], [{...none, answers: 1}, 'moved'], [{...none, answers: 2}, undefined], [none, undefined, 1]]) {
     const {go, call} = await world();
     await go('begin', FIRST, {to: 'server'});
-    await call({move: FIRST, since: 0, ops: [{opId: 'op-answer-1', table: 'answers', id: 'q1', base: 0, set: {question: 'Notice?', value: 'one month', private: false}}]});
+    if (uploaded !== 0) await call({move: FIRST, since: 0, ops: [{opId: 'op-answer-1', table: 'answers', id: 'q1', base: 0, set: {question: 'Notice?', value: 'one month', private: false}}]});
     assert.equal((await go('commit', FIRST, {counts})).state, state, JSON.stringify(counts));
   }
 });
