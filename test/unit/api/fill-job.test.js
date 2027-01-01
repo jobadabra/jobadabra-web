@@ -1,0 +1,176 @@
+// Filling a prepared job's form with the computer off (api/prepare-job.js /fill, shared/store/fill-run.js) with the real store behind it. Guard: privacy and money — without it a form is filled from
+// an old CV, a private answer is kept on our server, or a stranger or a second press pays for another run.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {test} from 'node:test';
+import {AI, CODE, MADE, PDF, load, pressed} from './store-world.js';
+
+const {runFill, relay} = await load('hosted/prepare/fill.mjs');
+const {FILL_CALLS, FILL_DAY_JOBS, FRESH_MINUTES} = await load('shared/store/fill-run.js');
+const JPEG = Buffer.from([0xff, 0xd8, 1, 2, 3]).toString('base64');
+const FIELDS = [{label: 'Name', kind: 'text', required: true, value: 'Alex', state: 'saved', why: ''}, {label: 'Disability', kind: 'text', required: false, value: 'none of your business', state: 'yours', why: ''}];
+const filled = async () => ({state: 'filled', fields: FIELDS, picture: JPEG});
+
+// A job whose answers, CV and letter the server has prepared.
+async function ready() {
+  const w = await pressed();
+  await w.route('POST');
+  await w.made(w.started[0]);
+  assert.deepEqual(await w.route('GET'), [200, 'ready']);
+  w.started.length = 0;
+  return w;
+}
+const fill = (w, method = 'POST') => w.fill(method);
+
+test('one press prepares and then fills in one run, with nobody pressing again', async () => {
+  const w = await pressed();
+  assert.equal((await w.fill('POST', {})).status, 401);
+  assert.deepEqual([(await fill(w, 'GET')).state, (await fill(w)).state, (await fill(w)).state, (await fill(w, 'GET')).state, w.started.length], ['none', 'started', 'preparing', 'preparing', 1]);
+  const send = body => w.call(w.started[0], body);
+  const drafted = async () => { await send({action: 'read'}); await send({action: 'keep', kit: {cover_letter: 'I work on wards.', answers: []}}); return {ok: true}; };
+  assert.equal((await drafted()).ok, true);
+  assert.deepEqual(await send(MADE), {ok: true, next: 'fill', status: 200});
+  assert.equal((await fill(w, 'GET')).state, 'filling');
+  assert.deepEqual(await runFill(send, {review: filled}), {ok: true, state: 'filled'});
+  assert.deepEqual([(await fill(w, 'GET')).state, w.started.length], ['filled', 1]);
+});
+
+test('a press while the job is only being prepared joins that run', async () => {
+  const w = await pressed();
+  await w.route('POST');
+  assert.deepEqual([(await fill(w)).state, w.started.length], ['preparing', 1]);
+  await w.answersDrafted(w.started[0]);
+  assert.equal((await w.call(w.started[0], MADE)).next, 'fill');
+});
+
+test('a prepared job goes straight to its fill, once at a time', async () => {
+  const done = await ready();
+  assert.deepEqual([(await fill(done)).state, (await fill(done)).state, (await fill(done, 'GET')).state, done.started.length], ['started', 'filling', 'filling', 1]);
+});
+
+test('with the job\'s own CV or letter gone from our store, nothing is filled', async () => {
+  const {dropFile} = await load('shared/store/files.js');
+  for (const folder of ['cv/tailored', 'cover-letter/jobs']) {
+    const w = await ready();
+    const row = (await w.push([])).changes.find(each => each.table === 'files' && each.data.name.startsWith(`${folder}/`) && each.data.name.endsWith('.pdf'));
+    await dropFile(w.env, 'acc_a', row.data.blob);
+    await fill(w);
+    assert.deepEqual([folder, (await w.call(w.started[0], {action: 'read'})).error], [folder, 'changed']);
+  }
+});
+
+test('the finished CV and letter are given, only those made from what stands now', async () => {
+  const w = await pressed();
+  assert.equal((await w.documents()).state, 'none');
+  await w.route('POST');
+  await w.made(w.started[0]);
+  const got = await w.documents();
+  assert.deepEqual([got.state, got.letter, Buffer.from(got.cvPdf, 'base64').toString(), Buffer.from(got.letterPdf, 'base64').toString()], ['ready', 'Dear', 'tailored', 'letter']);
+  assert.equal((await w.documents({})).status, 401);
+  await w.posting('Days only now.', 'op-posting-2');
+  assert.equal((await w.documents()).state, 'none');
+});
+
+test('what was filled is kept and shown, a private field without its value; a fresh one is not paid for twice', async t => {
+  const w = await ready();
+  await fill(w);
+  let seen;
+  assert.deepEqual(await runFill(body => w.call(w.started[0], body), {review: async options => { seen = options.batch; return filled(); }}), {ok: true, state: 'filled'});
+  assert.deepEqual([seen.jobs[0].url, seen.jobs[0].letter, !!seen.jobs[0].cv, typeof seen.facts.profile], ['https://jobs.example/1', 'I work on wards.', true, 'string']);
+  const shown = await fill(w, 'GET');
+  assert.deepEqual([shown.state, shown.fields.map(each => each.value), shown.picture], ['filled', ['Alex', ''], JPEG]);
+  assert.deepEqual([(await fill(w)).state, w.started.length], ['filled', 1]);
+  t.mock.timers.enable({apis: ['Date'], now: Date.now() + (FRESH_MINUTES + 1) * 60000});
+  assert.deepEqual([(await fill(w)).state, w.started.length], ['started', 2]);
+});
+
+// The phone answers what the form was left waiting on: kept in the account's database, and the form is filled again with it.
+const OPEN = [{label: 'Notice period', kind: 'text', required: true, value: '', state: 'missing', why: ''}, {label: 'Team', kind: 'text', required: true, value: 'Core', state: 'guess', why: 'from your CV'},
+  {label: 'Disability', kind: 'text', required: false, value: '', state: 'yours', why: ''}];
+const look = fields => async () => ({state: 'filled', fields, picture: JPEG});
+async function waiting() {
+  const w = await ready();
+  await fill(w);
+  await runFill(body => w.call(w.started[0], body), {review: look(OPEN)});
+  return w;
+}
+
+test('the phone\'s answers are kept, the form is filled again with them, and what the person typed reads as theirs', async () => {
+  const w = await waiting();
+  assert.deepEqual([(await w.answer([{label: 'Notice period', value: 'One month'}, {label: 'Team', value: 'Core'}])).state, w.started.length], ['started', 2], 'a fresh fill does not hold it back');
+  let seen;
+  await runFill(body => w.call(w.started[1], body), {review: async options => { seen = options.batch.facts.standard; return {state: 'filled', picture: JPEG,
+    fields: [{...OPEN[0], value: 'One month', state: 'guess'}, {...OPEN[1]}, OPEN[2]]}; }});
+  assert.match(seen, /- Notice period: One month\n- Team: Core/);
+  const shown = await fill(w, 'GET');
+  assert.deepEqual(shown.fields.map(each => [each.value, each.state]), [['One month', 'saved'], ['Core', 'saved'], ['', 'yours']]);
+  assert.deepEqual([(await fill(w)).state, w.started.length], ['filled', 2], 'filled with these answers: nothing is paid for again');
+  // A second answer adds to the first; an emptied one is taken out.
+  await w.answer([{label: 'Team', value: ''}]);
+  await runFill(body => w.call(w.started[2], body), {review: async options => { seen = options.batch.facts.standard; return look(OPEN)(); }});
+  assert.deepEqual([seen.includes('Notice period: One month'), seen.includes('- Team:')], [true, false]);
+});
+
+test('only a question of the kept form is answered, never a private one, and never past a run or a missing fill', async () => {
+  const early = await ready();
+  assert.deepEqual(await early.answer([{label: 'Notice period', value: 'One month'}]), {status: 409, ok: false, error: 'not filled'});
+  const w = await waiting();
+  for (const answers of [[{label: 'Invented', value: 'x'}], [{label: 'Disability', value: 'None'}]]) assert.equal((await w.answer(answers)).error, 'no such question');
+  for (const answers of [[], 'x', [{label: 'Team', value: 3}], [{label: 'Team', value: 'x'.repeat(4001)}]]) assert.equal((await w.answer(answers)).error, 'bad body');
+  assert.equal((await w.answer([{label: 'Team', value: 'x'}], {})).status, 401);
+  assert.equal(w.started.length, 1);
+  await w.answer([{label: 'Team', value: 'Platform'}]);
+  assert.equal((await w.answer([{label: 'Team', value: 'Core'}])).error, 'busy');
+  assert.equal((await w.names()).filter(name => name.endsWith('answers.json')).length, 1);
+});
+
+test('a yes taken back stops the run, and the day has a limit of calls per fill', async () => {
+  const standIn = {run: async () => ({response: 'ok', usage: {prompt_tokens: 1, completion_tokens: 1}})};
+  const w = await ready();
+  w.env.AI = standIn;
+  await fill(w);
+  for (let i = 0; i < FILL_CALLS; i++) { const got = await w.call(w.started[0], {...AI, step: 'ready-night'}); assert.equal(got.ok, true, `call ${i} ${got.error}`); }
+  assert.equal((await w.call(w.started[0], {...AI, step: 'ready-night'})).error, 'daily limit');
+  await w.takeBack();
+  assert.equal((await w.call(w.started[0], {action: 'read'})).error, 'no consent');
+  assert.equal((await fill(w, 'GET')).error, 'no consent');
+});
+
+test('a form the AI could not finish never reads as filled, and may be pressed again at once', async () => {
+  const w = await ready();
+  w.env.AI = {run: async () => { throw new Error('down'); }};
+  await fill(w);
+  const out = await runFill(body => w.call(w.started[0], body), {review: async ({fetchImpl, site}) => { await fetchImpl(`${site}/api/ready/ai`, {body: JSON.stringify({messages: [{role: 'user', content: 'Invented.'}]})}); return filled(); }});
+  assert.deepEqual(out, {ok: true, state: 'no-answers'});
+  assert.equal((await fill(w, 'GET')).state, 'no-answers');
+  assert.equal((await fill(w)).state, 'started');
+});
+
+test('a page that says you already applied is kept with its picture and not filled again at once', async () => {
+  const w = await ready();
+  await fill(w);
+  await runFill(body => w.call(w.started[0], body), {review: async () => ({state: 'already-applied', fields: [], picture: JPEG})});
+  const shown = await fill(w);
+  assert.deepEqual([shown.state, shown.picture, w.started.length], ['already-applied', JPEG, 1]);
+});
+
+test('the filler reaches nothing but the run\'s own AI', async () => {
+  const asked = [];
+  const go = relay(async body => { asked.push(body.action); return {ok: true, message: {id: 'm'}}; });
+  assert.equal((await go('https://relay.invalid/api/ready/batch')).status, 404);
+  assert.deepEqual([await (await go('https://relay.invalid/api/ready/ai', {body: '{"messages":[]}'})).json(), asked], [{id: 'm'}, ['ai']]);
+  assert.equal(FILL_DAY_JOBS, 5);
+});
+
+test('the container goes on to fill in the same run when the site says so, and closes its first browser before', async () => {
+  const {server} = await load('hosted/prepare/main.mjs');
+  const did = [];
+  let done;
+  const ended = new Promise(resolve => { done = resolve; });
+  const http = server({allowed: /^https:/, open: async () => ({BrowserWindow: null, close: async () => did.push('closed')}), run: async () => { did.push('prepare'); return {ok: true, next: 'fill'}; },
+    fill: async () => { did.push('fill'); return {ok: true, state: 'filled'}; }, finished: done});
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const reply = await fetch(`http://127.0.0.1:${http.address().port}/run`, {method: 'POST', body: JSON.stringify({token: 't', site: 'https://jobs.example'})});
+  assert.deepEqual([reply.status, await ended, did], [202, {ok: true, state: 'filled'}, ['prepare', 'closed', 'fill']]);
+  http.close();
+});

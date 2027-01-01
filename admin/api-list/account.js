@@ -43,6 +43,10 @@ export const ACCOUNT = [
     shape: {GET: {out: answer({store: object({open: {type: 'boolean'}, version: number, agreed: {type: 'boolean'}, agreedAt: text})})}, PUT: {in: object({kind: text, version: number}), out: answer({agreedAt: text})}, DELETE: {in: object({kind: text}), out: answer({})}}}),
   row('POST', '/api/store/file', 'app', 'desktop', "Keeps, sends back or deletes a file of the account's copy (a CV, a letter).", {file: 'api/store-file.js', fn: 'file', in: 'form {app?, name, file, store?, base?} | action, id, store?, base?', out: 'store, id, rev, size | the file', on: 'STORE',
     shape: {POST: {in: object({action: text, id: text, store: text, base: number}, []), out: answer({store: text, id: text, rev: number, size: number}, [])}}}),
+  row('POST', '/api/store/prepare', 'app', 'cloud', "Our runner reads one account's CV and facts for one job, and keeps what it prepared (off).", {file: 'api/store-prepare.js', fn: 'prepareRoute', in: '{action: read | ai | keep | end, step?, params?, kit?, prepared?, cv?, letter?}, x-run-token', out: 'inputs, job, cvPdf | message | ok'}),
+  row('GET, POST', '/api/store/prepare/job', 'app', 'iphone desktop', 'Asks for one job to be prepared with the computer off, or says where it stands (off).', {file: 'api/prepare-job.js', fn: 'prepareJobRoute', shape: '{ok, state, reason}'}),
+  row('GET', '/api/store/prepare/documents', 'app', 'iphone desktop', 'The CV and letter prepared for one job, to read before anything is sent (off).', {file: 'api/prepare-job.js', fn: 'prepareJobRoute', shape: '{ok, state, reason, letter?, cvPdf?, letterPdf?}'}),
+  row('GET, POST', '/api/store/prepare/fill', 'app', 'iphone desktop', 'Asks for a prepared job\'s form to be filled, never sent, or says what was filled (off).', {file: 'api/prepare-job.js', fn: 'prepareJobRoute', shape: '{ok, state, reason, fields?, picture?}'}),
   row('POST', '/api/store/takeover', 'app', 'desktop', "Moves the account's copy to this computer (the writer that entered the restore code), and mails the person.", {file: 'api/store-takeover.js', fn: 'takeoverStore', out: 'ok, store',
     shape: {POST: {out: answer({store: text})}}}),
 ];

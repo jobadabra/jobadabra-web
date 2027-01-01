@@ -99,6 +99,16 @@ test('the Always on image has the headless browser for script-built pages', () =
   assert.match(docker, /playwright install --with-deps chromium/);
 });
 
+// Why (1 Jan 2027): without the answer engine's package the fill typed the contact details, left every question empty and reported nothing.
+test('the prepare image installs what the answer engine needs and carries what a fill imports', () => {
+  const read = name => readFileSync(new URL(name, root), 'utf8');
+  const has = Object.keys(JSON.parse(read('hosted/prepare/package.json')).dependencies);
+  assert.deepEqual(Object.keys(JSON.parse(read('app-core/package.json')).dependencies).filter(name => !has.includes(name)), []);
+  const docker = read('hosted/prepare/Dockerfile');
+  for (const line of ['COPY hosted/prepare/package.json ./', 'COPY desktop/ready-fill desktop/ready-fill', 'COPY app-core app-core', 'COPY extension extension', 'COPY hosted/ready-fill/egress-floor.mjs hosted/ready-fill/']) assert.ok(docker.includes(line), line);
+  assert.match(docker, /install [^\n]* openssl/, 'the egress floor makes its certificates with it');
+});
+
 test('the prepare image carries every file its scripts import, and the packages', () => {
   const docker = readFileSync(new URL('hosted/prepare/Dockerfile', root), 'utf8');
   const {files} = imageFiles(docker);

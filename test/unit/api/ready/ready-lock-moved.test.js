@@ -5,10 +5,10 @@ import {randomUUID} from 'node:crypto';
 import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
-import {ready} from '../../../../api/ready.js';
+import {ready, readyToken} from '../../../../api/ready.js';
 import {secretHash} from '../../../../shared/device-token.js';
 import {AccountStoreObject} from '../../../../shared/store/object.js';
-import {ME, SITE, keyOf, now, trial} from './held-trial.js';
+import {ME, SITE, auto, job as made, keyOf, now, trial} from './held-trial.js';
 
 const SECRET = 'a'.repeat(64), MINE = `dev_${'1'.repeat(32)}`, THEIRS = `dev_${'2'.repeat(32)}`, token = id => `DT1.${id}.${SECRET}`;
 
@@ -82,4 +82,22 @@ test('/api/ready/send asks for the device too before it records a press', async 
   const headers = {...await keyOf(ME), 'x-store-writer': '1'.repeat(32), 'x-store-writer-secret': 'c'.repeat(64)};
   const response = await ready(new Request(`${SITE}/api/ready/send`, {method: 'POST', headers, body: JSON.stringify({do: 'ask', press: randomUUID(), names: ['code:1a2b3c4d'], job, turn: 1, by: 'person'})}), w.e, now);
   assert.equal(response.status, 401);
+});
+
+// Why (1 Jan 2027, coordinator): our server's own run has no device. A later change that asks every Send for one would stop it after the move, unseen.
+test("moved: our server's own run takes, fills and sends with its run token and no device, while a computer without one is refused", async () => {
+  const w = await world('moved');
+  Object.assign(w.e, {READY_AUTO: 'on', HOSTED_ALWAYS_ON: 'on', PRO_PLAN: 'promo'});
+  w.e.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES ('acc_a', ?, 24, ?, 'on', ?, ?)").run(ME, now.toISOString(), now.toISOString(), now.toISOString());
+  const call = async (path, body, headers) => { const response = await ready(new Request(`${SITE}/api/ready/${path}`, {method: 'POST', headers, body: JSON.stringify(body)}), w.e, now); return {status: response.status, ...(await response.json())}; };
+  const queued = await call('batch', auto([made('j1')]), await keyOf(ME));
+  assert.equal(queued.ok, true, JSON.stringify(queued));
+  assert.equal((await call('run', {task: 'auto'}, await keyOf(ME))).ok, true);
+  const run = {authorization: `Bearer ${await readyToken(w.e, queued.batch)}`};
+  const filling = await call('progress', {job: 'j1', step: 'filling', n: 1}, run);
+  assert.deepEqual([filling.status, filling.stop], [200, false], JSON.stringify(filling));
+  const sent = await call('reserve', {job: 'j1'}, run);
+  assert.deepEqual([sent.status, typeof sent.attempt], [200, 'string'], JSON.stringify(sent));
+  assert.equal((await post(w, {do: 'take', job: made('j1').id})).status, 401, 'a computer with no device is still refused');
+  assert.equal((await post(w, {do: 'send', job: 'j1', turn: 1, attempt: randomUUID()})).status, 401);
 });

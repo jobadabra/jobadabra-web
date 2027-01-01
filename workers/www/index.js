@@ -167,6 +167,8 @@ import {device} from '../../api/device.js';
 import {move as storeMove} from '../../api/store-move.js';
 import {storeRun} from '../../api/store-run.js';
 import {file as storeFile} from '../../api/store-file.js';
+import {prepareRoute as storePrepare} from '../../api/store-prepare.js';
+import {prepareJobRoute} from '../../api/prepare-job.js';
 import {takeoverStore as storeTakeover} from '../../api/store-takeover.js';
 export {AccountStoreObject} from '../../shared/store/object.js';   // the server store's Durable Object (wrangler.toml; reached only through shared/store/place.js)
 import * as hostedGmail from '../../api/hosted-gmail.js';
@@ -413,6 +415,8 @@ async function route(request, env, ctx) {
   if (pathname === '/api/device' || pathname.startsWith('/api/device/')) return device(request, env, new Date(), ctx);   // a device signs in with a mailed code (api/device.js; 404 while DEVICE_SIGNIN is off)
   if (pathname === '/api/store/consent') return storeConsent(request, env);   // the person's yes to that store (api/store-consent.js; nothing open while STORE is off)
   if (pathname === '/api/store/file') return storeFile(request, env);   // the files of that store (api/store-file.js; 404 while STORE is off)
+  if (pathname === '/api/store/prepare') return storePrepare(request, env);   // our runner's one-job way into a copy (api/store-prepare.js; 404 while STORE is off)
+  if (pathname === '/api/store/prepare/job' || pathname === '/api/store/prepare/fill' || pathname === '/api/store/prepare/answers' || pathname === '/api/store/prepare/documents') return prepareJobRoute(request, env);   // a phone or computer asks for one job to be prepared (api/prepare-job.js; 404 until switched on)
   if (pathname === '/api/store/move') return storeMove(request, env);   // a signed-in device moves the account's data here or back (api/store-move.js)
   if (pathname === '/api/store/run' || pathname === '/api/store/run/memory') return storeRun(request, env);   // a run on our server works in that store (api/store-run.js; run token)
   if (pathname === '/api/store/takeover') return storeTakeover(request, env);   // that store moves to the computer asking, after a restore (api/store-takeover.js; 404 until its mail exists)

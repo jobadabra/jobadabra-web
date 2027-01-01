@@ -1,18 +1,19 @@
 // The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store; answers to private form questions are never stored.
-// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store';
+// Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' and 'prepare' stand only on a yes to 'store';
 // a yes is to one version of the words, and only to the current one. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
-export const KINDS = ['store', 'sending'];
+export const KINDS = ['store', 'sending', 'prepare'];
 /** The version of the words the app shows, by kind. 0: no screen shows them yet, so nobody can say yes. 'store' is 3 (the owner's words of 1 Jan 2027: only what the copy does today; 1 and 2 promised more and no yes
- *  was ever given to them); the app's WORDS_VERSION must be the same (test/unit/shared/store/words-version.test.js). 'sending' has no words yet. Raise one when what is kept or done changes, and everyone is asked again. */
-export const VERSIONS = {store: 3, sending: 0};
+ *  was ever given to them); the app's WORDS_VERSION must be the same (test/unit/shared/store/words-version.test.js). 'sending' has no words yet, nor has 'prepare' (our server reads the CV and answers to prepare an application
+ *  with the computer off). Raise one when what is kept or done changes, and everyone is asked again. */
+export const VERSIONS = {store: 3, sending: 0, prepare: 0};
 
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
 const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();
 
 /** True when the account agreed to the current words of this kind and has not taken it back. A database failure never throws; an unknown kind does. */
 export async function agreed(env, account, kind, versions = VERSIONS) {
-  for (const one of known(kind) === 'sending' ? ['store', 'sending'] : [kind]) {
+  for (const one of known(kind) === 'store' ? [kind] : ['store', kind]) {
     const row = await Promise.resolve().then(() => latest(env, account, one)).catch(() => null);
     if (!row || row.withdrawn_at || !versions[one] || row.version !== versions[one]) return false;
   }
@@ -41,7 +42,7 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   if (!account || !install) throw new Error('a yes belongs to an account and a computer');
   if (!current) return {ok: false, error: 'no words', version: 0};
   if (version !== current) return {ok: false, error: 'other words', version: current};
-  if (kind === 'sending' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
+  if (kind !== 'store' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
   // A yes that already stands is not written again, so asking over and over adds no rows.
   const standing = await latest(env, account, kind);
   if (standing && !standing.withdrawn_at && standing.version === current) return {ok: true};

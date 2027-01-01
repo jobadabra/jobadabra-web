@@ -10,12 +10,13 @@ import {AccountStore, BadRecord} from './account-store.js';
 import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
-import {codecFrom, createKey, loadKey} from './keys.js';
+import {codecFrom, codecOf, createKey, loadKey} from './keys.js';
 import {databaseFull, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
+import {prepareRun} from './prepare-run.js';
 import {running} from './run.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
@@ -49,9 +50,11 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where, prepare, allowed}) {
     try {
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
+      if (allowed) return json(200, {ok: true, allowed: await this.phoneSees(account, allowed, versions)});
+      if (prepare) return await prepareRun(this.env, this.state.storage, account, prepare, versions);
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
@@ -70,9 +73,8 @@ export class AccountStoreObject {
       if (!revoke && !writer) return taken();
       if (!revoke && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       // A take-back never makes a key: with none there is nothing held to remove.
-      const key = revoke ? await loadKey(this.env, account, 'data', this.env.STORE_KEK) : await createKey(this.env, account, 'data', this.env.STORE_KEK);
-      if (!key) return json(200, {ok: true});
-      const codec = await codecFrom(key);
+      const codec = await codecOf(this.env, account, {create: !revoke});
+      if (!codec) return json(200, {ok: true});
       const store = new AccountStore(this.state.storage, codec);
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
@@ -126,7 +128,7 @@ export class AccountStoreObject {
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
   async handover(account, {claim, finish, notSent, held, here, away, known}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-    const store = new AccountStore(this.state.storage, await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)));
+    const store = new AccountStore(this.state.storage, await codecOf(this.env, account, {create: true}));
     // Every answer names the store. A server run passes the one it started on (`known`) at each step and with its claim, in the same turn: another store here (taken over, or started again) and it stops.
     const id = store.storeId(), say = got => json(200, {...got, store: id});
     if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
@@ -138,13 +140,20 @@ export class AccountStoreObject {
     return say({ok: true, lastSeen: store.lastSeen(), ...(away ? {computers: store.computersSeen()} : {})});
   }
 
+  /** Whether a computer has given this phone the view of the account's lists, and the yes to the copy stands. */
+  async phoneSees(account, phone, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return false;
+    const codec = await codecOf(this.env, account);
+    return !!codec && new AccountStore(this.state.storage, codec).phoneAllowed(phone);
+  }
+
   // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
   // its next push would not know of the press (the move's state, shared/store/move.js).
   async press(account, {phone, opId, job, what, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
-    if (!key) return json(403, {ok: false, error: 'no consent'});
-    const store = new AccountStore(this.state.storage, await codecFrom(key));
+    const codec = await codecOf(this.env, account);
+    if (!codec) return json(403, {ok: false, error: 'no consent'});
+    const store = new AccountStore(this.state.storage, codec);
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);

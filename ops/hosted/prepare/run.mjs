@@ -29,7 +29,7 @@ export function draftInPython({site, token}, {command = 'python3', cwd = process
 
 /** `send(body)`: one request to /api/store/prepare with the run's token, -> its JSON. `draft()`: the answers step. -> {ok, state, reason} | {ok: false, error}. */
 export async function runPrepare(send, {draft, BrowserWindow, now, log} = {}) {
-  let stopped = '';
+  let stopped = '', goesOn = false;   // goesOn: the site turned this run into a fill, so it is not ended here
   try {
     let copy = await send({action: 'read'});
     if (!copy.ok) return {ok: false, error: copy.error};
@@ -49,9 +49,10 @@ export async function runPrepare(send, {draft, BrowserWindow, now, log} = {}) {
     if (stopped) return {ok: false, error: stopped};
     const part = each => each && {record: each.record, pdf: base64(each.pdf)};
     const kept = await send({action: 'keep', prepared: made.prepared, cv: part(made.cv), letter: part(made.letter)});
-    return kept.ok ? {ok: true, state: made.prepared.state, reason: made.prepared.reason} : {ok: false, error: kept.error};
+    goesOn = kept.next === 'fill';
+    return kept.ok ? {ok: true, state: made.prepared.state, reason: made.prepared.reason, ...(goesOn ? {next: 'fill'} : {})} : {ok: false, error: kept.error};
   } catch (error) {
     if (stopped) return {ok: false, error: stopped};
     throw error;   // an overloaded AI or a broken step: the run fails red
-  } finally { await send({action: 'end'}).catch(() => {}); }
+  } finally { if (!goesOn) await send({action: 'end'}).catch(() => {}); }
 }
