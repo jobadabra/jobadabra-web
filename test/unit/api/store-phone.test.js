@@ -353,3 +353,19 @@ test('the shared list: which jobs go to the phone, and in what order', async () 
     assert.deepEqual((await read(env)).items.filter(one => one.list === 'jobs').map(one => one.link), order, name);
   }
 });
+
+// Why (1 Jan 2027): the store object has 128 MB, and the list held thousands of postings at once. Only what chooses is kept, and an unchanged account builds nothing again.
+test('many matches: the chosen jobs carry their posting, and the list is built again only after a change', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const ops = Array.from({length: 240}, (_, i) => push('matches', undefined, {url: `https://x.test/${i}`, title: `Role ${i}`, status: 'Open', fit: i % 100, first_seen: '2027-01-01', posting_text: `posting ${i}`}, `o${i}`));
+  for (let at = 0; at < ops.length; at += 100) assert.ok((await call(env, {ops: ops.slice(at, at + 100)})).results.every(done => done.status === 'ok'));
+  await give(env, true);
+  const [one, two] = await Promise.all([read(env), read(env)]);
+  const jobs = one.items.filter(item => item.list === 'jobs');
+  assert.equal(jobs.length, 100);
+  assert.ok(jobs.every(item => item.about === `posting ${item.link.split('/').pop()}`));
+  assert.deepEqual(two.items, one.items);
+  assert.ok((await call(env, {ops: [push('matches', undefined, {url: 'https://x.test/new', title: 'Newest', status: 'Open', fit: 99, first_seen: '2027-01-02'}, 'new')]})).results[0].status === 'ok');
+  assert.equal((await read(env)).items.find(item => item.list === 'jobs').role, 'Newest');
+});
