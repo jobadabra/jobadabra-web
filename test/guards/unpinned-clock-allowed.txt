@@ -7,7 +7,7 @@
 1	unit/admin/ai/harness-usage.test.js
 1	unit/admin/applying/applying-budget.test.js
 1	unit/admin/best-case.test.js
-1	unit/admin/e2e/e2e-prompt.test.js
+2	unit/admin/e2e/e2e-prompt.test.js
 2	unit/admin/e2e/e2e-quality.test.js
 1	unit/admin/gtm-readiness.test.js
 5	unit/admin/jobcost.test.js
@@ -21,6 +21,7 @@
 1	unit/api/employers.test.js
 1	unit/api/hosted-delete-store.test.js
 1	unit/api/national.test.js
+4	unit/api/pool.test.js
 4	unit/api/ready/ready-handover.test.js
 1	unit/api/ready/ready-to-send.test.js
 3	unit/api/signals.test.js
@@ -48,6 +49,7 @@
 1	unit/shared/thin-data.test.js
 1	unit/website/overlay-in-use.test.js
 1	unit/workers/ai-broker/claims.test.js
+2	unit/workers/ai-broker/do-container.test.js
 1	unit/workers/ai-broker/drain.test.js
 2	unit/workers/ai-broker/libs.test.js
 1	unit/workers/ai-broker/sessions.test.js
