@@ -17,3 +17,15 @@ test('a short name with emoji is kept whole', () => {
   const [row] = clean([{company: 'Café 🍕', ats: 'lever', slug: 'cafe', places: ['Zürich 🏔']}]);
   assert.deepEqual([row.company, row.places[0]], ['Café 🍕', 'Zürich 🏔']);
 });
+
+// Made up: the real name beside the address name (the scout adds it; apps from before it read `company` unchanged).
+test('a real name is kept beside company, never in place of it', () => {
+  const [named, same] = clean([{company: 'AcmeSysteme', name: 'Acme IT Systeme', ats: 'lever', slug: 'a'}, {company: 'Beta', name: 'Beta', ats: 'lever', slug: 'b'}]);
+  assert.deepEqual([named.company, named.name], ['AcmeSysteme', 'Acme IT Systeme']);
+  assert.equal('name' in same, false);
+});
+
+test('a long company name is not repeated as its own real name', () => {
+  const long = 'A'.repeat(200);
+  assert.equal('name' in clean([{company: long, name: long, ats: 'lever', slug: 'a'}])[0], false);
+});
