@@ -115,7 +115,7 @@ export async function prepareRun(env, storage, account, asked, versions, now = n
       add(`prepared/${code}.json`, text({state: prepared.state, reason: String(prepared.reason || '').slice(0, 40), by: 'server', inputsVersion: Number(prepared.inputsVersion) || 0, madeAt: now.toISOString(), stamp: open.stamp}), RECORD_MAX);
     }
   } catch { return no(400, 'bad body'); }
-  // All or none: a file of the person's own computer under one of these names stops the whole keep.
+  // A file of the person's own computer under one of these names stops the keep before anything is written. One written during it can leave some files kept; the one that marks the job prepared is last.
   for (const file of files) {
     const {id: fileId} = await store.place('files', {data: {app_id: '', name: file.name}});
     const held = await store.get('files', fileId);
