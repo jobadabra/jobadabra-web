@@ -131,7 +131,8 @@ export function clean(feeds) {
     if (!SYSTEMS.includes(ats) || typeof slug !== 'string' || !/^[\w.-]{1,120}$/.test(slug)) continue;
     if (typeof company !== 'string' || !company.trim() || seen.has(`${ats}:${slug}`)) continue;
     seen.add(`${ats}:${slug}`);
-    out.push({company: cut(company.trim(), 120), ats, slug, kind: item.kind === 'board' ? 'board' : 'employer', tier: item.tier === 'Tier 1' ? 'Tier 1' : 'Standard',
+    const name = typeof item.name === 'string' ? cut(item.name.trim(), 120) : '';   // the real name where `company` is the feed's address (src/scout_names.py)
+    out.push({company: cut(company.trim(), 120), ...(name && name !== company.trim() ? {name} : {}), ats, slug, kind: item.kind === 'board' ? 'board' : 'employer', tier: item.tier === 'Tier 1' ? 'Tier 1' : 'Standard',
       quality: number(item.quality, 100), jobs: number(item.jobs, 100000), relevant: number(item.relevant, 100000),
       checked: /^\d{4}-\d{2}-\d{2}$/.test(item.checked || '') ? item.checked : null,
       fits: fitsOf(item.fits),
