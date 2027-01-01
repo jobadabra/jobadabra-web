@@ -1,0 +1,138 @@
+// Guard: a move must never show or keep half an account, lose the rows of one already moved, or let two computers fill one database.
+// Plays /api/store/move, /sync and /file through the real object, with a signed-in device's token. Made-up data only.
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {consent} from '../../../api/store-consent.js';
+import {file} from '../../../api/store-file.js';
+import {move} from '../../../api/store-move.js';
+import {sync} from '../../../api/store-sync.js';
+import {secretHash} from '../../../shared/device-token.js';
+import {COUNTED, LOST_MS} from '../../../shared/store/move.js';
+import {AccountStoreObject} from '../../../shared/store/object.js';
+
+const ROOT = new URL('../../../', import.meta.url), NOW = new Date('2027-01-01T10:00:00Z');
+function d1(folder) {
+  const db = new DatabaseSync(':memory:');
+  for (const name of readdirSync(new URL(`${folder}/`, ROOT)).filter(n => n.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(`${folder}/${name}`, ROOT), 'utf8'));
+  const statement = (sql, args = []) => ({bind: (...v) => statement(sql, v), run: async () => ({meta: {changes: Number(db.prepare(sql).run(...args).changes)}}),
+    all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args) ?? null});
+  return {db, prepare: sql => statement(sql)};
+}
+function bucket() {
+  const held = new Map();
+  return {held, get: async n => (held.has(n) ? {arrayBuffer: async () => held.get(n).slice().buffer} : null),
+    put: async (n, bytes, {onlyIf} = {}) => { if (onlyIf && held.has(n)) return null; held.set(n, new Uint8Array(bytes)); return {}; },
+    head: async n => (held.has(n) ? {} : null), delete: async n => { for (const one of [n].flat()) held.delete(one); }, list: async ({prefix = ''} = {}) => ({objects: [...held.keys()].filter(key => key.startsWith(prefix)).map(key => ({key}))})};
+}
+function storage() {
+  const db = new DatabaseSync(':memory:');
+  return {db, sql: {exec: (q, ...v) => { const s = db.prepare(q); const rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return {toArray: () => rows.map(r => ({...r}))}; }},
+    transactionSync: work => work(), deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); }};
+}
+const words = {store: 1, sensitive: 1, sending: 0};
+const token = n => `DT1.dev_${String(n).repeat(32)}.${String(n).repeat(64)}`;
+const ONE = token(1), TWO = token(2);
+
+async function world() {
+  const env = {STORE: 'owner', DEVICE_SIGNIN: 'owner', STORE_OWNER_ACCOUNT: 'acc_a', STORE_SECRETS_SAVED: 'yes', STORE_KEK: 'k'.repeat(32), STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
+  const clock = {now: NOW.getTime()}, objects = new Map();
+  env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: id => {
+    if (!objects.has(id)) objects.set(id, Object.assign(new AccountStoreObject({storage: storage()}, env), {clock: () => new Date(clock.now)}));
+    return {fetch: (url, init) => objects.get(id).fetch(new Request(url, init))};
+  }})};
+  env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('acc_a', 'h', 'a@example.com', 'x', 'pro')").run();
+  for (const n of [1, 2]) env.STATS.db.prepare("INSERT INTO devices VALUES (?, 'acc_a', ?, 'mac', 'Demo Mac', 'x', 'x')").run(`dev_${String(n).repeat(32)}`, await secretHash(String(n).repeat(64)));
+  const ask = async (route, who, init, ...more) => {
+    const answer = await route(new Request('https://x/api/store/x', {...init, headers: {authorization: `Bearer ${who}`, ...init.headers}}), env, ...more);
+    return {status: answer.status, ...(answer.headers.get('content-type')?.includes('json') ? await answer.json() : {bytes: await answer.text()})};
+  };
+  await ask(consent, ONE, {method: 'PUT', body: JSON.stringify({kind: 'store', version: 1})}, NOW, words);
+  const go = (what, moveId, more = {}, who = ONE) => ask(move, who, {method: 'POST', body: JSON.stringify({do: what, moveId, ...more})}, words);
+  const call = (body, who = ONE) => ask(sync, who, {method: 'POST', body: JSON.stringify(body)}, words);
+  const keep = (name, moveId, who = ONE) => { const form = new FormData(); form.set('name', name); form.set('file', new Blob(['bytes'])); if (moveId) form.set('move', moveId); return ask(file, who, {method: 'POST', body: form}, words); };
+  return {env, clock, go, call, keep};
+}
+const none = Object.fromEntries(COUNTED.map(table => [table, 0]));
+const note = (opId, markdown = 'text') => ({opId, table: 'texts', id: 'profile', base: 0, set: {markdown, screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}});
+const FIRST = 'move-aaaa', NEXT = 'move-bbbb';
+
+test('fill, count, commit: only the beginning device writes while moving, and a commit said twice is one', async () => {
+  const {go, call, keep} = await world();
+  assert.equal((await go('state')).state, 'mac');
+  const begun = await go('begin', FIRST);
+  assert.deepEqual([begun.state, begun.to, begun.moveId], ['moving', 'server', FIRST]);
+  assert.equal((await call({since: 0}, TWO)).error, 'moving');
+  assert.equal((await call({move: FIRST, ops: [note('op-000002')]}, TWO)).error, 'moving');
+  assert.equal((await call({ops: [note('op-000001')]})).error, 'moving');
+  assert.equal((await call({move: FIRST, ops: [note('op-000001')]})).results[0].status, 'ok');
+  assert.equal((await keep('cv.pdf', FIRST)).status, 200);
+  const short = await go('commit', FIRST, {counts: none});
+  assert.deepEqual([short.status, short.why, short.have.texts, short.have.files], [409, 'counts', 1, 1]);
+  assert.equal((await go('state')).state, 'moving');
+  assert.equal((await go('commit', FIRST, {counts: {...none, texts: 1, files: 1}}, TWO)).why, 'other');
+  for (let i = 0; i < 2; i++) assert.equal((await go('commit', FIRST, {counts: {...none, texts: 1, files: 1}})).state, 'moved');
+  assert.equal((await go('state', undefined, {}, TWO)).moveId, FIRST);
+  assert.equal((await call({since: 0}, TWO)).status, 200);
+  assert.deepEqual([(await go('begin', NEXT)).why, (await go('begin', FIRST)).why, (await go('drop', FIRST)).why], ['moved', 'done', 'done']);
+  assert.equal((await call({since: 0})).changes.filter(c => c.table === 'texts').length, 1);
+});
+
+test('a begin left lying: taken up again with its rows, taken over only after seven quiet days, which empties it under a new store id', async () => {
+  const {env, clock, go, call, keep} = await world();
+  const one = await go('begin', FIRST);
+  await call({move: FIRST, ops: [note('op-000001')]});
+  await keep('cv.pdf', FIRST);
+  assert.equal((await go('begin', FIRST)).store, one.store);
+  assert.equal((await call({move: FIRST, since: 0})).changes.length > 0, true);
+  clock.now += LOST_MS - 1000;
+  assert.equal((await go('begin', NEXT, {}, TWO)).why, 'other');
+  clock.now += 2000;
+  const two = await go('begin', NEXT, {}, TWO);
+  assert.equal(two.state, 'moving');
+  assert.notEqual(two.store, one.store);
+  assert.equal((await call({move: NEXT, since: 0}, TWO)).changes.length, 0);
+  assert.equal(env.STORE_FILES.held.size, 0);
+  assert.equal((await go('commit', FIRST, {counts: none})).why, 'other');
+});
+
+test('drop: by the beginning device, or as lost after seven quiet days; a finished move is not dropped', async () => {
+  const {clock, go, call} = await world();
+  await go('begin', FIRST);
+  assert.equal((await go('drop', FIRST, {}, TWO)).why, 'other');
+  assert.equal((await go('drop', FIRST, {lost: true}, TWO)).why, 'other');
+  clock.now += LOST_MS + 1000;
+  assert.equal((await go('drop', FIRST, {lost: true}, TWO)).state, 'mac');
+  assert.equal((await call({since: 0})).error, 'not here');
+  await go('begin', NEXT);
+  assert.equal((await go('drop', NEXT)).state, 'mac');
+});
+
+test('the way back: nothing is emptied, writes by others wait, it is never taken over by time, and after it nobody writes into rows nobody reads', async () => {
+  const {clock, go, call} = await world();
+  assert.equal((await go('begin', NEXT, {to: 'mac'})).why, 'not moved');
+  await go('begin', FIRST);
+  await call({move: FIRST, ops: [note('op-000001')]});
+  await go('commit', FIRST, {counts: {...none, texts: 1}});
+  assert.equal((await go('begin', NEXT, {to: 'mac'})).state, 'moving');
+  assert.equal((await call({ops: [note('op-000002')]}, TWO)).error, 'moving');
+  clock.now += LOST_MS * 3;
+  assert.equal((await go('begin', 'move-cccc', {to: 'mac'}, TWO)).why, 'other');
+  assert.equal((await go('begin', 'move-cccc', {}, TWO)).why, 'other');
+  assert.equal((await go('drop', NEXT)).state, 'moved');
+  await go('begin', 'move-dddd', {to: 'mac'});
+  assert.equal((await call({move: 'move-dddd', since: 0})).changes.filter(c => c.table === 'texts').length, 1);
+  assert.equal((await go('commit', 'move-dddd', {counts: {...none, texts: 1}})).state, 'mac');
+  assert.deepEqual([(await call({since: 0})).error, (await call({ops: [note('op-000003')]}, TWO)).error], ['not here', 'not here']);
+});
+
+test('no yes, no move; the switch off or a stranger, nothing at all', async () => {
+  const {env, go} = await world();
+  env.RECORDS.db.exec('DELETE FROM store_consents');
+  assert.equal((await go('begin', FIRST)).error, 'no consent');
+  assert.equal((await go('state')).state, 'mac');
+  assert.equal((await go('state', undefined, {}, token(9))).status, 401);
+  env.STORE = 'off';
+  assert.equal((await go('state')).status, 404);
+});

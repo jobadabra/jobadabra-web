@@ -16,7 +16,7 @@ export async function file(request, env, versions = VERSIONS) {
   if (refused) return refused;
   if (Number(request.headers.get('content-length')) > FILE_MAX + 64 * 1024) return json(413, {ok: false, error: 'too large'});
   if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-  let asked, known, bytes = new Uint8Array();
+  let asked, known, moveId, bytes = new Uint8Array();
   try {
     if ((request.headers.get('content-type') || '').startsWith('multipart/form-data')) {
       const form = await request.formData(), sent = form.get('file');
@@ -24,16 +24,18 @@ export async function file(request, env, versions = VERSIONS) {
       bytes = new Uint8Array(await sent.arrayBuffer());
       asked = {action: 'put', app: String(form.get('app') || ''), name: String(form.get('name') || '')};
       known = String(form.get('store') || '') || undefined;
+      moveId = String(form.get('move') || '') || undefined;
       if (form.has('base')) asked.base = revision(Number(form.get('base')));
     } else {
-      const {action, id, store, base} = await request.json();
+      const {action, id, store, base, move} = await request.json();
+      moveId = typeof move === 'string' ? move : undefined;
       known = typeof store === 'string' ? store : undefined;
       if (!['get', 'delete'].includes(action) || typeof id !== 'string') throw new Error('bad body');
       asked = {action, id, ...(base === undefined ? {} : {base: revision(base)})};
     }
   } catch { return json(400, {ok: false, error: 'bad body'}); }
   const body = new FormData();
-  body.set('about', JSON.stringify({account: account.id, writer, versions, known, file: asked}));
+  body.set('about', JSON.stringify({account: account.id, writer, versions, known, moveId, file: asked}));
   body.set('bytes', new Blob([bytes]));
   return storeOf(env, account.id).fetch('https://store/file', {method: 'POST', body});
 }
