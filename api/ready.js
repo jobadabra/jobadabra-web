@@ -16,8 +16,7 @@ import {send} from './ready-send.js';
 import {writerOf} from './store-sync.js';
 import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow, startBatch} from './ready-tick.js';
-import {OFF, offRun} from './ready-off.js';
-import {installOff} from '../shared/store/off.js';
+import {OFF, offRun, startRefusal} from './ready-off.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {whyOf} from './ready-why.js';
 import {heldFor, heldRun, reservePress} from './ready-held-press.js';
@@ -141,7 +140,8 @@ async function batch(request, env, now) {
   const install = reader.install;
   if (!env.READY_KEK) return notSetUp();
   if (await stoppedAt(env)) return json({ok: false, code: 'off', error: 'Our servers take no applications right now.'}, 503);   // before the CV is read in
-  if (await installOff(env, install).catch(() => true)) return json(OFF, 503);   // Always on off, the data on our servers (api/ready-off.js)
+  const switchedOff = await startRefusal(env, install);   // Always on off, the data on our servers (api/ready-off.js)
+  if (switchedOff) return json(switchedOff, 503);
   const early = reader.owner ? null : await earlyRefusal(env, install, request);   // from the headers alone: a CV nobody agreed to send is not read in
   if (early) return json({ok: false, error: early.error, code: early.code}, early.status);
   const text = await request.text();
@@ -208,7 +208,7 @@ async function batch(request, env, now) {
     if (twin) return json({ok: true, batch: twin.id, already: true, state: twin.state});
     throw error;
   }
-  if (await offRun(env, {id, install, task, state: 'queued'}, now)) return json(OFF, 503);   // turned off while this was being stored: it must not wait and start later
+  if (await offRun(env, {id, install, task, state: 'queued'}, now) === true) return json(OFF, 503);   // turned off while this was being stored: it must not wait and start later
   if (run && given.named === true && env.READY_QUEUE && !(Date.parse(given.fillAt) > now.getTime())) await startBatch(env, id, now).catch(error => console.error(`named run not started at once: ${error.message}`));   // its person watches the row (24 Dec 2026: up to 5 minutes of nothing); refused or failed, the next tick starts it
   return json({ok: true, batch: id, queued: kept.length});
 }

@@ -10,6 +10,12 @@ import {LIVE, endRows} from './ready-line.js';
 
 /** What a route answers that would start something while Always on is off. */
 export const OFF = {ok: false, code: 'off', error: 'Always on is off.'};
+/** When that could not be read: nothing is taken or started, and nobody is told it is off. */
+export const LATER = {ok: false, code: 'later', error: 'We could not check this just now. Try again in a minute.'};
+/** For a route that starts something. -> null (go on) or the body of its 503. */
+export async function startRefusal(env, install) {
+  try { return await installOff(env, install) ? OFF : null; } catch (error) { console.error(`Always on not read: ${error.message}`); return LATER; }
+}
 
 /** Ends every open run of the account's computers. -> {stopped, sending, failed}: jobs taken back, jobs whose Send may be going out, runs that could not be ended. */
 export async function takeBackAll(env, account, now = new Date()) {
@@ -23,13 +29,16 @@ export async function takeBackAll(env, account, now = new Date()) {
   return {stopped, sending: n, failed};
 }
 
-/** Before a run is started (`run`: its ready_batches row): true = do not start it. Off takes it back, so it never starts by itself later; no answer leaves it waiting. */
+/** Before a run is started (`run`: its ready_batches row). -> false: go on | true: Always on is off, the run is taken back and never starts by itself later | 'unknown': not read, so do not start it now; it waits. */
 export async function offRun(env, run, now = new Date()) {
   try {
     if (!run || !await installOff(env, run.install)) return false;
     await endRows(env, run, null, now);
-  } catch (error) { console.error(`run not started, Always on not read: ${error.message}`); }
-  return true;
+    return true;
+  } catch (error) {
+    console.error(`run not started, Always on not read: ${error.message}`);
+    return 'unknown';
+  }
 }
 
 /** A moved account that is off stays off unless the person's own press says so (`turnOn: true`): a second computer sending its hours would else turn it on. Its hours are kept, and the answer says 'off' so that

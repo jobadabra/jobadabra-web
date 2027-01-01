@@ -60,7 +60,8 @@ export async function startBatch(env, id, now = new Date()) {
 // "waiting" for 2 h): it goes back to queued. -> 'sent' | 'taken' (already started) | 'off' (Always on is off: taken back) | 'refused' (the Queue threw).
 async function dispatch(env, id, now) {
   if (await stoppedAt(env)) return 'refused';   // everything is stopped: it stays queued, and stopAll ends what was open
-  if (await offRun(env, await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first(), now)) return 'off';
+  const off = await offRun(env, await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first(), now);
+  if (off) return off === true ? 'off' : 'refused';   // not read: it stays queued for the next tick
   const token = await start(env, id, now);
   if (!token) return 'taken';
   let hold = false;

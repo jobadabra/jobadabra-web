@@ -93,8 +93,8 @@ test('an account still on the computer is as before: off answers the same and it
   assert.equal((await call(w.e, 'POST', 'batch', fill([job('j9', `${SITE}/other`)]), {install: OTHER})).status === 503, false);
 });
 
-// Off is only what the person switched off. "Find jobs: Only when I ask" (0 hours) leaves Always on on, and an account with no schedule never turned anything off; nor does one moved before this rule need a new mark.
-for (const [name, set] of [['Only when I ask', "UPDATE hosted_schedules SET freq_hours = 0"], ['no schedule at all', 'DELETE FROM hosted_schedules'], ['moved before this rule, as it was', 'SELECT 1']]) {
+// Off is only what the person switched off: none of these did. "Find jobs: Only when I ask" (0 hours) leaves Always on on; so do no schedule and a pause, and none needs a new mark.
+for (const [name, set] of [['Only when I ask', "UPDATE hosted_schedules SET freq_hours = 0"], ['no schedule at all', 'DELETE FROM hosted_schedules'], ['paused, not switched off', "UPDATE hosted_schedules SET state = 'paused'"]]) {
   test(`${name}: an application started by hand is taken, runs and may be sent`, async () => {
     const w = await world();
     w.e.STATS.db.exec(set);
@@ -128,4 +128,15 @@ test('not moved, or moved and not off: hours are sent as before, with no mark', 
     assert.equal((await w.flip(true, {on: true, freqHours: 6})).state, 'on');
     assert.equal(schedules(w)[0][0], 'on');
   }
+});
+
+test('the switch cannot be read: nothing is taken or started, and nobody is told it is off', async () => {
+  const w = await world();
+  await call(w.e, 'POST', 'batch', fill());
+  w.where = 'down';
+  w.e.STATS.db.prepare("UPDATE hosted_schedules SET state = 'off'").run();   // only a row that says off asks the store
+  const refused = await call(w.e, 'POST', 'batch', fill([job('j2', `${SITE}/two`)], '2026-12-14T17:00'));
+  assert.deepEqual([refused.status, refused.code], [503, 'later']);
+  assert.equal((await tick(w.e, now)).started, 0);
+  assert.deepEqual(rows(w), [['j1', 'queued']], 'it waits; it is not taken back on a guess');
 });
