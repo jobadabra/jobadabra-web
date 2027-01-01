@@ -82,7 +82,7 @@ export async function reserve(env, row, given, now = new Date(), urlKey = '') {
     if (!owned.meta?.changes) return end('already', 409, 'already');   // this queued item was pressed in another night
     // Before the press, the account's copy must hold the job for this attempt: a computer of theirs may have sent it, or be sending it.
     const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: false}, now);
-    if (!claim.ok && claim.why === 'already') return end('already', 409, 'already');
+    if (!claim.ok && claim.why === 'already') return await heldElsewhere(env, row, job, attempt, claim.state, end, now);
     if (!claim.ok && claim.why === 'no_key') {
       console.error('server send refused: the job came without its link key');
       await count(env, 'no_key', now);
@@ -101,6 +101,20 @@ export async function reserve(env, row, given, now = new Date(), urlKey = '') {
   } catch {
     return end('reserve', 503, 'reserve failed');   // never pressed: told as not sent, never "check the employer's page"
   }
+}
+
+/**
+ * The account's copy already holds the job, so this night does not press. Why (1 Jan 2027, second read of #938): ended as a plain `already`, the app read it as "not sent" and offered it again, though another computer may have sent it.
+ * Proven sent: the job ends sent. Their "not sent" (only their own Send may follow): ends not sent. Anything else: unknown, and the app asks "did it go?".
+ */
+async function heldElsewhere(env, row, job, attempt, held, end, now) {
+  if (held === 'not_submitted') return end('person', 409, 'already');
+  const state = held === 'sent' ? 'submitted' : 'unknown';
+  // Without its sealed outcome a `submitted` row is told as unknown (takeSubmits), which asks: the safe side.
+  if (state === 'submitted') await keepSubmit(env, row, job, {state, why: 'elsewhere', attempt, proof: {}}, now).catch(error => console.error(`outcome not kept: ${error.message}`));
+  await env.STATS.prepare("UPDATE ready_jobs SET state = ?, wall = 'elsewhere', at = ?, step = NULL, step_n = NULL WHERE batch = ? AND job = ?").bind(state, now.toISOString(), row.id, job).run();
+  await markAttempt(env, row, job, state, now);
+  return {status: 409, body: {ok: false, error: 'already'}};
 }
 
 /** How the job's one press ended, beside its lock: kept after the outcome is deleted, so the app can always learn a job was applied to (api/ready-scheduled.js `runs`). The first word stands, unless this one confirms it was sent. Never throws. */

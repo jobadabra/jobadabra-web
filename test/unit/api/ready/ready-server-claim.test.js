@@ -31,6 +31,8 @@ async function night(w, jobs = [named]) {
 const held = async (w, attempt = A) => { const [status, body] = await post(w, 'reserve', {job: 'j1', attempt}); return [status, body.error || 'ok']; };
 const nightPress = async w => { const [status, body] = await post(w, 'reserve', {job: 'j1'}); return [status, body.error || 'ok', body.attempt]; };
 const result = (w, state, attempt) => post(w, 'result', {job: 'j1', task: 'auto', state, attempt, ms: 1, costMicro: 1});
+// Their yes to the copy taken back: only the consent record changes, the ledger stays.
+const takeBack = w => w.records.db.prepare("UPDATE store_consents SET withdrawn_at = ? WHERE account = ? AND kind = 'store'").run(now.toISOString(), ACC);
 const real = (name, work) => test(name, () => withRealStore(work, ME));
 
 real('a held form: after the person\'s press on our server, their computers do not send the job', async (w, store) => {
@@ -105,8 +107,49 @@ real('a night: a job their computer holds is not sent by our server', async w =>
   await night(w);
   assert.equal((await press(w, MY_SECOND, C, theirs)).status, 200);
   assert.deepEqual((await nightPress(w)).slice(0, 2), [409, 'already']);
-  assert.equal(one(w).state, 'not_submitted');
+  assert.equal(one(w).state, 'unknown', 'never "not sent": they are asked');
+  await result(w, 'not_submitted', '');
+  assert.equal(one(w).state, 'unknown', 'what the container says after the refusal changes nothing');
   assert.deepEqual(ledger(w), ['claimed'], 'their claim is left alone');
+  const got = await call(w.e, 'POST', 'reads', {});
+  assert.deepEqual(got.submits.map(each => [each.job, each.state]), [['j1', 'unknown']]);
+  assert.deepEqual((await call(w.e, 'GET', 'runs')).attempts.map(each => [each.job, each.state]), [['j1', 'unknown']]);
+});
+
+real('a night: a job already proven sent by their computer ends as sent', async w => {
+  await night(w);
+  const first = await press(w, MY_SECOND, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'confirmed', urlKey: URL_KEY, claim: first.claim}, now, MY_SECOND);
+  assert.deepEqual(ledger(w), ['sent']);
+  assert.deepEqual((await nightPress(w)).slice(0, 2), [409, 'already']);
+  assert.equal(one(w).state, 'submitted');
+  const got = await call(w.e, 'POST', 'reads', {});
+  assert.deepEqual(got.submits.map(each => [each.job, each.state]), [['j1', 'submitted']]);
+});
+
+real('a night: after their "No", only their own Send may follow, and the job is told as not sent', async w => {
+  await night(w);
+  const first = await press(w, MY_SECOND, C, theirs);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim}, now, MY_SECOND);
+  await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY}, later(10), MY_SECOND);
+  assert.deepEqual((await nightPress(w)).slice(0, 2), [409, 'already']);
+  assert.deepEqual([one(w).state, one(w).wall], ['not_submitted', 'person']);
+});
+
+for (const [name, withKey] of [['the app names no job', false], ['the job is named', true]]) {
+  real(`a yes taken back, ${name}: our server goes on as without the copy`, async w => {
+    await night(w, [withKey ? named : job()]);
+    await takeBack(w);
+    assert.equal((await nightPress(w))[0], 200);
+    assert.deepEqual(ledger(w), []);
+  });
+}
+
+real('a yes taken back: a job the ledger already has is still not sent', async w => {
+  await night(w);
+  assert.equal((await press(w, MY_SECOND, C, theirs)).status, 200);
+  await takeBack(w);
+  assert.deepEqual((await nightPress(w)).slice(0, 2), [409, 'already']);
 });
 
 real('a job that came without its link key is sent by neither path, and counted as that', async w => {
@@ -118,7 +161,7 @@ real('a job that came without its link key is sent by neither path, and counted 
 
 real('a held form without the link key is not pressed', async w => {
   await heldForm(w, [{...job(), urlKey: 'x'.repeat(2001)}]);
-  assert.deepEqual(await held(w), [503, 'reserve failed']);
+  assert.deepEqual(await held(w), [429, 'ceiling'], 'final for this form, in words the apps have');
   assert.equal(w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n, 0);
 });
 

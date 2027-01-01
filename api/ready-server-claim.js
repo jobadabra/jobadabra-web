@@ -17,15 +17,17 @@ export async function copyAccount(env, install) {
   return handoverOn(env, account) ? account : '';
 }
 
-/** Before a press. -> {ok: true, claimed, undo} | {ok: false, why: 'no_key' | 'already' | 'later'}; `undo()` takes back a claim this call made. Never throws. */
+/** Before a press. -> {ok: true, claimed, undo} | {ok: false, why: 'no_key' | 'already' | 'later', state}; `state` of an `already`: the claim that holds the job, in the app's words. `undo()` takes back a claim this call made. Never throws.
+ *  Why (1 Jan 2027, second read of #938): with no standing yes no claim can be made and the app names no job, so our server goes on as without the copy, as their computers do; a job named and recorded earlier is still refused. */
 export async function claimPress(env, {install, attempt, urlKey, person}, now) {
   try {
     const account = await copyAccount(env, install);
-    if (!account || await storeYes(env, account) === 'never') return FREE;
+    const yes = account ? await storeYes(env, account) : 'never';
+    if (yes === 'never' || (yes !== 'yes' && urlKey === '')) return FREE;
     if (urlKey === null) { console.error('server send not claimed: the batch could not be read'); return {ok: false, why: 'later'}; }
     if (!urlKey) return {ok: false, why: 'no_key'};
     const call = `server/${attempt}`, got = await claimForComputer(env, account, urlKey, {person, attempt, install: 'server', writer: 'server', call}, now);
-    if (got?.refused) return {ok: false, why: got.refused};
+    if (got?.refused) return {ok: false, why: got.refused, state: got.state};
     if (!got) return FREE;   // no standing yes and nothing recorded for the job
     return {ok: true, claimed: true, undo: got.again ? FREE.undo : () => endClaim(env, account, urlKey, got.claim, 'failed_before_send', now, {attempt, writer: 'server', call})};
   } catch (error) {
