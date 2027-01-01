@@ -1,6 +1,7 @@
 // Signing a device in to its account with a mailed code, and the list of signed-in devices (ONE-DATABASE contract, 1 Jan 2027).
 // POST /api/device/start {email, language?} -> {ok, minutes, ask}; POST /api/device/verify {email, code, ask, kind: 'mac'|'iphone', name} -> {ok, token, device, account (opaque, stays when the address changes)};
 // GET /api/device -> {ok, devices}, without a token 401 {offered}; DELETE /api/device {id} -> {ok}. DEVICE_SIGNIN = "off" (no such routes) or "owner" (the owner's account only).
+// A device that signed in is told to the account's proven address (`new-device` mail), with no link that signs anything out.
 // Design: the code goes only to the account's proven address, never one a recent change brought (shared/address-history.js). A code opens the data, never the vault.
 // Invariants: "start" answers the same for any address, so nobody learns who has an account; `ask` ties the code to who asked, so nobody else can use up its tries; per address 5 codes and 5 wrong tries a day
 // (shared/address-codes.js), and HOURLY per address and per network; a database that does not answer is "later", never "signed out". Guard: test/unit/api/device.test.js.
@@ -10,7 +11,8 @@ import {proofOf} from '../shared/install-proof.js';
 import {readAccount} from '../shared/pro.js';
 import {deviceOf, secretHash} from '../shared/device-token.js';
 import {digestOf} from '../shared/guard.js';
-import {addrOf, clean, validAddress} from '../shared/mail.js';
+import {addrOf, clean, send, validAddress} from '../shared/mail.js';
+import {zoneOf} from '../shared/daily-mail.js';
 
 export const HOURLY = {startAddress: 3, startNetwork: 10, verifyNetwork: 20}, DEVICES_MAX = 10;
 const KINDS = ['mac', 'windows', 'linux', 'iphone'];
@@ -50,7 +52,16 @@ async function start(request, env, body, now, ctx) {
   return json(200, {ok: true, minutes: CODE_MINUTES, ask});
 }
 
-async function verify(request, env, body, now) {
+/** Tells the account's proven address that a device signed in. The time zone is the one the account's computers last reported (daily_lists), else UTC. Never throws. */
+async function tell(env, found, device, now) {
+  try {
+    const held = await env.STATS.prepare('SELECT l.tz FROM daily_lists l JOIN pro_devices d ON d.install = l.install WHERE d.account = ? ORDER BY l.at DESC LIMIT 1').bind(found.account.id).first().catch(() => null);
+    const sent = await send(env, 'new-device', found.email, {...device, at: now.toISOString(), timeZone: zoneOf(held?.tz)}, {now});
+    if (!sent.ok) console.error(`new device mail not sent: ${sent.reason}`);
+  } catch (error) { console.error(`new device mail not sent: ${error.message}`); }
+}
+
+async function verify(request, env, body, now, ctx) {
   if (!await within(env, `v:${await network(request, env)}`, HOURLY.verifyNetwork, now)) return no(429, 'wait');
   const email = clean(body.email), name = String(body.name || '').replace(/[\p{Cc}]/gu, '').trim().slice(0, 60);
   if (!validAddress(email) || !KINDS.includes(body.kind) || !name || !/^[0-9a-f]{32}$/.test(body.ask || '')) return no(400, 'bad body');
@@ -62,7 +73,12 @@ async function verify(request, env, body, now) {
   // The most is counted in the insert itself, so two signing in at once cannot pass it. Told only after the code: a stranger learns nothing about the account.
   const made = await env.STATS.prepare('INSERT INTO devices (id, account, hash, kind, name, created_at, seen_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM devices WHERE account = ?) < ?')
     .bind(id, found.account.id, await secretHash(secret), body.kind, name, now.toISOString(), now.toISOString(), found.account.id, DEVICES_MAX).run();
-  if (made.meta?.changes) return json(200, {ok: true, token: `DT1.${id}.${secret}`, device: id, account: found.account.id});
+  if (made.meta?.changes) {
+    // Only here: a device row is made once per redeemed code, so one device is told of once. The sign-in neither waits for the mail nor fails with it.
+    const mail = tell(env, found, {name, kind: body.kind}, now);
+    if (ctx?.waitUntil) ctx.waitUntil(mail); else await mail;
+    return json(200, {ok: true, token: `DT1.${id}.${secret}`, device: id, account: found.account.id});
+  }
   // Told only after the right code: which devices hold the places.
   const held = (await env.STATS.prepare('SELECT name, seen_at AS seen FROM devices WHERE account = ? ORDER BY seen_at DESC').bind(found.account.id).all()).results || [];
   return json(409, {ok: false, error: 'devices', devices: held.map(row => ({name: row.name, seen: row.seen}))});

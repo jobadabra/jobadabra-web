@@ -46,6 +46,8 @@ export const messages = {
   "storeDeletedOn": "Copia datelor tale de pe serverele noastre tocmai a fost ștearsă, de pe {computer}.",
   "storeDeletedBody": "Copia datelor tale de pe serverele noastre tocmai a fost ștearsă, de pe unul dintre calculatoarele tale.",
   "storeDeletedNotYou": "Dacă ai fost tu, nu trebuie să faci nimic. Dacă nu, poate cineva îți citește emailul: schimbă-i parola. Ce este pe calculatorul tău nu este afectat.",
+  "newDeviceSubject": "Un dispozitiv nou s-a conectat la Jobadabra",
+  "newDeviceBody": "{name} s-a conectat la contul tău pe {date}, {time}. Dacă ai fost tu, nu trebuie să faci nimic. Dacă nu, deschide Setări → Always on → Dispozitive pe un dispozitiv în care ai încredere și deconectează-l.",
   "storeTakenTitle": "Alt calculator folosește acum copia ta de pe Jobadabra",
   "storeTakenOn": "{computer} folosește acum copia ta de pe serverele noastre, după un cod trimis la această adresă.",
   "storeTakenBody": "Un calculator folosește acum copia ta de pe serverele noastre, după un cod trimis la această adresă.",

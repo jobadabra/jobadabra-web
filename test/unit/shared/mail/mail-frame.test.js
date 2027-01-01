@@ -32,6 +32,7 @@ const SAMPLES = {
   'data-restored': {computer: 'Demo <Mac>'},
   'store-deleted': {computer: 'Demo <Mac>'},
   'store-taken': {computer: 'Demo <Mac>'},
+  'new-device': {name: 'Demo <Mac>', kind: 'mac', at: '2027-01-01T10:00:00Z'},
   'digest': {matches, total: 3},
   'welcome': {confirmUrl: 'https://www.jobadabra.top/confirm?a=0123456789abcdef&t=abc'},
   'confirm-resend': {confirmUrl: 'https://www.jobadabra.top/confirm?a=0123456789abcdef&t=abc'},

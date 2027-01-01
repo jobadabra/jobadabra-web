@@ -44,6 +44,8 @@ export const messages = {
   "storeDeletedOn": "The copy of your data on our servers was just deleted, from {computer}.",
   "storeDeletedBody": "The copy of your data on our servers was just deleted, from one of your computers.",
   "storeDeletedNotYou": "If you did this, there is nothing to do. If you did not, someone may be able to read your e-mail: change its password. What is on your own computer is not affected.",
+  "newDeviceSubject": "A new device signed in to Jobadabra",
+  "newDeviceBody": "{name} signed in to your account on {date}, {time}. If this was you, there is nothing to do. If not, open Settings → Always on → Devices on a device you trust and sign it out.",
   "storeTakenTitle": "Another computer now uses your copy on Jobadabra",
   "storeTakenOn": "{computer} now uses your copy on our servers, after a code sent to this address.",
   "storeTakenBody": "A computer now uses your copy on our servers, after a code sent to this address.",

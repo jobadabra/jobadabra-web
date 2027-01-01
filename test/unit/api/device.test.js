@@ -49,7 +49,7 @@ test('a code signs a device in; its token names the account, and only its hash i
   const {env, signIn, mails} = await world();
   const got = await signIn();
   assert.deepEqual([got.status, got.account], [200, 'acc_a']);
-  assert.equal(mails.length, 1);
+  assert.equal(mails.length, 2);   // the code, then the word that a device signed in
   const me = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token}`}}), env);
   assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a', kind: 'mac'});
   assert.ok(!JSON.stringify(env.STATS.db.prepare('SELECT * FROM devices').all()).includes(got.token.split('.').at(-1)));
@@ -145,4 +145,45 @@ test('a database that does not answer while asking whether sign-in is offered is
   const headers = {'x-api-key': `JPF1.11111111-2222-4333-8444-555555555555.${(await tokenFor('11111111-2222-4333-8444-555555555555', env, 'ai')).split('.').at(-1)}`, 'x-device-secret': 'a'.repeat(64)};
   const answer = await device(new Request('https://x/api/device', {headers}), env, NOW);
   assert.deepEqual([answer.status, (await answer.json()).error], [503, 'later']);
+});
+
+const NOTICE = 'A new device signed in to Jobadabra';
+const notices = mails => mails.filter(mail => mail.subject === NOTICE);
+
+test('a signed-in device is told to the proven address once, in the account\'s time zone, with no link that signs anything out', async () => {
+  const {env, signIn, mails, call, code} = await world();
+  env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES ('inst1', 'acc_a', 'x', 'x')").run();
+  env.STATS.db.prepare("INSERT INTO daily_lists (install, at, tz, came_at, parts) VALUES ('inst1', ?, 'Europe/Zurich', 'x', '[]')").run(NOW.toISOString());
+  assert.equal((await signIn()).status, 200);
+  const [mail, more] = notices(mails);
+  assert.equal(more, undefined);
+  assert.equal(mail.to, EMAIL);
+  assert.ok(mail.text.includes('Demo Mac signed in to your account on 1 January 2027, 11:00. If this was you, there is nothing to do. If not, open Settings → Always on → Devices on a device you trust and sign it out.'), mail.text);
+  assert.ok(!/\/api\/|sign-?out|token=/i.test(mail.html + mail.text));
+  // The same code again makes no device and no second word.
+  const {ask} = await call('/api/device/start', {email: EMAIL});
+  const digits = code();
+  await call('/api/device/verify', {email: EMAIL, code: digits, ask, kind: 'mac', name: 'Demo Mac'});
+  await call('/api/device/verify', {email: EMAIL, code: digits, ask, kind: 'mac', name: 'Demo Mac'});
+  assert.equal(notices(mails).length, 2);
+});
+
+test('a device name carries no link and no markup into the mail; without a known zone the time says UTC', async () => {
+  const {call, code, mails} = await world();
+  const {ask} = await call('/api/device/start', {email: EMAIL});
+  await call('/api/device/verify', {email: EMAIL, code: code(), ask, kind: 'iphone', name: '<a href=x>http://evil.example.com/pay</a>'});
+  const [mail] = notices(mails);
+  assert.ok(!/evil\.|\.com\/pay|http:\/\/evil|<a href=x/i.test(mail.text + mail.html), mail.text);
+  assert.ok(mail.text.includes('1 January 2027, 10:00 UTC'), mail.text);
+});
+
+test('a mail that fails, or that takes long, does not hold up or fail the sign-in', async () => {
+  const {env, call, code} = await world();
+  const {ask} = await call('/api/device/start', {email: EMAIL});
+  const digits = code(), waiting = [];
+  env.EMAIL = {send: () => new Promise((_, no) => setTimeout(() => no(new Error('provider down')), 20))};
+  const answer = await device(new Request('https://x/api/device/verify', {method: 'POST', body: JSON.stringify({email: EMAIL, code: digits, ask, kind: 'mac', name: 'Demo Mac'})}), env, NOW, {waitUntil: work => waiting.push(work)});
+  assert.equal(answer.status, 200);
+  assert.equal(waiting.length, 1);
+  await Promise.all(waiting);
 });

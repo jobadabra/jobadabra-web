@@ -46,6 +46,8 @@ export const messages = {
   "storeDeletedOn": "La copia de tus datos en nuestros servidores se acaba de borrar desde {computer}.",
   "storeDeletedBody": "La copia de tus datos en nuestros servidores se acaba de borrar desde uno de tus ordenadores.",
   "storeDeletedNotYou": "Si has sido tú, no tienes que hacer nada. Si no, puede que alguien lea tu correo: cambia su contraseña. Lo que está en tu propio ordenador no cambia.",
+  "newDeviceSubject": "Un dispositivo nuevo ha iniciado sesión en Jobadabra",
+  "newDeviceBody": "{name} inició sesión en tu cuenta el {date}, {time}. Si has sido tú, no tienes que hacer nada. Si no, abre Ajustes → Always on → Dispositivos en un dispositivo de confianza y cierra su sesión.",
   "storeTakenTitle": "Otro ordenador usa ahora tu copia en Jobadabra",
   "storeTakenOn": "{computer} usa ahora tu copia en nuestros servidores, tras un código enviado a esta dirección.",
   "storeTakenBody": "Un ordenador usa ahora tu copia en nuestros servidores, tras un código enviado a esta dirección.",
