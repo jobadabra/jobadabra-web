@@ -72,15 +72,15 @@ async function one(store, op, writer) {
   return {status: 'busy'};   // not kept, so the same op can be pushed again
 }
 
-/** Applies one push, op by op in order. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
-export async function push(store, ops, {writer} = {}) {
+/** Applies one push, op by op in order. With `full` (limits.js) only deletes are applied; any other new op is 'refused' 'full' and can be pushed again. -> [{opId, status: 'ok' | 'gone' | 'taken' | 'refused' | 'busy' | 'invalid', id, rev, kept, why}]. */
+export async function push(store, ops, {writer, full = false} = {}) {
   if (!PUSHERS.includes(writer)) throw new Error('who is pushing?');
   const results = [];
   for (const op of ops) {
     let result;
     try {
       if (!/^[A-Za-z0-9_-]{8,64}$/.test(op?.opId ?? '') || op.table === 'conflicts' || !Number.isInteger(op.base) || (!op.delete && (!op.set || typeof op.set !== 'object'))) throw new BadRecord('bad op');
-      const why = barred(op);
+      const why = barred(op) ?? (full && !op.delete && !(await store.opResult(op.opId)) ? 'full' : null);
       // Not kept under the opId: a later version of the site may take it.
       result = why ? {status: 'refused', why} : await one(store, op, writer);
       // A list row is kept under a keyed id (account-store.js place()); the computer goes on calling it by its own, sealed inside the record for the phone.

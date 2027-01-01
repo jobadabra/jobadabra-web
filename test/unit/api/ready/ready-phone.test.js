@@ -154,3 +154,11 @@ test('the phone\'s way in goes with the person\'s data and with the switch', asy
   assert.equal(row(w), undefined);
   assert.equal((await ask(w, 'GET', 'form', undefined, {cookie})).status, 410);
 });
+
+test('the phone that has the form is told when the computer took the job, by the answer its page really asks for', async () => {
+  const w = await waiting(), opened = await ask(w, 'POST', 'open', {link: w.link()});
+  assert.equal((await ask(w, 'GET', 'form', undefined, {cookie: opened.cookie})).form.taken, undefined);
+  assert.equal((await call(w.e, 'POST', 'lock', {job: 'j1', do: 'take'})).status, 200);
+  const got = await ask(w, 'GET', 'form', undefined, {cookie: opened.cookie});
+  assert.deepEqual([got.status, got.form.held, got.form.taken], [200, false, true]);
+});

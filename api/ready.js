@@ -176,7 +176,7 @@ async function batch(request, env, now) {
   if (full) return json({ok: false, error: full.error, code: full.code, limit: full.limit}, full.status);
   const id = crypto.randomUUID();
   const reading = task === 'readiness';   // a read needs the page only: no kit, letter, CV, contact or facts are sealed for it
-  const kept = jobs.map((job, index) => ({id: job.id, url: job.url, title: String(job.title || '').slice(0, 200), company: String(job.company || '').slice(0, 200), fit: num(job.fit), kit: reading ? {} : job.kit || {}, letter: reading ? '' : String(job.letter || ''), cv: reading ? '' : String(job.cv || ''), letterPdf: reading ? '' : String(job.letterPdf || ''), ...(task === 'auto' ? {item: items[index], ...kitOf(job)} : {})}));
+  const kept = jobs.map((job, index) => ({id: job.id, url: job.url, title: String(job.title || '').slice(0, 200), company: String(job.company || '').slice(0, 200), location: reading ? '' : String(job.location || '').slice(0, 200), fit: num(job.fit), kit: reading ? {} : job.kit || {}, letter: reading ? '' : String(job.letter || ''), cv: reading ? '' : String(job.cv || ''), letterPdf: reading ? '' : String(job.letterPdf || ''), ...(task === 'auto' ? {item: items[index], ...kitOf(job)} : {})}));
   const facts = Object.fromEntries(FACTS.map(name => [name, reading ? '' : String(given.facts?.[name] || '').slice(0, 40000)]));   // what the AI may answer from (profile, standard answers, ...): sealed with the batch, deleted with it
   facts.work = reading ? '' : workTable(given.facts?.work);   // Nationality and the zones: permit questions are answered from it (api/ready-work.js)
   const ai = /^sk-ant-[\w-]{20,300}$/.test(String(given.ai?.key || '')) ? {key: given.ai.key} : undefined;   // the user's own Claude key (BYOK): sealed with the batch, never sent back, deleted with it
@@ -225,7 +225,7 @@ async function result(request, env, now) {
     const known = await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first();
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
-  if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(row)).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
+  if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(env, {...row, state: 'finished', finished_at: stamp(now)})).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
   if (!reading) await keepLeft(env, row, String(given.job), given.empty, now);   // which questions, in the employer's words (api/ready-left.js)
   // A fill that filled nothing: the owner is told (api/ready-empty.js).
   if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);
@@ -313,8 +313,8 @@ export async function sweep(env, now = new Date()) {
   if (!env.HOSTED_STATE || !env.STATS) return out;   // Why (13 Dec 2026): also while READY_TO_SEND is off: closing the feature must not keep anyone's data
   const {results} = await env.STATS.prepare('SELECT * FROM ready_batches WHERE created_at < ? AND deleted_at IS NULL').bind(stamp(new Date(now.getTime() - KEEP_HOURS * HOUR))).all();
   for (const row of results) {
-    if (await onlyCopies(env, row, holding(row, now), clear, now)) continue;   // an unsent form's 7 more days, by its person's yes
-    if (holding(row, now)) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }   // Codex on jobadabra-web #783: what was sent goes after its day; the open form stays for its own, which starts later (a run is sent before it is due)
+    if (await onlyCopies(env, row, holding(env, row, now), clear, now)) continue;   // an unsent form's 7 more days, by its person's yes
+    if (holding(env, row, now)) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); continue; }   // Codex on jobadabra-web #783: what was sent goes after its day; the open form stays for its own, which starts later (a run is sent before it is due)
     // Why (code review of cs 2/4): an auto night's outcome waits for the app however long the Mac is off (a press it never hears of is the worst case); its form data still goes after a day
     if (row.task === 'auto' && await env.STATS.prepare("SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND cleared_at IS NULL AND state IN ('submitted', 'not_submitted', 'unknown', 'failed')").bind(row.id).first()) { await env.HOSTED_STATE.delete(keyOf(row.install, row.id)).catch(() => {}); await dropKept(env, row.install, row.id, null, now, FORM_KINDS).catch(() => {}); continue; }
     await clear(env, row.install, row.id, null, now); out.swept++;

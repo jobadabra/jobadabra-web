@@ -10,6 +10,7 @@ import {AccountStore, BadRecord} from './account-store.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
+import {databaseFull, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
@@ -20,24 +21,32 @@ export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
 
 const taken = () => json(409, {ok: false, error: 'taken'});   // another computer is the writer, or none was named
+const tooMany = seconds => Response.json({ok: false, error: 'too many'}, {status: 429, headers: {'retry-after': String(seconds)}});
+const full = () => json(507, {ok: false, error: 'full'});
 export class AccountStoreObject {
   constructor(state, env) {
     this.state = state;
     this.env = env;
     this.last = Promise.resolve();
+    this.minutes = new Map();
   }
 
   async fetch(request) {
-    const about = request.headers.get('x-file');   // set by api/store-file.js: the body is then the file's bytes
-    const asked = about ? {...JSON.parse(decodeURIComponent(about)), bytes: new Uint8Array(await request.arrayBuffer())} : await request.json();
+    // api/store-file.js sends a form (the file's bytes, and what is asked about it); every other route sends JSON. Never a header: Workers Logs keeps those, and a file's name is personal.
+    let asked;
+    if ((request.headers.get('content-type') || '').startsWith('multipart/form-data')) {
+      const form = await request.formData();
+      asked = {...JSON.parse(form.get('about')), bytes: new Uint8Array(await form.get('bytes').arrayBuffer())};
+    } else asked = await request.json();
     const turn = this.last.then(() => this.answer(asked));
     this.last = turn.catch(() => {});
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, file, bytes, takeover: take}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take}) {
     try {
       if (read) return await this.read(account, read, versions);
+      if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
       if (take) {
         if (!writer) return taken();
@@ -48,18 +57,24 @@ export class AccountStoreObject {
       const revoke = !!phone && allow === false;
       if (!revoke && !writer) return taken();
       if (!revoke && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-      const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
+      // A take-back never makes a key: with none there is nothing held to remove.
+      const key = revoke ? await loadKey(this.env, account, 'data', this.env.STORE_KEK) : await createKey(this.env, account, 'data', this.env.STORE_KEK);
+      if (!key) return json(200, {ok: true});
+      const codec = await codecFrom(key);
       const store = new AccountStore(this.state.storage, codec);
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
-      if (!revoke && !(await store.trust(writer))) return taken();
+      if (!revoke && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
+      const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
+      const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
+      if (wait) return tooMany(wait);
       if (file) return await this.file(account, codec, store, {...file, bytes}, id);
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      const results = await push(store, ops, {writer: 'mac'});
+      const results = await push(store, ops, {writer: 'mac', full: databaseFull(this.state.storage)});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -69,6 +84,21 @@ export class AccountStoreObject {
     }
   }
 
+  // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
+  async handover(account, {claim, finish, notSent, held, here, away, known}, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    const store = new AccountStore(this.state.storage, await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)));
+    // Every answer names the store. A server run passes the one it started on (`known`) at each step and with its claim, in the same turn: another store here (taken over, or started again) and it stops.
+    const id = store.storeId(), say = got => json(200, {...got, store: id});
+    if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
+    if (claim) return say(await store.claimSend(claim.urlKey, {writer: claim.writer, by: claim.by, attempt: claim.attempt, call: claim.call}));
+    if (finish) return say(await store.finishSend(finish.urlKey, finish.claim, finish.state, {attempt: finish.attempt, writer: finish.writer, call: finish.call}));
+    if (notSent) return say(await store.answerNotSent(notSent.urlKey, notSent.attempt, notSent.was));
+    if (held) return say({ok: true, held: await store.heldClaim(held)});
+    if (here) store.computerSeen(here);
+    return say({ok: true, lastSeen: store.lastSeen()});
+  }
+
   // An allowed phone's read. It makes no key, trusts no computer and hands out the three lists only.
   async read(account, {phone, after, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
@@ -76,6 +106,8 @@ export class AccountStoreObject {
     if (!key) return json(403, {ok: false, error: 'no consent'});
     const store = new AccountStore(this.state.storage, await codecFrom(key));
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
+    const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
+    if (wait) return tooMany(wait);
     const {rev, made, language, items} = await phoneLists(store, found);
     return json(200, {ok: true, store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
@@ -96,7 +128,8 @@ export class AccountStoreObject {
 
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
     try {
-      const done = made => (made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
+      const done = made => (made.full ? full() : made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
+      if (action === 'put' && databaseFull(this.state.storage)) return full();
       if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: 'mac'}));
       if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: 'mac', base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
       const held = await readFile(this.env, account, codec, store, id);

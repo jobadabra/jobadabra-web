@@ -56,6 +56,15 @@ const runLive = (progressMs, ...files) => new Promise(resolve => {
   child.on('close', status => resolve({status, chunks, ms: Date.now() - began, text: chunks.map(chunk => chunk.text).join('')}));
 });
 
+// Why (31 Dec 2026): node names a child's stderr by the path as given and its failure by the absolute path, so a crash run by a relative path (as CI and the app's check do) printed only
+// 'test failed': the app's check could not see "Cannot find package" and called web's main red.
+test('a file run by a relative path that crashes at import still prints its cause', () => {
+  const out = spawnSync(process.execPath, ['--test', `--test-reporter=${reporter}`, 'crash.test.js'], {cwd: dir, encoding: 'utf8', env});
+  assert.notEqual(out.status, 0);
+  assert.ok(out.stdout.includes('cannot load the thing') && out.stdout.includes('crashed before any test'), out.stdout);
+  assert.equal(out.stdout.match(/--- output of /g).length, 1, 'printed once');
+});
+
 test('a slow run shows life before it ends: a progress line with the real total, and a failed file named when it ends', async () => {
   const out = await runLive(400, 'slow.test.js', 'bad.test.js', 'good.test.js');
   assert.notEqual(out.status, 0);

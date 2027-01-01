@@ -15,7 +15,7 @@ import {KEEP_DAYS, day, hash} from './telemetry.js';
 
 const DAY = 86400_000, STATE = 'problem:alerts', READ_DAYS = 14, QUIET_DAYS = 7, KEEP_CLOSED_DAYS = 30, SHOWN = 2;   // a closed cause is kept longer than its reports are read, so an old report cannot open it again
 const idOf = item => `${item.install}/${item.attempt || item.at}`;
-/** Whether the flow alert (shared/flow-alert.js broken) tells this end of an attempt by itself: it looks at the failures of the last 24 h only, and at none from a clock more than a day ahead. */
+/** Whether this end of an attempt is the flow alert's (shared/flow-alert.js broken; for a `severalOnly` flow it stays silent until enough computers share the cause, and so does this one): it looks at the failures of the last 24 h only, and at none from a clock more than a day ahead. */
 const flowTells = (item, now) => !FLOWS[item.flow].rateOnly && ['failed', 'abandoned'].includes(item.outcome) && item.reason !== 'offline' && Math.abs(now - Date.parse(item.at)) < DAY;
 
 /** The installs of a list of reports, newest first. */

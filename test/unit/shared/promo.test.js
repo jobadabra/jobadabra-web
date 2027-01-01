@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import worker from '../../../workers/www/index.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {newCode} from '../../../shared/promo.js';
-import {givesChip, stateChip} from '../../../admin/promo-codes.js';
+import {givesChip, page, stateChip} from '../../../admin/promo-codes.js';
 
 function d1() {
   const db = new DatabaseSync(':memory:');
@@ -175,4 +175,10 @@ test('the admin draws every state and every kind as a chip: green Active, amber 
   for (const [row, used, want] of cases) assert.equal(stateChip(row, used, now), `<span class="chip ${want}</span>`);
   assert.equal(givesChip({kind: 'credit', credit_eur: 10}), '<span class="chip credit">€10 top-up</span>');
   assert.equal(givesChip({kind: 'pro'}), '<span class="chip pro">Pro upgrade</span>');
+});
+
+test('the form offers an end date three months from today, never one before its own minimum', () => {
+  for (const [today, offered] of [['2027-01-01', '2027-04-01'], ['2030-11-15', '2031-02-15']]) {
+    assert.match(page({now: Date.parse(`${today}T12:00:00Z`)}), new RegExp(`name="ends" value="${offered}" min="${today}"`));
+  }
 });

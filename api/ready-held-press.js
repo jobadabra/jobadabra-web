@@ -5,7 +5,7 @@
 // Invariants: only while the form is held, its install may hold one and the person's yes stands; nothing is reserved when a refusal is answered, except `already`. Guard: test/unit/api/ready/ready-held-press.test.js.
 import {mayNotSend} from './ready-stop-all.js';
 import {equal, tokenFor} from '../shared/guard.js';
-import {holds, maxMicro, testCost} from '../shared/ready-test.js';
+import {holds, testSpent} from '../shared/ready-test.js';
 import {ownSubmits, submitsHit} from './ready-auto.js';
 import {CONSENT_VERSION, agreed} from './ready-consent.js';
 import {holding} from './ready-hold.js';
@@ -18,9 +18,9 @@ const SENT = "EXISTS (SELECT 1 FROM ready_held_press WHERE batch = ? AND job = ?
 /** SQL: is this job (batch, job, consent version) still a filled form that is held, not taken by the person's computer, with the person's yes standing? */
 const HELD = `EXISTS (SELECT 1 FROM ready_jobs j JOIN ready_batches b ON b.id = j.batch JOIN ready_consents c ON c.install = b.install WHERE b.id = ? AND j.job = ? AND c.version = ? AND c.withdrawn_at IS NULL
   AND b.held = 1 AND b.deleted_at IS NULL AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${takenFrom('b.install', 'j.job', 'b.id')})`;
-/** May this run's form be used by its person now? Asked at each use, not only on the tick that closes it (api/ready-hold.js): its day, its switch, the test runs' money and the yes. */
-const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(row, now) && holds(env, row)
-  && (await testCost(env)).micro < maxMicro(env) && await agreed(env, row.install);
+/** May this run's form be used by its person now? Asked at each use, not only on the tick that closes it (api/ready-hold.js): its day, its switch, a test run's money and the yes. */
+const open = async (env, row, now) => !!row && !row.deleted_at && row.held === 1 && holding(env, row, now) && holds(env, row)
+  && !await testSpent(env, row.install) && await agreed(env, row.install);
 
 /** The held run of a container's token. Why (21 Dec 2026): the run's own check (api/ready.js batchOf) ends with its fill, or after 3 hours; the person may press at any time of the held day. -> the row or null. */
 export async function heldRun(env, bearer, now = new Date()) {
