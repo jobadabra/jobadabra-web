@@ -37,14 +37,17 @@ export function gate(storage, {device, given}, now) {
 
 const counts = storage => Object.fromEntries(COUNTED.map(table => [table, rows(storage, `SELECT COUNT(*) AS n FROM ${table} WHERE deleted = 0`)[0].n]));
 
-// Everything goes but the phones a computer allowed; the next store here has a new id, so an old cache is told "store changed".
+// Everything goes but what must outlive a move: which jobs were sent or are being sent (`sends`: never send twice), the phones a computer allowed, and the store's own counters and move (`meta`).
+// Why (#955 review): the rows go in one transaction and those tables are never touched, so no failure between two steps can lose them. A new store id, so an old cache is told "store changed"; revs only go on.
+const KEPT = ['sends', 'phones', 'meta', 'schema_migrations'];
 async function empty(env, storage, account) {
   migrate(storage);
-  const phones = rows(storage, 'SELECT id, at FROM phones');
   await dropFiles(env, account);
-  await storage.deleteAll();
-  migrate(storage);
-  for (const phone of phones) storage.sql.exec('INSERT INTO phones (id, at) VALUES (?, ?)', phone.id, phone.at);
+  const tables = rows(storage, "SELECT name FROM sqlite_master WHERE type = 'table'").map(row => row.name).filter(name => !KEPT.includes(name) && !/^(sqlite|_cf)_/.test(name));
+  storage.transactionSync(() => {
+    for (const table of tables) storage.sql.exec(`DELETE FROM ${table}`);
+    storage.sql.exec("DELETE FROM meta WHERE name = 'store'");
+  });
 }
 
 const answer = (storage, store, extra = {}) => {
