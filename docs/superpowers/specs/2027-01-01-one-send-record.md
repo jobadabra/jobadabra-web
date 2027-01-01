@@ -7,9 +7,9 @@ Approved by the owner, 1 Jan 2027 ("yes", to this page with its three decisions)
 **Why:** the protection is spread over `ready_attempts` (per computer), `sent_jobs` and `sent_presses` (per account), the store's `sends`, and the app's own notes. Some name a job by its number in the app, some by its link. They can disagree, and each review found another order of events that sends twice.
 
 ## How it works
-- **One line per press, never one line per job.** A new press never overwrites an older one. States: `allowed`, `unknown`, `sent`, `not_sent` (the person's No), `nothing_pressed`.
-- **May I send?** One database step: yes only when no other press of the job is `allowed`, `unknown` or `sent`. After a No, only the person's own press may follow, never an automatic one.
-- **A permission is short** (proposed: 60 seconds). The sender asks again right before it presses, and after any sleep. A permission that ran out without a word becomes `unknown`; it never frees the job.
+- **One line per press, never one line per job.** A new press never overwrites an older one. States: `open` (it may have gone out), `sent`, `not_sent` (the person's No), `nothing_pressed`.
+- **May I send?** One database step: yes only when no other press of the job is `open` or `sent`. After a No, only the person's own press may follow, never an automatic one.
+- **A permission works once, for 60 seconds.** It is asked right before the press and counts as `open` from then on. Not pressed in time, or the answer was lost: the sender says `nothing_pressed` and asks again with a new number. Without that word it stays `open`; time never frees the job.
 - **`sent` is final.** A late proof (a page, a confirmation e-mail) wins over a No. A No closes only the press it was asked about, and never one marked sent.
 - **Who is working on a job** (`ready_locks`) stays a separate, lighter thing. It may run out; it never permits a Send.
 
@@ -35,6 +35,31 @@ Cost: if that database is down, Sends with Always on wait.
 | 6 | web | the old locks go, once old apps are gone |
 
 #905 fits unchanged: nobody can say yes to the copy yet, so nothing is written in the old places. #906 opens that yes, so it should come after 3.
+
+## What a sender asks, and every answer (fixed for 2, 3 and 4)
+`POST /api/ready/send`, signed like `/api/ready/lock`, with the two `x-store-writer` headers (they name the machine; an install id is copied with the app's data). Built in 2. Until the old locks go, this one call asks them too, so the app asks once.
+
+`names`, 1 to 4 per job: `link:` + SHA-256 (hex) of the engine's `url_key`, always; `code:` + today's job code, always; `form:` + SHA-256 of the form's address, only where that address holds the job's own id. `press`: a new random UUID for **every** ask, never made from the session.
+
+| `do` | Sent | Answers |
+|---|---|---|
+| `ask` | `press`, `names`, `by` (`person`, `automatic`), `job`, `turn` | 200 `{ok: true, until}` · 409 `{why, press, where, at}` · 503 `{why: 'later'}` |
+| `pressed` | `press`, `names`, `job`: a press in their own browser | 200 · 503 |
+| `ended` | `press`, `names`, `job`, `how`: `sent`, `nothing_pressed`, `moved_on`, `form_open`, `no_word` | 200 · 503 |
+| `answer` | `press`, `sent` (true, false) | 200 · 409 `{why: 'sent', 'young' or 'unknown'}` · 503 |
+| `list` | `names` | 200 `{presses: [{press, state, where, word, at}]}` · 503 |
+
+Everywhere: 400 a bad request (a bug, never pressed) · 401 not signed in · 404 the site has no such route yet: the app goes on with `/api/ready/lock` alone · 409 `{why: 'old_turn' or 'server'}` from `ask`: the job is not this computer's to work on now. `where`: `here`, `computer`, `phone`, `server` or `browser`.
+
+| `why` from `ask` | What the sender does |
+|---|---|
+| `sent` | never sends; shows the job as sent |
+| `open` | does not send; the person is asked "Was it sent?" about that `press` |
+| `not_sent` | automatic only: waits for the person's own press |
+| `used` | says `nothing_pressed` for that press if it did not press, and asks with a new one |
+| `later`, no answer, 401 | does not send; says `nothing_pressed` for that press before it asks with a new one |
+
+**Press only when the 200 came within 60 seconds of starting the request**, by the computer's own clock and with no sleep between. Else say `nothing_pressed`. `nothing_pressed` is also the word when the page took nothing and named what is missing. Every word is kept and said again until it gets a 200.
 
 ## Decided by the owner, 1 Jan 2027
 1. Everyone with Always on gets a record, also without a copy. It holds job numbers, never links or company names.

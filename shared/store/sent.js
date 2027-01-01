@@ -4,6 +4,8 @@
 // (its answer was lost). `call` names the request (`<install or 'server'>/<random>`): only the request that made a claim can take it back, and not once another has asked. A claim is written BEFORE anyone may press Send; a database that cannot answer, is not bound, or has no SENT_KEY means no claim; only "nothing was pressed" removes a row;
 // 'sent' and 'unknown' are never claimed again, unless the person says it was not sent: then only the person's own Send may claim it, also after one that pressed nothing. Never read from STATS. With another
 // SENT_KEY than the one the ledger was made with, every job would look new: then nothing is claimed, ended or answered. Guard: test/unit/shared/store/sent.test.js, test/guards/store-eu.test.js.
+import {jobNumber, sameKey} from './send-key.js';
+
 const ENDS = ['sent', 'unknown', 'failed_before_send'];
 // A new row is a job kept about a person: with `yes` (the version of the words) it is made only while the account's yes to the store stands, asked in the same statement, so a deletion cannot slip between.
 const YES = "(SELECT withdrawn_at IS NULL AND version = ? FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1";
@@ -18,21 +20,6 @@ async function listPress(env, account, job, attempt, yes) {
   if (!attempt) return;
   const guard = yes === undefined ? ' VALUES (?, ?, ?)' : ` SELECT ?, ?, ? WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
   await env.RECORDS.prepare(`INSERT OR IGNORE INTO sent_presses (account, job, attempt)${guard}`).bind(account, job, attempt, ...(yes === undefined ? [] : [yes, account, account, job])).run();
-}
-
-async function jobNumber(env, account, urlKey) {
-  if (typeof env.SENT_KEY !== 'string' || env.SENT_KEY.length < 32) throw new Error('SENT_KEY is not set');
-  if (!account || !urlKey) throw new Error('a sent row needs the account and the job');
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.SENT_KEY), {name: 'HMAC', hash: 'SHA-256'}, false, ['sign']);
-  const mac = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(JSON.stringify([account, urlKey])));
-  return [...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, '0')).join('');
-}
-
-// The first claim writes the key's mark; every later claim and end must give the same one.
-async function sameKey(env) {
-  const mark = await jobNumber(env, '#key', '#key');
-  await env.RECORDS.prepare('INSERT OR IGNORE INTO sent_key (one, mark) VALUES (1, ?)').bind(mark).run();
-  if ((await env.RECORDS.prepare('SELECT mark FROM sent_key WHERE one = 1').bind().first())?.mark !== mark) throw new Error('SENT_KEY is not the one the sent ledger was made with');
 }
 
 /** Takes the job for one Send; `by` 'person' is the person's own press. -> {ok} | {ok, again} when this attempt already holds it | {ok: false, state} when it is held | {ok: false, error: 'unavailable'}. Never throws. */
