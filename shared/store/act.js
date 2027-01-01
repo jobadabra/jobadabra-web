@@ -77,8 +77,8 @@ async function focusOps(store, {job, what, when, notes}, at) {
     if (ENDED.includes(stage)) return {error: 'sent'};
     const said = events.some(one => one.kind === 'Interview cancelled');
     if (!data.next_interview) return said ? [] : {error: 'sent'};   // no interview to cancel
-    const today = events.some(one => one.kind === 'Interview cancelled' && Date.parse(at) - Date.parse(one.at) < 86_400_000);   // a press cut off after its event
-    return [...(today ? [] : [event(job, 'Interview cancelled', 'The interview did not happen (from Focus)', at)]), onApplication(application, {next_interview: ''}, at)];
+    const key = `cancel:${utcSecond(data.next_interview)}`, noted = events.some(one => one.source_id === key);   // a press cut off after its event; another time asks again
+    return [...(noted ? [] : [event(job, 'Interview cancelled', 'The interview did not happen (from Focus)', at, {source_id: key})]), onApplication(application, {next_interview: ''}, at)];
   }
   if (what === 'interview_held') return heldOps(store, application, events, notes, at);
   if (what === 'details_skipped') {
