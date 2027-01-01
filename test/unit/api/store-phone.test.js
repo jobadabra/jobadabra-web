@@ -403,7 +403,7 @@ test('after a move the signed-in computer gives the phone its view and keeps its
   };
   const moving = (what, moveId, extra = {}) => signed(move, MAC, 'POST', '/api/store/move', {do: what, moveId, ...extra}, words);
   const kept = (ops, who = MAC, extra = {}) => signed(sync, who, 'POST', '/api/store/sync', {ops, ...extra}, words);
-  const allow = (who, on = true) => signed(phoneStore, who, 'PUT', '/api/app/phone/store', {id: PHONE, allow: on}, new Date(), words);
+  const allow = (who, on = true) => signed(phoneStore, who, 'PUT', '/api/app/phone/store', {id: PHONE, allow: on}, new Date(), words);   // clock: relative beside give() and read(), which stamp rows by the real clock
 
   assert.equal((await moving('begin', 'move-aaaa')).state, 'moving');
   assert.equal((await kept(job(1, 'Kit ready'), MAC, {move: 'move-aaaa'})).results[1].status, 'ok');
