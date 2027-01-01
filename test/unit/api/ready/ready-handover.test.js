@@ -934,3 +934,17 @@ test('a "No" that names an older attempt leaves our server\'s newer Send alone',
   assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(30))).error, 'settled');
   assert.deepEqual(all(w, store), before);
 }));
+
+// Why (1 Jan 2027, second read of #5584): A's permit answer was lost, B's press in Chrome found the job held and left no trace, and A's "not taken" then let A send it again.
+test('a press heard while a lost permit holds the job is kept: the holder\'s "not taken" frees nothing, and the presser\'s own "No" does', async () => {
+  const w = world(), C = '11111111-aaaa-4bbb-8ccc-000000000003', D = '11111111-aaaa-4bbb-8ccc-000000000004';
+  const a = await mac(w, {do: 'take'});
+  const send_ = attempt => mac(w, {do: 'send', turn: a.turn, attempt, person: true, urlKey: URL_KEY});
+  assert.equal((await send_(C)).status, 200);
+  assert.equal((await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.deepEqual(ledger(w), ['unknown']);
+  await mac(w, {do: 'told', attempt: C, ended: 'not_taken', urlKey: URL_KEY});
+  assert.equal((await send_(D)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.equal((await send_(D)).status, 200);
+});

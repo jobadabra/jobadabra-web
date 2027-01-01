@@ -48,6 +48,12 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
   }
 }
 
+/** A person's press was heard for a job another attempt holds unproven: the row becomes that press's, outcome unknown, so the other attempt's "it did not go" frees nothing. Throws when it cannot be written. */
+export async function pressedElsewhere(env, account, urlKey, attempt, now = new Date()) {
+  await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'unknown', at = ?, attempt = ?, call = NULL WHERE account = ? AND job = ? AND state IN ('claimed', 'claimed_by_person') AND COALESCE(attempt, '') != ?")
+    .bind(now.toISOString(), attempt, account, await jobNumber(env, account, urlKey), attempt).run();
+}
+
 // A proof over whatever row is there, yes or no; a new row only with the yes. Why (1 Jan 2027, #937 review): one statement, so that no claim or release can fall between the two and lose the proof.
 async function prove(env, account, job, at, attempt, yes) {
   const guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
