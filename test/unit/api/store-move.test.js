@@ -147,3 +147,36 @@ test('what a move compares and carries: each file with its sha256, and the app\'
   const file = (await call({move: FIRST, since: 0})).changes.find(c => c.table === 'files');
   assert.equal(file.data.sha256, createHash('sha256').update('bytes').digest('hex'));
 });
+
+test('the phone\'s press reads the states the move writes: refused while moving, written once moved, refused again after the way back', async () => {
+  const {env, go, call} = await world();
+  const stub = env.ACCOUNT_STORE.jurisdiction('eu'), object = stub.get(stub.idFromName('acc_a'));
+  const ask = async body => { const answer = await object.fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})}); return {status: answer.status, ...await answer.json()}; };
+  const press = opId => ask({acting: {phone: 'ph_1', opId, job: 'nothing1', what: 'dismiss', found: []}});
+  await go('begin', FIRST);
+  await go('commit', FIRST, {counts: none});
+  assert.equal((await ask({writer: {device: `dev_${'1'.repeat(32)}`, kind: 'mac'}, phone: 'ph_1', allow: true})).status, 200);
+  assert.equal((await press('op-000001')).error, 'gone');   // moved: the press is looked at
+  await go('begin', NEXT, {to: 'mac'});
+  assert.deepEqual([(await press('op-000002')).status, (await press('op-000003')).error], [503, 'moving']);
+  await go('commit', NEXT, {counts: none});
+  assert.deepEqual([(await press('op-000004')).status, (await press('op-000005')).error], [409, 'not here']);
+  assert.equal((await call({since: 0})).error, 'not here');
+});
+
+test('a wipe that fails halfway leaves a move to finish, not an account that looks whole', async () => {
+  const {env, go, call, keep} = await world();
+  await go('begin', FIRST);
+  await keep('cv.pdf', FIRST);
+  await go('drop', FIRST);
+  await go('begin', NEXT);
+  await keep('cv.pdf', NEXT);
+  await go('drop', NEXT);
+  const real = env.STORE_FILES.list;
+  env.STORE_FILES.list = async () => { throw new Error('down'); };
+  assert.equal((await go('begin', 'move-cccc')).status, 503);
+  assert.equal((await go('state')).state, 'moving');
+  env.STORE_FILES.list = real;
+  assert.equal((await go('begin', 'move-cccc')).state, 'moving');
+  assert.equal((await call({move: 'move-cccc', since: 0})).changes.length, 0);
+});

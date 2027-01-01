@@ -62,7 +62,11 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
 
   if (what === 'begin') {
     if (move.state === 'moving') {
-      if (mine && move.to === to) { keep(storage, {...move, seen: at}); return answer(storage, store); }
+      if (mine && move.to === to) {
+        if (move.emptying) await empty(env, storage, account);   // the wipe of the first try did not finish
+        keep(storage, {...move, emptying: undefined, seen: at});
+        return answer(storage, store);
+      }
       // Only the half that fills the database is taken over: it is a copy, its source whole. A move back may already have switched on the computer.
       if (!(move.to === 'server' && to === 'server' && move.moveId !== moveId && at - move.seen >= LOST_MS)) return no('other');
     } else {
@@ -70,8 +74,13 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
       if (to === 'server' && move.state === 'moved') return no('moved');
       if (to === 'mac' && move.state !== 'moved') return no('not moved');
     }
-    if (to === 'server') await empty(env, storage, account);
-    keep(storage, {state: 'moving', moveId, to, by: device, since: now.toISOString(), seen: at, done: move.done});
+    const begun = {state: 'moving', moveId, to, by: device, since: now.toISOString(), seen: at, done: move.done};
+    if (to === 'server') {
+      // Why (#955 review): marked before the wipe, so one that fails halfway leaves a move to finish or drop, never an account that looks whole.
+      keep(storage, {...begun, emptying: true});
+      await empty(env, storage, account);
+    }
+    keep(storage, begun);   // the wipe takes the mark with it
     return answer(storage, store);
   }
 

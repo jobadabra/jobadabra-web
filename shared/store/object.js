@@ -125,7 +125,7 @@ export class AccountStoreObject {
   }
 
   // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
-  // its next push would not know of the press (`meta` 'move' is the move's own state, shared/store/move.js).
+  // its next push would not know of the press (the move's state, shared/store/move.js).
   async press(account, {phone, opId, job, what, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
@@ -134,7 +134,7 @@ export class AccountStoreObject {
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
-    const move = store.rows("SELECT value FROM meta WHERE name = 'move'")[0], state = move ? JSON.parse(move.value).state : 'mac';
+    const {state} = moveOf(this.state.storage);
     if (state === 'moving') return json(503, {ok: false, error: 'moving'});
     if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
     const done = await act(store, {opId, job, what}, {full: databaseFull(this.state.storage), found});
