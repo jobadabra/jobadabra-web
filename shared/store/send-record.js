@@ -13,10 +13,10 @@ const PRESS = /^[\w:-]{8,80}$/;
 // link, form: the SHA-256 of an address, made on the computer. code: the job's number in the app, all that older apps send.
 const NAME = /^(?:(?:link|form):[0-9a-f]{64}|code:[\w.:-]{1,64})$/;
 
-function checked({press, names, device}, named = true) {
+function checked({press, names, device}) {
   if (!PRESS.test(String(press ?? ''))) throw new TypeError('bad press id');
   if (!device || typeof device !== 'string') throw new TypeError('a press needs its device');
-  if (named && !(Array.isArray(names) && names.length && names.length <= 4 && names.every(name => typeof name === 'string' && NAME.test(name)))) throw new TypeError('bad job names');
+  if (!(Array.isArray(names) && names.length && names.length <= 4 && names.every(name => typeof name === 'string' && NAME.test(name)))) throw new TypeError('bad job names');
 }
 async function numbers(env, account, names) {
   await sameKey(env);
@@ -24,9 +24,9 @@ async function numbers(env, account, names) {
 }
 /** SQL: the account's other presses of the job. Binds: the account, each number, the press id. */
 const OTHERS = count => `FROM send_names n JOIN send_record r ON r.account = n.account AND r.press = n.press WHERE n.account = ? AND n.name IN (${Array(count).fill('?').join(', ')}) AND r.press != ?`;
-// The names follow their press in the same transaction; `mine`: only for a line this very request made.
-const nameRows = (env, account, press, jobs, mine = null) => jobs.map(job => env.RECORDS.prepare(`INSERT OR IGNORE INTO send_names (account, name, press) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM send_record WHERE account = ? AND press = ?${mine ? ' AND device = ? AND at = ?' : ''})`)
-  .bind(account, job, press, account, press, ...(mine || [])));
+// The names follow their press in the same transaction, and only by the request `mine` names: a call that was refused must not tie its job names to a press, which would then block jobs it had nothing to do with.
+const nameRows = (env, account, press, jobs, mine) => jobs.map(job => env.RECORDS.prepare(`INSERT OR IGNORE INTO send_names (account, name, press) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM send_record WHERE account = ? AND press = ? AND (${mine.sql}))`)
+  .bind(account, job, press, account, press, ...mine.binds));
 const rowOf = (env, account, press) => env.RECORDS.prepare('SELECT press, state, device, word, at, until FROM send_record WHERE account = ? AND press = ?').bind(account, press).first();
 
 /**
@@ -37,11 +37,11 @@ export async function askToSend(env, account, {press, names, device, by}, now = 
   checked({press, names, device});
   if (!['person', 'automatic'].includes(by)) throw new TypeError('who presses?');
   try {
-    const jobs = await numbers(env, account, names), at = now.toISOString(), until = new Date(now.getTime() + PRESS_MS).toISOString();
+    const jobs = await numbers(env, account, names), call = crypto.randomUUID(), at = now.toISOString(), until = new Date(now.getTime() + PRESS_MS).toISOString();
     const closed = by === 'person' ? "('open', 'sent')" : "('open', 'sent', 'not_sent')", others = [account, ...jobs, press];
     const [made] = await env.RECORDS.batch([
-      env.RECORDS.prepare(`INSERT INTO send_record (account, press, state, by_whom, device, at, until) SELECT ?, ?, 'open', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 ${OTHERS(jobs.length)} AND r.state IN ${closed}) ON CONFLICT DO NOTHING`).bind(account, press, by, device, at, until, ...others),
-      ...nameRows(env, account, press, jobs, [device, at])]);
+      env.RECORDS.prepare(`INSERT INTO send_record (account, press, state, by_whom, device, at, until, call) SELECT ?, ?, 'open', ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 ${OTHERS(jobs.length)} AND r.state IN ${closed}) ON CONFLICT DO NOTHING`).bind(account, press, by, device, at, until, call, ...others),
+      ...nameRows(env, account, press, jobs, {sql: 'call = ?', binds: [call]})]);
     if (made.meta.changes === 1) return {ok: true, until};
     const held = await env.RECORDS.prepare(`SELECT r.press, r.state, r.device, r.at ${OTHERS(jobs.length)} AND r.state IN ${closed} ORDER BY CASE r.state WHEN 'sent' THEN 0 WHEN 'open' THEN 1 ELSE 2 END, r.at DESC LIMIT 1`).bind(...others).first();
     if (held) return {ok: false, why: held.state, press: held.press, device: held.device, at: held.at};
@@ -58,7 +58,7 @@ export async function pressedAnyway(env, account, {press, names, device}, now = 
   const jobs = await numbers(env, account, names), at = now.toISOString();
   await env.RECORDS.batch([
     env.RECORDS.prepare("INSERT INTO send_record (account, press, state, by_whom, device, at) VALUES (?, ?, 'open', 'person', ?, ?) ON CONFLICT (account, press) DO UPDATE SET state = 'open' WHERE state = 'nothing_pressed'").bind(account, press, device, at),
-    ...nameRows(env, account, press, jobs)]);
+    ...nameRows(env, account, press, jobs, {sql: 'device = ?', binds: [device]})]);
 }
 
 /**
@@ -68,12 +68,14 @@ export async function pressedAnyway(env, account, {press, names, device}, now = 
 export async function pressEnded(env, account, {press, names, device, how}, now = new Date()) {
   checked({press, names, device});
   if (how !== 'sent' && how !== 'nothing_pressed' && !WORDS.includes(how)) throw new TypeError('how did it end?');
-  const jobs = await numbers(env, account, names), at = now.toISOString(), state = WORDS.includes(how) ? 'open' : how, word = state === 'open' ? how : '';
-  const change = {sent: "SET state = 'sent', word = '' WHERE state != 'sent'", nothing_pressed: "SET state = 'nothing_pressed', word = '' WHERE state = 'open' AND device = excluded.device",
-    open: "SET word = excluded.word, until = '' WHERE state = 'open' AND device = excluded.device"}[state];
+  const jobs = await numbers(env, account, names), call = crypto.randomUUID(), at = now.toISOString(), state = WORDS.includes(how) ? 'open' : how, word = state === 'open' ? how : '';
+  const change = {sent: "SET state = 'sent', word = '', call = excluded.call WHERE state != 'sent'", nothing_pressed: "SET state = 'nothing_pressed', word = '', call = excluded.call WHERE state = 'open' AND device = excluded.device",
+    open: "SET word = excluded.word, until = '', call = excluded.call WHERE state = 'open' AND device = excluded.device"}[state];
+  // A proof adds its names also where the press is sent already: the form's address may be known only now.
+  const mine = how === 'sent' ? {sql: "state = 'sent'", binds: []} : {sql: 'call = ?', binds: [call]};
   await env.RECORDS.batch([
-    env.RECORDS.prepare(`INSERT INTO send_record (account, press, state, device, word, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (account, press) DO UPDATE ${change}`).bind(account, press, state, device, word, at),
-    ...nameRows(env, account, press, jobs)]);
+    env.RECORDS.prepare(`INSERT INTO send_record (account, press, state, device, word, at, call) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (account, press) DO UPDATE ${change}`).bind(account, press, state, device, word, at, call),
+    ...nameRows(env, account, press, jobs, mine)]);
   if (how !== 'sent') return {twice: false};
   return {twice: !!await env.RECORDS.prepare(`SELECT 1 AS x ${OTHERS(jobs.length)} AND r.state = 'sent' LIMIT 1`).bind(account, ...jobs, press).first()};
 }

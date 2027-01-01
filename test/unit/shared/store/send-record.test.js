@@ -156,6 +156,26 @@ test('a second computer made from copied app data uses the first one\'s press id
   assert.equal(why(await mac2.person(mac2.id())), 'open');
 });
 
+test('a refused call ties no job to a press: an ask under a used id, and a word the press does not take', async () => {
+  const {mac, mac2, server} = world(), one = mac.id(), other = {names: [OTHER]};
+  await mac.person(one);
+  assert.equal(why(await mac.person(one, other)), 'used');   // the same id, device and time
+  await mac2.ended(one, {how: 'nothing_pressed', ...other});
+  await mac2.ended(one, {how: 'form_open', ...other});
+  await mac.ended(one, {how: 'sent'});
+  await mac.ended(one, {how: 'nothing_pressed', ...other});
+  await mac.ended(one, {how: 'no_word', ...other});
+  assert.equal(why(await server.auto(server.id(), other)), 'yes');
+});
+
+test('a proof said again with the form\'s address, known only now, blocks by that address too', async () => {
+  const {mac, mac2, server} = world(), one = mac.id();
+  await mac.person(one);
+  await mac.ended(one, {how: 'sent'});
+  await mac2.ended(one, {how: 'sent', names: [LINK, FORM]});
+  assert.equal(why(await server.auto(server.id(), {names: [FORM]})), 'sent');
+});
+
 test('a proof wins over a "No"; a second proven press is told as twice', async () => {
   const {mac, mac2, answer} = world(), one = mac.id(), two = mac2.id();
   await mac.person(one);
