@@ -119,7 +119,7 @@ export class AccountStoreObject {
     const move = store.rows("SELECT value FROM meta WHERE name = 'move'")[0], state = move ? JSON.parse(move.value).state : 'mac';
     if (state === 'moving') return json(503, {ok: false, error: 'moving'});
     if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
-    const done = await act(store, {opId, job, what});
+    const done = await act(store, {opId, job, what}, {full: databaseFull(this.state.storage)});
     return json(done.ok ? 200 : {gone: 404, sent: 409, 'bad body': 400}[done.error] || 503, done);
   }
 

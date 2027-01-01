@@ -54,8 +54,8 @@ async function opFor(store, {job, what}) {
   return {table: 'applications', id: await jobId(key), urlKey: key, base: 0, set: {url, title, company, location, work_mode, fit, stage: to, source: APP, origin: 'Outbound', created_at: at, updated_at: at}, age: {stage: 0}};
 }
 
-/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'later'}. */
-export async function act(store, {opId, job, what} = {}) {
+/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'full' | 'later'}. With `full` (limits.js) nothing new is written, as for the computer's push. */
+export async function act(store, {opId, job, what} = {}, {full = false} = {}) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what)) return {ok: false, error: 'bad body'};
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
@@ -66,7 +66,7 @@ export async function act(store, {opId, job, what} = {}) {
     await store.keepOp(opId, {status: 'ok', rev});
     return {ok: true, rev};
   }
-  const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone'});
+  const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone', full});
   if (result.status === 'ok') return {ok: true, rev: result.rev};
-  return {ok: false, error: result.status === 'refused' && result.why === 'sent' ? 'sent' : 'later'};
+  return {ok: false, error: result.status === 'refused' && ['sent', 'full'].includes(result.why) ? result.why : 'later'};
 }

@@ -10,6 +10,7 @@ import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
+import {LIMITS} from '../../../shared/store/limits.js';
 
 const ROOT = new URL('../../../', import.meta.url);
 function d1(folder) {
@@ -271,6 +272,10 @@ test('a press is written only once the account has moved, and a sent or prepared
   }
   assert.equal((await act('dismiss', 'ffffffff', 'press-0002')).status, 404);
   assert.equal((await act('apply', open, 'press-0003')).status, 400);
+  storage.sql.databaseSize = LIMITS.databaseBytes;
+  const full = await act('dismiss', open, 'press-0005');
+  assert.deepEqual([full.status, full.error], [503, 'full'], 'a full database takes no new write from the phone either');
+  assert.equal((await act('save', open, 'press-0001')).status, 200, 'a press already written is answered as before');
   env.STATS.db.exec('DELETE FROM phones');
   assert.equal((await act('save', open, 'press-0004')).status, 410);
 });
