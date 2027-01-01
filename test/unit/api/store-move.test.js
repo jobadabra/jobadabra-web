@@ -174,9 +174,10 @@ test('a wipe that fails halfway leaves a move to finish, not an account that loo
   await go('drop', NEXT);
   const real = env.STORE_FILES.list;
   env.STORE_FILES.list = async () => { throw new Error('down'); };
-  assert.equal((await go('begin', 'move-cccc')).status, 503);
-  assert.equal((await go('state')).state, 'moving');
-  env.STORE_FILES.list = real;
+  try {
+    assert.equal((await go('begin', 'move-cccc')).status, 503);
+    assert.equal((await go('state')).state, 'moving');
+  } finally { env.STORE_FILES.list = real; }
   assert.equal((await go('begin', 'move-cccc')).state, 'moving');
   assert.equal((await call({move: 'move-cccc', since: 0})).changes.length, 0);
 });

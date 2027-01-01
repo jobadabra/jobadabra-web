@@ -53,7 +53,7 @@ export class AccountStoreObject {
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
-      if (move) return await this.move(account, writer, move, versions);
+      if (move) return writer?.device ? await this.move(account, writer, move, versions) : taken();
       if (take) {
         if (!writer) return taken();
         const closed = gate(this.state.storage, {}, this.clock());
