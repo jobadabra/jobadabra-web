@@ -1,0 +1,123 @@
+// Signing a device in with a mailed code (api/device.js, shared/device-token.js): the limits, who gets a code, the credential and signing out. Made-up data only.
+import assert from 'node:assert/strict';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {DEVICES_MAX, HOURLY, device} from '../../../api/device.js';
+import {remember} from '../../../shared/address-history.js';
+import {deviceOf} from '../../../shared/device-token.js';
+import {addrOf} from '../../../shared/mail.js';
+
+const DIR = new URL('../../../db/migrations/', import.meta.url);
+function d1() {
+  const db = new DatabaseSync(':memory:');
+  for (const file of readdirSync(DIR).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(file, DIR), 'utf8'));
+  const statement = (sql, args = []) => ({bind: (...v) => statement(sql, v), run: async () => ({meta: {changes: Number(db.prepare(sql).run(...args).changes)}}),
+    all: async () => ({results: db.prepare(sql).all(...args).map(row => ({...row}))}), first: async () => { const row = db.prepare(sql).get(...args); return row ? {...row} : null; }});
+  return {db, prepare: sql => statement(sql)};
+}
+const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }}; };
+const NOW = new Date('2027-01-01T10:00:00Z'), EMAIL = 'a@example.com', later = hours => new Date(NOW.getTime() + hours * 3600000);
+
+async function world() {
+  const mails = [];
+  const env = {DEVICE_SIGNIN: 'owner', STORE_OWNER_ACCOUNT: 'acc_a', MAIL: 'on', STATS: d1(), HOSTED_KEK: 'kek-for-tests', STATS_SALT: 'salt', WAITLIST: kv(), EMAIL: {send: async mail => { mails.push(mail); return {messageId: 'm'}; }}};
+  for (const [id, mail] of [['acc_a', EMAIL], ['acc_b', 'b@example.com']])
+    env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, email_confirmed_at, created_at, plan) VALUES (?, ?, ?, ?, 'x', 'pro')").run(id, await addrOf(mail), mail, later(-2400).toISOString());
+  const call = async (path, body, {method = 'POST', token, ip = '10.0.0.1', now = NOW} = {}) => {
+    const answer = await device(new Request(`https://x${path}`, {method, headers: {'cf-connecting-ip': ip, ...(token && {authorization: `Bearer ${token}`})}, ...(method !== 'GET' && {body: JSON.stringify(body || {})})}), env, now);
+    return {status: answer.status, ...(answer.status === 404 && path !== '/api/device' ? {} : await answer.json())};
+  };
+  const code = () => /\b\d{6}\b/.exec(mails.at(-1).text)[0];
+  const signIn = async (kind = 'mac', opts = {}) => {
+    const {ask} = await call('/api/device/start', {email: EMAIL}, opts);
+    return call('/api/device/verify', {email: EMAIL, code: code(), ask, kind, name: 'Demo Mac'}, opts);
+  };
+  return {env, mails, call, code, signIn};
+}
+
+test('switched off, there are no such routes', async () => {
+  const {env, call, mails} = await world();
+  env.DEVICE_SIGNIN = 'off';
+  assert.equal((await call('/api/device/start', {email: EMAIL})).status, 404);
+  assert.equal(mails.length, 0);
+});
+
+test('a code signs a device in; its token names the account, and only its hash is kept', async () => {
+  const {env, signIn, mails} = await world();
+  const got = await signIn();
+  assert.deepEqual([got.status, got.account], [200, 'acc_a']);
+  assert.equal(mails.length, 1);
+  const me = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token}`}}), env);
+  assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a'});
+  assert.ok(!JSON.stringify(env.STATS.db.prepare('SELECT * FROM devices').all()).includes(got.token.split('.').at(-1)));
+  const wrong = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token.slice(0, -1)}${got.token.endsWith('0') ? '1' : '0'}`}}), env);
+  assert.equal(wrong.state, 'out');
+});
+
+test('an unknown address, another account while only the owner may, and a recently changed address get the same answer and no code', async () => {
+  const {env, call, mails} = await world();
+  const same = async email => { const {status, ok, minutes, ask} = await call('/api/device/start', {email}); assert.deepEqual([status, ok, minutes, ask.length, mails.map(m => m.to)], [200, true, 10, 32, []], email); };
+  await same('nobody@example.com');
+  await same('b@example.com');
+  env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES ('i', 'acc_a', 'x', 'x')").run();   // the history is kept per computer, and the one that changes an address is one
+  await remember(env, 'acc_a', NOW);
+  env.STATS.db.prepare("UPDATE pro_accounts SET email = 'new@example.com', email_hash = ? WHERE id = 'acc_a'").run(await addrOf('new@example.com'));
+  await same('new@example.com');
+  assert.equal(mails.length, 0);
+});
+
+test('a wrong code counts; after five the code is locked, and only who asked can spend a try', async () => {
+  const {call, code} = await world();
+  const {ask} = await call('/api/device/start', {email: EMAIL});
+  const wrong = code() === '000000' ? '111111' : '000000', send = (given, more = {}) => call('/api/device/verify', {email: EMAIL, code: given, ask, kind: 'mac', name: 'x', ...more});
+  for (let i = 0; i < 7; i++) assert.equal((await send(wrong, {ask: 'f'.repeat(32)})).error, 'expired');
+  for (let i = 0; i < 5; i++) assert.equal((await send(wrong)).error, 'wrong');
+  assert.deepEqual([(await send(code())).status, (await send(code())).error], [429, 'locked']);
+});
+
+test('per hour: codes per address, codes per network, and tries per network', async () => {
+  const {env, call} = await world();
+  const ask = (email, ip = '10.0.0.1', now = NOW) => call('/api/device/start', {email}, {ip, now});
+  for (let i = 0; i < HOURLY.startAddress; i++) assert.equal((await ask(EMAIL, `10.0.1.${i}`)).status, 200);
+  assert.equal((await ask(EMAIL, '10.0.1.99')).status, 429);
+  assert.equal((await ask(EMAIL, '10.0.1.99', later(1))).status, 200);
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(DISTINCT hour) AS n FROM device_asks').get().n, 1);   // the hour before has aged out
+  for (let i = 0; i < HOURLY.startNetwork; i++) assert.equal((await ask(`p${i}@example.com`, '10.0.2.1')).status, 200);
+  assert.equal((await ask('one-more@example.com', '10.0.2.1')).status, 429);
+  const tried = () => call('/api/device/verify', {email: EMAIL, code: '1', ask: 'f'.repeat(32), kind: 'mac', name: 'x'}, {ip: '10.0.3.1'});
+  for (let i = 0; i < HOURLY.verifyNetwork; i++) assert.notEqual((await tried()).status, 429);
+  assert.equal((await tried()).status, 429);
+});
+
+test('the list, signing one out, another account\'s device is not to be signed out, and no more than the most', async () => {
+  const {env, call, signIn} = await world();
+  const first = await signIn(), second = await signIn('iphone');
+  const list = await call('/api/device', null, {method: 'GET', token: first.token});
+  assert.deepEqual(list.devices.map(d => [d.kind, d.this]), [['mac', true], ['iphone', false]]);
+  env.STATS.db.prepare("INSERT INTO devices VALUES ('dev_other', 'acc_b', 'h', 'mac', 'n', 'x', 'x')").run();
+  assert.equal((await call('/api/device', {id: 'dev_other'}, {method: 'DELETE', token: first.token})).status, 404);
+  assert.equal((await call('/api/device', {id: second.device}, {method: 'DELETE', token: first.token})).status, 200);
+  assert.equal((await call('/api/device', null, {method: 'GET', token: second.token})).error, 'signed out');
+  for (let i = 1; i < DEVICES_MAX; i++) env.STATS.db.prepare("INSERT INTO devices VALUES (?, 'acc_a', 'h', 'mac', 'n', 'x', 'x')").run(`dev_${i}`);
+  assert.equal((await signIn('mac', {now: later(2)})).error, 'devices');
+});
+
+test('a database that does not answer is "later", never "signed out"', async () => {
+  const {env, call, signIn} = await world();
+  const {token} = await signIn();
+  env.STATS = {prepare: () => { throw new Error('down'); }};
+  assert.deepEqual(await call('/api/device', null, {method: 'GET', token}), {status: 503, ok: false, error: 'later'});
+});
+
+test('start answers before it looks anyone up or mails, so its time tells nobody who has an account', async () => {
+  const {env, mails} = await world(), later_ = [];
+  let release;
+  env.EMAIL = {send: () => new Promise(done => { release = () => { mails.push(1); done({messageId: 'm'}); }; })};
+  const answer = await device(new Request('https://x/api/device/start', {method: 'POST', body: JSON.stringify({email: EMAIL})}), env, NOW, {waitUntil: work => later_.push(work)});
+  assert.deepEqual([answer.status, mails.length, later_.length], [200, 0, 1]);
+  while (!release) await new Promise(done => setImmediate(done));
+  release();
+  await later_[0];
+  assert.equal(mails.length, 1);
+});
