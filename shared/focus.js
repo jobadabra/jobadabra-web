@@ -12,7 +12,7 @@ const ORDER = {offer: 0, book: 1, happened: 1.3, details: 1.5, reply: 2, prepare
 const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
 const SENT = ['Applied', 'Confirmation received'];   // went out, by the Mac's rule (focus_state.py): "I'm out: withdraw" rather than "Dismiss"
 const REACHED = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];   // jobadabra src/feedback.py: asked for feedback only after one of these
-const NO_PAGE = /mail\.google\.com|linkedin\.com\/messaging|(?:jobpilotto|jobadabra)\.(?:workers\.dev|top)\/lead/;   // a link that is no posting
+const NO_PAGE = /mail\.google\.com|linkedin\.com\/messaging|(?:jobpilotto\.top|jobpilotto\.workers\.dev|jobadabra\.(?:workers\.dev|top))\/lead/;   // a link that is no posting
 
 const key = id => String(id || '').replaceAll('-', '');
 const at = value => { const found = Date.parse(value || ''); return Number.isFinite(found) ? found : null; };
