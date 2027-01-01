@@ -18,15 +18,10 @@ export function take(url, env = process.env) {
 
 const gh = (...args) => execFileSync('gh', args, {encoding: 'utf8', maxBuffer: 64 * 1024 * 1024}).trim();
 const sleep = ms => new Promise(done => setTimeout(done, ms));
-const newest = () => gh('run', 'list', '-R', REPO, '--workflow', WORKFLOW, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId');
-
-/** One run of the workflow on `url` -> {id, summary} (summary null when the run printed none). */
+/** One run of the workflow on `url` -> {id, summary} (summary null when the run printed none). The run is the one the dispatch returns, never "the newest": a run started by hand at the same moment would give its figures to this form. */
 async function runOne(url, ref) {
-  const before = newest();
-  gh('workflow', 'run', WORKFLOW, '-R', REPO, '--ref', ref, '-f', `url=${url}`);
-  let id = before;
-  for (let i = 0; i < 20 && id === before; i++) { await sleep(15000); id = newest(); }
-  if (id === before) throw new Error('the dispatched run did not appear');
+  const id = gh('workflow', 'run', WORKFLOW, '-R', REPO, '--ref', ref, '-f', `url=${url}`).match(/\/actions\/runs\/(\d+)/)?.[1];
+  if (!id) throw new Error('the dispatch gave no run address (a newer gh prints it)');
   let state = '';
   for (let i = 0; i < 40 && state !== 'completed'; i++) { await sleep(45000); state = gh('run', 'view', id, '-R', REPO, '--json', 'status', '--jq', '.status'); }
   if (state !== 'completed') throw new Error(`run ${id} did not finish in time`);
