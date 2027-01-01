@@ -225,7 +225,7 @@ async function result(request, env, now) {
     const known = await env.STATS.prepare('SELECT 1 AS n FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, String(given.job)).first();
     return known ? json({ok: true, dropped: true, stop: false}) : json({ok: false, error: 'unknown job'}, 404);
   }
-  if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(env, row)).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
+  if (!reading) await serverDone(env, row, String(given.job), row.held === 1 && ['prepared', 'partial'].includes(state) ? new Date(heldUntil(env, {...row, state: 'finished', finished_at: stamp(now)})).toISOString() : '');   // a form held open for its person stays the server's as long as it is open (api/ready-hold.js)
   if (!reading) await keepLeft(env, row, String(given.job), given.empty, now);   // which questions, in the employer's words (api/ready-left.js)
   // A fill that filled nothing: the owner is told (api/ready-empty.js).
   if (!cloud && ['failed', 'no-form'].includes(state) && !(filled > 0)) await tellEmptyFill(env, row, state, given);

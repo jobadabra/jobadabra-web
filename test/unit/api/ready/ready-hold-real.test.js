@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict';
 import {afterEach, beforeEach, test} from 'node:test';
 import {erase} from '../../../../api/ready-erase.js';
+import {ready, readyToken} from '../../../../api/ready.js';
 import {tick} from '../../../../api/ready-tick.js';
 import {heldFor} from '../../../../api/ready-held-press.js';
 import {MAX_HOLDS_DAY, sendGaps} from '../../../../shared/ready-hold-real.js';
-import {ME, OTHER, RUN, begun, call, fill, job, later, now, trial} from './held-trial.js';
+import {ME, OTHER, RUN, SITE, begun, call, fill, job, later, now, trial} from './held-trial.js';
 
 const REAL = {READY_OWNER: ME, READY_HOLD_REAL: ME};
 const posting = (id = 'j1') => job(id, `https://jobs.example.test/${id}`);
@@ -59,12 +60,13 @@ test('every way of ending and deleting closes a held real form', async () => {
 });
 
 test('the day is counted from when each hold began, not from its upload, and the cost shows as it grows', async () => {
-  const w = await started();
+  const w = await started({...REAL, READY_HOLD_REAL_HOURS: '4'});
   await w.finish(w.batch);
   await tick(w.e, later(60));
   const cost = () => w.e.STATS.db.prepare("SELECT usd FROM ai_cost_runs WHERE job = 'ready-hold'").get().usd;
   assert.ok(cost() > 0.04 && cost() < 0.05, `one hour: ${cost()}`);
-  assert.equal(w.held(), 1);
+  await tick(w.e, later(120));
+  assert.ok(cost() > 0.08 && cost() < 0.09, `two hours: ${cost()}`);
   w.e.STATS.db.prepare('UPDATE ready_batches SET created_at = ?').run('2026-12-01T00:00:00.000Z');   // uploaded long before it started
   w.e.STATS.db.prepare("UPDATE ready_batches SET held = 2").run();
   const {HOLDS_COUNTED} = await import('../../../../shared/ready-hold-real.js');
@@ -78,7 +80,24 @@ test('a real form stays open 1 hour unless set longer, and is then closed by us'
     await w.finish(w.batch);
     await tick(w.e, later(open));
     assert.deepEqual([w.held(), w.closed], [1, []], `${hours}: still open`);
+    const usd = w.e.STATS.db.prepare("SELECT usd FROM ai_cost_runs WHERE job = 'ready-hold'").get().usd;
+    assert.ok(Math.abs(usd - open * 60 * 12 / 1e6) < 1e-6, `${hours}: costed to now (${usd})`);
     await tick(w.e, later(shut));
     assert.deepEqual([w.held(), w.closed, await heldFor(w.e, ME, 'j1', later(shut))], [0, ['/close'], null], `${hours}: closed`);
   }
+});
+
+test('a fill that takes 80 minutes is not closed in the middle, and then its person has the whole hour', async () => {
+  const w = await started();
+  await tick(w.e, later(75));
+  assert.deepEqual([w.held(), w.closed], [1, []], 'still filling');
+  const headers = {authorization: `Bearer ${await readyToken(w.e, w.batch)}`};
+  const result = await ready(new Request(`${SITE}/api/ready/result`, {method: 'POST', headers, body: JSON.stringify({job: 'j1', state: 'prepared', filled: 5, left: 0, ms: 1000, costMicro: 12})}), w.e, later(80));
+  assert.equal(result.status, 200);
+  const shown = await call(w.e, 'GET', 'form?job=j1');
+  assert.equal(shown.form.until, later(140).toISOString(), 'what the person is told is when it closes');
+  await tick(w.e, later(135));
+  assert.deepEqual([w.held(), w.closed], [1, []]);
+  await tick(w.e, later(141));
+  assert.deepEqual([w.held(), w.closed], [0, ['/close']]);
 });

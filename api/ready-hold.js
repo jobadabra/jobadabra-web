@@ -8,7 +8,7 @@ import {readyToken} from './ready-morning.js';
 import {LIVE} from './ready-line.js';
 import {serverGone, takenFrom} from './ready-turn.js';
 
-const HOLD_MS = 24 * 3600_000 + 10 * 60_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, TAKEN_CLOSE_MS = 3000, SITE = 'https://www.jobadabra.top';
+const HOLD_MS = 24 * 3600_000, RUN_MS = 3 * 3600_000, CLOSE_MS = 10_000, TAKEN_CLOSE_MS = 3000, SITE = 'https://www.jobadabra.top';
 
 /** May this run's form be held, asked as it starts? Marks it when yes. The address was checked when the run was handed over (testRefusal); asked again here, as the install may have been named only since: every form on our own site. */
 export async function mayHold(env, row, now = new Date()) {
@@ -32,13 +32,20 @@ export async function mayHold(env, row, now = new Date()) {
   } catch (error) { console.error(`held form not begun: ${error.message}`); return false; }
 }
 
-const BEGIN_MS = 10 * 60_000;   // for its server to begin
 const began = row => Date.parse(row.expires_at) - RUN_MS;   // `expires_at` is the run's start plus api/ready.js RUN_HOURS
-/** How long a run's form is kept: a test install's the server's whole day (held.mjs HOLD_MS); a real one READY_HOLD_REAL_HOURS, 1 by default, never more than that day. */
-const keptMs = (env, row) => (listed(env, row.install) ? HOLD_MS : Math.min(Number(env.READY_HOLD_REAL_HOURS) > 0 ? Number(env.READY_HOLD_REAL_HOURS) * 3600_000 + BEGIN_MS : 3600_000 + BEGIN_MS, HOLD_MS));
+const BEGIN_MS = 10 * 60_000;   // for a test's server to begin
+/** A real form's time once it is filled and waits for its person: READY_HOLD_REAL_HOURS, 1 by default. */
+const waitMs = env => (Number(env.READY_HOLD_REAL_HOURS) > 0 ? Number(env.READY_HOLD_REAL_HOURS) : 1) * 3600_000;
 
-/** When a held form's time is over (ms). */
-export const heldUntil = (env, row) => began(row) + keptMs(env, row);
+/**
+ * When a held form's time is over (ms). A test install's: the server's whole day from the run's start (held.mjs HOLD_MS). A real one's: its waiting time from when the run stopped filling, never past that day;
+ * while it still fills there is no end (a run has its own time limit, api/ready-tick.js), so nobody's form is closed in the middle of a fill.
+ */
+export const heldUntil = (env, row) => {
+  if (listed(env, row.install)) return began(row) + HOLD_MS + BEGIN_MS;
+  const day = began(row) + HOLD_MS;
+  return row.state === 'finished' && row.finished_at ? Math.min(Date.parse(row.finished_at) + waitMs(env), day) : day;
+};
 
 /** Whether a held form's time still runs. */
 export const holding = (env, row, now) => row.held === 1 && now.getTime() < heldUntil(env, row);
@@ -62,8 +69,8 @@ export async function endHolds(env, now = new Date(), on = true, {closeMs = CLOS
     if (!results.length) return 0;
     for (const row of results) {
       await holdCost(env, row, now);
-      const over = !holding(env, row, now), byItself = now.getTime() >= began(row) + HOLD_MS;   // its server ends after its own day (held.mjs HOLD_MS); a shorter time we close ourselves
-      if (await ended(env, row, over, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
+      const over = !holding(env, row, now), byItself = now.getTime() >= began(row) + HOLD_MS + BEGIN_MS;   // its server ends after its own day (held.mjs HOLD_MS); a shorter time we close ourselves
+      if (await ended(env, row, byItself, Math.min(closeMs, REPORT_MS)) === 'told') { closed++; continue; }   // asked first: a server that broke just before its form was closed is still told
       if (!over && !row.deleted_at && on && env.READY_HOLD === 'on' && (listed(env, row.install) ? !await testSpent(env, row.install) : holdsReal(env, row.install)) && !await allTaken(env, row).catch(() => false)) continue;
       if (!byItself && !await close(env, row.id, closeMs)) continue;
       await env.STATS.prepare('UPDATE ready_batches SET held = 2, held_ended = ? WHERE id = ?').bind(over ? 'hold_over' : 'not_held', row.id).run();
