@@ -161,6 +161,8 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   if (done.meta?.changes) await count(env, 'asked', now);
   const now_ = done.meta?.changes ? null : await attemptOf(env, install, job);
   // Why (#919, 1 Jan 2027): an answer that changed nothing is about a Send still on its way, unless it repeats a "Yes" already recorded. A "No" taken here would free its claim and let the job be sent twice.
+  // A "No" already recorded, said again while a Send is on its way: heard, and nothing is freed.
+  if (!done.meta?.changes && !sent && now_?.state === 'not_submitted') return reply(200, {});
   if (!done.meta?.changes && !(sent && now_?.state === 'submitted')) return reply(409, {error: !now_ ? 'no send' : now_.state === 'submitted' ? 'settled' : 'sending'});
   if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
   if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);

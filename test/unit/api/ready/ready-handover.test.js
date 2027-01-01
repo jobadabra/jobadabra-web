@@ -108,6 +108,15 @@ test('"No" while that Send is still on its way keeps its claim; once it is over,
   assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200, 'the same "No" again');
 });
 
+test('a "No" already recorded, said again while a Send is on its way, is heard and frees nothing', async () => {
+  const w = world(), {turn} = await mac(w, {do: 'take'});
+  assert.equal((await mac(w, {do: 'send', turn, attempt: A, urlKey: URL_KEY})).status, 200);
+  w.e.STATS.db.exec("UPDATE ready_attempts SET state = 'not_submitted', ended = 'person_not_sent'");
+  w.e.STATS.db.exec("INSERT INTO ready_batches (id, install, night, created_at) VALUES ('b1', '" + ME + "', 'n', 'x'); INSERT INTO ready_jobs (batch, job, state, attempt) VALUES ('b1', 'j1', 'filling', '" + A + "')");
+  assert.equal((await mac(w, {do: 'answer', sent: false, urlKey: URL_KEY})).status, 200);
+  assert.deepEqual([ledger(w), w.store.claims.get(URL_KEY)], [['claimed'], 'claimed']);
+});
+
 test('the yes taken back, or a store that does not answer, means no next step and no Send', async () => {
   for (const [spoil, why] of [[w => { w.store.consent = false; }, 'consent'], [w => { w.store.down = true; }, 'unknown']]) {
     const w = world(), hold = await held(w);
