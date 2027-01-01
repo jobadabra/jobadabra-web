@@ -5,7 +5,7 @@
 // Guard: test/unit/api/ready/ready-send.test.js.
 import {readAccount} from '../shared/pro.js';
 import {answerPress, askToSend, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
-import {lock, recordOn} from './ready-lock.js';
+import {carryOver, lock, recordOn} from './ready-lock.js';
 
 const HOW = ['sent', 'nothing_pressed', 'moved_on', 'form_open', 'no_word'];
 const JOB = /^[\w.:-]{1,64}$/, UUID = /^[0-9a-f-]{36}$/;
@@ -52,6 +52,7 @@ async function asked(env, install, account, device, given, now) {
 
 async function ask(env, install, account, device, {press, names, by, job, turn}, now) {
   if (!(Number.isInteger(turn) && turn > 0)) return reply(400, {error: 'bad turn'});
+  await carryOver(env, account, install, job, names, now);   // a Send made before the switch on another computer
   const got = await askToSend(env, account, {press, names, device, by}, now);
   if (!got.ok) {
     if (got.why === 'later') return later();

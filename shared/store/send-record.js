@@ -66,7 +66,10 @@ export async function askAgain(env, account, press_, now = new Date()) {
     const reopened = await env.RECORDS.prepare(`UPDATE send_record SET state = 'open', word = '', by_whom = ?, device = ?, at = ?, until = ? WHERE account = ? AND press = ? AND state = 'nothing_pressed' AND NOT EXISTS (SELECT 1 ${OTHERS(jobs.length)} AND r.state IN ('open', 'sent'))`).bind(by, device, at, until, account, press, account, ...jobs, press).run();
     if (reopened.meta.changes === 1) return {ok: true, until, fresh: true};
     const row = await rowOf(env, account, press);
-    return row?.state === 'open' ? {ok: true, until: row.until, fresh: false} : {ok: false, why: row?.state === 'nothing_pressed' || !row ? 'later' : row.state, press};
+    if (row?.state === 'open') return {ok: true, until: row.until, fresh: false};
+    // Why (#946 review): another press in the way left this one `nothing_pressed`; that is a refusal to say, not "later" for ever.
+    const blocking = row?.state === 'nothing_pressed' && await env.RECORDS.prepare(`SELECT r.press, r.state ${OTHERS(jobs.length)} AND r.state IN ('open', 'sent') ORDER BY CASE r.state WHEN 'sent' THEN 0 ELSE 1 END LIMIT 1`).bind(account, ...jobs, press).first();
+    return blocking ? {ok: false, why: blocking.state, press: blocking.press} : {ok: false, why: !row || row.state === 'nothing_pressed' ? 'later' : row.state, press};
   } catch (error) {
     console.error(`send not permitted: ${error.message}`);
     return {ok: false, why: 'later'};

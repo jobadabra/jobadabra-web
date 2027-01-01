@@ -230,8 +230,29 @@ const namesOf = async (job, urlKey) => [`code:${job}`, ...(urlKey ? [`link:${awa
 const chromePress = job => `chrome-${job}`.replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
 const REFUSED = {sent: {state: 'submitted', ended: ''}, open: {state: 'unknown', ended: ''}, not_sent: {state: 'not_submitted', ended: 'person_not_sent'}};   // in the words apps already read
 
+const deviceOfInstall = async install => `computer:app:${(await hexOf(install)).slice(0, 32)}`;
+/**
+ * What the lock knows of this job on the account's OTHER computers and the record does not yet (a Send made before the switch), written into the record before anything is asked or answered: confirmed = sent,
+ * their "No" = only their own press, anything not proven = open. Said again it adds nothing. Why (1 Jan 2027, the Coordinator on #946): on the day of the switch the record is empty.
+ */
+export async function carryOver(env, account, install, job, names, now) {
+  const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
+  if (!results.length) return;
+  const known = new Set((await pressesOf(env, account, names)).map(row => row.press));
+  for (const row of results) {
+    const press = String(row.attempt).replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
+    if (known.has(press) || row.ended === 'not_taken') continue;
+    const said = {press, names, device: await deviceOfInstall(row.install)};
+    if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
+    await pressedAnyway(env, account, said, now);
+    await pressEnded(env, account, {...said, how: WORDS.includes(row.ended) ? row.ended : 'no_word'}, now);
+    if (row.state === 'not_submitted') await answerPress(env, account, {press, sent: false}, now);
+  }
+}
+
 async function recorded(env, install, account, job, given, now) {
-  const device = `computer:app:${(await hexOf(install)).slice(0, 32)}`, names = await namesOf(job, given.urlKey), press = String(given.attempt || '');
+  const device = await deviceOfInstall(install), names = await namesOf(job, given.urlKey), press = String(given.attempt || '');
+  if (given.do !== 'told') await carryOver(env, account, install, job, names, now);
   if (given.do === 'send') {
     if (!ATTEMPT.test(press)) return permit(env, install, job, given, now);   // refused there, nothing recorded
     const got = await askAgain(env, account, {press, names, device, by: given.person === true ? 'person' : 'automatic'}, now);

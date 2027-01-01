@@ -90,7 +90,9 @@ test('one job under two addresses: a shared link key blocks it; two job codes wi
 });
 
 test('unchanged: switched off, another account while only the owner is on, and an install with no account', async () => {
-  for (const w of [site({mode: 'off'}), Object.assign(site({mode: 'owner'}), {}), site({installs: []})]) {
+  const other = site({mode: 'owner'});
+  other.e.STORE_OWNER_ACCOUNT = 'acc_other';
+  for (const w of [site({mode: 'off'}), other, site({installs: []})]) {
     assert.equal((await press(w, ME)).status, 200);
     assert.equal((await press(w, TWO)).status, 200);
     assert.equal(w.e.RECORDS.db.prepare('SELECT COUNT(*) AS n FROM send_record').get().n, 0);
@@ -105,4 +107,39 @@ test('a record that cannot be written: no Send', async () => {
   const w = site();
   delete w.e.SENT_KEY;
   assert.deepEqual([(await press(w, ME)).status, w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n], [503, 0]);
+});
+
+test('sent from the other computer before the switch: asked after it, refused', async () => {
+  const w = site({mode: 'off'}), before = await press(w, TWO);
+  await post(w, TWO, {do: 'told', job: '1a2b3c4d', attempt: before.attempt, ended: 'confirmed'});
+  w.e.SEND_RECORD = 'on';
+  const got = await press(w, ME, {person: true, at: later(9)});
+  assert.deepEqual([got.status, got.sent.state], [409, 'submitted']);
+});
+
+test('still open on the other computer before the switch: refused; the person\'s "No" on either computer then lets their own press', async () => {
+  const w = site({mode: 'off'}), before = await press(w, TWO);
+  await post(w, TWO, {do: 'told', job: '1a2b3c4d', attempt: before.attempt, ended: 'no_word'});
+  w.e.SEND_RECORD = 'on';
+  assert.equal((await press(w, ME, {person: true, at: later(2)})).sent.state, 'unknown');
+  assert.equal((await post(w, ME, {do: 'answer', job: '1a2b3c4d', sent: false}, later(5))).status, 200);
+  assert.equal((await press(w, ME, {at: later(5)})).sent.state, 'not_submitted');
+  assert.equal((await press(w, ME, {person: true, at: later(5)})).status, 200);
+});
+
+test('a permit given before the switch and never told of is open; one whose page took nothing is not', async () => {
+  const w = site({mode: 'off'}), one = await press(w, TWO, {job: 'aaaa1111'}), two = await press(w, TWO, {job: 'bbbb2222'});
+  assert.equal(one.status, 200);
+  await post(w, TWO, {do: 'told', job: 'bbbb2222', attempt: two.attempt, ended: 'not_taken'});
+  w.e.SEND_RECORD = 'on';
+  assert.equal((await press(w, ME, {job: 'aaaa1111', at: later(5)})).error, 'already');
+  assert.equal((await press(w, ME, {job: 'bbbb2222', at: later(5)})).status, 200);
+});
+
+test('the same attempt again after its page took nothing, while the other computer has since pressed: refused, not "later"', async () => {
+  const w = site(), one = await press(w, ME);
+  await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: one.attempt, ended: 'not_taken'});
+  assert.equal((await press(w, TWO)).status, 200);
+  const again = await press(w, ME, {attempt: one.attempt});
+  assert.deepEqual([again.status, again.error, again.sent.state], [409, 'already', 'unknown']);
 });
