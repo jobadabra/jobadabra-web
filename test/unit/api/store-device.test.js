@@ -7,6 +7,8 @@ import {test} from 'node:test';
 import {consent} from '../../../api/store-consent.js';
 import {file} from '../../../api/store-file.js';
 import {sync} from '../../../api/store-sync.js';
+import {move} from '../../../api/store-move.js';
+import {COUNTED} from '../../../shared/store/move.js';
 import {secretHash} from '../../../shared/device-token.js';
 import {tellOwner} from '../../../shared/store/notice.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
@@ -49,19 +51,26 @@ async function world() {
   };
   const yes = token => ask(consent, token, {method: 'PUT', body: JSON.stringify({kind: 'store', version: 1})});
   const call = (token, body) => ask(sync, token, {method: 'POST', body: JSON.stringify(body)});
-  return {env, ask, yes, call};
+  const moved = async (token, moveId = 'move-0001') => {
+    const go = body => ask(move, token, {method: 'POST', body: JSON.stringify({moveId, ...body})});
+    assert.equal((await go({do: 'begin'})).state, 'moving');
+    assert.equal((await go({do: 'commit', counts: Object.fromEntries(COUNTED.map(table => [table, 0]))})).state, 'moved');
+  };
+  return {env, ask, yes, call, moved, objects};
 }
 const MAC = tokenOf(1, 'a'), PHONE = tokenOf(2, 'b'), OTHER = tokenOf(3, 'c');
 const note = (opId, markdown, base = 0) => ({opId, table: 'texts', id: 'profile', base, set: {markdown, screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}});
 
 test('two devices of the account both write and read; nothing of it without the yes', async () => {
-  const {call, yes} = await world();
+  const {call, yes, moved} = await world();
   assert.equal((await call(MAC, {since: 0})).error, 'no consent');
   assert.equal((await yes(MAC)).status, 200);
+  assert.equal((await call(MAC, {since: 0})).error, 'not here');
+  await moved(MAC);
   assert.equal((await call(MAC, {ops: [note('op-000001', 'one')]})).results[0].status, 'ok');
   const seen = await call(PHONE, {since: 0});
   assert.equal(seen.changes.find(c => c.table === 'texts').data.markdown, 'one');
-  assert.equal((await call(PHONE, {ops: [{opId: 'op-000002', table: 'settings', id: 'safe_questions', base: 0, set: {keys: ['q'], rule: 2}}]})).results[0].status, 'ok');
+  assert.equal((await call(PHONE, {ops: [{opId: 'op-000002', table: 'settings', id: 'fill_switches', base: 0, set: {on: true}}]})).results[0].status, 'ok');
 });
 
 test('a wrong secret, a signed-out device, another account\'s device and the switch off: nothing is read or written', async () => {
@@ -76,8 +85,9 @@ test('a wrong secret, a signed-out device, another account\'s device and the swi
 });
 
 test('files, and deleting everything, work with the token', async () => {
-  const {env, ask, call, yes} = await world();
+  const {env, ask, call, yes, moved} = await world();
   await yes(MAC);
+  await moved(MAC);
   const form = new FormData();
   form.set('name', 'cv/assets/photo.png'); form.set('file', new Blob(['bytes']));
   const kept = await ask(file, MAC, {method: 'POST', body: form});
@@ -89,9 +99,10 @@ test('files, and deleting everything, work with the token', async () => {
 });
 
 test('no write before the yes, and a signed-out token is refused on push, pull, file and consent', async () => {
-  const {env, ask, call, yes} = await world();
+  const {env, ask, call, yes, moved} = await world();
   assert.equal((await call(MAC, {ops: [note('op-000001', 'early')]})).error, 'no consent');
   await yes(MAC);
+  await moved(MAC);
   assert.equal((await call(MAC, {since: 0})).changes.length, 0);
   env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
   const form = new FormData();
@@ -108,8 +119,9 @@ test('the mail about deleted data reaches the account also when the device\'s ro
 });
 
 test('a device of a kind nobody placed is refused, and a mail for a device with no account given is an error said aloud', async () => {
-  const {env, call, yes} = await world();
+  const {env, call, yes, moved} = await world();
   await yes(MAC);
+  await moved(MAC);
   env.STATS.db.prepare("UPDATE devices SET kind = 'watch' WHERE id = ?").run(`dev_${'2'.repeat(32)}`);
   assert.equal((await call(PHONE, {ops: [note('op-000001', 'x')]})).error, 'unknown device kind');
   assert.equal((await call(MAC, {since: 0})).changes.length, 0);

@@ -1,0 +1,103 @@
+// Where an account's data lives, and moving it (agreed with the app's side, 1 Jan 2027: ONE-DATABASE contract "Moving an account").
+// One state per account, kept in the account's own database: 'mac' (not moved), 'moving', 'moved'. `to` says which way a move goes: 'server' fills the database, 'mac' reads it back.
+// Invariants: begin to 'server' empties and marks in one turn of the object, and a repeat with the same id empties nothing; commit changes nothing unless the caller counted what the database holds;
+// commit and drop are the beginning device's, except a drop `lost` after LOST_MS without a word from it; a move to 'mac' is never taken over by time. Guard: test/unit/api/store-move.test.js.
+import {dropFiles} from './files.js';
+import {migrate} from './schema.js';
+
+export const LOST_MS = 7 * 86400000;
+/** The tables a commit counts, live rows each. */
+export const COUNTED = ['applications', 'sections', 'matches', 'events', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'files'];
+const json = (status, body) => Response.json(body, {status});
+const MOVE_ID = /^[\w-]{8,64}$/;
+
+const rows = (storage, sql, ...args) => storage.sql.exec(sql, ...args).toArray();
+/** -> {state, moveId?, to?, by?, since?, seen?, done?} */
+export function moveOf(storage) {
+  if (!rows(storage, "SELECT 1 AS x FROM sqlite_master WHERE name = 'meta'").length) return {state: 'mac'};
+  const held = rows(storage, "SELECT value FROM meta WHERE name = 'move'")[0];
+  return held ? JSON.parse(held.value) : {state: 'mac'};
+}
+const keep = (storage, move) => storage.sql.exec("INSERT INTO meta (name, value) VALUES ('move', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", JSON.stringify(move));
+
+/**
+ * What a sync or file call may do now. `device`: the signed-in device, or undefined for a computer without a token (the older copy). `given`: the move id the call carries.
+ * -> null (go on), or a refusal: 503 moving · 409 'not here' (a device, and the data is not here) · 409 'moved' (the older copy, once the account has moved).
+ */
+export function gate(storage, {device, given}, now) {
+  const move = moveOf(storage);
+  if (move.state === 'moving') {
+    if (!device || device !== move.by || given !== move.moveId) return json(503, {ok: false, error: 'moving'});
+    keep(storage, {...move, seen: now.getTime()});
+    return null;
+  }
+  if (device) return move.state === 'moved' ? null : json(409, {ok: false, error: 'not here'});
+  return move.state === 'moved' ? json(409, {ok: false, error: 'moved'}) : null;
+}
+
+const counts = storage => Object.fromEntries(COUNTED.map(table => [table, rows(storage, `SELECT COUNT(*) AS n FROM ${table} WHERE deleted = 0`)[0].n]));
+
+// Everything goes but the phones a computer allowed; the next store here has a new id, so an old cache is told "store changed".
+async function empty(env, storage, account) {
+  migrate(storage);
+  const phones = rows(storage, 'SELECT id, at FROM phones');
+  await dropFiles(env, account);
+  await storage.deleteAll();
+  migrate(storage);
+  for (const phone of phones) storage.sql.exec('INSERT INTO phones (id, at) VALUES (?, ?)', phone.id, phone.at);
+}
+
+const answer = (storage, store, extra = {}) => {
+  const move = moveOf(storage);
+  return json(200, {ok: true, state: move.state, store: store(), since: move.since ?? null, ...(move.state === 'moving' ? {moveId: move.moveId, to: move.to} : move.done ? {moveId: move.done} : {}), ...extra});
+};
+const no = (why, extra = {}) => json(409, {ok: false, error: 'refused', why, ...extra});
+
+/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?}. `store()` -> the database's id now. */
+export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost}, device, store, now) {
+  migrate(storage);
+  if (what === 'state') return answer(storage, store);
+  if (!['begin', 'commit', 'drop'].includes(what) || !MOVE_ID.test(moveId ?? '') || !['server', 'mac'].includes(to)) return json(400, {ok: false, error: 'bad body'});
+  const move = moveOf(storage), at = now.getTime(), mine = move.state === 'moving' && move.moveId === moveId && move.by === device;
+
+  if (what === 'begin') {
+    if (move.state === 'moving') {
+      if (mine && move.to === to) {
+        if (move.emptying) await empty(env, storage, account);   // the wipe of the first try did not finish
+        keep(storage, {...move, emptying: undefined, seen: at});
+        return answer(storage, store);
+      }
+      // Only the half that fills the database is taken over: it is a copy, its source whole. A move back may already have switched on the computer.
+      if (!(move.to === 'server' && to === 'server' && move.moveId !== moveId && at - move.seen >= LOST_MS)) return no('other');
+    } else {
+      if (move.done === moveId) return no('done');
+      if (to === 'server' && move.state === 'moved') return no('moved');
+      if (to === 'mac' && move.state !== 'moved') return no('not moved');
+    }
+    const begun = {state: 'moving', moveId, to, by: device, since: now.toISOString(), seen: at, done: move.done};
+    if (to === 'server') {
+      // Why (#955 review): marked before the wipe, so one that fails halfway leaves a move to finish or drop, never an account that looks whole.
+      keep(storage, {...begun, emptying: true});
+      await empty(env, storage, account);
+    }
+    keep(storage, begun);   // the wipe takes the mark with it
+    return answer(storage, store);
+  }
+
+  if (move.state !== 'moving') {
+    if (what === 'commit') return move.done === moveId ? answer(storage, store) : no('other');   // said again, its answer having been lost
+    return move.done === moveId ? no('done') : answer(storage, store);
+  }
+  if (what === 'commit') {
+    if (!mine) return no('other');
+    if (!told || COUNTED.some(table => !Number.isInteger(told[table]))) return json(400, {ok: false, error: 'bad body'});
+    const have = counts(storage);
+    if (COUNTED.some(table => have[table] !== told[table])) return no('counts', {have});
+    keep(storage, {state: move.to === 'server' ? 'moved' : 'mac', since: now.toISOString(), done: moveId});
+    return answer(storage, store);
+  }
+  if (move.moveId !== moveId || (!mine && !(lost === true && at - move.seen >= LOST_MS))) return no('other');
+  if (move.to === 'server') await empty(env, storage, account);
+  keep(storage, {state: move.to === 'server' ? 'mac' : 'moved', since: now.toISOString(), done: move.done});
+  return answer(storage, store);
+}

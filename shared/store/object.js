@@ -13,6 +13,7 @@ import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
 import {databaseFull, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
+import {gate, moveOf, moving} from './move.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
@@ -46,14 +47,17 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId}) {
     try {
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
+      if (move) return writer?.device ? await this.move(account, writer, move, versions) : taken();
       if (take) {
         if (!writer) return taken();
+        const closed = gate(this.state.storage, {}, this.clock());
+        if (closed) return closed;
         return (await agreed(this.env, account, 'store', versions)) ? await takeover(this.env, this.state.storage, {account, writer, install, ...take}) : json(403, {ok: false, error: 'no consent'});
       }
       if (erase) return await this.erase(account, writer, install);
@@ -69,6 +73,9 @@ export class AccountStoreObject {
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
+      // Where the account's data lives decides who may read or write (move.js). Taking a phone's access away, handled above, is always open.
+      const closed = revoke ? null : gate(this.state.storage, {device: writer.device, given: moveId}, this.clock());
+      if (closed) return closed;
       // A signed-in device needs no claim: any device of the account may write. The older one-writer rule stays for computers without a token.
       if (!revoke && !writer.device && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
       const pusher = writer?.device ? CLASS_OF[writer.kind] : 'mac';
@@ -91,6 +98,17 @@ export class AccountStoreObject {
     }
   }
 
+  clock() { return new Date(); }
+
+  // A move of the account's data, asked by a signed-in device (api/store-move.js).
+  async move(account, writer, given, versions) {
+    migrate(this.state.storage);   // the request count lives in the database
+    const wait = overLimit(this.state.storage, this.minutes, `device:${writer.device}`);
+    if (wait) return tooMany(wait);
+    const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
+    return moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+  }
+
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
   async handover(account, {claim, finish, notSent, held, here, away, known}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
@@ -107,7 +125,7 @@ export class AccountStoreObject {
   }
 
   // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
-  // its next push would not know of the press (`meta` 'move' is the move's own state, shared/store/move.js).
+  // its next push would not know of the press (the move's state, shared/store/move.js).
   async press(account, {phone, opId, job, what, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
@@ -116,7 +134,7 @@ export class AccountStoreObject {
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
-    const move = store.rows("SELECT value FROM meta WHERE name = 'move'")[0], state = move ? JSON.parse(move.value).state : 'mac';
+    const {state} = moveOf(this.state.storage);
     if (state === 'moving') return json(503, {ok: false, error: 'moving'});
     if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
     const done = await act(store, {opId, job, what}, {full: databaseFull(this.state.storage), found});
@@ -126,6 +144,8 @@ export class AccountStoreObject {
   // An allowed phone's read. It makes no key, trusts no computer and hands out the three lists only.
   async read(account, {phone, after, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    const where = moveOf(this.state.storage).state;
+    if (where === 'moving') return json(503, {ok: false, error: 'moving'});   // half an account is shown to nobody
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
     if (!key) return json(403, {ok: false, error: 'no consent'});
     const store = new AccountStore(this.state.storage, await codecFrom(key));
@@ -133,7 +153,7 @@ export class AccountStoreObject {
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
     const {rev, made, language, items} = await phoneLists(store, found);
-    return json(200, {ok: true, store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
+    return json(200, {ok: true, ...(where === 'moved' && {moved: true}), store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.

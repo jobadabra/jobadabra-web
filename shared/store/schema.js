@@ -25,7 +25,7 @@ export const TABLES = {
   agent_runs: {clear: ['ats'], hashed: {}},
   cron_runs: {clear: ['kind', 'started_at'], hashed: {}},
   texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge', 'sensitive']},
-  settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs', 'safe_questions']},
+  settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines']},
   conflicts: {clear: [], hashed: {}},   // the losing side of a sync conflict, kept for the person to read (shared/store/sync.js)
   lists: {clear: [], hashed: {}},   // what only the computer can work out for the phone: Focus, and each application's step (phone-lists.js)
 };
