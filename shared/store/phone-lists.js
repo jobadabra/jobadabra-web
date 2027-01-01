@@ -61,7 +61,7 @@ function chosen(rows) {
   return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
 }
 
-async function jobsOf(store, matches, applications, found, db) {
+async function jobsOf(store, matches, applications, found, db, seen) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
   const add = (url, data, saved, from = null) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), data, from});
@@ -82,13 +82,13 @@ async function jobsOf(store, matches, applications, found, db) {
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
   const out = [];
   for (const [order, row] of chosen(coded).entries()) out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
-  const shown = await shownNames(db, out.map(one => ({company: one.company, url: one.link})));
+  const shown = await shownNames(db, out.map(one => ({company: one.company, url: one.link})), seen);
   return out.map(one => ({...one, company: shown(one.company, one.link)}));
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
 // the application with that link, or, before there is one, the open match. A row that joins neither shows nothing.
-async function applyingOf(store, applications, matches, records, now, db) {
+async function applyingOf(store, applications, matches, records, now, db, seen) {
   const states = new Map(await Promise.all(records.filter(one => one.id.startsWith('applying:') && one.data.urlKey).map(async one => [await store.codec.hash(one.data.urlKey), one.data])));
   const applied = new Set(applications.map(one => one.hash)), fits = new Map(matches.map(one => [one.hash, number(one.data.fit)]));
   const ahead = matches.filter(one => !applied.has(one.hash) && states.has(one.hash)).map(one => ({...one, data: {...one.data, stage: ''}}));
@@ -105,7 +105,7 @@ async function applyingOf(store, applications, matches, records, now, db) {
   }
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
   // The id is the job's code, as the locked copy gives its sent and not-started applications, so the phone can match the two.
-  const first = rows.slice(0, LIMITS.applying), shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})));
+  const first = rows.slice(0, LIMITS.applying), shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})), seen);
   return Promise.all(first.map(async (row, order) => ({list: 'applying', order, ...row.item, company: shown(row.item.company, row.url), id: row.url ? await jobCode(row.url) : row.item.id})));
 }
 
@@ -122,8 +122,9 @@ export async function phoneLists(store, found = [], now = Date.now(), kept = {},
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found, db), ...await applyingOf(store, applications, matches, records, now, db)]};
+  const seen = {};
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found, db, seen), ...await applyingOf(store, applications, matches, records, now, db, seen)]};
   const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
-  Object.assign(kept, {key, out: answer});
+  if (!seen.failed) Object.assign(kept, {key, out: answer});   // names that could not be read are asked again
   return answer;
 }

@@ -1,6 +1,7 @@
 // Focus from the account's records names an employer by its real name, and a list that cannot be read leaves the stored names.
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
 import {phoneFocus} from '../../../shared/store/phone-focus.js';
 import {shownNames} from '../../../shared/store/shown-names.js';
 
@@ -17,4 +18,32 @@ test('a Focus row about the job names the employer', async () => {
 test('the stored names stay when the list cannot be read', async () => {
   const shown = await shownNames({prepare: () => { throw new Error('down'); }}, [{company: 'Acme', url}]);
   assert.equal(shown('Acme', url), 'Acme');
+});
+
+// A small D1 over SQLite: the real query runs.
+function list(feeds) {
+  const sql = new DatabaseSync(':memory:');
+  sql.exec('CREATE TABLE index_feeds (ats TEXT, slug TEXT, body TEXT, PRIMARY KEY (ats, slug))');
+  for (const [ats, slug, body] of feeds) sql.prepare('INSERT INTO index_feeds VALUES (?, ?, ?)').run(ats, slug, typeof body === 'string' ? body : JSON.stringify(body));
+  return {prepare: query => ({bind: (...values) => ({all: async () => ({results: sql.prepare(query).all(...values)})})})};
+}
+const name = async (feeds, company, url) => (await shownNames(list(feeds), [{company, url}]))(company, url);
+
+test('a name goes only to its own feed’s link', async () => {
+  const feeds = [['greenhouse', 'a-b', {company: 'AB', name: 'AB Ltd'}], ['smartrecruiters', 'MyCo', {company: 'MyCo', name: 'My Company'}], ['greenhouse', 'bad', '{']];
+  assert.equal(await name(feeds, 'MyCo', 'https://jobs.smartrecruiters.com/myco/1'), 'My Company');
+  assert.equal(await name(feeds, 'AB', 'https://boards-api.greenhouse.io/v1/boards/a-b/jobs/1'), 'AB Ltd');
+  assert.equal(await name(feeds, 'AB', 'https://ab.example/?gh_jid=2'), 'AB Ltd');
+  assert.equal(await name(feeds, 'AB', 'https://other.example/boards.greenhouse.io/a-b/jobs/1'), 'AB');
+});
+
+test('two feeds under one code leave the stored name', async () => {
+  const feeds = [['greenhouse', 'acme', {company: 'Ac Me', name: 'Acme One'}], ['greenhouse', 'ac-me', {company: 'Ac Me'}]];
+  assert.equal(await name(feeds, 'Ac Me', 'https://jobs.example/?gh_jid=1'), 'Ac Me');
+});
+
+test('a read that failed is said, so its answer is not kept', async () => {
+  const seen = {};
+  await shownNames({prepare: () => { throw new Error('down'); }}, [{company: 'Acme', url}], seen);
+  assert.equal(seen.failed, true);
 });
