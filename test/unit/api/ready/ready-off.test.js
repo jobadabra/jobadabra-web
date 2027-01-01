@@ -92,3 +92,16 @@ test('an account still on the computer is as before: off answers the same and it
   assert.equal((await tick(w.e, now)).started, 1);
   assert.equal((await call(w.e, 'POST', 'batch', fill([job('j9', `${SITE}/other`)]), {install: OTHER})).status === 503, false);
 });
+
+// Off is only what the person switched off. "Find jobs: Only when I ask" (0 hours) leaves Always on on, and an account with no schedule never turned anything off; nor does one moved before this rule need a new mark.
+for (const [name, set] of [['Only when I ask', "UPDATE hosted_schedules SET freq_hours = 0"], ['no schedule at all', 'DELETE FROM hosted_schedules'], ['moved before this rule, as it was', 'SELECT 1']]) {
+  test(`${name}: an application started by hand is taken, runs and may be sent`, async () => {
+    const w = await world();
+    w.e.STATS.db.exec(set);
+    const {batch, status} = await call(w.e, 'POST', 'batch', auto());
+    assert.equal(status, 200);
+    assert.equal((await tick(w.e, now)).started, 1);
+    await step(w, batch);
+    assert.equal((await send(w, batch)).ok, true);
+  });
+}
