@@ -76,7 +76,7 @@ test('export gives the person their data; delete removes objects, schedule, runs
   assert.equal(atob(exported.stateTgzBase64), 'db');
   const gone = await (await own(req('DELETE', undefined, app), e)).json();
   assert.deepEqual(gone.receipt, {objects: 2, inbox: 1, runs: 1, schedules: 1});
-  assert.equal(e.HOSTED_STATE.m.size, 0);
+  assert.deepEqual([...e.HOSTED_STATE.m.keys()].map(k => k.split('/')[0]), ['hosted-deleted']);   // only that it was deleted (shared/hosted-owner.js)
   for (const table of ['hosted_schedules', 'hosted_runs', 'hosted_inbox']) assert.equal(e.STATS.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n, 0);
   assert.equal((await own(req('GET', undefined, {'x-api-key': 'JPF1.nobody1.bad'}), e)).status, 401);
 });

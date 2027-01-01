@@ -35,7 +35,9 @@ const words = {store: 1, sending: 0};
 const sha = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
 const A = {account: 'acc_a', install: '11111111-2222-4333-8444-555555555555', secret: 'a'.repeat(64), phone: 'p'.repeat(22), key: 's'.repeat(43), word: 'ALPHA'};
 const C = {account: 'acc_a', install: '99999999-2222-4333-8444-555555555555', secret: 'b'.repeat(64), word: 'INTRUDER'};
-const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret});
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
+const headers = async (env, who, secret = who.secret) => ({'x-api-key': `JPF1.${who.install}.${await tokenFor(who.install, env, 'ai')}`, 'x-device-secret': secret, ...writerHeaders(who.install)});
 const answer = async response => ({status: response.status, text: await response.text()});
 const computer = async (env, who, {path, method = 'POST', body, fn, more = {}, secret, gate = who.account}) => {
   const lifted = {...env, STORE_OWNER_ACCOUNT: gate};
@@ -87,7 +89,7 @@ test('a store started again by a second computer: the first takes nothing in, an
   const named = await run(env, A, {since: 0, store: old, ops: [{...note(A), opId: 'op-ALPHA-2'}]});
   assert.deepEqual([named.status, named.error, named.store, named.changes], [409, 'store changed', made.store, undefined]);
   const unnamed = await run(env, A, {since: 0});
-  assert.deepEqual([unnamed.status, unnamed.changes], [403, undefined]);
+  assert.deepEqual([unnamed.status, unnamed.changes], [409, undefined]);
   for (const got of [named, unnamed, await read(env)]) assert.ok(!got.text.includes(C.word), got.text);
   assert.equal((await read(env)).status, 403);
   assert.equal((await give(env, C, {id: A.phone, allow: true}, {gate: 'acc_a'})).status, 409, 'not the other computer\'s phone to give');

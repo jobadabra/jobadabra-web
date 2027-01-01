@@ -49,8 +49,10 @@ async function world() {
   }
   return {env, objects};
 }
+// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
+const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
 async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret}, body: body && JSON.stringify(body)});
+  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
 }
 const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
@@ -88,7 +90,7 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   assert.equal(second.id, first.id);
   assert.equal(env.STORE_FILES.held.size, 1, 'the old object went');
   assert.equal((await send(env, {action: 'get', id: first.id})).bytes, 'CV two');
-  assert.equal((await send(env, {action: 'get', id: first.id}, TWO)).status, 403, 'only a trusted computer');
+  assert.equal((await send(env, {action: 'get', id: first.id}, TWO)).status, 409, 'only the computer that writes');
   assert.match(first.store, /^[0-9a-f-]{36}$/);
   assert.equal((await send(env, {action: 'get', id: first.id, store: 'another'})).error, 'store changed');
   assert.equal((await send(env, {action: 'get', id: first.id, store: first.store})).status, 200);
@@ -106,4 +108,38 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   for (const bad of [upload('x', ''), {action: 'list', id: first.id}, {action: 'get'}]) assert.equal((await send(env, bad)).status, 400);
   await send(env, upload('CV three'));
   assert.equal((await call(env, {erase: true})).files, 1, 'deleting everything takes the files');
+});
+
+// Workers Logs records the address and the headers of every request to the account's object, and blanks only headers named like a key or a secret.
+test('nothing about a file or its writer rides in the address or a header on the way to the store', async () => {
+  const {env} = await world();
+  const seen = [], namespace = env.ACCOUNT_STORE;
+  env.ACCOUNT_STORE = {jurisdiction: where => { const eu = namespace.jurisdiction(where); return {idFromName: eu.idFromName, get: id => ({fetch: (url, init) => {
+    const sent = new Request(url, init);
+    seen.push([sent.url, ...[...sent.headers].map(([name, value]) => `${name}: ${value}`)].join('\n'));
+    return eu.get(id).fetch(url, init);
+  }})}; }};
+  await yes(env);
+  const kept = await send(env, upload('the words', 'Jane Roe CV.pdf', 'app-7'));
+  assert.equal(kept.status, 200);
+  assert.equal((await send(env, {action: 'get', id: kept.id})).bytes, 'the words');
+  assert.equal((await send(env, {action: 'delete', id: kept.id})).status, 200);
+  assert.equal(seen.length, 3);
+  // Why (#930): a few digits of the writer's id turn up by chance in the random multipart boundary, so the whole id is searched.
+  const personal = new RegExp(`Jane|Roe|app-7|x-file|x-store|${ONE}|${ONE.replaceAll('-', '')}|acc_a`);
+  for (const id of [ONE, writerHeaders(ONE)['x-store-writer'], writerHeaders(ONE)['x-store-writer-secret']]) {
+    for (const leak of [`https://store/file?writer=${id}`, `https://store/file\nauthorization: ${id}`]) assert.ok(personal.test(leak), `would be caught: ${leak}`);
+  }
+  assert.ok(!personal.test('https://store/file\ncontent-type: multipart/form-data; boundary=----formdata-undici-061111595663'));
+  for (const one of seen) assert.ok(!personal.test(one), one);
+});
+
+test('a push or a file over its limit is refused and nothing is kept', async () => {
+  const {env, objects} = await world();
+  await yes(env);
+  const push = async body => (await sync(await request(env, ONE, body), env, words)).status;
+  assert.equal(await push({ops: Array.from({length: 201}, () => ({}))}), 400);
+  assert.equal(await push({pad: 'x'.repeat(4 * 1024 * 1024)}), 413);
+  assert.equal((await send(env, upload('x'.repeat(10 * 1024 * 1024 + 1)))).status, 413);
+  assert.equal(objects.size, 0, 'the account\'s object was not even asked');
 });

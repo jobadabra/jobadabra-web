@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {fitted, maySend, refusedCheck, screenOf, words} from '../../../web/public/ready-form.js';
+import {fitted, maySend, refusedCheck, screenOf, takenWords, words} from '../../../web/public/ready-form.js';
 
 const open = (over = {}) => ({link: 'open', form: {held: true, check: false}, press: {state: 'idle', reason: ''}, said: '', fields: [{id: '0:1', left: false}], needs: {left: []}, saving: new Map(), ...over});
 const pressed = (state, reason, more = {}) => open({press: {state, reason, ...more}});
@@ -67,4 +67,13 @@ test('the page loads nothing from another site and writes no answer to a log or 
   const read = name => readFileSync(new URL(`../../../web/public/${name}`, import.meta.url), 'utf8'), code = read('ready-form.js');
   assert.doesNotMatch(read('ready-form.html') + read('ready-form.css'), /(?:src|href)="https?:|url\(\s*['"]?https?:|@import/);
   assert.doesNotMatch(code, /console\.|localStorage|sessionStorage|innerHTML/);
+});
+
+test('a form the computer took ends the page, and what the person typed there is read back, never silently dropped', () => {
+  assert.equal(screenOf(open({form: {held: false, taken: true}})), 'ended');
+  assert.deepEqual(takenWords([]).rows, []);
+  const said = takenWords([{label: 'Years', words: '5'}, {label: 'City', words: ''}]);
+  assert.deepEqual(said.rows, ['Years: 5', 'City: cleared']);
+  assert.match(said.text, /may not be on your computer/);
+  assert.doesNotMatch(takenWords([]).text, /typed/);
 });
