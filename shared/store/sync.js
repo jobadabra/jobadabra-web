@@ -28,7 +28,7 @@ function barred(op) {
 }
 
 async function keepLost(store, op, writer, id, lost) {
-  if (Object.keys(lost).length) await store.put('conflicts', {id: op.opId, data: {table: op.table, id, lost, at: store.now().toISOString()}}, {writer});
+  if (Object.keys(lost).length) await store.put('conflicts', {id: op.opId, data: {table: op.table, id, lost, at: store.now().toISOString()}}, {writer, ...(writer === 'server' ? {base: 0} : {})});   // the server names a base; the id is the op's, so a replay adds none
 }
 
 async function remove(store, op, writer, held) {

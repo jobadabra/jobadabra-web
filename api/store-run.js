@@ -22,7 +22,7 @@ export async function storeRun(request, env, now = new Date(), versions = VERSIO
   let body;
   try { body = JSON.parse(text); } catch { return json(400, {ok: false, error: 'bad body'}); }
   const {ops = [], since = 0, save, part, parts, commit = false, after} = body || {};
-  const numbered = save === undefined || ((!ops.length || (Number.isInteger(part) && part > 0)) && (!commit || (Number.isInteger(parts) && parts >= 0)));
+  const numbered = save === undefined || ((!ops.length || (Number.isInteger(part) && part > 0)) && (!commit || (Number.isInteger(parts) && parts > 0)));
   const memory = new URL(request.url).pathname === '/api/store/run/memory';
   if (!Array.isArray(ops) || ops.length > OPS_MAX || !Number.isInteger(since) || typeof commit !== 'boolean' || (save !== undefined && typeof save !== 'string') || !numbered
     || (memory && save === undefined && ops.length) || (memory && ops.some(op => !MEMORY.includes(op?.table)))) return json(400, {ok: false, error: 'bad body'});

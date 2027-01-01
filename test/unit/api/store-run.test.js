@@ -162,3 +162,25 @@ test('a commit cut off between two writes, or between a write and its note, ends
     assert.deepEqual([done.results.map(r => r.status), await titles(store)], [['ok', 'ok', 'ok'], ['Job 1', 'Job 2', 'Job 3']], String(cut));
   }
 });
+
+test('a stage the person changed during the run is theirs: the run\'s is set aside as a conflict and the save lands', async () => {
+  const {call, store} = await world(), id = 'a'.repeat(32);
+  await store.put('applications', {id, urlKey: 'x.test/1', data: {stage: 'Applied'}}, {writer: 'mac'});
+  const read = (await store.get('applications', id)).rev;
+  await store.put('applications', {id, urlKey: 'x.test/1', data: {stage: 'Interview'}}, {writer: 'mac'});
+  const out = await call({save: 'save-0001', part: 1, parts: 1, commit: true, ops: [{opId: 'op-000001', table: 'applications', id, urlKey: 'x.test/1', base: read, set: {stage: 'No response'}, was: {stage: 'Applied'}}]});
+  assert.deepEqual([out.status, out.results[0].status, out.results[0].kept], [200, 'ok', ['stage']]);
+  assert.equal((await store.get('applications', id)).data.stage, 'Interview');
+  assert.equal((await store.list('conflicts')).length, 1);
+  const gone = await call({ops: [{opId: 'op-000002', table: 'applications', id: 'b'.repeat(32), urlKey: 'x.test/2', base: 5, set: {stage: 'No response'}, was: {}}]});
+  assert.equal(gone.results[0].status, 'gone');
+});
+
+test('a commit whose answer was lost is still known after another save, and a save of no parts is refused', async () => {
+  const {call, store} = await world();
+  const first = await call({save: 'save-0001', part: 1, parts: 1, ops: [one(1)], commit: true});
+  await call({save: 'save-0002', part: 1, parts: 1, ops: [one(2)], commit: true});
+  const again = await call({save: 'save-0001', parts: 1, commit: true});
+  assert.deepEqual([again.applied, again.results, await titles(store)], ['already', first.results, ['Job 1', 'Job 2']]);
+  assert.equal((await call({save: 'save-0003', parts: 0, commit: true})).status, 400);
+});

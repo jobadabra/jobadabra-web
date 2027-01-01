@@ -68,7 +68,7 @@ export const MIGRATIONS = [
   Object.keys(PERSON_FIELD).map(table => `ALTER TABLE ${table} ADD COLUMN person_at TEXT`),
   [   // a run on our server (run.js): the parts of a save not committed yet, and what the search remembers; neither is ever synced
     'CREATE TABLE staged (kind TEXT NOT NULL, save TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save, part))',
-    'CREATE TABLE applied (kind TEXT PRIMARY KEY, save TEXT NOT NULL, data BLOB NOT NULL)',
+    'CREATE TABLE applied (kind TEXT NOT NULL, save TEXT NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save))',
     'CREATE TABLE memory (tbl TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tbl, id))',
   ],
 ];

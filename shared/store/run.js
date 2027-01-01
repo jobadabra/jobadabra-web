@@ -8,7 +8,7 @@ import {push} from './sync.js';
 
 export const MEMORY = ['seen_jobs', 'search_memory'];
 const SAVE = /^[\w-]{8,64}$/;
-const STALE_MS = 86400000;
+const KEPT_MS = 86400000;   // how long an applied save's answer is remembered: far over a run's own life
 const json = (status, body) => Response.json(body, {status});
 const encode = value => new TextEncoder().encode(JSON.stringify(value));
 const decode = async (codec, data, context) => JSON.parse(new TextDecoder().decode(await codec.open(new Uint8Array(data), context)));
@@ -22,7 +22,7 @@ async function stage(store, codec, kind, {save, part, parts, ops, commit}, now) 
   const rows = (sql, ...args) => store.storage.sql.exec(sql, ...args).toArray();
   const applied = rows('SELECT data FROM applied WHERE kind = ? AND save = ?', kind, save)[0];
   if (applied) return {applied: await decode(codec, applied.data, `applied/${kind}/${save}`)};
-  rows('DELETE FROM staged WHERE kind = ? AND (save != ? OR at < ?)', kind, save, new Date(now.getTime() - STALE_MS).toISOString());   // one run at a time: another save was never committed
+  rows('DELETE FROM staged WHERE kind = ? AND save != ?', kind, save);   // one run at a time: another save was never committed
   if (ops.length) rows('INSERT OR REPLACE INTO staged (kind, save, part, data, at) VALUES (?, ?, ?, ?, ?)', kind, save, part, await codec.seal(encode(ops), `staged/${kind}/${save}/${part}`), now.toISOString());
   if (!commit) return {};
   const held = rows('SELECT part, data FROM staged WHERE kind = ? AND save = ? ORDER BY part', kind, save);
@@ -34,7 +34,8 @@ async function stage(store, codec, kind, {save, part, parts, ops, commit}, now) 
     store.storage.transactionSync(() => {
       write();
       rows('DELETE FROM staged WHERE kind = ? AND save = ?', kind, save);
-      rows('INSERT OR REPLACE INTO applied (kind, save, data) VALUES (?, ?, ?)', kind, save, sealed);
+      rows('DELETE FROM applied WHERE at < ?', new Date(now.getTime() - KEPT_MS).toISOString());
+      rows('INSERT OR REPLACE INTO applied (kind, save, data, at) VALUES (?, ?, ?, ?)', kind, save, sealed, now.toISOString());
     });
   }};
 }
@@ -65,11 +66,13 @@ async function memory(store, codec, storage, asked, now) {
     return json(200, {ok: true, moved: true, rows: out, ...(held.length > page.length ? {next: page.at(-1).n} : {})});
   }
   if (!ops.every(rowOk)) return json(400, {ok: false, error: 'bad body'});
+  const full = list => databaseFull(storage) && list.some(op => !op.delete);
+  if (full(ops)) return json(507, {ok: false, error: 'full'});
   const staged = await stage(store, codec, 'memory', asked, now);
   if (staged.missing) return json(409, {ok: false, error: 'parts missing'});
   if (staged.applied) return json(200, {ok: true, moved: true, applied: 'already'});
   if (!staged.done) return json(200, {ok: true, moved: true});
-  if (databaseFull(storage) && staged.all.some(op => !op.delete)) return json(507, {ok: false, error: 'full'});
+  if (full(staged.all)) return json(507, {ok: false, error: 'full'});
   const ready = await Promise.all(staged.all.map(async op => { const id = await idOf(codec, op); return {op, id, sealed: op.delete ? null : await codec.seal(encode({kind: op.kind, key: op.key, data: op.data}), `${op.table}/${id}`)}; }));
   await staged.done({}, () => {
     for (const {op, id, sealed} of ready) {
