@@ -8,6 +8,7 @@ import {consent} from '../../../api/store-consent.js';
 import {file} from '../../../api/store-file.js';
 import {sync} from '../../../api/store-sync.js';
 import {secretHash} from '../../../shared/device-token.js';
+import {tellOwner} from '../../../shared/store/notice.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
 
 const ROOT = new URL('../../../', import.meta.url), NOW = new Date('2027-01-01T10:00:00Z');
@@ -85,4 +86,23 @@ test('files, and deleting everything, work with the token', async () => {
   const gone = await call(PHONE, {erase: true});
   assert.equal(gone.status, 200, JSON.stringify(gone));
   assert.equal(env.STORE_FILES.held.size, 0);
+});
+
+test('no write before the yes, and a signed-out token is refused on push, pull, file and consent', async () => {
+  const {env, ask, call, yes} = await world();
+  assert.equal((await call(MAC, {ops: [note('op-000001', 'early')]})).error, 'no consent');
+  await yes(MAC);
+  assert.equal((await call(MAC, {since: 0})).changes.length, 0);
+  env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
+  const form = new FormData();
+  form.set('name', 'cv.pdf'); form.set('file', new Blob(['bytes']));
+  for (const answer of [await call(MAC, {ops: [note('op-000002', 'late')]}), await call(MAC, {since: 0}), await ask(file, MAC, {method: 'POST', body: form}), await yes(MAC)]) assert.equal(answer.status, 401, JSON.stringify(answer));
+});
+
+test('the mail about deleted data reaches the account also when the device\'s row is gone by then', async () => {
+  const {env} = await world(), sent = [];
+  Object.assign(env, {MAIL: 'on', EMAIL: {send: async mail => { sent.push(mail); return {messageId: 'x'}; }}});
+  env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
+  await tellOwner(env, 'store-deleted', `dev_${'1'.repeat(32)}`, NOW, 'acc_a');
+  assert.equal(sent.length, 1);
 });

@@ -72,13 +72,20 @@ async function verify(request, env, body, now) {
 async function offered(request, env) {
   if (env.DEVICE_SIGNIN !== 'owner') return true;
   const {install, state} = await proofOf(request, env);
+  if (state === 'unknown') throw new Error('the proof could not be checked');   // "later", never "not offered"
   return state === 'proven' && (await readAccount(env, install))?.id === env.STORE_OWNER_ACCOUNT;
 }
 
 async function devices(request, env, body, now) {
   const me = await deviceOf(request, env, now);
   if (me.state === 'unknown') return no(503, 'later');
-  if (me.state === 'out') return json(401, {ok: false, error: 'signed out', ...(request.method === 'GET' && {offered: await offered(request, env)})});
+  if (me.state === 'out') {
+    if (request.method !== 'GET') return no(401, 'signed out');
+    try { return json(401, {ok: false, error: 'signed out', offered: await offered(request, env)}); } catch (error) {
+      console.error(`sign-in offer not answered: ${error.message}`);
+      return no(503, 'later');
+    }
+  }
   if (request.method === 'DELETE') {
     const gone = await env.STATS.prepare('DELETE FROM devices WHERE id = ? AND account = ?').bind(String(body.id || ''), me.account).run();
     return gone.meta?.changes ? json(200, {ok: true}) : no(404, 'gone');

@@ -1,6 +1,6 @@
 // The app's way into its account's server store: push its changes, pull everything after a change number, or delete the lot. STORE is the switch ("off", or "owner" for one account).
 // POST /api/store/sync {ops?, since?, store?} -> {ok, store, results, changes, rev, more}; {erase: true} -> {ok, files}.
-// Invariants: the account comes only from the computer's proof (install key and its own secret), never from the body; no current yes to the store = nothing kept or handed out;
+// Invariants: the account comes from the computer's proof (install key and its own secret) or from a signed-in device's token row, never from the body; no current yes to the store = nothing kept or handed out;
 // `store` is the id of the store the computer said yes to: 409 "store changed" when it was started again. Deleting needs no yes; the object takes the yes back once it knows the computer is trusted, so a refused computer changes nothing. Guard: test/unit/api/store-sync.test.js.
 import {deviceOf, hasToken} from '../shared/device-token.js';
 import {proofOf} from '../shared/install-proof.js';

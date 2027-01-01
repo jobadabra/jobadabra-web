@@ -137,3 +137,12 @@ test('sign-in is offered to a proven computer of the owner only, while only the 
   env.STORE_OWNER_ACCOUNT = 'acc_b';
   assert.equal((await ask()).offered, false);
 });
+
+test('a database that does not answer while asking whether sign-in is offered is "later", never "not offered"', async () => {
+  const {env} = await world();
+  const real = env.STATS.prepare.bind(env.STATS);
+  env.STATS.prepare = sql => { if (/install_proof|pro_devices|pro_accounts/.test(sql)) throw new Error('down'); return real(sql); };
+  const headers = {'x-api-key': `JPF1.11111111-2222-4333-8444-555555555555.${(await tokenFor('11111111-2222-4333-8444-555555555555', env, 'ai')).split('.').at(-1)}`, 'x-device-secret': 'a'.repeat(64)};
+  const answer = await device(new Request('https://x/api/device', {headers}), env, NOW);
+  assert.deepEqual([answer.status, (await answer.json()).error], [503, 'later']);
+});

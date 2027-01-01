@@ -17,6 +17,8 @@ import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
 
+// Which class of writer a signed-in device is in a row (account-store.js WRITERS): every kind is named, so a new one is placed on purpose.
+const CLASS_OF = {mac: 'mac', windows: 'mac', linux: 'mac', iphone: 'phone'};
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
 
@@ -67,7 +69,7 @@ export class AccountStoreObject {
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
       // A signed-in device needs no claim: any device of the account may write. The older one-writer rule stays for computers without a token.
       if (!revoke && !writer.device && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
-      const pusher = writer?.kind === 'iphone' ? 'phone' : 'mac';
+      const pusher = writer?.device ? CLASS_OF[writer.kind] : 'mac';
       const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
       const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, writer?.device ? `device:${writer.device}` : 'computer');
       if (wait) return tooMany(wait);
@@ -118,14 +120,14 @@ export class AccountStoreObject {
   async close(account, install) {
     const rows = query => this.state.storage.sql.exec(query).toArray();
     const held = String(install).startsWith('dev_') || (rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length);   // no computer ever wrote: there was no copy to tell of
-    const {files} = await eraseStore(this.env, account, () => this.emptied(held, install));
+    const {files} = await eraseStore(this.env, account, () => this.emptied(account, held, install));
     return json(200, {ok: true, files});
   }
 
   // Why (review of #914): the mail goes as soon as the database is emptied (its keys are already gone). Told after the files, one failed cleanup lost it: the retry finds nothing to tell of.
-  async emptied(held, install) {
+  async emptied(account, held, install) {
     await this.state.storage.deleteAll();
-    if (held) await tellOwner(this.env, 'store-deleted', install);
+    if (held) await tellOwner(this.env, 'store-deleted', install, undefined, account);
   }
 
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId, pusher) {
@@ -149,7 +151,7 @@ export class AccountStoreObject {
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
     if (!writer?.device && any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
-    const {files} = await eraseStore(this.env, account, () => this.emptied(any.length || writer?.device, install));
+    const {files} = await eraseStore(this.env, account, () => this.emptied(account, any.length || writer?.device, install));
     return json(200, {ok: true, files});
   }
 }

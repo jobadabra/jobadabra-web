@@ -1,4 +1,4 @@
-// A computer's files in its account's server store. POST /api/store/file, the same gates as /api/store/sync (api/store-sync.js):
+// A computer's files in its account's server store. POST /api/store/file, the same gates as /api/store/sync (api/store-sync.js), computer or signed-in device:
 // a form {app?, name, file, store?, base?} keeps a file -> {ok, store, id, rev, size}; {action: "get", id} -> the bytes; {action: "delete", id, base?} -> {ok, store, rev}. `base` = the file's rev this computer last saw (0: none): 409 "moved" {rev} when another is there. `store` as in /api/store/sync: 409 "store changed".
 // Invariants: the file's name travels in the body, never in the address or a header, towards the account's object too (Workers Logs keeps both); no current yes to the store = nothing kept or handed out; the account's object does the work, in turn with its syncs.
 // Guard: test/unit/api/store-file.test.js.
