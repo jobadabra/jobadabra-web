@@ -44,7 +44,7 @@ test('at the cap a new job is refused and goes in later; a change, an applicatio
 
 test('a move that brings more jobs than the cap is refused before anything is touched, and every answer says the cap', async () => {
   const {held, store} = await world(3), env = {...limits({}), STORE_FILES: {list: async () => ({objects: []}), delete: async () => {}}};
-  const go = async body => (await moving(env, held, 'acc_a', body, 'dev_x', () => store.storeId(), new Date())).json();
+  const go = async body => (await moving(env, held, 'acc_a', body, 'dev_x', () => store.storeId(), new Date())).json();   // clock: relative a move's times are only compared with each other
   assert.equal((await go({do: 'state'})).jobLimit, JOBS_MAX);
   const no = await go({do: 'begin', moveId: 'move-0001', expect: {matches: JOBS_MAX + 1}});
   assert.deepEqual([no.why, no.jobLimit, no.have, (await go({do: 'state'})).state], ['job limit', JOBS_MAX, JOBS_MAX + 1, 'mac']);
