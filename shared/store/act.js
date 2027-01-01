@@ -1,5 +1,5 @@
 // What a press on an allowed iPhone writes into the account's store, for an account that lives there: Save, Dismiss and their undos, the Mac's Done, Withdraw, Skip details and the feedback presses on Focus.
-// `job`: the listed job's code, or for a Focus press (and its Dismiss) the application's id. Nothing here starts, fills or sends an application.
+// `job`: the listed job's code; for a Focus press (and its Dismiss) the application's id; for not_now / not_true the suggestion's key; for daily_target the number. Nothing here starts, fills or sends an application.
 // Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job that was applied to is never dismissed or reopened from the phone (409 'sent'), only withdrawn;
 // an undo writes back only what the server itself noted for that press, and only while nothing newer stands;
 // the meaning is the Mac's (jobadabra src/desktop_status.py set_status/unsave, src/focus.py `done`). Guard: test/unit/shared/store/act.test.js.
@@ -8,7 +8,7 @@ import {push} from './sync.js';
 import {urlKey} from './url-key.js';
 
 export const ACTS = ['save', 'unsave', 'dismiss', 'undismiss', 'replied', 'followed_up', 'withdraw', 'details_skipped', 'feedback_skip', 'feedback_request',
-  'interview_held', 'interview_moved', 'interview_cancelled'];
+  'interview_held', 'interview_moved', 'interview_cancelled', 'not_now', 'not_true', 'daily_target'];
 const ENDED = ['Rejected', 'Withdrawn', 'Closed', 'Dismissed'];
 const NO_NOTES = 'No notes written. The interview was held (confirmed in Focus).';   // jobadabra src/ai/interviews.py
 const UNDECIDED = ['', 'Saved', 'Recruiter lead'];   // a job the phone may still decide about
@@ -18,6 +18,7 @@ const ASKABLE = ['', 'Not asked'];
 const FEEDBACK = {feedback_skip: ['Skipped', 'Feedback skipped', 'You chose not to request feedback.'], feedback_request: ['Asked for feedback', 'Feedback requested', 'You sent a feedback request.']};
 const DONE_NOTE = {replied: 'You answered (marked done in Focus)', followed_up: 'You followed up (marked done in Focus)'};
 const APP = 'Jobadabra app';   // the source the app writes on its own rows (jobadabra src/app_source.py)
+const ANSWERS = {not_now: 'Not now', not_true: 'Not true'}, NOT_NOW_DAYS = 14;   // jobadabra src/suggestions.py
 const NAMESPACE_URL = '6ba7b8119dad11d180b400c04fd430c8';
 const digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -96,6 +97,27 @@ async function focusOps(store, {job, what, when, notes}, at) {
   return [...(noted ? [] : [event(job, kind, note, at)]), onApplication(application, {feedback_status: status}, at)];
 }
 
+/** "Not now" / "Not true" on a suggestion, kept as the Mac keeps it (desktop/lib/suggestion-answers.js): on the finding's own row (key `row:<id>`), else on the one answer row of that key. */
+async function answerOps(store, {job: key, what, notes}, at) {
+  const day = ms => new Date(ms).toISOString().slice(0, 10), insights = await rows(store, 'insights');
+  const said = {state: ANSWERS[what], hidden_until: what === 'not_now' ? day(Date.parse(at) + NOT_NOW_DAYS * 86_400_000) : ''};
+  const own = key.startsWith('row:');
+  const kept = insights.find(one => (own ? one.id === key.slice(4) : one.data.category === 'Suggestion' && one.data.fields?.input_hash === key));
+  if (own && !kept) return {error: 'gone'};
+  if (!kept) return [{table: 'insights', base: 0, set: {day: day(Date.parse(at)), category: 'Suggestion', title: String(notes || key).slice(0, 200), fields: {...said, input_hash: key}, created_at: at}}];
+  if (kept.data.fields?.state === said.state && kept.data.fields?.hidden_until === said.hidden_until) return [];
+  return [{table: 'insights', id: kept.id, base: kept.rev, set: {...(own ? {} : {day: day(Date.parse(at))}), fields: {...kept.data.fields, ...said}}}];
+}
+
+/** The daily application target (`job`: the number): the account's search settings, which the Mac writes back to its own (desktop/lib/store/carry.js). */
+async function targetOps(store, {job}) {
+  const target = Number(job), search = (await rows(store, 'settings')).find(one => one.id === 'search');
+  if (!/^\d{1,3}$/.test(job) || target < 1 || target > 200) return {error: 'bad body'};
+  if (!search) return {error: 'gone'};
+  if (search.data.preferences?.daily_applications_target === target) return [];
+  return [{table: 'settings', id: 'search', base: search.rev, set: {preferences: {...search.data.preferences, daily_applications_target: target}}}];
+}
+
 /** "Yes, it happened" (interviews.py `held`): an interview record with the notes, dated the day it was for, and the job moved on; a closed or offered job stays as it is. */
 async function heldOps(store, application, events, notes, at) {
   const data = application.data, stage = data.stage ?? '', coming = Date.parse(data.next_interview), past = coming <= Date.parse(at);
@@ -153,7 +175,8 @@ export async function act(store, {opId, job, what, of, when, notes} = {}, {full 
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
   const kept = await store.opResult(`${opId}:was`), at = kept?.at ?? store.now().toISOString();   // a dismissal sent again writes the time its note names
-  const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found, at) : await focusOps(store, {job, what, when, notes}, at);
+  const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found, at) : what in ANSWERS ? await answerOps(store, {job, what, notes}, at)
+    : what === 'daily_target' ? await targetOps(store, {job}) : await focusOps(store, {job, what, when, notes}, at);
   if (made.error) return {ok: false, error: made.error};
   const ops = Array.isArray(made) ? made : made.ops;
   // Noted before the write: a dismissal cut off here is still one that can be taken back.
