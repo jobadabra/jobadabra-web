@@ -35,7 +35,7 @@ export const SWITCHES = {
     announce: {emoji: '🗄️', lead: 'A copy kept for your account', text: 'If you agree in the app, your jobs and applications are kept on our servers too, so you get them back on a new computer.'}},
 };
 /** Settings that are "off" and are no feature a person would read about. */
-export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED', 'HOSTED_EXPORT', 'PROOF_GATE', 'STORE_SENDS']);
+export const INTERNAL = new Set(['LEARNING_CANARY', 'FREE_AI_NEURONS', 'TRIAL_REMINDERS', 'STRONG_ON', 'READY_UNNAMED', 'HOSTED_EXPORT', 'PROOF_GATE', 'STORE_SENDS', 'DEVICE_SIGNIN']);
 
 /** [vars] of a wrangler.toml -> {NAME: 'value'}. Pure. */
 export function valuesIn(toml) {
