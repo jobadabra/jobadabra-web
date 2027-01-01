@@ -3,10 +3,11 @@
 // PUT /api/hosted/config, GET /api/hosted/export and DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
 import {hostOf} from '../shared/added-boards.js';
 import {dropKept, keepPrevious, readKept} from '../shared/hosted-kept.js';
+import {claim, forgetOwner, markDeleted, seen, wasDeleted} from '../shared/hosted-owner.js';
 import {PHONE_TELEGRAM, drop, keyOf, read, write} from '../shared/hosted-storage.js';
 export {open, seal} from '../shared/hosted-storage.js';
 import {accountOf, readAccount} from '../shared/pro.js';
-import {hostedOn, installOf, runOf} from '../shared/hosted.js';
+import {gone, hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {forget as forgetGmail} from './hosted-gmail.js';
 import {withdrawAccount} from './ready-consent.js';
 import {answered, withdraw} from '../shared/store/consent.js';
@@ -15,6 +16,7 @@ import {hasStore, storeOf} from '../shared/store/place.js';
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
 const notFound = () => new Response('Not found', {status: 404});
 const deny = () => Response.json({ok: false, error: 'unauthorized'}, {status: 401});
+export const OTHER_COMPUTER = 'Another of your computers keeps your profile on our servers. Turn on Always on here to use this one instead.';
 
 
 // The container: GET gives back its state (404 on the first run), PUT keeps the new one. Only while its run is open.
@@ -71,13 +73,26 @@ export async function config(request, env, now = new Date()) {
   if (text.length > CONFIG_MAX || typeof given.search !== 'object' || !given.search) return Response.json({ok: false, error: 'bad config'}, {status: 413});
   const boards = boardsOf(given.boards);
   const kept = JSON.stringify({search: given.search, profile: String(given.profile || ''), ...(boards.length ? {boards} : {})});
-  await keepPrevious(env, account.id, install, now);   // Why (1 Jan 2027): installed apps never ask before they replace another computer's profile
+  // Why (1 Jan 2027): installed apps send their profile at start without asking what is stored, so a delete must hold and another computer's start must not replace this one's.
+  if (await wasDeleted(env, account.id)) return gone();
+  await seen(env, install, now);
+  if (!await claim(env, account.id, install, {replace: given.replace === true}, now)) return Response.json({ok: false, code: 'other_computer', error: OTHER_COMPUTER}, {status: 409});
+  await env.STATS.prepare('UPDATE hosted_schedules SET install = ? WHERE account = ?').bind(install, account.id).run();
+  await keepPrevious(env, account.id, install, now);
   await write(env, account.id, 'config.json', new TextEncoder().encode(kept), {by: install});
+  // A delete that ran while this was being written: its marker is put before it removes anything, so it is seen here and this write goes too.
+  if (await wasDeleted(env, account.id)) {
+    await env.HOSTED_STATE.delete(keyOf(account.id, 'config.json'));
+    await dropKept(env, account.id);
+    return gone();
+  }
   return Response.json({ok: true});
 }
 
 // Everything we hold for an account, gone: R2 objects, schedule, runs, inbox. -> a receipt of what was removed. (The account stays: "Delete my account" is separate.)
-export async function wipe(env, account) {
+export async function wipe(env, account, now = new Date()) {
+  await markDeleted(env, account, now);   // first: an upload on its way sees it and takes itself back
+  await forgetOwner(env, account);
   let objects = 0;
   for (const name of ['state.tgz', 'config.json']) if (await env.HOSTED_STATE?.head?.(keyOf(account, name))) { await env.HOSTED_STATE.delete(keyOf(account, name)); objects++; }
   objects += await dropKept(env, account);   // the profile another computer replaced (shared/hosted-kept.js)
@@ -117,7 +132,7 @@ export async function own(request, env, now = new Date()) {
   }
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
-    const receipt = await wipe(env, account.id), applications = await withdrawAccount(env, account.id, install);
+    const receipt = await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install);
     let store = false;
     try { store = await eraseAccountStore(env, account.id); } catch (error) {
       console.error(`store not deleted: ${error.message}`);

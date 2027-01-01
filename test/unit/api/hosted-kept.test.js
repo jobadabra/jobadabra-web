@@ -84,7 +84,7 @@ test('deleting everything (what turning Always on off does) deletes the kept cop
   await w.push(OLD, 'my real profile');
   await w.push(NEW, '');
   assert.equal((await w.call('DELETE')).status, 200);
-  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()], []);
+  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()], ['hosted-deleted/acc_a']);   // only that it was deleted (shared/hosted-owner.js)
 });
 
 test('when the earlier one cannot be set aside, nothing is written over it', async () => {
