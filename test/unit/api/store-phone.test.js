@@ -376,7 +376,7 @@ test('a job stored under its board code is shown under the employer\'s real name
   const url = 'https://job-boards.greenhouse.io/ably30/jobs/1';
   env.STATS.db.prepare("INSERT INTO index_feeds (ats, slug, regions, body, generated) VALUES ('greenhouse', 'ably30', '', ?, 'x')").run(JSON.stringify({company: 'Ably30', name: 'Ably (UK)', ats: 'greenhouse', slug: 'ably30'}));
   const row = {url, title: 'Engineer', company: 'Ably30'};
-  await call(env, {ops: [push('matches', undefined, {...row, status: 'Open', fit: 80, first_seen: '2026-12-30'}, 'kn'), push('applications', 'an', {...row, stage: 'Applied', applied_on: new Date().toISOString().slice(0, 10)}, 'kn'),
+  await call(env, {ops: [push('matches', undefined, {...row, status: 'Open', fit: 80, first_seen: '2026-12-30'}, 'kn'), push('applications', 'an', {...row, stage: 'Applied', applied_on: new Date().toISOString().slice(0, 10)}, 'kn'),   // clock: relative, a sent job leaves Applying some days after the real today
     push('matches', undefined, {url: 'https://jobs.example/9', title: 'Other', company: 'Ably30', status: 'Open', fit: 70, first_seen: '2026-12-30'}, 'ko')]});
   await give(env, true);
   const {items} = await read(env);
