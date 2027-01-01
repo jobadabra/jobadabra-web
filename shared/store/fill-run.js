@@ -16,11 +16,13 @@ const json = (status, body) => Response.json(body, {status});
 const no = (status, error) => json(status, {ok: false, error});
 const base64 = bytes => { let text = ''; for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768)); return btoa(text); };
 
+const slotsOf = (sql, day) => sql.exec('SELECT job FROM fill_days WHERE day = ?', day).toArray().map(each => each.job);
+const hasSlot = (sql, code, day) => slotsOf(sql, day).includes(code) || slotsOf(sql, day).length < FILL_DAY_JOBS;
+
 /** Takes one of the day's jobs to fill for this one; false when there is none left. A job pressed again keeps its own. */
 export function fillSlot(sql, code, day) {
   sql.exec('DELETE FROM fill_days WHERE day < ?', day);
-  const today = sql.exec('SELECT job FROM fill_days WHERE day = ?', day).toArray().map(each => each.job);
-  if (!today.includes(code) && today.length >= FILL_DAY_JOBS) return false;
+  if (!hasSlot(sql, code, day)) return false;
   sql.exec('INSERT OR IGNORE INTO fill_days (day, job) VALUES (?, ?)', day, code);
   return true;
 }
@@ -35,7 +37,8 @@ async function keepAnswers({env, account, codec, store, code, asked, current, no
   const answers = {...(await typedAt(env, account, codec, store, code))?.answers};
   for (const {label, value} of asked.answers) { if (value) answers[label] = value; else delete answers[label]; }
   const bytes = new TextEncoder().encode(JSON.stringify({at: now.toISOString(), answers}));
-  return (await keepFile(env, account, codec, store, {name: `fill/${code}.answers.json`, bytes}, {writer: 'server'})).full ? no(507, 'full') : null;
+  const made = await keepFile(env, account, codec, store, {name: `fill/${code}.answers.json`, bytes}, {writer: 'server'});
+  return made.full ? no(507, 'full') : made.moved !== undefined ? no(409, 'busy') : null;
 }
 
 /** 'fill-start' | 'fill-state' | 'fill-answer' for a prepared job prepare-run.js resolved (`row`, `job` its ref, `code` its name). -> {ok, state, reason, fields?, picture?}. */
@@ -48,6 +51,7 @@ export async function fillPress({env, account, codec, store, sql, asked, row, jo
   const current = held?.stamp === stamp ? held : null;
   if (answering) {
     if (!current) return no(409, 'not filled');
+    if (!hasSlot(sql, code, day)) return no(429, 'daily limit');   // before the answers are kept: a refused press changes nothing
     const refused = await keepAnswers({env, account, codec, store, code, asked, current, now});
     if (refused) return refused;
   }
@@ -112,7 +116,9 @@ export async function fillStep({env, account, codec, store, sql, asked, open, jo
   const record = {state: given.state, fields: given.fields.slice(0, MOST_FIELDS).map(fieldOf(typed?.answers ?? {})), stamp: open.stamp, madeAt: now.toISOString(), answersAt: typed?.at ?? ''};
   // The record last: it is what says the form was filled.
   for (const [name, bytes] of [[`fill/${code}.jpg`, picture], [`fill/${code}.json`, new TextEncoder().encode(JSON.stringify(record))]]) {
-    if ((await keepFile(env, account, codec, store, {name, bytes}, {writer: 'server'})).full) return no(507, 'full');
+    const made = await keepFile(env, account, codec, store, {name, bytes}, {writer: 'server'});
+    if (made.full) return no(507, 'full');
+    if (made.moved !== undefined) return no(409, 'changed');
   }
   sql.exec('DELETE FROM runs WHERE run = ?', asked.run);
   return json(200, {ok: true});

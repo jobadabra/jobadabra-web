@@ -37,7 +37,7 @@ export function server({fill = fillOnce, open = openWindows, run = runPrepare, a
         windows = await open();
         result = await run(sender(site, token), {draft: () => draftInPython({site, token}), BrowserWindow: windows.BrowserWindow, log: () => {}});
         // The same press goes on to fill: the site turned this run into a fill when the documents were kept. The documents' browser is closed first.
-        if (result?.next === 'fill') { await windows.close().catch(error => console.error(`prepare close failed: ${error?.name}`)); windows = null; }
+        if (result?.next === 'fill') { await windows.close().then(() => { windows = null; }, error => console.error(`prepare close failed: ${error?.name}`)); }   // not closed: tried again below
       }
       if (kind === 'fill' || result?.next === 'fill') result = await fill(sender(site, token));
       if (result?.ok === false) console.error(`prepare run ended: ${codeOf(result.error)}`);

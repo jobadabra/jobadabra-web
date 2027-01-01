@@ -174,3 +174,14 @@ test('the container goes on to fill in the same run when the site says so, and c
   assert.deepEqual([reply.status, await ended, did], [202, {ok: true, state: 'filled'}, ['prepare', 'closed', 'fill']]);
   http.close();
 });
+
+test('with the day\'s fills used up, an answer is refused and not kept', async () => {
+  const w = await waiting();
+  const taken = ['a', 'b', 'c', 'd', 'e'];
+  assert.equal(taken.length, FILL_DAY_JOBS);
+  const {sql} = w.stores.get([...w.stores.keys()][0]), day = new Date().toISOString().slice(0, 10);
+  sql.exec('DELETE FROM fill_days');
+  for (const code of taken) sql.exec('INSERT INTO fill_days (day, job) VALUES (?, ?)', day, code);
+  assert.equal((await w.answer([{label: 'Team', value: 'Core'}])).error, 'daily limit');
+  assert.equal((await w.names()).filter(name => name.endsWith('answers.json')).length, 0);
+});

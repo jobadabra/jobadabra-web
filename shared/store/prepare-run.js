@@ -63,7 +63,7 @@ export async function prepareRun(env, storage, account, asked, versions, now = n
     if (!today.includes(code) && today.length >= DAY_JOBS) return no(429, 'daily limit');
     if (fill && !fillSlot(sql, code, day)) return no(429, 'daily limit');
     sql.exec('INSERT OR IGNORE INTO prepare_days (day, job) VALUES (?, ?)', day, code);
-    sql.exec("DELETE FROM runs WHERE (name = ? AND kind = 'prepare') OR ends <= ?", code, now.toISOString());
+    sql.exec('DELETE FROM runs WHERE name = ? OR ends <= ?', code, now.toISOString());   // an older fill of this job is stale: its runner is told the run is over
     sql.exec('INSERT INTO runs (run, job, name, kind, ends) VALUES (?, ?, ?, ?, ?)', run, job, code, fill ? 'apply' : 'prepare', new Date(now.getTime() + RUN_MINUTES * 60000).toISOString());
     return where('started', '', fill ? {run: 'apply'} : {});
   }
@@ -124,6 +124,7 @@ export async function prepareRun(env, storage, account, asked, versions, now = n
   for (const file of files) {
     const made = await keepFile(env, account, codec, store, {name: file.name, bytes: file.bytes}, {writer: 'server'});
     if (made.full) return no(507, 'full');
+    if (made.moved !== undefined) return no(409, 'made on your computer');
   }
   if (kit) return json(200, {ok: true});   // the answers are the first half: the run goes on to the documents
   if (open.kind === 'apply' && prepared.state === 'ready') {

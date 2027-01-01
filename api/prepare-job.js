@@ -36,7 +36,7 @@ export async function prepareJobRoute(request, env, now = new Date(), versions =
   if (who.refused) return who.refused;
   const body = request.method === 'GET' ? null : await request.json().catch(() => null);
   const code = body ? body.job : new URL(request.url).searchParams.get('job');
-  if (!/^[0-9a-f]{8}$/.test(code || '')) return json(400, {ok: false, error: 'bad body'});
+  if (typeof code !== 'string' || !/^[0-9a-f]{8}$/.test(code)) return json(400, {ok: false, error: 'bad body'});
   if (request.method === 'GET') return said(await jobState(env, who.account.id, {code}, versions, documents ? 'documents' : kind === 'fill' ? 'fill-state' : 'state'));
   if (answers && !(Array.isArray(body.answers) && body.answers.length && body.answers.length <= MOST_FIELDS && body.answers.every(isAnswer))) return json(400, {ok: false, error: 'bad body'});
   return said(await prepareJob(env, who.account.id, {code}, versions, kind, answers ? body.answers.map(({label, value}) => ({label, value})) : undefined));

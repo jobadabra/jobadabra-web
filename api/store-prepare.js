@@ -37,8 +37,9 @@ async function answer(env, account, versions, run, {step, params}) {
   const spent = await ask(env, account, versions, {action: 'spend', run});
   if (!spent.ok) return spent;
   const body = {max_tokens: Math.min(Number(params.max_tokens) || MAX_TOKENS, MAX_TOKENS), system: params.system, messages: params.messages, ...(params.output_config ? {output_config: params.output_config} : {})};
+  // The call stays counted if it fails: it may have been paid for.
   const reply = await freeAi(new Request('https://x/api/ai/v1/messages', {method: 'POST', body: JSON.stringify(body),
-    headers: {'x-api-key': `JPF1.${install}.${await tokenFor(install, env, 'ai')}`, 'content-type': 'application/json', 'x-jp-action': step}}), env);
+    headers: {'x-api-key': `JPF1.${install}.${await tokenFor(install, env, 'ai')}`, 'content-type': 'application/json', 'x-jp-action': step}}), env).catch(error => (console.error(`the AI call failed: ${error.name}`), {ok: false, status: 'failed'}));
   return reply.ok ? Response.json({ok: true, message: await reply.json()}) : no(502, `ai ${reply.status}`);
 }
 
@@ -50,7 +51,7 @@ export async function prepareJob(env, account, job, versions = VERSIONS, kind = 
   let sent;
   try { sent = await env.PREPARE_RUNNER.fetch('https://runner/run', {method: 'POST', body: JSON.stringify({token, site: env.SITE || SITE, ...(kind === 'fill' && run !== 'apply' ? {kind} : {})})}); } catch { sent = null; }
   if (sent?.ok) return started;
-  await ask(env, account, versions, {action: 'end', run: token.split('~')[1]});   // nothing is running: pressing again starts it
+  await ask(env, account, versions, {action: 'end', run: token.split('~')[1]}).catch(error => console.error(`a run stayed open: ${error.name}`));   // nothing is running: pressing again starts it
   return {ok: false, error: 'runner'};
 }
 
@@ -61,7 +62,7 @@ export async function prepareRoute(request, env, versions = VERSIONS) {
   if (!run || !equal(String(signed || ''), await tokenFor(`${account}~${run}`, env, 'prepare'))) return no(401, 'unauthorized');
   if (Number(request.headers.get('content-length')) > BODY_MAX) return no(413, 'too large');
   let body;
-  try { const text = await request.text(); if (text.length > BODY_MAX) return no(413, 'too large'); body = JSON.parse(text); } catch { return no(400, 'bad body'); }
+  try { const bytes = await request.arrayBuffer(); if (bytes.byteLength > BODY_MAX) return no(413, 'too large'); body = JSON.parse(new TextDecoder().decode(bytes)); } catch { return no(400, 'bad body'); }
   if (!ACTIONS.includes(body?.action)) return no(400, 'bad body');
   const {action, prepared, cv, letter, kit, fill} = body;
   if (action === 'ai') return answer(env, account, versions, run, body);

@@ -25,6 +25,7 @@ export async function keepFile(env, account, codec, store, {app = '', name, byte
   const blob = await putFile(env, account, codec, bytes);
   let done;
   try { done = await store.put('files', {data: {...data, blob}}, {writer, ...(writer === 'server' ? {base: held?.rev ?? 0} : {})}); } catch (error) { await dropFile(env, account, blob); throw error; }
+  if (!done.ok) { await dropFile(env, account, blob); return {moved: done.current?.rev ?? 0}; }   // written meanwhile: theirs stays
   if (before) await dropFile(env, account, before).catch(error => console.error(`an old file object stayed: ${error.message}`));   // erasing the account takes it
   return {id: done.id, rev: done.rev, size: data.size};
 }
