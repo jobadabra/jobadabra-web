@@ -914,7 +914,7 @@ test('never a yes, and no SENT_KEY: every word of the computer is taken as with 
   for (const words of [{do: 'told', attempt: A, ended: 'no_word'}, {do: 'told', attempt: A, ended: 'confirmed'}, {do: 'told', chrome: true}, {do: 'answer', sent: true}]) {
     assert.equal((await mac(w, {...words, urlKey: URL_KEY})).status, 200, JSON.stringify(words));
   }
-  assert.equal((await press(w, MY_SECOND, B)).status, 409, 'another computer is refused only as far as the site always did');
+  assert.equal((await press(w, MY_SECOND, B)).status, 200, 'as with the handover off: nothing joins the two computers');
   const count = table => w.records.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   assert.deepEqual([count('sent_jobs'), count('sent_key')], [0, 0]);
 });
