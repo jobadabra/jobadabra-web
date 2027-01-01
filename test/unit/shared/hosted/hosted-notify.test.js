@@ -171,3 +171,25 @@ test('jobs scored below the app\'s digest bar (50) are not mailed as matches; th
   assert.match(e.sent[0].text, /Good one/);
   assert.doesNotMatch(e.sent[0].text, /Low \d/);
 });
+
+// Why (1 Jan 2027): a search whose state was not saved finds the same jobs on every run.
+test('a job mailed once is left out of the next digest when a later search finds it again', async () => {
+  const e = await setup();
+  const job = (id, title) => ({job: `https://a/${id}`, title, url: `https://a/${id}`, fit: 90});
+  await finish(e, [job(1, 'Night Nurse')], later(1), 0);
+  assert.equal((await finish(e, [job(1, 'Night Nurse'), job(2, 'Ward Nurse')], later(5.5), 5)).mailed, true);
+  assert.equal(e.sent.length, 2);
+  assert.match(e.sent[1].text, /Ward Nurse/);
+  assert.doesNotMatch(e.sent[1].text, /Night Nurse/);
+});
+
+test('a new count that cannot be corrected is logged, and the new job is still mailed', async t => {
+  const e = await setup();
+  const job = id => ({job: `https://a/${id}`, title: `Nurse ${id}`, url: `https://a/${id}`, fit: 90});
+  await finish(e, [job(1)], later(1), 0);
+  const prepare = e.STATS.prepare.bind(e.STATS), logged = t.mock.method(console, 'error', () => {});
+  e.STATS.prepare = sql => (sql === 'UPDATE hosted_runs SET new_count = ? WHERE id = ?' ? {bind: () => ({run: () => Promise.reject(new Error('D1 is away'))})} : prepare(sql));
+  const done = await finish(e, [job(1), job(2)], later(5.5), 5);   // job 1 is in the inbox, so the count is corrected
+  assert.deepEqual([done.ok, done.mailed, e.sent.length], [true, true, 2]);
+  assert.match(logged.mock.calls[0].arguments[0], /new count was not corrected: D1 is away/);
+});

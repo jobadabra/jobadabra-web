@@ -168,7 +168,8 @@ export async function result(request, env, now = new Date()) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ok: false, error: 'Send JSON'}, {status: 400}); }
   const failed = body.status === 'failed';
-  const matches = failed || !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
+  // A failed run's jobs are kept too: a search stopped at its limit found real ones and counts them as seen (1 Jan 2027).
+  const matches = !Array.isArray(body.matches) ? [] : body.matches.slice(0, INBOX_MAX).filter(m => m && m.job && m.title);
   // The run closes first (finished_at is the one-post latch): a second post finds no open run.
   const closed = await env.STATS.prepare("UPDATE hosted_runs SET finished_at = ?, status = ?, new_count = ? WHERE id = ? AND finished_at IS NULL")
     .bind(now.toISOString(), failed ? 'failed' : 'ok', matches.length, run.id).run();
@@ -177,10 +178,14 @@ export async function result(request, env, now = new Date()) {
   // A run that ended well drops the note a lost connection left on it.
   if (failed || run.error) await env.STATS.prepare('UPDATE hosted_runs SET error = ? WHERE id = ?').bind(failed ? reasonOf(body.error) || run.error || 'The search ended as failed without saying why' : null, run.id).run()
     .catch(error => console.error(`hosted run ${run.id}: its reason was not kept: ${error.message}`));
+  const added = [];   // not in the inbox before: a search whose state was not saved finds the same jobs again, and they are mailed once
   for (const m of matches) {
     const payload = JSON.stringify({title: String(m.title).slice(0, 200), company: String(m.company || '').slice(0, 120), url: String(m.url || '').slice(0, 500), fit: scoreOf(m.fit), line: String(m.line || '').slice(0, 300), ...posting(m)});
-    await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
+    const kept = await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
+    if ((kept.meta?.changes ?? kept.changes) > 0) added.push(m);
   }
+  if (added.length !== matches.length) await env.STATS.prepare('UPDATE hosted_runs SET new_count = ? WHERE id = ?').bind(added.length, run.id).run()
+    .catch(error => console.error(`hosted run ${run.id}: its new count was not corrected: ${error.message}`));   // the run is closed: the digest still goes
   if (!failed) await chargeCompute(env, run, now);   // the run's compute comes out of the trial budget (a run that failed before the crawl costs the person nothing)
   // The inbox keeps INBOX_KEEP per account: first what came since the app was last here (the rest it has already), then the best scores; a job not scored yet counts as a middling one.
   // Why (23 Dec 2026): it kept the newest 200, and a daily search brings about 23, so after some 9 days away the older jobs were gone, good ones too.
@@ -191,8 +196,8 @@ export async function result(request, env, now = new Date()) {
     const next = iso(now.getTime() + await scheduleHours(env, run.account, now) * HOUR);
     await env.STATS.prepare("UPDATE hosted_schedules SET next_run_at = ? WHERE account = ? AND state = 'on'").bind(next, run.account).run();
   }
-  const mailed = await digest(env, run.account, matches, now);   // one digest e-mail per run with new matches (shared/hosted-notify.js)
-  return Response.json({ok: true, stored: matches.length, mailed: mailed.sent});
+  const mailed = await digest(env, run.account, added, now);   // one digest e-mail per run with new matches (shared/hosted-notify.js)
+  return Response.json({ok: true, stored: added.length, mailed: mailed.sent});
 }
 
 // GET /api/hosted/inbox?after=<id> (install key): the matches that arrived while the app was closed. Also counts as app contact (resets the pause clock, INACTIVE_DAYS and resumes a pause that clock caused).

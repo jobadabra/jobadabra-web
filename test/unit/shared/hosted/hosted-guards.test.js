@@ -296,3 +296,32 @@ test('wrangler.toml binds the state bucket and the queue, and the runner config 
   assert.match(toml, /binding = "HOSTED_QUEUE"\nqueue = "find-jobs-runs"/);
   assert.match(runner, /"queue": "find-jobs-runs"/);
 });
+
+// Why (1 Jan 2027): the app hands over the jobs a stopped search had saved (23 Dec 2026), and they were dropped here, although the next search counts them as seen.
+test('a search stopped at its limit still gives the person the jobs it found; it costs nothing', async () => {
+  const e = env({HOSTED_RUN_MICRO: '11000'});
+  await on(e, 'install-aaaa1', 'a@example.com');
+  await tick(e, later(1.5));
+  const body = {status: 'failed', error: 'stopped after 13 min, its time limit', matches: [{job: 'j1', title: 'Night Nurse', url: 'https://a/1', fit: 70}]};
+  await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${e.HOSTED_QUEUE.sent[0].token}`}, body: JSON.stringify(body)}), e, later(1.6));
+  assert.deepEqual({...rows(e, 'SELECT status, new_count FROM hosted_runs')[0]}, {status: 'failed', new_count: 1});
+  assert.deepEqual(rows(e, 'SELECT job FROM hosted_inbox').map(row => row.job), ['j1']);
+  assert.equal(e.WAITLIST.m.get(`freeai:life:${await digestOf('install-aaaa1')}`), undefined);
+});
+
+// Why (1 Jan 2027): a search whose state was not saved finds the same jobs on every run.
+test('a job already in the inbox is not counted or mailed as new again', async () => {
+  const e = env();
+  await on(e, 'install-aaaa1', 'a@example.com');
+  const job = (id, title) => ({job: `https://a/${id}`, title, url: `https://a/${id}`, fit: 90});
+  const post = async (hours, matches) => {
+    await tick(e, later(hours));
+    const token = e.HOSTED_QUEUE.sent.at(-1).token;
+    const reply = await result(new Request('https://x/r', {method: 'POST', headers: {authorization: `Bearer ${token}`}, body: JSON.stringify({matches})}), e, later(hours + 0.1));
+    return (await reply.json()).stored;
+  };
+  assert.equal(await post(1.5, [job(1, 'Night Nurse')]), 1);
+  assert.equal(await post(27, [job(1, 'Night Nurse'), job(2, 'Ward Nurse')]), 1);
+  assert.deepEqual(rows(e, 'SELECT new_count FROM hosted_runs ORDER BY started_at').map(row => row.new_count), [1, 1]);
+  assert.equal(rows(e, 'SELECT COUNT(*) n FROM hosted_inbox')[0].n, 2);
+});
