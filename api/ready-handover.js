@@ -16,7 +16,9 @@ const ATTEMPT = /^[0-9a-f-]{36}$/;
 const callOf = holder => `${holder}/${crypto.randomUUID()}`;
 const ENDS = {confirmed: ['submitted', 'sent'], moved_on: ['unknown', 'unknown'], form_open: ['unknown', 'unknown'], no_word: ['unknown', 'unknown'], not_taken: [null, '']};   // ready_attempts.state, the claim's end ('' keeps it)
 
-export const handoverOn = (env, account) => !!account && env.STORE === 'owner' && account === env.STORE_OWNER_ACCOUNT && hasStore(env);
+// Why (1 Jan 2027): the account's copy goes live for reading first, and its yes must change nothing about a Send. STORE_SENDS is never 'on' in production: the one Send record replaces these claims, and Sends made
+// meanwhile are in none of them, so turning this on later could send a job twice (docs/superpowers/specs/2027-01-01-one-send-record.md, part 6 removes it). Guard: test/guards/store-sends-off.test.js.
+export const handoverOn = (env, account) => !!account && env.STORE_SENDS === 'on' && env.STORE === 'owner' && account === env.STORE_OWNER_ACCOUNT && hasStore(env);
 
 /** Whether the account's yes to the store stands now, in one read. Throws when the database cannot answer. */
 const standing = async (env, account) => (await storeYes(env, account)) === 'yes';
