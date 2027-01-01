@@ -301,11 +301,12 @@ export async function movedRefusal(env, install, token, now = new Date()) {
     const {state} = await (await storeOf(env, account).fetch('https://store/where', {method: 'POST', body: JSON.stringify({account, where: true})})).json();
     if (state === 'mac') return null;
     if (state !== 'moving' && state !== 'moved') throw new Error(`state not read: ${state}`);
-    const got = await deviceOf({headers: {get: () => (token ? `Bearer ${token}` : '')}}, env, now);
+    const got = await deviceOf(new Request('https://store/device', {headers: token ? {authorization: `Bearer ${token.replace(/^Bearer /, '')}`} : {}}), env, now);
     if (got.state === 'unknown') return reply(503, {error: 'later'});
     if (got.state !== 'ok') return reply(401, {error: 'signed out'});
     return got.account === account ? null : reply(403, {error: 'other account'});
   } catch (error) {
+    if (error instanceof Unread) throw error;   // no account read: lock() answers, as for every other question about it
     console.error(`moved account not checked: ${error.message}`);
     return reply(503, {error: 'later'});
   }

@@ -23,7 +23,7 @@ export async function send(env, install, writer, given, now = new Date(), token 
   if (!account) return reply(401, {error: 'no account'});
   if (!recordOn(env, account)) return reply(404, {error: 'not found'});   // the app goes on with /api/ready/lock alone
   if (given?.do === 'ask') {
-    const refused = await movedRefusal(env, install, token, now);
+    const refused = await movedRefusal(env, install, token, now).catch(() => later());
     if (refused) return refused;
   }
   try {
