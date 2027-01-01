@@ -6,6 +6,7 @@ import {test} from 'node:test';
 import {DELETE_LATER, own} from '../../../api/hosted-state.js';
 import {sync} from '../../../api/store-sync.js';
 import {tokenFor} from '../../../shared/guard.js';
+import {keyOf} from '../../../shared/hosted-storage.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, agreed} from '../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
@@ -133,24 +134,51 @@ test('a delete asked before the yes leaves the copy; the answer says kept, so th
 
 // One install number on two computers (copied app data): the second sends the key, and no secret or its own.
 const kept = async env => [await agreed(env, 'acc_a', 'store', words), await records(env), env.STORE_KEYS.held.size > 0];
+// A copy, and Always on's own data for the same account.
+const FILES = ['state.tgz', 'config.json'].map(name => keyOf('acc_a', name));
+async function filledAlwaysOn() {
+  const made = await filled(), {env} = made;
+  for (const name of FILES) await env.HOSTED_STATE.put(name, new Uint8Array(1));
+  env.STATS.db.prepare("INSERT INTO hosted_schedules (account, install, next_run_at, state, last_seen_at, created_at, turned_on_at) VALUES ('acc_a', ?, 'x', 'on', 'x', 'x', 'x')").run(ONE);
+  return made;
+}
+const alwaysOn = env => [FILES.filter(name => env.HOSTED_STATE.held.has(name)), env.STATS.db.prepare('SELECT state FROM hosted_schedules').all().map(row => row.state)];
+const WHOLE = [FILES, ['on']];
 
-test('the key alone, or another computer\'s secret, deletes the rest and leaves the copy: never "deleted", never "nothing held"', async () => {
+test('the key alone, or another computer\'s secret, deletes nothing, also when the app repeats it: never "deleted", never "nothing held"', async () => {
   for (const secret of ['', 'b'.repeat(64)]) {
-    const {env} = await filled();
-    env.HOSTED_STATE.put('x', new Uint8Array(1));
-    const answer = await remove(env, ONE, secret);
-    assert.deepEqual([answer.status, answer.ok, answer.error, answer.everything], [503, false, DELETE_LATER, undefined]);
-    assert.deepEqual(await kept(env), [true, 1, true]);
+    const {env} = await filledAlwaysOn();
+    for (const time of [1, 2, 3]) {   // apps 0.9.122 and later repeat a refused delete at every start
+      const answer = await remove(env, ONE, secret);
+      assert.deepEqual([answer.status, answer.ok, answer.error, answer.reason, answer.everything, answer.receipt], [503, false, DELETE_LATER, 'proof', undefined, undefined], `${time}`);
+      assert.deepEqual(alwaysOn(env), WHOLE, `${time}`);
+      assert.deepEqual(await kept(env), [true, 1, true], `${time}`);
+    }
+    const proven = await remove(env);
+    assert.deepEqual([proven.status, proven.everything, proven.receipt.store], [200, true, true]);
+    assert.deepEqual(alwaysOn(env), [[], []]);
+    assert.equal(await agreed(env, 'acc_a', 'store', words), false);
   }
 });
 
 test('the proof gate\'s setting changes nothing about it', async () => {
   for (const gate of ['off', 'count', 'on']) {
-    const {env} = await filled();
+    const {env} = await filledAlwaysOn();
     env.PROOF_GATE = gate;
     assert.equal((await remove(env, ONE, '')).status, 503, gate);
+    assert.deepEqual(alwaysOn(env), WHOLE, gate);
     assert.deepEqual(await kept(env), [true, 1, true], gate);
   }
+});
+
+test('whether there is a yes cannot be read: later, and nothing is deleted', async () => {
+  const {env} = await filledAlwaysOn();
+  const real = env.RECORDS;
+  env.RECORDS = {...real, prepare: () => ({bind: () => ({first: async () => { throw new Error('down'); }})})};
+  const answer = await remove(env);
+  assert.deepEqual([answer.status, answer.reason], [503, undefined]);
+  env.RECORDS = real;
+  assert.deepEqual(alwaysOn(env), WHOLE);
 });
 
 test('a computer that lost its secret: another computer of the account deletes the copy with its own', async () => {
@@ -174,6 +202,8 @@ test('with no yes ever given, the key alone deletes as before', async () => {
   const {env} = await world();
   Object.assign(env, {HOSTED_STATE: bucket(), HOSTED_ALWAYS_ON: 'on'});
   env.HOSTED_STATE.list = async () => ({objects: [], truncated: false});
+  await env.HOSTED_STATE.put(keyOf('acc_a', 'state.tgz'), new Uint8Array(1));
   const answer = await remove(env, ONE, '');
   assert.deepEqual([answer.status, answer.everything], [200, true]);
+  assert.equal(env.HOSTED_STATE.held.has(keyOf('acc_a', 'state.tgz')), false);
 });
