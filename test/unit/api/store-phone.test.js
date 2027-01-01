@@ -5,7 +5,10 @@ import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {phoneStore} from '../../../api/store-phone.js';
 import {jobCode} from '../../../shared/store/phone-lists.js';
+import {move} from '../../../api/store-move.js';
 import {sync} from '../../../api/store-sync.js';
+import {secretHash} from '../../../shared/device-token.js';
+import {COUNTED} from '../../../shared/store/move.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
@@ -383,4 +386,40 @@ test('a job stored under its board code is shown under the employer\'s real name
   const {items} = await read(env);
   assert.deepEqual(items.filter(one => one.list === 'jobs').map(one => [one.role, one.company]), [['Other', 'Ably30'], ['Plain', 'Ably (UK)']]);
   assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Ably (UK)']);
+});
+
+// Guard (2 Jan 2027, found by the Phone app session): once the account has moved, the computer's key is refused, so the app gives the phone its view and keeps its Applying steps with its own sign-in.
+// Made-up data; the move is a real one through /api/store/move.
+test('after a move the signed-in computer gives the phone its view and keeps its steps; its key and other devices are refused; moved back, the key works again', async () => {
+  const {env} = await phoneWorld();
+  env.DEVICE_SIGNIN = 'owner';
+  env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('acc_b', 'i', 'b@example.com', 'x', 'pro')").run();
+  const token = n => `DT1.dev_${String(n).repeat(32)}.${String(n).repeat(64)}`, MAC = token(1), STRANGER = token(2), GONE = token(3);
+  for (const [n, account] of [[1, 'acc_a'], [2, 'acc_b']]) env.STATS.db.prepare("INSERT INTO devices VALUES (?, ?, ?, 'mac', 'Demo Mac', 'x', 'x')").run(`dev_${String(n).repeat(32)}`, account, await secretHash(String(n).repeat(64)));
+  await yes(env);
+  const signed = async (route, who, method, path, body, ...more) => {
+    const answer = await route(new Request(`https://x${path}`, {method, headers: {authorization: `Bearer ${who}`}, body: JSON.stringify(body)}), env, ...more);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const moving = (what, moveId, extra = {}) => signed(move, MAC, 'POST', '/api/store/move', {do: what, moveId, ...extra}, words);
+  const kept = (ops, who = MAC, extra = {}) => signed(sync, who, 'POST', '/api/store/sync', {ops, ...extra}, words);
+  const allow = (who, on = true) => signed(phoneStore, who, 'PUT', '/api/app/phone/store', {id: PHONE, allow: on}, new Date(), words);
+
+  assert.equal((await moving('begin', 'move-aaaa')).state, 'moving');
+  assert.equal((await kept(job(1, 'Kit ready'), MAC, {move: 'move-aaaa'})).results[1].status, 'ok');
+  const counts = {...Object.fromEntries(COUNTED.map(table => [table, 0])), matches: 1, applications: 1};
+  assert.equal((await moving('commit', 'move-aaaa', {counts})).state, 'moved');
+
+  assert.deepEqual([(await give(env, true)).error, (await call(env, {ops: []})).error], ['moved', 'moved'], 'the key is refused on both calls');
+  assert.deepEqual([(await allow(GONE)).status, (await allow(STRANGER)).status, (await kept([], GONE)).status, (await kept([], STRANGER)).status], [401, 404, 401, 404]);
+  assert.equal((await allow(MAC)).status, 200);
+  const step = push('lists', 'applying:s1', {step: 'filling', order: 0, urlKey: 'k1'}, 'k1');
+  assert.equal((await kept([step])).results[0].status, 'ok');
+  const shown = await read(env);
+  assert.deepEqual([shown.moved, shown.items.filter(one => one.list === 'applying').map(one => [one.role, one.step])], [true, [['Role 1', 'filling']]]);
+
+  assert.equal((await moving('begin', 'move-bbbb', {to: 'mac'})).state, 'moving');
+  assert.equal((await moving('commit', 'move-bbbb', {counts: {...counts, lists: undefined}})).state, 'mac');
+  assert.equal((await call(env, {ops: []})).status, 200, 'the old way again');
+  assert.equal((await give(env, true)).status, 200, 'and once it has synced, as before a move, its key gives the view too');
 });
