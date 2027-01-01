@@ -279,3 +279,21 @@ test('a press is written only once the account has moved, and a sent or prepared
   env.STATS.db.exec('DELETE FROM phones');
   assert.equal((await act('save', open, 'press-0004')).status, 410);
 });
+
+test('Save on a job Always on found lands in the database though the computer has not synced it', async () => {
+  const {env, objects} = await phoneWorld();
+  await yes(env);
+  await call(env, {ops: job(1)});
+  await give(env, true);
+  [...objects.values()][0].state.storage.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?)").run(JSON.stringify({state: 'moved'}));
+  // Always on's own tables, as far as live() asks them.
+  env.HOSTED_ALWAYS_ON = 'on'; env.HOSTED_STATE = {head: async () => null, get: async () => null, list: async () => ({objects: []})};
+  const real = env.STATS, rows = [{id: 'f1', payload: JSON.stringify({title: 'Found role', company: 'Northwind', url: 'https://jobs.example/found', fit: 80}), at: '2026-12-31T09:00:00Z'}];
+  env.STATS = {...real, prepare: text => (/hosted_|pro_accounts|mail_/.test(text)
+    ? {bind() { return this; }, first: async () => (/hosted_schedules/.test(text) ? {state: 'on'} : /pro_accounts/.test(text) ? {id: 'acc_a'} : null), all: async () => ({results: /hosted_inbox/.test(text) ? rows : []}), run: async () => ({meta: {}})}
+    : real.prepare(text))};
+  const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId: 'press-0001', job: await jobCode('https://jobs.example/found'), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words);
+  assert.equal(answer.status, 200);
+  env.STATS = real; env.HOSTED_ALWAYS_ON = 'off';
+  assert.ok((await read(env)).items.some(one => one.list === 'jobs' && one.role === 'Found role' && one.saved));
+});

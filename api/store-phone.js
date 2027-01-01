@@ -43,7 +43,8 @@ async function press(request, env, now, versions) {
   const {opId, job, what} = given;
   let answer, body;
   try {
-    answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what}, versions});
+    const found = (await live(env, row.install, '', now)).jobs ?? [];   // as the read: a job Always on found may be on the list and in no record yet
+    answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what, found}, versions});
     body = await answer.json();
   } catch (error) {
     console.error(`phone press not written: ${error.message}`);
