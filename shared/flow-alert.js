@@ -6,8 +6,8 @@
 //   gave up 2 people, or one person 3 times in a row, cancelled after more than a minute: what a stuck person does, but one cancel is no failure.
 //   rate    it worked 20 points less often than the week before, with 10 attempts from 3 installs in each week (the week before too: 1 of 1 is no baseline), and it still fails: not when
 //           the last 3 tries of anybody worked. Why (22 Dec 2026, via coordinator 27): "Application kit works less often: 63%, was 85%" came five days after it stopped failing.
-// A flow with `severalOnly` (looking for an update) opens only when that many installs have a failure of the last 24 h not told yet (31 Dec 2026, coordinator: one computer's network is no alarm), never by `rate`, and works again
-// after 2 days without a failure: its good try comes once a version, so 3 in a row could take weeks.
+// A flow with `severalOnly` (looking for an update) opens a cause only when that many installs met that same cause in the last 24 h, in failures not told yet (31 Dec 2026, coordinator: one computer's network
+// is no alarm), never by `rate`. A cause works again after 2 days without a failure of its own: the flow's good try comes once a version, so 3 in a row could take weeks.
 // Setup opens only by `rate` (owner, 12 Dec 2026, asked via AskUserQuestion: "Only when it gets worse (Recommended)"): many who do not finish it are only looking.
 // It works again when the last 3 tries of anybody worked: one good try proves nothing about a cause met by one form in five. A one-time step: when somebody it failed for got through, or the last 3 did.
 // Never counted: handed over (but a background form filled up to the person's questions worked, shared/flow-report.js worked), offline, a quick cancel.
@@ -53,8 +53,9 @@ function broken(list, now, entryOf, told) {
   const stuck = installsOf(quit).size >= 2 || [...installsOf(quit)].some(inARow), failing = item => broke(item) || (stuck && gaveUp(item));
   const bad = today.filter(item => failing(item) && fresh(item));
   const several = FLOWS[list[0].flow].severalOnly;
-  if (several && installsOf(bad).size < several) return null;   // only those not told yet: told computers plus one new one is one computer
-  return bad.length ? {bad, failed: today.filter(failing).length, tries: today.filter(item => failing(item) || worked(item)).length} : null;
+  // severalOnly: each cause needs that many computers of its own, counted over failures not told yet: three computers with three reasons are three single ones.
+  const shared = several ? bad.filter(item => installsOf(bad.filter(other => stopOf(other) === stopOf(item))).size >= several) : bad;
+  return shared.length ? {bad: shared, failed: today.filter(failing).length, tries: today.filter(item => failing(item) || worked(item)).length} : null;
 }
 
 /** Whether a told cause is over: `after` = the tries since its card. */
@@ -92,7 +93,7 @@ export function judge(list, now, state) {
   for (const [group, items] of groups) {
     const {flow, version} = items[0], prefix = `${group}|`, mine = Object.keys(next).filter(key => key.startsWith(prefix)), before = next[group]?.at || 0;
     const told = new Set(mine.flatMap(key => next[key].tries || []));
-    const quiet = key => now - Math.max(next[key].at, ...items.filter(broke).map(time)) > QUIET_MS;
+    const quiet = key => now - items.reduce((last, item) => broke(item) && prefix + stopOf(item) === key ? Math.max(last, time(item)) : last, next[key].at) > QUIET_MS;
     const ended = mine.filter(key => next[key].open && (FLOWS[flow].severalOnly ? quiet(key) : over(items.filter(item => time(item) > next[key].at && (worked(item) || broke(item) || gaveUp(item))), flow, next[key].installs || [])));
     if (ended.length) close(ended, {flow, version});
     const found = broken(items, now, cause => next[prefix + cause] || (before ? {at: before} : null), told);

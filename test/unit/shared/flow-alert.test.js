@@ -261,6 +261,15 @@ test('looking for an update is told only when 3 computers fail in a day, never b
   assert.deepEqual(judge([...list, another], now, opened.state).events, [], 'the 3 told do not count again: one computer with a new cause opens nothing');
   assert.deepEqual(judge(list, now + 40 * HOURS, opened.state).events, []);
   assert.deepEqual(judge(list, now + 49 * HOURS, opened.state).events.map(event => event.kind), ['up']);
+  const why = (install, ago, reason) => ({...tried(install, ago), reason});
+  assert.deepEqual(judge([why('a', 1, 'server'), why('b', 2, 'timeout'), why('c', 3, 'signature')], now, {}).events, [], '3 computers, 3 reasons: nobody shares a cause');
+  const shared = judge([why('a', 1, 'server'), why('b', 2, 'server'), why('c', 3, 'server'), why('d', 4, 'timeout')], now, {});
+  assert.deepEqual(shared.events.map(event => [event.keys, event.installs, event.stops]), [[['update-check 0.9.121|check: server'], 3, [['check: server', 3]]]]);
+  const closed = judge([...list, why('d', -40, 'timeout')], now + 49 * HOURS, opened.state);
+  assert.deepEqual(closed.events.map(event => event.kind), ['up'], 'another reason does not keep the first cause open');
+  const again = [...list, tried('a', -50)];
+  assert.deepEqual(judge(again, now + 51 * HOURS, closed.state).events, [], 'a closed cause needs 3 computers again');
+  assert.deepEqual(judge([...again, tried('b', -50), tried('c', -50)], now + 51 * HOURS, closed.state).events.map(event => [event.kind, event.installs]), [['down', 3]]);
   const week = (back, bad) => Array.from({length: 12}, (_, i) => ({...tried(`p${i % 4}`, 24 * back + 30, i < bad ? 'failed' : 'ok')}));
   assert.deepEqual(judge([...week(7, 0), ...week(0, 6)], now, {}).events, []);
 });
