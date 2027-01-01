@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {AI, CODE, MADE, PDF, load, pressed} from './store-world.js';
+import {AI, CODE, MADE, PDF, load, pressed, words} from './store-world.js';
 
 const {runFill, relay} = await load('hosted/prepare/fill.mjs');
 const {FILL_CALLS, FILL_DAY_JOBS, FRESH_MINUTES} = await load('shared/store/fill-run.js');
+const {COUNTED} = await load('shared/store/move.js');
 const JPEG = Buffer.from([0xff, 0xd8, 1, 2, 3]).toString('base64');
-const FIELDS = [{label: 'Name', kind: 'text', required: true, value: 'Alex', state: 'saved', why: ''}, {label: 'Disability', kind: 'text', required: false, value: 'none of your business', state: 'yours', why: ''}];
+const FIELDS = [{label: 'Name', kind: 'text', required: true, value: 'Alex', state: 'saved', why: '', category: 'contact'}, {label: 'Disability', kind: 'text', required: false, value: 'none of your business', state: 'yours', why: '', category: 'demographic'}];
 const filled = async () => ({state: 'filled', fields: FIELDS, picture: JPEG});
 
 // A job whose answers, CV and letter the server has prepared.
@@ -85,8 +86,8 @@ test('what was filled is kept and shown, a private field without its value; a fr
 });
 
 // The phone answers what the form was left waiting on: kept in the account's database, and the form is filled again with it.
-const OPEN = [{label: 'Notice period', kind: 'text', required: true, value: '', state: 'missing', why: ''}, {label: 'Team', kind: 'text', required: true, value: 'Core', state: 'guess', why: 'from your CV'},
-  {label: 'Disability', kind: 'text', required: false, value: '', state: 'yours', why: ''}];
+const OPEN = [{label: 'Notice period', kind: 'text', required: true, value: '', state: 'missing', why: '', category: 'normal'}, {label: 'Team', kind: 'text', required: true, value: 'Core', state: 'guess', why: 'from your CV', category: 'normal'},
+  {label: 'Disability', kind: 'text', required: false, value: '', state: 'yours', why: '', category: 'demographic'}];
 const look = fields => async () => ({state: 'filled', fields, picture: JPEG});
 async function waiting() {
   const w = await ready();
@@ -186,13 +187,63 @@ test('with the day\'s fills used up, an answer is refused and not kept', async (
   assert.equal((await w.names()).filter(name => name.endsWith('answers.json')).length, 0);
 });
 
-test('a suggested answer is never kept for a declaration of fact, a legal or a private question, or one whose kind the run did not say', async () => {
+test('a declaration of fact, a legal or a private question, or one whose kind the run did not say, is told as private, with no value', async () => {
   const w = await ready();
   await fill(w);
-  const offer = (label, category, required = true) => ({label, kind: 'choice', required, value: 'No', state: 'proposed', why: 'proposed: a guess', ...(category && {category})});
-  await runFill(body => w.call(w.started[0], body), {review: look([offer('Criminal record?', 'knockout'), offer('I certify this', 'legal'), offer('Disability', 'demographic', false),
-    offer('Public official?'), offer('Start date', 'normal')])});
+  const row = (label, state, category, more = {}) => ({label, kind: 'choice', required: true, value: 'No', state, why: 'proposed: a guess', ...(category && {category}), ...more});
+  await runFill(body => w.call(w.started[0], body), {review: look([row('Criminal record?', 'proposed', 'knockout'), row('Public official?', 'saved', 'knockout'), row('I certify this', 'guess', 'legal'),
+    row('Disability', 'check', 'demographic'), row('Accommodation?', 'page'), row('CV', 'document', '', {kind: 'file', value: 'cv.pdf'}), row('Start date', 'proposed', 'normal')])});
   const shown = await fill(w, 'GET');
-  assert.deepEqual(shown.fields.map(each => [each.state, each.value, each.why]), [['missing', '', ''], ['missing', '', ''], ['empty', '', ''], ['missing', '', ''], ['proposed', 'No', 'proposed: a guess']]);
+  assert.deepEqual(shown.fields.map(each => [each.state, each.value, each.why]), [...Array(5).fill(['yours', '', '']), ['document', 'cv.pdf', 'proposed: a guess'], ['proposed', 'No', 'proposed: a guess']]);
   assert.ok(shown.fields.every(each => !('category' in each)), 'the kind of question is not kept or told');
+});
+
+const forms = async w => (await w.names()).filter(name => name.startsWith('server fill/')).length;
+async function kept() {
+  const w = await waiting();
+  await w.answer([{label: 'Notice period', value: 'One month'}]);   // the typed answers too
+  await runFill(body => w.call(w.started[1], body), {review: look(OPEN)});
+  assert.equal(await forms(w), 3);
+  return w;
+}
+
+test('the kept form, its picture and the typed answers go when the job is removed, and stay while another record names it', async () => {
+  const w = await kept();
+  const drop = async (table, id) => {
+    const rows = (await w.push([])).changes, held = rows.find(each => each.table === table && each.id === id && !each.deleted);
+    assert.equal((await w.push([{opId: `op-drop-${table}`, table, id, urlKey: 'jobs.example/1', base: held.rev, delete: true, set: {url: 'https://jobs.example/1'}}])).results[0].status, 'ok');
+  };
+  await w.application({stage: 'Saved'});
+  await drop('matches', w.id);
+  assert.equal(await forms(w), 3, 'the application still names the job');
+  await drop('applications', (await w.push([])).changes.find(each => each.table === 'applications' && !each.deleted).id);
+  assert.equal(await forms(w), 0);
+});
+
+test('they go when the yes to preparing is taken back, also on a moved account, and nothing else does', async () => {
+  const w = await kept();
+  const before = w.env.STORE_FILES.held.size;
+  [...w.stores.values()][0].sql.exec("INSERT OR REPLACE INTO meta (name, value) VALUES ('move', ?)", JSON.stringify({state: 'moved'}));
+  assert.equal((await w.takeBack()).ok, true);
+  assert.equal(w.env.STORE_FILES.held.size, before - 3);
+});
+
+test('they go when the account is moved back to a computer', async () => {
+  const w = await kept();
+  const [storage] = w.stores.values(), before = w.env.STORE_FILES.held.size;
+  storage.sql.exec("INSERT OR REPLACE INTO meta (name, value) VALUES ('move', ?)", JSON.stringify({state: 'moved'}));
+  const move = async given => (await w.env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/sync', {method: 'POST',
+    body: JSON.stringify({account: 'acc_a', writer: {device: 'device-1', kind: 'mac'}, versions: words, move: given})})).json();
+  assert.equal((await move({do: 'begin', moveId: 'move-back-1', to: 'mac'})).state, 'moving');
+  assert.equal(w.env.STORE_FILES.held.size, before, 'kept until the computer has everything');
+  const zero = Object.fromEntries(COUNTED.map(table => [table, 0]));
+  const {have} = await move({do: 'commit', moveId: 'move-back-1', counts: zero});
+  assert.equal((await move({do: 'commit', moveId: 'move-back-1', counts: have})).state, 'mac');
+  assert.equal(w.env.STORE_FILES.held.size, before - 3);
+});
+
+test('they go with all the account\'s data', async () => {
+  const w = await kept();
+  assert.equal((await w.consentCall({kind: 'store'})).ok, true);
+  assert.equal(w.env.STORE_FILES.held.size, 0);
 });

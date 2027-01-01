@@ -7,6 +7,7 @@
 // Why (1 Jan 2027): after a move the database is the only whole copy, so neither close nor erase empties a store that has moved or is moving (only-copy.js).
 // Guard: test/unit/api/store-sync.test.js.
 import {keepFile, readFile, removeFile} from './account-files.js';
+import {dropFills} from './fill-drop.js';
 import {AccountStore, BadRecord} from './account-store.js';
 import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
@@ -52,12 +53,13 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where, prepare, allowed, mayEmpty}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where, prepare, allowed, mayEmpty, unfill}) {
     try {
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
       if (allowed) return json(200, {ok: true, allowed: await this.phoneSees(account, allowed, versions)});
       if (prepare) return await prepareRun(this.env, this.state.storage, account, prepare, versions);
       if (mayEmpty) return json(200, {ok: true, held: keptHere(this.state.storage)});
+      if (unfill) return await this.unfill(account);
       if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
@@ -100,6 +102,7 @@ export class AccountStoreObject {
       // A move is asked its size before it starts (move.js); the slack is for what came in since. One that did not say is capped all the same.
       const room = jobRoom(this.env, this.state.storage, account, {slack: moveOf(this.state.storage).state === 'moving' ? 0.1 : 0});
       const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room});
+      if (ops.some(op => op?.delete)) await dropFills(this.env, account, store, {gone: true});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -117,7 +120,19 @@ export class AccountStoreObject {
     const wait = overLimit(this.state.storage, this.minutes, `device:${writer.device}`);
     if (wait) return tooMany(wait);
     const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
-    return moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+    const done = await moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+    if (done.ok && given.do === 'commit' && moveOf(this.state.storage).state === 'mac') await dropFills(this.env, account, new AccountStore(this.state.storage, codec));   // moved back
+    return done;
+  }
+
+  // The yes to preparing was taken back: no filled form stays, and no fill run goes on. Without a key there is nothing held.
+  async unfill(account) {
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(200, {ok: true});
+    migrate(this.state.storage);
+    this.state.storage.sql.exec("DELETE FROM runs WHERE kind = 'fill'");
+    await dropFills(this.env, account, new AccountStore(this.state.storage, await codecFrom(key)));
+    return json(200, {ok: true});
   }
 
   // A run on our server (api/store-run.js). The yes is asked again here, in turn.

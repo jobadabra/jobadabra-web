@@ -42,7 +42,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
       return json(200, {ok: true, ...out});
     }
     const {kind, version, age} = await request.json().catch(() => ({})) || {};
-    // 'prepare' has no words yet, so no route gives it; taking it back already works. It gates only our server reading the copy to prepare, so nothing is removed: the copy is kept under the yes to 'store'.
+    // 'prepare' has no words yet, so no route gives it; taking it back already works. It gates only our server reading the copy to prepare: the copy is kept under the yes to 'store'.
     if (!KINDS.includes(kind) && !(kind === 'prepare' && request.method === 'DELETE')) return json(400, {ok: false, error: 'bad body'});
     if (request.method === 'PUT') {
       if (!open || !versions[kind]) return json(404, {ok: false});
@@ -50,11 +50,17 @@ export async function consent(request, env, now = new Date(), versions = VERSION
       return done.ok ? json(200, {ok: true, agreedAt: (await answered(env, account.id, kind)).since}) : json(409, {ok: false, error: done.error, version: done.version});
     }
     if (badAge(age)) return json(400, {ok: false, error: 'bad age'});
-    const held = await heldThere(env, account.id);
+    const held = kind !== 'prepare' && await heldThere(env, account.id);   // 'prepare' removes no data of theirs, so a moved account can take it back too
     if (held) return json(409, held);
     const asked = askedAt(age, now);
     await withdraw(env, account.id, kind, now, asked);
-    if (kind === 'prepare') return json(200, {ok: true});
+    if (kind === 'prepare') {   // the filled forms kept for the phone go with the yes; a second try finishes a removal that failed
+      if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {
+        const answer = await storeOf(env, account.id).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account: account.id, install, unfill: true})});
+        if (!answer.ok) throw new Error('the store kept a filled form');
+      }
+      return json(200, {ok: true});
+    }
     if (await agreedSince(env, account.id, asked)) return json(200, {ok: true, kept: ['copy']});   // agreed to after this delete was asked
     // Also on a second try, so a removal that failed is finished.
     if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {

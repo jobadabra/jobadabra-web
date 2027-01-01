@@ -10,8 +10,9 @@ export const PICTURE_MAX = 1.5 * 1024 * 1024, MOST_FIELDS = 150, VALUE_MAX = 400
 const STATES = ['filled', 'already-applied', 'no-answers', 'bot-check', 'sign-in', 'no-form', 'closed', 'unreachable', 'failed'];
 const FIELD_STATES = ['saved', 'guess', 'check', 'proposed', 'document', 'page', 'missing', 'empty', 'yours', 'unread'];
 const NO_VALUE = ['yours', 'unread'];
-// A suggested answer is kept only for these kinds of question; a run that names no kind, or a declaration of fact ('knockout'), a legal or a private question, gets none (owner, 2 Jan 2027).
-const SUGGESTABLE = ['normal', 'contact', 'preference', 'written'];
+// The kinds of question whose answer the phone may be told. The words are the public repo's `category` (src/ai/kit.py: knockout, legal, demographic, contact, normal; its fill adds preference and written).
+// Any other, and none, is private: a declaration of fact (a criminal record, a public official) is a 'knockout' and cannot be told apart from the rest of them (owner, 2 Jan 2027).
+const TOLD = ['normal', 'contact', 'preference', 'written'];
 const CACHED = ['filled', 'already-applied', 'bot-check'];   // anything else may be passing, so a press tries again
 
 const json = (status, body) => Response.json(body, {status});
@@ -71,13 +72,13 @@ export async function fillPress({env, account, codec, store, sql, asked, row, jo
 
 // Only the named parts of each field are kept; a private one without its value.
 const fieldOf = typed => given => {
-  const told = FIELD_STATES.includes(given?.state) ? given.state : 'unread';
-  const held = told === 'proposed' && !SUGGESTABLE.includes(given.category);
-  const said = held ? (given.required === true ? 'missing' : 'empty') : told, text = (value, most) => String(value ?? '').slice(0, most);
-  const label = text(given?.label, 300), value = held || NO_VALUE.includes(said) ? '' : text(given?.value, VALUE_MAX);
+  const claimed = FIELD_STATES.includes(given?.state) ? given.state : 'unread', text = (value, most) => String(value ?? '').slice(0, most);
+  // An attached document is our own CV or letter, whatever the run calls its box.
+  const said = claimed === 'document' || claimed === 'unread' || TOLD.includes(given?.category) ? claimed : 'yours';
+  const label = text(given?.label, 300), value = NO_VALUE.includes(said) ? '' : text(given?.value, VALUE_MAX);
   // What the box holds is what the person typed on the phone: theirs, not a guess.
   const state = value && Object.hasOwn(typed, label) && typed[label] === value ? 'saved' : said;
-  return {label, kind: text(given?.kind, 12), required: given?.required === true, state, value, why: state === said && !held ? text(given?.why, 200) : ''};
+  return {label, kind: text(given?.kind, 12), required: given?.required === true, state, value, why: state === claimed ? text(given?.why, 200) : ''};
 };
 
 // The facts a fill answers from, in the night batch's shape (public repo desktop/ready-fill). No work table for a run without one.

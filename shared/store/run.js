@@ -4,6 +4,7 @@
 import {PAGE_MAX} from './account-store.js';
 import {moveOf} from './move.js';
 import {databaseFull, jobLimit, jobRoom} from './limits.js';
+import {dropFills} from './fill-drop.js';
 import {push} from './sync.js';
 
 export const MEMORY = ['seen_jobs', 'search_memory'];
@@ -53,6 +54,7 @@ async function asServer(store, op) {
 async function apply(store, env, storage, account, ops) {
   const results = [], room = jobRoom(env, storage, account);
   for (const op of ops) results.push(...await push(store, [await asServer(store, op)], {writer: 'server', run: true, full: databaseFull(storage), room}));
+  if (ops.some(op => op?.delete)) await dropFills(env, account, store, {gone: true});
   return results;
 }
 
