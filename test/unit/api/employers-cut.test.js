@@ -24,3 +24,8 @@ test('a real name is kept beside company, never in place of it', () => {
   assert.deepEqual([named.company, named.name], ['AcmeSysteme', 'Acme IT Systeme']);
   assert.equal('name' in same, false);
 });
+
+test('a long company name is not repeated as its own real name', () => {
+  const long = 'A'.repeat(200);
+  assert.equal('name' in clean([{company: long, name: long, ats: 'lever', slug: 'a'}])[0], false);
+});
