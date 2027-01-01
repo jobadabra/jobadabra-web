@@ -195,3 +195,21 @@ test('the word is in the account\'s saved language, whatever the signing device 
   await call('/api/device/verify', {email: EMAIL, code: code(), ask, kind: 'mac', name: 'Demo Mac', language: 'fr'});
   assert.equal(mails.at(-1).subject, 'Ein neues Gerät hat sich bei Jobadabra angemeldet');
 });
+
+test('wrong codes answer the same whether or not the address may sign in, and only the real one is mailed', async () => {
+  const {env, call, code, mails} = await world();
+  const told = async (email, ip) => {
+    const {ask} = await call('/api/device/start', {email}, {ip});
+    const typed = email === EMAIL && code() === '000000' ? '111111' : '000000';
+    const send = async (more = {}, opts = {}) => { const {status, error} = await call('/api/device/verify', {email, code: typed, ask, kind: 'mac', name: 'x', ...more}, {ip, ...opts}); return `${status} ${error}`; };
+    const heard = [await send({ask: 'f'.repeat(32)}), await send({}, {now: later(1)})];
+    for (let i = 0; i < 7; i++) heard.push(await send());
+    return heard;
+  };
+  const real = await told(EMAIL, '10.0.0.1');
+  assert.deepEqual(real, ['400 expired', '400 expired', ...Array(5).fill('400 wrong'), '429 locked', '429 locked']);
+  assert.deepEqual(await told('nobody@example.com', '10.0.0.2'), real);
+  assert.deepEqual(await told('b@example.com', '10.0.0.3'), real);
+  assert.deepEqual(mails.map(m => m.to), [EMAIL]);
+  assert.equal(env.STATS.db.prepare('SELECT COUNT(*) AS n FROM devices').get().n, 0);
+});
