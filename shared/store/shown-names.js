@@ -30,8 +30,8 @@ async function select(db, ats, where, values) {
 }
 
 /**
- * Read what `asked` lacks into it: {slugs: Map slug -> the feed or null, codes: Map code -> its feeds}. The slug as the link writes it is found by the table's key;
- * only another case, or a stored code, reads the whole job system.
+ * Read these slugs and codes and hand each answer to `held` (none included). A slug found as the link writes it costs a look-up by the table's key;
+ * one not found that way (another case, or no feed at all) and a stored code read the whole job system, which is why the answer is held.
  */
 async function read(db, ats, slugs, codes, held) {
   const found = new Map(), byCode = new Map(codes.map(code => [code, new Map()]));
