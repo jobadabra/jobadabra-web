@@ -199,5 +199,5 @@ export function focusItems({applications = [], events = [], interviews = []}, {n
   const all = [...own, ...asked].sort((a, b) => a.priority - b.priority || ORDER[a.kind] - ORDER[b.kind]);
   // The two places are counted apart, as on the Mac: questions never push a waiting answer off the list.
   const shown = new Set([true, false].flatMap(next => all.filter(one => UP_NEXT.includes(one.kind) === next).slice(0, MOST)));
-  return all.filter(one => shown.has(one)).map(({priority, ...one}) => one);
+  return all.filter(one => everything || shown.has(one)).map(({priority, ...one}) => one);   // the three lists count and cap for themselves
 }

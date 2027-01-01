@@ -32,3 +32,16 @@ test('their feedback is to be read until it was, and again when more arrives', (
   assert.deepEqual(kinds([reviewed]), []);
   assert.deepEqual(kinds([reviewed, {kind: 'Feedback received', at: '2027-01-03T12:00:00Z'}]), ['feedback_review']);
 });
+
+test("every step of today's list is on the board, however many rows are ahead of it", () => {
+  const old = Array.from({length: 35}, (_, n) => ({id: `o${n}`, company: `Old ${n}`, title: 'A', stage: 'Screening'}));
+  const events = old.map(row => ({id: `e${row.id}`, app_id: row.id, kind: 'Reply received', at: '2026-12-01T10:00:00Z', source: 'Gmail'}));
+  const ended = {id: 'f', company: 'Feedback Co', title: 'B', stage: 'Rejected'};
+  events.push({id: 's', app_id: 'f', kind: 'Screening', at: '2026-12-20T10:00:00Z'}, {id: 'r', app_id: 'f', kind: 'Rejected', at: '2027-01-02T10:00:00Z'});
+  const records = {applications: [...old, ended], events};
+  const today = focusItems(records, {now}), board = focusLists(records, {now}).suggestions;
+  assert.ok(today.length, 'the made-up account has a step today');
+  const shown = new Set(board.items.map(one => `${one.app}|${one.kind}`));
+  assert.deepEqual(today.filter(one => !shown.has(`${one.app}|${one.kind}`)), []);
+  assert.equal(board.items.length, 30);
+});

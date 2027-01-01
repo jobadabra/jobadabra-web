@@ -51,12 +51,19 @@ function conversation(row, kind, turn, now, timeZone) {
     lines: [wrote, next ? `Next: ${next}` : ''].filter(Boolean), buttons: opens('', '', row.url)};
 }
 
-const list = (rows, most) => ({total: rows.length, items: rows.slice(0, most)});
+// A step today's list carries (focusItems without `all`) is never cut from the board: the phone takes its presses from that list and shows only the board.
+function list(rows, most, today = new Set()) {
+  const held = rows.filter(row => today.has(`${row.app}|${row.kind}`)).slice(0, most);
+  const kept = new Set(held);
+  for (const row of rows) if (kept.size < most) kept.add(row);
+  return {total: rows.length, items: rows.filter(row => kept.has(row))};
+}
 
 /** -> {yourMove, waiting, suggestions: {total, items}}. */
 export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   const {applications = [], events = []} = records;
   const items = focusItems(records, {now, timeZone, target, all: true});
+  const today = new Set(focusItems(records, {now, timeZone}).map(one => `${one.app}|${one.kind}`));
   const histories = new Map();
   for (const event of [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) if (event.app_id) {
     (histories.get(key(event.app_id)) || histories.set(key(event.app_id), []).get(key(event.app_id))).push(event);
@@ -75,6 +82,6 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   return {
     yourMove: list([...items.filter(one => MOVE.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, now, timeZone))], MOST.yourMove),
     waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one.row, 'waiting', one.turn, now, timeZone)), MOST.waiting),
-    suggestions: list(suggested.map(step), MOST.suggestions),
+    suggestions: list(suggested.map(step), MOST.suggestions, today),
   };
 }
