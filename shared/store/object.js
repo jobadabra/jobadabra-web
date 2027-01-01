@@ -92,8 +92,8 @@ export class AccountStoreObject {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      // A move carries everything it was begun with (its size is asked before it starts, move.js); a job over the cap is refused only outside one.
-      const room = moveOf(this.state.storage).state === 'moving' ? undefined : jobRoom(this.env, this.state.storage, account);
+      // A move is asked its size before it starts (move.js); the slack is for what came in since. One that did not say is capped all the same.
+      const room = jobRoom(this.env, this.state.storage, account, {slack: moveOf(this.state.storage).state === 'moving' ? 0.1 : 0});
       const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").

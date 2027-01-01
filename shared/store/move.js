@@ -53,7 +53,7 @@ async function empty(env, storage, account) {
 
 const answer = (storage, store, jobs, extra = {}) => {
   const move = moveOf(storage);
-  return json(200, {ok: true, state: move.state, store: store(), jobLimit: jobs, since: move.since ?? null, ...(move.state === 'moving' ? {moveId: move.moveId, to: move.to} : move.done ? {moveId: move.done} : {}), ...extra});
+  return json(200, {ok: true, state: move.state, store: store(), ...(jobs === null ? {} : {jobLimit: jobs}), since: move.since ?? null, ...(move.state === 'moving' ? {moveId: move.moveId, to: move.to} : move.done ? {moveId: move.done} : {}), ...extra});
 };
 const no = (why, extra = {}) => json(409, {ok: false, error: 'refused', why, ...extra});
 
@@ -67,6 +67,7 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
   const move = moveOf(storage), at = now.getTime(), mine = move.state === 'moving' && move.moveId === moveId && move.by === device;
 
   if (what === 'begin') {
+    if (to === 'server' && move.state !== 'moving' && jobs === null) return json(503, {ok: false, error: 'later'});
     if (to === 'server' && move.state !== 'moving' && expect?.matches > jobs) return no('job limit', {jobLimit: jobs, have: expect.matches});
     if (move.state === 'moving') {
       if (mine && move.to === to) {

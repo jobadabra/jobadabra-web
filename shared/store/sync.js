@@ -77,7 +77,9 @@ async function one(store, op, writer, room) {
   const before = await store.get(op.table, id);
   // A job not here yet, by its id and by its link: only that counts against the cap (limits.js). Not kept under the opId, so it goes in once there is room.
   const fresh = !!room && op.table === 'matches' && !op.delete && !before && !(op.urlKey && await store.byLink('matches', op.urlKey));
-  if (fresh && await room.full()) return {status: 'refused', why: 'job limit', id};
+  const full = fresh ? await room.full() : false;
+  if (full === null) return {status: 'busy', id};   // sent again later
+  if (full) return {status: 'refused', why: 'job limit', id};
   // A sent job's link cannot change under it: its claim is found by the link.
   if (!op.delete && before && await sent(store, op.table, id, {any: true}) && !(await store.linkOf(id, op.urlKey))) return {status: 'refused', why: 'sent', id};
   for (let tries = 0; tries < 3; tries++) {
@@ -88,6 +90,7 @@ async function one(store, op, writer, room) {
       // resends an unanswered change however late, and applying it twice could undo a later change or bring a deleted row back.
       if (!(op.table === 'lists' && op.id === 'lists:meta')) await store.keepOp(op.opId, result);
       if (fresh && result.status === 'ok') room.added();
+      if (op.delete && before && op.table === 'matches' && result.status === 'ok') room?.removed();
       return result;
     }
   }
