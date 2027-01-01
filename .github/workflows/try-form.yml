@@ -8,6 +8,10 @@ on:
         description: 'A public application form (https); it shows on this run page. Empty: a made-up form of the script'
         type: string
         required: false
+      place:
+        description: 'Where the job is, as its posting says it. Empty: not told (the made-up form is in Zurich)'
+        type: string
+        required: false
       ref:
         description: 'Branch of the public repo to build the runner from'
         type: string

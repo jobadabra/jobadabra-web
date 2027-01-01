@@ -160,3 +160,25 @@ test('taking the view back, taking the yes back, and disconnecting each end the 
   env.STATS.db.exec('DELETE FROM phones');
   assert.equal((await read(env)).status, 410);
 });
+
+test('the handover asks of the object: a claim, its end, "not sent" and when a computer was seen, only with the yes', async () => {
+  const {env} = await world();
+  const ask = async body => {
+    const answer = await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/handover', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})});
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await ask({here: ONE})).status, 403);
+  await yes(env);
+  assert.equal((await ask({away: true})).lastSeen, '');
+  assert.ok((await ask({here: ONE})).lastSeen);
+  const got = await ask({claim: {urlKey: 'k', writer: 'server', attempt: 'one'}});
+  assert.equal(got.ok, true);
+  assert.equal((await ask({finish: {urlKey: 'k', claim: got.claim, state: 'unknown'}})).ok, true);
+  assert.equal((await ask({notSent: {urlKey: 'k', attempt: 'one'}})).ok, true);
+  assert.equal((await ask({claim: {urlKey: 'k', writer: 'mac', by: 'person'}})).ok, true);
+  // A server run keeps the store it started on: another one here stops its next step and its claim, but how a Send ended is still recorded.
+  const {store} = await ask({away: true});
+  assert.match(store, /^[0-9a-f-]{36}$/);
+  for (const step of [{away: true}, {claim: {urlKey: 'z', writer: 'server'}}]) assert.deepEqual([(await ask({...step, known: 'another'})).status, (await ask({...step, known: store})).status], [409, 200]);
+  assert.equal((await ask({known: 'another', notSent: {urlKey: 'k'}})).status, 200);
+});

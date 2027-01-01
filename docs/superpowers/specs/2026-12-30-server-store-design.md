@@ -107,6 +107,7 @@ Taking the yes back deletes the store; saying yes again makes a new one, with a 
 | | Rule |
 |---|---|
 | A computer | remembers the id it said yes to and sends it with each sync. Another id: `409 {error: "store changed", store}`, nothing is taken in or handed out. The app then says "The copy on our servers was started again from another computer" and lets the person choose |
+| A server fill | keeps the id it started on and passes it (`known`) at each step and with its claim; `409 store changed` or `403 no consent`: it stops without sending. How a Send ended is always recorded |
 | A phone | remembers it too; its permission is deleted with the store, and only a trusted computer it is connected to can give it again |
 
 ## What someone with only the person's mailbox can do today
@@ -295,6 +296,7 @@ Today the attempt record is per install. Here, **before any Send** (by the serve
 | `claimed` | someone is about to press Send | no |
 | `sent` | proven sent | never |
 | `unknown` | pressed, outcome not proven | never by itself; the person decides |
+| `not_sent` | the person answered "No": only their own Send may claim it again (`claimed_by_person`), never a server or automatic one, also after a press of theirs that did not happen | the person's own Send |
 | `failed_before_send` | nothing was pressed | yes |
 
 One claim is one insert into `sends` inside the account's object, which handles one request at a time.
@@ -355,6 +357,10 @@ LinkedIn (any step) · a person who uses their own AI plan (Claude Code, Codex) 
 | Take again after `old_turn`, the job changed | another job, closed, or a newer answer for a filled field: the form is closed, nothing pressed |
 | Mac's clock a day wrong, either way | the same outcome: only the site's clock is compared |
 | App open, network down, so the server takes over | at most one Send; the duplicated fill is thrown away |
+
+**A proof of sending always wins (31 Dec 2026).** A confirmed Send, or the person's own "I submitted it" (also after their "No"), is written in the sent ledger, the store and the attempt's row whatever stood there: the person's "No", "unknown", a newer claim of another attempt. Nothing afterwards ("No", "nothing pressed", "no word") changes it. A press that already began cannot be stopped; the next one is refused. Every other end changes only the claim of its own attempt.
+
+**A lost answer does not lock the person out.** The attempt that holds an open claim gets it back when the same computer asks again. A claim is taken back only by the request that made it, and not once another has asked for it (our server also takes nothing back once the attempt's row is written). A claim that was left with no attempt's row is freed by the person's "No", for their own Send, once it is 3 minutes old. A proof that could not be written is answered "later", and said again.
 
 ## The phone's read path (step 3; not built)
 
