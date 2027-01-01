@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Reads from GitHub what each code reviewer (Gitar, Codex, Claude) did on the pull requests of a window, for ops/jobs/review-compare.mjs. Read-only, no AI.
 //   node ops/jobs/review-compare-fetch.mjs --repo jobadabra/jobadabra --from 2026-12-01 --to 2026-12-31 --out <dir>
-// One file per page of pull requests, kept in --out (they hold review texts: a private folder, never committed); a run that stops goes on from where it was.
+// One file per page of pull requests, kept in --out (they hold review texts: a private folder, never committed); a run that stops goes on from where it was,
+// and a later call with an older --from only reads the pages that are still missing. A page keeps every pull request of it: the counting picks the days.
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
@@ -25,11 +26,13 @@ const pause = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
 
 function ask(variables) {
   const args = ['api', 'graphql', '-f', `query=${QUERY}`, ...Object.entries(variables).filter(([, value]) => value).flatMap(([key, value]) => ['-f', `${key}=${value}`])];
-  for (let attempt = 1; ; attempt++) {
+  for (let attempt = 1, limited = 0; ; attempt++) {
     try {
       // gh on this kind of machine may print a hint after the JSON: only the first line is the answer.
       return JSON.parse(execFileSync('gh', args, {encoding: 'utf8', maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe']}).split('\n')[0]).data;
     } catch (error) {
+      // The limit is shared with the repo's other workflows: used up mid-run is a wait, not a failure (up to an hour and a half).
+      if (/rate limit/i.test(`${error.stdout || ''}${error.stderr || ''}`) && ++limited <= 9) { console.log('the GitHub limit is used up: waiting 10 minutes'); pause(600_000); attempt--; continue; }
       if (attempt >= 4) throw error;
       pause(attempt * 5000);
     }
@@ -41,8 +44,8 @@ const trim = node => { for (const list of [node.reviews.nodes, node.comments.nod
   for (const thread of node.reviewThreads.nodes) for (const comment of thread.comments.nodes) comment.body = comment.body.slice(0, 2500);
   return node; };
 
-const [owner, name] = arg('repo').split('/'), from = arg('from'), to = `${arg('to')}T23:59:59Z`, out = path.join(arg('out'), name || '');
-if (!owner || !name || !from || !arg('to') || !arg('out')) { console.error('usage: --repo owner/name --from YYYY-MM-DD --to YYYY-MM-DD --out <dir>'); process.exit(2); }
+const [owner, name] = arg('repo').split('/'), from = arg('from'), out = path.join(arg('out'), name || '');
+if (!owner || !name || !from || !arg('out')) { console.error('usage: --repo owner/name --from YYYY-MM-DD --out <dir>'); process.exit(2); }
 mkdirSync(out, {recursive: true});
 let after = '', kept = 0;
 for (let page = 0; ; page++) {
@@ -52,15 +55,15 @@ for (let page = 0; ; page++) {
   else {
     const data = ask({owner, name, after}), pulls = data.repository.pullRequests;
     saved = {next: pulls.pageInfo.hasNextPage ? pulls.pageInfo.endCursor : '', oldest: pulls.nodes.at(-1)?.createdAt || '',
-      prs: pulls.nodes.filter(node => node.createdAt >= from && node.createdAt <= to).map(trim)};
+      prs: pulls.nodes.map(trim)};
     writeFileSync(file, JSON.stringify(saved));
     const {remaining, resetAt, cost} = data.rateLimit;
     if (page % 10 === 0) console.log(`${name} page ${page}: down to ${saved.oldest.slice(0, 10)}, cost ${cost}, ${remaining} points left`);
     if (remaining < RESERVE) { console.log(`waiting for the GitHub limit to reset at ${resetAt}`); pause(Math.max(0, Date.parse(resetAt) - Date.now()) + 5000); }
     else pause(700);
   }
-  kept += saved.prs.length;
+  kept += saved.prs.filter(node => node.createdAt >= from).length;
   if (!saved.next || saved.oldest < from) break;
   after = saved.next;
 }
-console.log(`${name}: ${kept} pull requests from ${from} to ${arg('to')}`);
+console.log(`${name}: ${kept} pull requests since ${from}`);
