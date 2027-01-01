@@ -125,7 +125,13 @@ test('nothing about a file or its writer rides in the address or a header on the
   assert.equal((await send(env, {action: 'get', id: kept.id})).bytes, 'the words');
   assert.equal((await send(env, {action: 'delete', id: kept.id})).status, 200);
   assert.equal(seen.length, 3);
-  for (const one of seen) assert.ok(!/Jane|Roe|app-7|x-file|x-store|1111|acc_a/.test(one), one);
+  // Why (#930): a few digits of the writer's id turn up by chance in the random multipart boundary, so the whole id is searched.
+  const personal = new RegExp(`Jane|Roe|app-7|x-file|x-store|${ONE}|${ONE.replaceAll('-', '')}|acc_a`);
+  for (const id of [ONE, writerHeaders(ONE)['x-store-writer'], writerHeaders(ONE)['x-store-writer-secret']]) {
+    for (const leak of [`https://store/file?writer=${id}`, `https://store/file\nauthorization: ${id}`]) assert.ok(personal.test(leak), `would be caught: ${leak}`);
+  }
+  assert.ok(!personal.test('https://store/file\ncontent-type: multipart/form-data; boundary=----formdata-undici-061111595663'));
+  for (const one of seen) assert.ok(!personal.test(one), one);
 });
 
 test('a push or a file over its limit is refused and nothing is kept', async () => {

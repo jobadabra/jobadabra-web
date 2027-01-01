@@ -80,7 +80,8 @@ test('too many requests are told to wait, and another computer of the account ca
 test('the day has its own limit, per computer and phone, and starts again the next day', () => lowered({computer: {perMinute: 100, perDay: 2}, phone: {perMinute: 100, perDay: 2}}, async () => {
   const {env, held} = await world();
   await call(env);
-  const day = Date.parse('2027-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
+  // Why (#930): the call above is counted on the real clock, so this day must never be the real one.
+  const day = Date.parse('2999-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
   assert.deepEqual([count('computer', day), count('computer', day), count('computer', day) > 0, count('phone:a', day), count('phone:b', day), count('phone:a', day), count('phone:b', day), count('computer', day + 86_400_000)], [0, 0, true, 0, 0, 0, 0, 0]);
   assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:%'").toArray()[0].n, 1, 'old days are dropped');
 }));
