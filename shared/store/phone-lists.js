@@ -80,10 +80,10 @@ async function jobsOf(store, matches, applications, found, db, names) {
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
-  const out = [];
-  for (const [order, row] of chosen(coded).entries()) out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
-  const shown = await shownNames(db, out.map(one => ({company: one.company, url: one.link})), names);
-  return out.map(one => ({...one, company: shown(one.company, one.link)}));
+  const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
+  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
+  const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
+  return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is

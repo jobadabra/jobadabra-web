@@ -377,9 +377,10 @@ test('a job stored under its board code is shown under the employer\'s real name
   env.STATS.db.prepare("INSERT INTO index_feeds (ats, slug, regions, body, generated) VALUES ('greenhouse', 'ably30', '', ?, 'x')").run(JSON.stringify({company: 'Ably30', name: 'Ably (UK)', ats: 'greenhouse', slug: 'ably30'}));
   const row = {url, title: 'Engineer', company: 'Ably30'};
   await call(env, {ops: [push('matches', undefined, {...row, status: 'Open', fit: 80, first_seen: '2026-12-30'}, 'kn'), push('applications', 'an', {...row, stage: 'Applied', applied_on: new Date().toISOString().slice(0, 10)}, 'kn'),   // clock: relative, a sent job leaves Applying some days after the real today
-    push('matches', undefined, {url: 'https://jobs.example/9', title: 'Other', company: 'Ably30', status: 'Open', fit: 70, first_seen: '2026-12-30'}, 'ko')]});
+    push('matches', undefined, {url: 'https://jobs.example/9', title: 'Other', company: 'Ably30', status: 'Open', fit: 70, first_seen: '2026-12-30'}, 'ko'),
+    push('matches', undefined, {url: 'http://job-boards.greenhouse.io/ably30/jobs/2', title: 'Plain', company: 'Ably30', status: 'Open', fit: 60, first_seen: '2026-12-30'}, 'kp')]});
   await give(env, true);
   const {items} = await read(env);
-  assert.deepEqual(items.filter(one => one.list === 'jobs').map(one => [one.role, one.company]), [['Other', 'Ably30']]);
+  assert.deepEqual(items.filter(one => one.list === 'jobs').map(one => [one.role, one.company]), [['Other', 'Ably30'], ['Plain', 'Ably (UK)']]);
   assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Ably (UK)']);
 });
