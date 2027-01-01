@@ -1,7 +1,8 @@
 # The prepare runner's image: one container runs one job's whole preparation (ops/hosted/prepare/main.mjs): the answers in the engine's Python, the CV and letter in the app's JavaScript (off: not deployed).
 # One image for both (1 Jan 2027): two would mean two starts and two ways to end half done. Built from the root of the public tree with this repo's ops/hosted as hosted/.
 # It carries the night's filler too, for filling a prepared job's form later; nothing here sends one: no Submit gate. The Playwright base carries Node, Chromium and Python 3.12, the engine's own version.
-FROM mcr.microsoft.com/playwright:v1.55.1-noble
+# Its Chromium must be new enough for the app's PDF reader (1.55 was not: no Map.getOrInsertComputed, so no CV could be read).
+FROM mcr.microsoft.com/playwright:v1.63.0-noble
 WORKDIR /night
 RUN apt-get update && apt-get install -y --no-install-recommends python3-pip openssl && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt engine/
