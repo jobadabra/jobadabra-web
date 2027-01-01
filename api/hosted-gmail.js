@@ -15,6 +15,7 @@ import {accountOf} from '../shared/pro.js';
 import {hostedOn, installOf, runOf} from '../shared/hosted.js';
 import {STATE} from '../shared/oauth-handoff.js';
 import {read as relay} from './gmail-truto.js';
+import {movedWrite} from '../shared/store/only-copy.js';
 
 export const NAME = 'gmail.json', DECISIONS = 'gmail-decisions/', LEGACY = 'gmail-decisions.json';   // LEGACY: the one-list shape of this PR's first version; removed wherever it is
 export const SEEN_MAX = 3000, DECISIONS_MAX = 500;
@@ -32,6 +33,8 @@ export async function connection(request, env) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
+  const moved = ['PUT', 'DELETE'].includes(request.method) && await movedWrite(request, env, account.id);
+  if (moved) return moved;
   if (request.method === 'DELETE') {   // the switch off: the connection and every decision not yet taken go at once
     await forget(env, account.id);
     return Response.json({ok: true});
@@ -128,6 +131,8 @@ export async function decisions(request, env, now = new Date()) {
   if (!hostedOn(env) || !env.HOSTED_STATE) return notFound();
   const install = await installOf(request, env), account = install && await accountOf(env, install);
   if (!account) return deny();
+  const moved = request.method === 'DELETE' && await movedWrite(request, env, account.id, now);
+  if (moved) return moved;
   if (request.method === 'DELETE') {   // only the ids named: a decision a cloud run wrote meanwhile stays
     const ids = new Set(((await request.json().catch(() => null))?.ids || []).map(String).filter(id => GMAIL_ID.test(id)));
     const gone = (await decisionKeys(env, account.id)).filter(key => ids.has(idOfKey(key)));

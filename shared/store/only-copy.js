@@ -38,7 +38,7 @@ export async function movedWrite(request, env, account, now = new Date()) {
     const token = (request.headers.get('x-account-device') || '').replace(/^Bearer /, '');
     const got = await deviceOf(new Request('https://store/device', {headers: token ? {authorization: `Bearer ${token}`} : {}}), env, now);
     if (got.state === 'unknown') return no(503, LATER, 'later');
-    return got.state === 'ok' && got.account === account ? null : no(409, KEPT_HERE, held.why);
+    return got.state === 'ok' && got.account === account ? null : no(409, held.error, held.why);
   } catch (error) {
     console.error(`moved account not checked: ${error.message}`);
     return no(503, LATER, 'later');

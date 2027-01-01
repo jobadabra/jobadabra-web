@@ -4,6 +4,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {config} from '../../../api/hosted-state.js';
+import {connection as gmail, decisions} from '../../../api/hosted-gmail.js';
+import {connection as phone} from '../../../shared/phone-telegram.js';
 import {move} from '../../../api/store-move.js';
 import {secretHash} from '../../../shared/device-token.js';
 import {schedule} from '../../../shared/hosted.js';
@@ -67,6 +69,7 @@ const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', ve
 const screen = {v: 1, at: '2026-12-31', flagged: 0, stored: false};
 const op = {opId: 'op-000001', table: 'texts', id: 'profile', base: 0, set: {markdown: 'Secret Profile', screen}};
 
+const MOVING = 'A move of your data is not finished, so nothing was deleted. Finish the move first, then try again.';
 const TOKEN = `DT1.dev_${'1'.repeat(32)}.${'d'.repeat(64)}`;
 const hosted = async (env, route, path, body, token) => {
   const base = await request(env, ONE, null, path);
@@ -77,6 +80,14 @@ const hosted = async (env, route, path, body, token) => {
 };
 const send = (env, profile, token) => hosted(env, config, '/api/hosted/config', {search: {titles: ['Engineer']}, profile, replace: true}, token);
 const flip = (env, on, token) => hosted(env, schedule, '/api/hosted/schedule', {on, email: 'a@example.com'}, token);
+const telegram = async (env, route, path, method, token) => {
+  const base = await request(env, ONE, null, path);
+  const headers = new Headers(base.headers);
+  if (token) headers.set('x-account-device', token);
+  return (await route(new Request(base.url, {method, headers, body: JSON.stringify({ids: []})}), env)).status;
+};
+const others = async (env, token) => [await telegram(env, gmail, '/api/hosted/gmail', 'PUT', token), await telegram(env, gmail, '/api/hosted/gmail', 'DELETE', token),
+  await telegram(env, decisions, '/api/hosted/gmail/decisions', 'DELETE', token), await telegram(env, phone, '/api/hosted/phone-telegram', 'DELETE', token)];
 const kept = async env => [new TextDecoder().decode(await read(env, 'acc_a', 'config.json')), env.STATS.db.prepare('SELECT state, install FROM hosted_schedules').all()];
 
 async function on() {
@@ -107,8 +118,10 @@ test('moving or moved: the old copy is refused and nothing changes; the signed-i
     await moving(env, commit);
     const before = await kept(env);
     for (const answer of [await send(env, 'Old profile'), await flip(env, false), await flip(env, true), await send(env, 'Old profile', `DT1.dev_${'1'.repeat(32)}.${'e'.repeat(64)}`)])
-      assert.deepEqual([answer.status, answer.error], [409, KEPT_HERE]);
+      assert.deepEqual([answer.status, answer.error, answer.why], [409, commit ? KEPT_HERE : MOVING, commit ? 'moved' : 'moving']);
     assert.deepEqual(await kept(env), before);
+    assert.deepEqual(await others(env), [409, 409, 409, 409]);
+    assert.ok((await others(env, TOKEN)).every(status => status !== 409 && status !== 503));
     assert.deepEqual([(await send(env, 'New profile', TOKEN)).status, (await flip(env, false, TOKEN)).status], [200, 200]);
     assert.match((await kept(env))[0], /New profile/);
   }
@@ -119,5 +132,15 @@ test('no answer about the move: nothing is written, whoever asks', async () => {
   env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => { throw new Error('down'); }})})};
   assert.deepEqual([(await send(env, 'Old profile', TOKEN)).status, (await flip(env, false)).status], [503, 503]);
   env.ACCOUNT_STORE = real;
+  assert.deepEqual(await kept(env), before);
+});
+
+test('moved, and the sign-in cannot be read: nothing is written', async () => {
+  const {env} = await on();
+  await moving(env);
+  const before = await kept(env), real = env.STATS.prepare;
+  env.STATS.prepare = sql => { if (/FROM devices/i.test(sql)) throw new Error('down'); return real(sql); };
+  assert.deepEqual([(await send(env, 'Old profile', TOKEN)).status, (await flip(env, false, TOKEN)).status], [503, 503]);
+  env.STATS.prepare = real;
   assert.deepEqual(await kept(env), before);
 });
