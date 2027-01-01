@@ -81,10 +81,10 @@ async function answerOp(store, op, writer, id, privateOk) {
     return {status: 'gone', id};
   }
   if (!held && typeof op.set.private !== 'boolean') throw new BadRecord('an answer says whether it is private');
-  if (!(given === true && held && !held.data.private)) return change(store, back ? {...op, base: 0} : op, writer, id, held);
   // Becoming private always takes, however stale the rest of the change is: else its value could go in without the mark, to a phone too.
-  const result = await change(store, {...op, was: {...op.was, private: false}}, writer, id, held);
-  if (result?.status === 'ok') await hide(store, id);
+  const upgrade = given === true && !!held && !held.data.private;
+  const result = await change(store, back ? {...op, base: 0} : upgrade ? {...op, was: {...op.was, private: false}} : op, writer, id, held);
+  if (secret && result?.status === 'ok') await hide(store, id);   // on every change to a private answer, so one cut off is finished by the next
   return result;
 }
 
