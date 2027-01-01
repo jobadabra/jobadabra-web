@@ -948,3 +948,17 @@ test('a press heard while a lost permit holds the job is kept: the holder\'s "no
   assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
   assert.equal((await send_(D)).status, 200);
 });
+
+test('with the real store: A pressed, B pressed in Chrome, B says "No": nobody sends until A\'s attempt is answered too', () => withRealStore(async (w, store) => {
+  const D = '11111111-aaaa-4bbb-8ccc-00000000000d', E = '11111111-aaaa-4bbb-8ccc-00000000000e', theirs = {person: true};
+  const first = await press(w, ME, C, theirs);
+  await mac(w, {do: 'told', attempt: B, ended: 'no_word', urlKey: URL_KEY}, now, MY_SECOND);
+  await mac(w, {do: 'told', attempt: C, ended: 'no_word', urlKey: URL_KEY, claim: first.claim});
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, now, MY_SECOND)).status, 200);
+  assert.deepEqual([ledger(w), store.state()], [['not_sent'], ['unknown']], 'A\'s claim stays in the store');
+  const onB = await press(w, MY_SECOND, E, theirs);
+  assert.deepEqual([onB.status, onB.sent.attempt, onB.sent.other], [409, C, true], 'B is asked about A\'s attempt');
+  assert.equal((await press(w, ME, D, theirs)).status, 409);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: C, urlKey: URL_KEY})).status, 200);
+  assert.equal((await press(w, ME, D, theirs)).status, 200);
+}));
