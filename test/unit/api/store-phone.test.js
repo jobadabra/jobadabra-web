@@ -369,3 +369,17 @@ test('many matches: the chosen jobs carry their posting, and the list is built a
   assert.ok((await call(env, {ops: [push('matches', undefined, {url: 'https://x.test/new', title: 'Newest', status: 'Open', fit: 99, first_seen: '2027-01-02'}, 'new')]})).results[0].status === 'ok');
   assert.equal((await read(env)).items.find(item => item.list === 'jobs').role, 'Newest');
 });
+
+test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const url = 'https://job-boards.greenhouse.io/ably30/jobs/1';
+  env.STATS.db.prepare("INSERT INTO index_feeds (ats, slug, regions, body, generated) VALUES ('greenhouse', 'ably30', '', ?, 'x')").run(JSON.stringify({company: 'Ably30', name: 'Ably (UK)', ats: 'greenhouse', slug: 'ably30'}));
+  const row = {url, title: 'Engineer', company: 'Ably30'};
+  await call(env, {ops: [push('matches', undefined, {...row, status: 'Open', fit: 80, first_seen: '2026-12-30'}, 'kn'), push('applications', 'an', {...row, stage: 'Applied', applied_on: new Date().toISOString().slice(0, 10)}, 'kn'),
+    push('matches', undefined, {url: 'https://jobs.example/9', title: 'Other', company: 'Ably30', status: 'Open', fit: 70, first_seen: '2026-12-30'}, 'ko')]});
+  await give(env, true);
+  const {items} = await read(env);
+  assert.deepEqual(items.filter(one => one.list === 'jobs').map(one => [one.role, one.company]), [['Other', 'Ably30']]);
+  assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Ably (UK)']);
+});
