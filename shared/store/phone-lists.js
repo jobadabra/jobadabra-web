@@ -45,7 +45,8 @@ async function jobsOf(matches, applications, found) {
     const match = matched.get(one.hash);
     if (SAVED.includes(one.data.stage) && !match) add(one.data.url, one.data, true);
   }
-  const known = new Set([...matches, ...applications].map(one => String(one.data.url || '').trim()));
+  // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
+  const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
   rows.sort((a, b) => b.saved - a.saved || b.found.localeCompare(a.found) || (b.fit ?? -1) - (a.fit ?? -1));
   return Promise.all(rows.filter(row => row.url).slice(0, LIMITS.jobs).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
