@@ -20,6 +20,10 @@ export const handoverOn = (env, account) => !!account && env.STORE === 'owner' &
 /** Whether the account's yes to the store stands now, in one read. Throws when the database cannot answer. */
 const standing = async (env, account) => (await storeYes(env, account)) === 'yes';
 
+// Why (1 Jan 2027, Gitar on #905): an account that never said yes has no record, and the record is then not touched at all: even reading it writes the key's mark and needs SENT_KEY (shared/store/sent.js).
+// Throws when the yes cannot be read.
+const neverSaid = async (env, account) => (await storeYes(env, account)) === 'never';
+
 /** One `handover` call on the account's store object. -> its answer with `status`; 503 when it could not be asked. */
 async function ask(env, account, body) {
   try {
@@ -120,7 +124,7 @@ const rowOf = (env, account, attempt) => env.STATS.prepare(`SELECT install, stat
 /** The account's open or unproven claims of the job, the ledger's and the store's, each with the way to free it while the same request holds it. -> null when either could not be asked. */
 async function claimsOf(env, account, urlKey, now) {
   let kept;
-  try { kept = await ledger.openClaim(env, account, urlKey); } catch (error) { console.error(`claim not read: ${error.message}`); return null; }
+  try { kept = (await neverSaid(env, account)) ? null : await ledger.openClaim(env, account, urlKey); } catch (error) { console.error(`claim not read: ${error.message}`); return null; }
   const got = await ask(env, account, {held: urlKey});
   if (got.status === 503) return null;
   return [kept && {...kept, free: () => ledger.answerNotSent(env, account, urlKey, kept.attempt, now, kept).catch(() => null)},
@@ -174,7 +178,8 @@ export async function sentElsewhere(env, account, urlKey, now = new Date()) {
 /** The person answered "No, it was not sent" about a Send of our server: from now only their own Send may claim the job. */
 export async function notSent(env, account, urlKey, attempt, now = new Date()) {
   if (!handoverOn(env, account) || !urlKey) return true;
-  const wrote = await ledger.answerNotSent(env, account, urlKey, attempt, now).then(() => true, error => { console.error(`answer not written: ${error.message}`); return false; });   // unwritten, the ledger keeps refusing, which is the safe side
+  const write = async () => { if (!(await neverSaid(env, account))) await ledger.answerNotSent(env, account, urlKey, attempt, now); };
+  const wrote = await write().then(() => true, error => { console.error(`answer not written: ${error.message}`); return false; });   // unwritten, the ledger keeps refusing, which is the safe side
   const got = await ask(env, account, {notSent: {urlKey, attempt}});
   return wrote && got.status !== 503;
 }
@@ -194,7 +199,9 @@ async function heldBefore(env, account, urlKey, {person, attempt}) {
 export async function claimForComputer(env, account, urlKey, {person, attempt, install}, now = new Date()) {
   const by = person ? 'person' : undefined, call = callOf(install);
   try {
-    if (!(await standing(env, account))) return await heldBefore(env, account, urlKey, {person, attempt});
+    const yes = await storeYes(env, account);
+    if (yes === 'never') return null;
+    if (yes !== 'yes') return await heldBefore(env, account, urlKey, {person, attempt});
   } catch (error) {
     console.error(`send not claimed: ${error.message}`);
     return {refused: 'later'};
@@ -211,7 +218,8 @@ export async function claimForComputer(env, account, urlKey, {person, attempt, i
 /** How the Send of `attempt` ended: `end` is 'sent', 'unknown' or 'failed_before_send'. 'sent' needs no claim id. -> false when the ledger or the store could not be written; the claim then stays, nobody sends by itself. */
 export async function endClaim(env, account, urlKey, claim, end, now = new Date(), {attempt = null, writer, call = null} = {}) {
   const got = claim || end === 'sent' || attempt ? await ask(env, account, {finish: {urlKey, claim, state: end, attempt, writer, call}}) : {status: 200};
-  const wrote = await ledger.endJob(env, account, urlKey, end, now, attempt, call, {yes: VERSIONS.store}).then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
+  const write = async () => { if (!(await neverSaid(env, account))) await ledger.endJob(env, account, urlKey, end, now, attempt, call, {yes: VERSIONS.store}); };
+  const wrote = await write().then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
   return wrote && got.status !== 503;
 }
 

@@ -905,3 +905,16 @@ test('a "No" about this computer\'s own press frees no other attempt: our server
     assert.deepEqual(w.e.STATS.db.prepare('SELECT ended FROM ready_attempts WHERE attempt = ?').all(B).map(row => row.ended), ['no_word']);
   }
 }));
+
+// Why (1 Jan 2027, Gitar on #905): with no yes ever given the record is not even read (reading it writes the key's mark), so a missing SENT_KEY changes nothing for that computer.
+test('never a yes, and no SENT_KEY: every word of the computer is taken as with the handover off, and the record is not touched', async () => {
+  const w = noYes();
+  delete w.e.SENT_KEY;
+  assert.equal((await press(w, ME, A)).status, 200);
+  for (const words of [{do: 'told', attempt: A, ended: 'no_word'}, {do: 'told', attempt: A, ended: 'confirmed'}, {do: 'told', chrome: true}, {do: 'answer', sent: true}]) {
+    assert.equal((await mac(w, {...words, urlKey: URL_KEY})).status, 200, JSON.stringify(words));
+  }
+  assert.equal((await press(w, MY_SECOND, B)).status, 409, 'another computer is refused only as far as the site always did');
+  const count = table => w.records.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
+  assert.deepEqual([count('sent_jobs'), count('sent_key')], [0, 0]);
+});
