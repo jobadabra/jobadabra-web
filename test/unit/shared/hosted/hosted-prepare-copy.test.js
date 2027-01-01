@@ -55,3 +55,19 @@ test('a browser that will not close does not leave the container busy for good',
   assert.deepEqual([await post(), await post()], [202, 202]);
   http.close();
 });
+
+test('the run token goes to our own site only', async () => {
+  const {server} = await load('hosted/prepare/main.mjs'), {SITE} = await load('api/ready-tick.js'), sites = [];
+  let ended;
+  const http = server({open: async () => ({BrowserWindow: null, close: async () => {}}), run: async () => ({ok: true}), finished: () => ended()});
+  await new Promise(resolve => http.listen(0, '127.0.0.1', resolve));
+  const post = async site => {
+    const done = new Promise(resolve => { ended = resolve; });
+    const {status} = await fetch(`http://127.0.0.1:${http.address().port}/run`, {method: 'POST', body: JSON.stringify({token: 't', site})});
+    if (status === 202) await done;
+    sites.push([site, status]);
+  };
+  for (const site of ['https://other.example', `${SITE}.other.example`, `${SITE}@other.example`, SITE.replace('https', 'http'), SITE]) await post(site);
+  http.close();
+  assert.deepEqual(sites.map(([, status]) => status), [400, 400, 400, 400, 202]);
+});
