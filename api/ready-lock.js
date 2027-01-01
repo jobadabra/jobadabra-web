@@ -5,7 +5,7 @@
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
-import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent} from './ready-handover.js';
+import {claimEnd, claimForComputer, endClaim, freeUnwritten, handoverOn, here, notSent} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -75,19 +75,30 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
   let claimed = null;
   if (handoverOn(env, account) && held?.owner === 'computer' && held.turn === turn) {
     const mine_ = await attemptOf(env, install, job);
-    if (mine_?.attempt !== attempt) {
-      if (person === true && mine_ && (mine_.ended === 'person_not_sent' || mine_.ended === 'not_taken' || mine_.state === 'not_submitted')) await notSent(env, account, String(urlKey), now);
-      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true}, now);
+    // Their own Send after one known not to have gone out, this computer's or our server's: its claim is freed for them.
+    const over = [mine_, theirs].filter(one => person === true && one && one.attempt !== attempt && (one.ended === 'person_not_sent' || one.ended === 'not_taken' || one.state === 'not_submitted'));
+    for (const one of over) await notSent(env, account, String(urlKey), one.attempt, now);
+    // Asked again, the same attempt gets its own claim back. One that has ended is answered from its row below.
+    if (!(mine_?.attempt === attempt && mine_.ended && mine_.ended !== 'not_taken')) {
+      claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt, install}, now);
       if (claimed.refused) return claimed.refused === 'later' ? reply(503, {error: 'later'}) : reply(409, {error: 'already', sent: {state: claimed.state || 'unknown', ended: ''}});
     }
   }
-  const unclaim = async () => { if (claimed) await endClaim(env, account, String(urlKey), claimed.claim, 'failed_before_send', now); };
-  await env.STATS.batch([
-    env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'computer', ?, ?, '', ? WHERE ${HELD_BY_COMPUTER} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(install, job, attempt, at, ...mine, install, job),
-    env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
-    ...(person === true ? [env.STATS.prepare(`UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, ended = NULL, state = NULL WHERE install = ? AND job = ? AND attempt != ? AND ${HELD_BY_COMPUTER} AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent')
-      AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted' OR EXISTS (SELECT 1 FROM ready_held_press p WHERE p.install = ready_attempts.install AND p.job = ready_attempts.job AND p.batch = ready_attempts.batch AND p.state = 'idle' AND p.reason = 'not_taken'))`).bind(attempt, at, install, job, attempt, ...mine)] : []),
-    env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(until(now), at, ...mine)]);
+  // Only the request that made a claim takes it back, and not once another has asked for it: that one may have been permitted.
+  const unclaim = async () => {
+    if (claimed && !claimed.again) await endClaim(env, account, String(urlKey), claimed.claim, 'failed_before_send', now, {attempt, writer: 'mac', call: claimed.call});
+  };
+  try {
+    await env.STATS.batch([
+      env.STATS.prepare(`INSERT INTO ready_attempts (install, session, job, attempt, batch, at) SELECT ?, 'computer', ?, ?, '', ? WHERE ${HELD_BY_COMPUTER} AND NOT EXISTS (SELECT 1 FROM ready_attempts WHERE install = ? AND job = ?) ON CONFLICT DO NOTHING`).bind(install, job, attempt, at, ...mine, install, job),
+      env.STATS.prepare(`UPDATE ready_attempts SET ended = NULL, state = NULL, at = ? WHERE install = ? AND job = ? AND attempt = ? AND ended = 'not_taken' AND ${HELD_BY_COMPUTER}`).bind(at, install, job, attempt, ...mine),
+      ...(person === true ? [env.STATS.prepare(`UPDATE ready_attempts SET session = 'computer', attempt = ?, batch = '', at = ?, ended = NULL, state = NULL WHERE install = ? AND job = ? AND attempt != ? AND ${HELD_BY_COMPUTER} AND COALESCE(ended, '') NOT IN ('confirmed', 'person_sent')
+        AND (ended IN ('person_not_sent', 'not_taken') OR state = 'not_submitted' OR EXISTS (SELECT 1 FROM ready_held_press p WHERE p.install = ready_attempts.install AND p.job = ready_attempts.job AND p.batch = ready_attempts.batch AND p.state = 'idle' AND p.reason = 'not_taken'))`).bind(attempt, at, install, job, attempt, ...mine)] : []),
+      env.STATS.prepare(`UPDATE ready_locks SET until = ?, at = ? WHERE install = ? AND job = ? AND owner = 'computer' AND turn = ? AND ${NOT_OUR_SERVERS}`).bind(until(now), at, ...mine)]);
+  } catch (error) {
+    await unclaim();   // nothing was permitted
+    throw error;
+  }
   const lock = await lockOf(env, install, job), sent = await attemptOf(env, install, job);
   if (lock?.owner !== 'computer' || lock.turn !== turn || !(await env.STATS.prepare(`SELECT 1 WHERE ${NOT_OUR_SERVERS}`).bind(install, job, at).first())) { await unclaim(); return oldTurn(env, now); }
   if (sent?.attempt === attempt && !sent.ended) return reply(200, {attempt, until: lock.until, ...(claimed ? {claim: claimed.claim} : {})});
@@ -100,14 +111,16 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
  * A new Send (another attempt) replaces only one known not to have gone out: the person's "No", or a page that took nothing. The same attempt never unsettles their answer, and nothing but a confirmation follows their "Yes".
  */
 async function told(env, install, job, given, now) {
-  const done = await record(env, install, job, given, now), {chrome, ended, claim, urlKey} = given;
+  const done = await record(env, install, job, given, now), {chrome, ended, claim, urlKey, attempt} = given;
   const account = done.status === 200 && urlKey ? (await accountOf(env, install))?.id : '';
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
   // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again.
-  const own = chrome === true ? await claimForComputer(env, account, key, {person: true}, now) : {claim};
-  if (end && !own.refused) await endClaim(env, account, key, own.claim, end, now);
-  return done;
+  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) : {claim};
+  let written = true;
+  if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
+  else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
+  return written ? done : reply(503, {error: 'later'});   // not written everywhere: the app says it again, which is harmless
 }
 
 async function record(env, install, job, {attempt, ended, chrome}, now) {
@@ -133,25 +146,46 @@ async function serverSend(env, install, job) {
   return account ? attemptOf(env, accountRow(account), job) : null;
 }
 
-/** The person's answer to "Was it sent?". It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
-async function answered(env, install, job, {sent, urlKey}, now) {
+/** The person's answer to "Was it sent?", or later "I submitted it". `attempt`: the Send it is about; a "No" about an older one changes nothing, a "Yes" counts whichever it names. It settles a Send nobody could confirm; a confirmed one stays sent, and one still on its way cannot be answered. */
+async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now) {
   if (typeof sent !== 'boolean') return reply(400, {error: 'bad answer'});
   const word = sent ? ANSWERS[0] : ANSWERS[1];
-  if (!(await attemptOf(env, install, job)) && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
+  const own = await attemptOf(env, install, job), account = urlKey ? (await accountOf(env, install))?.id : '';
+  const freed = !sent && handoverOn(env, account) ? await freeUnwritten(env, account, String(urlKey), now) : '';
+  if (freed === 'young') return reply(409, {error: 'sending'});
+  if (!own && await serverSend(env, install, job)) return answeredServer(env, (await accountOf(env, install)).id, job, {sent, urlKey, word}, now);
+  if (!own && sent && chrome === true) return told(env, install, job, {chrome: true, urlKey}, now);   // sent in their own browser, nothing recorded yet
+  if (freed && (!own || (attempt && own.attempt !== attempt))) return reply(200, {});
+  if (!sent && own && attempt && own.attempt !== attempt) return reply(409, {error: 'settled'});
   const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT ${SENDING}`).bind(STATE[word], word, install, job, install, job).run();
-  if (done.meta?.changes) { await count(env, 'asked', now); return reply(200, {}); }
-  const now_ = await attemptOf(env, install, job);
-  return now_ && (now_.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: now_ ? 'settled' : 'no send'});
+  if (done.meta?.changes) await count(env, 'asked', now);
+  const now_ = done.meta?.changes ? null : await attemptOf(env, install, job);
+  // Why (#919, 1 Jan 2027): an answer that changed nothing is about a Send still on its way, unless it repeats a "Yes" already recorded. A "No" taken here would free its claim and let the job be sent twice.
+  // A "No" already recorded, said again while a Send is on its way: heard, and nothing is freed.
+  if (!done.meta?.changes && !sent && now_?.state === 'not_submitted') return reply(200, {});
+  if (!done.meta?.changes && !(sent && now_?.state === 'submitted')) return reply(409, {error: !now_ ? 'no send' : now_.state === 'submitted' ? 'settled' : 'sending'});
+  if (sent) return (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
+  if (own) await notSent(env, account, String(urlKey || ''), own.attempt, now);
+  return reply(200, {});
+}
+
+/** Their "Yes, it was sent" is a proof too, also after their "No": the ledger and the store close the job, so no computer of the account sends it. Said again, it writes what was missed. */
+async function closeSent(env, account, urlKey, now) {
+  return !urlKey || !handoverOn(env, account) || endClaim(env, account, String(urlKey), null, 'sent', now, {writer: 'mac'});
 }
 
 /** The same answer about our server's Send: refused while it still holds the job. */
 async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
   const row = accountRow(account);
-  const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)`).bind(STATE[word], word, row, job, row, job, now.toISOString()).run();
-  if (!done.meta?.changes) { const have = await attemptOf(env, row, job); return have?.ended && (have.state === 'submitted') === sent ? reply(200, {}) : reply(409, {error: have?.ended ? 'settled' : 'sending'}); }   // still on its way: nothing was recorded
-  if (!sent) await notSent(env, account, String(urlKey || ''), now);
-  await count(env, 'asked', now);
-  return reply(200, {});
+  const done = await env.STATS.prepare(`UPDATE ready_attempts SET state = ?, ended = ? WHERE install = ? AND job = ? AND COALESCE(ended, '') != 'confirmed' AND COALESCE(state, '') != 'submitted' AND NOT EXISTS (SELECT 1 FROM ready_locks WHERE install = ? AND job = ? AND until > ?)`).bind(STATE[word], word, row, job, row, job, now.toISOString()).run();
+  if (!done.meta?.changes) {
+    const have = await attemptOf(env, row, job);
+    if (!(have?.ended && (have.state === 'submitted') === sent)) return reply(409, {error: have?.ended ? 'settled' : 'sending'});   // still on its way: nothing was recorded
+  } else {
+    if (!sent) await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now);
+    await count(env, 'asked', now);
+  }
+  return !sent || (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
 }
 
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */

@@ -16,6 +16,8 @@ export const CHECKS = {
   'counter-rows': 'A tab counts other than its rows',
   'cancelled-returns': 'A cancelled application came back',
   'kept-missing': 'A filled form was not kept',
+  'live-clicks-dropped': 'Three clicks in a row in the live preview never reached the form',   // the app's desktop/lib/press-log.js; code: why the third was dropped
+  'check-after-none': 'A robot check appeared right after the page was said to have none',   // the app's desktop/lib/check-resume.js heldAfterNone
   'review-unread': 'An answer on a filled form could not be read',
   'send-refused': 'The form refused a Send',
   'filling-nobody': 'A job is in Filling, nothing works on it',

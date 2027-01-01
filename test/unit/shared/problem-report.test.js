@@ -124,3 +124,13 @@ test('a job at a robot check that did not move to Jobadabra\'s own browser is ke
   assert.deepEqual([kept?.check, kept?.code], ['own-browser-move', 'not-opened']);
   assert.match(titleOf(kept), /did not move to Jobadabra's own browser/);
 });
+
+// The app sends these (jobadabra desktop/renderer/state-checks.js); a check this list does not name is dropped on arrival, so no alert ever says it.
+test('the dropped-click and late-check reports of the app are kept, not thrown away', () => {
+  for (const [check, code] of [['live-clicks-dropped', 'page-changed'], ['check-after-none', 'held']]) {
+    const kept = clean({at: '2026-12-31T10:00:00.000Z', install: 'abcdef12-3456', version: '0.9.120', signal: 'state', check, code});
+    assert.equal(kept?.check, check);
+    assert.equal(kept.code, code);
+    assert.equal(titleOf(kept), CHECKS[check]);
+  }
+});

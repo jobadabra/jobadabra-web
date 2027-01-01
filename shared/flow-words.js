@@ -29,7 +29,7 @@ const WORDS = {
   'send-form-changed': 'the form changed before the send', 'send-slow': 'the send took long', 'app-updated': 'the app was updated in the middle', 'posting-gone': 'the job posting is gone',
   'filled-on-server': 'it was filled on our server', 'server-needs-you': 'the form on our server needs the person', slept: 'the computer went to sleep', 'not-connected': 'it is not connected', 'google-expired': 'the Google sign-in expired',
   'load-failed': 'the sign-in page did not load', 'popup-ended': 'the sign-in in the popup did not come through', 'needs-signin': 'the person is not signed in', 'not-kept': 'the sign-in could not be kept',
-  'no-keychain': 'the Keychain could not be used', 'no-notion': 'Notion is not connected', 'no-installer': 'the download had no installer', 'still-old': 'the app is still the old version',
+  'no-keychain': 'the Keychain could not be used', 'no-notion': 'Notion is not connected', 'no-installer': 'the download had no installer', server: 'the server answered with an error', 'still-old': 'the app is still the old version',
   unavailable: 'the form never received the answer', gone: 'the page was closed', 'menu-armed': "the field's menu stayed open", 'not-taken': 'the field did not take the answer',
   terminated: 'the download was cut off', 'no-space': 'the disk is full', offline: 'the computer was offline', signature: "the update's signature was not accepted",
 };

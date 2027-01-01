@@ -32,6 +32,9 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   if (!current) return {ok: false, error: 'no words', version: 0};
   if (version !== current) return {ok: false, error: 'other words', version: current};
   if (kind === 'sending' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
+  // A yes that already stands is not written again, so asking over and over adds no rows.
+  const standing = await latest(env, account, kind);
+  if (standing && !standing.withdrawn_at && standing.version === current) return {ok: true};
   await env.RECORDS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, current, install, now.toISOString()).run();
   return {ok: true};
 }

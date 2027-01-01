@@ -11,7 +11,7 @@ export const BUCKETS = [
 // Every meaning word -> the words the page shows.
 export const MEANING_TITLE = {work_permit: 'work permit', sponsorship: 'sponsorship', home_location: 'home place', relocation: 'relocation', work_mode: 'work mode', languages: 'languages',
   salary: 'salary', notice_period: 'notice period', start_date: 'start date', years_experience: 'years of experience', employment_history: 'employment history', education: 'education',
-  links: 'links', referral_source: 'how they heard', employee_of_this_company: 'worked here before', relatives_at_this_company: 'knows someone here', contact: 'contact detail',
+  links: 'links', referral_source: 'how they heard', employee_of_this_company: 'worked here before', relatives_at_this_company: 'knows someone here', contact: 'contact detail', phone: 'phone', website: 'website',
   legal: 'consent / legal', demographic: 'demographic', written: 'own words', password: 'password', file: 'file', unread: 'question not read', other: 'other', unknown: 'meaning not known'};
 
 export const bucketOf = key => { const [, cause, design] = String(key).split(':'); return cause === 'proposed' ? 'suggested' : design === 'design' ? 'purpose' : 'gap'; };
