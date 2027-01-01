@@ -102,7 +102,7 @@ async function answerOps(store, {job: key, what, notes}, at) {
   const day = ms => new Date(ms).toISOString().slice(0, 10), insights = await rows(store, 'insights');
   const said = {state: ANSWERS[what], hidden_until: what === 'not_now' ? day(Date.parse(at) + NOT_NOW_DAYS * 86_400_000) : ''};
   const own = key.startsWith('row:');
-  const kept = insights.find(one => (own ? one.id === key.slice(4) : one.data.category === 'Suggestion' && one.data.fields?.input_hash === key));
+  const kept = insights.find(one => (own ? one.id === key.slice(4) : one.data?.category === 'Suggestion' && one.data?.fields?.input_hash === key));
   if (own && !kept) return {error: 'gone'};
   if (!kept) return [{table: 'insights', base: 0, set: {day: day(Date.parse(at)), category: 'Suggestion', title: String(notes || key).slice(0, 200), fields: {...said, input_hash: key}, created_at: at}}];
   if (kept.data.fields?.state === said.state && kept.data.fields?.hidden_until === said.hidden_until) return [];

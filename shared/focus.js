@@ -1,7 +1,7 @@
 // Focus worked out from the rows of the one live database, for the iPhone (and later the Mac): what cannot wait, in the Mac's own order and words (jobadabra src/focus.py).
 // Pure: records in, items out; no database, network or clock of its own. The Mac's "Up next" kinds (offer, book, reply, prepare, follow_up) and, of its suggestions, the ones the phone can answer
 // (happened, details, feedback, feedback_wait).
-// Invariants: a job that is rejected or over shows nothing; an old message never hides an interview ahead; nothing is judged by a word list (whether a reply asks to book a time is the AI's
+// Invariants: a job that is over shows nothing (a rejected one only its feedback row); an old message never hides an interview ahead; nothing is judged by a word list (whether a reply asks to book a time is the AI's
 // answer, kept on the event as `asks_to_book`; without it the item is a reply). Rows: {id, ...fields} as the app's store records (src/stores/base.py).
 const ENDED = ['Rejected', 'Withdrawn', 'No response', 'Closed', 'Dismissed'];
 const NEEDS_ANSWER = ['Reply received', 'Recruiter lead', 'Offer'];
