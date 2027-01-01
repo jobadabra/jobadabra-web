@@ -220,5 +220,5 @@ test('what the person is asked about: every press of the job, newest first', asy
   await mac.person(one, {names: [LINK, CODE]});
   await mac2.browser(two, {names: [LINK, CODE]}, after(5));
   await mac.ended(one, {how: 'no_word', names: [LINK, CODE]});
-  assert.deepEqual((await pressesOf(env, ME, [LINK, CODE])).map(row => [row.press, row.state, row.device, row.word]), [[two, 'open', 'mac2', ''], [one, 'open', 'mac', 'no_word']]);
+  assert.deepEqual((await pressesOf(env, ME, [LINK, CODE])).map(row => [row.press, row.state, row.device, row.word]), [[two, 'open', 'mac2', 'browser'], [one, 'open', 'mac', 'no_word']]);
 });

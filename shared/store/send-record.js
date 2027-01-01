@@ -57,7 +57,7 @@ export async function pressedAnyway(env, account, {press, names, device}, now = 
   checked({press, names, device});
   const jobs = await numbers(env, account, names), at = now.toISOString();
   await env.RECORDS.batch([
-    env.RECORDS.prepare("INSERT INTO send_record (account, press, state, by_whom, device, at) VALUES (?, ?, 'open', 'person', ?, ?) ON CONFLICT (account, press) DO UPDATE SET state = 'open' WHERE state = 'nothing_pressed'").bind(account, press, device, at),
+    env.RECORDS.prepare("INSERT INTO send_record (account, press, state, by_whom, device, word, at) VALUES (?, ?, 'open', 'person', ?, 'browser', ?) ON CONFLICT (account, press) DO UPDATE SET state = 'open' WHERE state = 'nothing_pressed'").bind(account, press, device, at),
     ...nameRows(env, account, press, jobs, {sql: 'device = ?', binds: [device]})]);
 }
 
