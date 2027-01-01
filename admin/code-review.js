@@ -41,7 +41,7 @@ export function page(rows, now = new Date()) {
   const newest = kind => { const row = rows.filter(item => item.kind === kind && item.day <= now.toISOString().slice(0, 10)).at(-1); try { return row ? JSON.parse(row.card) : null; } catch { return null; } };
   const data = newest('reviews-table');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>AI code review · Agent Coding · Admin</title>
-<link rel="icon" href="/favicon-32.png"><style>${STYLE}</style></head><body><main><header><h1>🔍 AI code review</h1><span class="muted">Gitar, Codex and Claude on our own pull requests: who catches the real bugs, and what it costs</span></header>
+<link rel="icon" href="/favicon-32.png"><style>${STYLE}</style></head><body><main><header><h1>🔍 AI code review</h1></header>
 ${data ? body(data, newest('review-prices')) : '<p class="muted">No numbers stored yet.</p>'}</main></body></html>`;
 }
 
