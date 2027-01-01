@@ -213,3 +213,19 @@ test('what was sent, and what is being sent, outlives a begin, a commit, a drop 
   assert.equal(await refused(), true, 'after commit');
   assert.equal((await ask({finish: {urlKey: 'x.test/open', claim: open.claim, state: 'sent', writer: 'server'}})).ok, true);
 });
+
+// Guard (2 Jan 2027, data loss found before the owner's move): an engine the app left running wrote with its move's id after the move was done and sent the person's texts as empty.
+test('a commit whose answer was lost is said again and stands; after it, nothing carrying the move\'s id is taken, everything without it is', async () => {
+  const {go, call, keep} = await world();
+  await go('begin', FIRST);
+  await call({move: FIRST, ops: [note('op-000001', 'the Profile')]});
+  await go('commit', FIRST, {counts: {...none, texts: 1}});   // its answer never reaches the app
+  assert.deepEqual([(await go('state')).state, (await go('commit', FIRST, {counts: {...none, texts: 1}})).state], ['moved', 'moved']);
+  const got = await call({since: 0});
+  const late = await call({move: FIRST, ops: [{opId: 'op-000002', table: 'texts', id: 'profile', base: got.rev, set: {markdown: '', screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}}]});
+  assert.deepEqual([late.status, late.error], [409, 'move over']);
+  assert.equal((await keep('late.pdf', FIRST)).error, 'move over');
+  assert.equal((await call({move: FIRST, since: 0})).error, 'move over', 'not even a read');
+  assert.equal((await call({since: 0})).changes.find(c => c.table === 'texts').data.markdown, 'the Profile');
+  assert.equal((await keep('now.pdf')).status, 200);
+});

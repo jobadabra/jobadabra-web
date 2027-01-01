@@ -23,7 +23,7 @@ const keep = (storage, move) => storage.sql.exec("INSERT INTO meta (name, value)
 
 /**
  * What a sync or file call may do now. `device`: the signed-in device, or undefined for a computer without a token (the older copy). `given`: the move id the call carries.
- * -> null (go on), or a refusal: 503 moving · 409 'not here' (a device, and the data is not here) · 409 'moved' (the older copy, once the account has moved).
+ * -> null (go on), or a refusal: 503 moving · 409 'not here' (a device, and the data is not here) · 409 'moved' (the older copy, once the account has moved) · 409 'move over' (a device still carrying a finished move's id).
  */
 export function gate(storage, {device, given}, now) {
   const move = moveOf(storage);
@@ -32,7 +32,8 @@ export function gate(storage, {device, given}, now) {
     keep(storage, {...move, seen: now.getTime()});
     return null;
   }
-  if (device) return move.state === 'moved' ? null : json(409, {ok: false, error: 'not here'});
+  // Why (2 Jan 2027): an engine its app left running still carries its move's id after the move is done, and sent the person's texts as empty. Nothing else carries an id then.
+  if (device) return move.state !== 'moved' ? json(409, {ok: false, error: 'not here'}) : given ? json(409, {ok: false, error: 'move over'}) : null;
   return move.state === 'moved' ? json(409, {ok: false, error: 'moved'}) : null;
 }
 
