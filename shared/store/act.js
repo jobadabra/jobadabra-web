@@ -2,6 +2,7 @@
 // `job`: the listed job's code, or for Done the application's id. Nothing here starts, fills or sends an application.
 // Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job under way is never closed or reopened from the phone (409 'sent');
 // the meaning is the Mac's (jobadabra src/desktop_status.py set_status/unsave, src/focus.py `done`). Guard: test/unit/shared/store/act.test.js.
+import {jobCode} from './phone-lists.js';
 import {push} from './sync.js';
 import {urlKey} from './url-key.js';
 
@@ -12,7 +13,6 @@ const APP = 'Jobadabra app';   // the source the app writes on its own rows (job
 const NAMESPACE_URL = '6ba7b8119dad11d180b400c04fd430c8';
 const digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-1', bytes));
 const hex = bytes => [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-const code = async url => hex(await digest(new TextEncoder().encode(String(url).trim()))).slice(0, 8);
 
 /** A new job's id is the same everywhere: uuid5(NAMESPACE_URL, link key), 32 hex. */
 export async function jobId(key) {
@@ -26,7 +26,7 @@ const rows = async (store, table) => Promise.all(store.rows(`SELECT * FROM ${tab
 async function jobOf(store, wanted) {
   const [matches, applications] = [await rows(store, 'matches'), await rows(store, 'applications')];
   for (const one of [...matches, ...applications]) {
-    if (!one.data?.url || await code(one.data.url) !== wanted) continue;
+    if (!one.data?.url || await jobCode(one.data.url) !== wanted) continue;
     return {match: matches.find(m => m.hash === one.hash) || null, application: applications.find(a => a.hash === one.hash) || null};
   }
   return {match: null, application: null};
@@ -44,7 +44,7 @@ async function opFor(store, {job, what}) {
   if (!match && !application) return {error: 'gone'};
   const stage = application?.data.stage ?? '';
   const set = to => ({table: 'applications', id: application.id, urlKey: urlKey(application.data.url), base: application.rev, set: {stage: to, updated_at: at}, was: {stage}, age: {stage: 0}});
-  if (what === 'unsave') return !stage ? null : stage === 'Saved' && !prepared(store, application) ? set('') : {error: 'sent'};
+  if (what === 'unsave') return ['', 'Dismissed', 'Recruiter lead'].includes(stage) ? null : stage === 'Saved' && !prepared(store, application) ? set('') : {error: 'sent'};   // nothing was saved, or it is under way
   const to = what === 'save' ? 'Saved' : 'Dismissed';
   if (stage === to || (what === 'save' && ['Kit ready', 'Recruiter lead'].includes(stage))) return null;
   if (application && ![...UNDECIDED, 'Dismissed'].includes(stage)) return {error: 'sent'};
@@ -61,7 +61,11 @@ export async function act(store, {opId, job, what} = {}) {
   if (seen) return {ok: true, rev: seen.rev};
   const op = await opFor(store, {job, what});
   if (op?.error) return {ok: false, error: op.error};
-  if (!op) return {ok: true, rev: store.rows("SELECT value FROM meta WHERE name = 'rev'")[0].value};
+  if (!op) {   // kept too: the same press sent again must not act on a job that changed since
+    const rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
+    await store.keepOp(opId, {status: 'ok', rev});
+    return {ok: true, rev};
+  }
   const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone'});
   if (result.status === 'ok') return {ok: true, rev: result.rev};
   return {ok: false, error: result.status === 'refused' && result.why === 'sent' ? 'sent' : 'later'};

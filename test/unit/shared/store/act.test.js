@@ -63,6 +63,19 @@ test('the same press twice does nothing the second time, also after the job move
   assert.deepEqual(await act(store, once), first);
   assert.equal(await stageOf(store), 'Saved');
 });
+test('a press that changed nothing stays done with: sent again later, it does not act', async () => {
+  const store = await withJob('Saved'), once = {opId: opId(), job: await jobCode(LINK), what: 'save'};
+  const first = await act(store, once);
+  await press(store, 'dismiss');
+  assert.deepEqual(await act(store, once), first);
+  assert.equal(await stageOf(store), 'Dismissed');
+});
+test('unsaving what was never saved says so to nobody', async () => {
+  for (const stage of ['Dismissed', 'Recruiter lead']) {
+    const store = await withJob(stage);
+    assert.deepEqual([(await press(store, 'unsave')).ok, await stageOf(store)], [true, stage]);
+  }
+});
 test('Done writes the Mac\'s event on the application, once', async () => {
   const store = await withJob('Applied'), once = {opId: opId(), job: 'a1', what: 'followed_up'};
   await act(store, once); await act(store, once);
