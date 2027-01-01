@@ -49,9 +49,10 @@ export default async function* siteTestReporter(source) {
       stack[data.nesting] = data.name;
       names.set(data.file, stack);
     } else if (type === 'test:stdout' || type === 'test:stderr') {
-      output.set(data.file, (output.get(data.file) || '') + data.message);
+      const file = path.resolve(data.file || '');   // Why (31 Dec 2026): what a file wrote comes by the path as given, its failure by the absolute one, so a crash lost its cause
+      output.set(file, (output.get(file) || '') + data.message);
     } else if (type === 'test:summary' && data.file) {
-      yield* fileOutput(data.file);   // a failed file's last event: everything it wrote is here
+      yield* fileOutput(path.resolve(data.file));   // a failed file's last event: everything it wrote is here
     } else if (type === 'test:diagnostic') {
       if (data.file) notes.push(`${path.basename(data.file)}: ${data.message}`);   // node's own totals carry no file
     } else if (type === 'test:pass' || type === 'test:fail') {
