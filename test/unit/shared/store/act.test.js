@@ -210,3 +210,11 @@ test('other notes are never dropped; one moment written two ways is one move; a 
   await focus(moved, 'interview_cancelled');
   assert.deepEqual(await kinds(moved), ['Interview cancelled', 'Interview cancelled', 'Interview scheduled', 'Interview scheduled']);
 });
+
+test('Dismiss by the application id a Focus row carries: outreach is dismissed and taken back; one that was applied to stays', async () => {
+  const store = await withJob('Recruiter lead'), once = {opId: opId(), job: 'a1', what: 'dismiss'};
+  assert.deepEqual([(await act(store, once)).ok, await stageOf(store)], [true, 'Dismissed']);
+  assert.deepEqual([(await act(store, {opId: opId(), job: 'a1', what: 'undismiss', of: once.opId})).ok, await stageOf(store)], [true, 'Recruiter lead']);
+  const sent = await withJob('Applied');
+  assert.deepEqual([await act(sent, {opId: opId(), job: 'a1', what: 'dismiss'}), await stageOf(sent)], [{ok: false, error: 'sent'}, 'Applied']);
+});

@@ -1,5 +1,6 @@
 // Focus worked out from the rows of the one live database, for the iPhone (and later the Mac): what cannot wait, in the Mac's own order and words (jobadabra src/focus.py).
-// Pure: records in, items out; no database, network or clock of its own. Only the Mac's "Up next" kinds: offer, book, reply, prepare, follow_up.
+// Pure: records in, items out; no database, network or clock of its own. The Mac's "Up next" kinds (offer, book, reply, prepare, follow_up) and, of its suggestions, the ones the phone can answer
+// (happened, details, feedback, feedback_wait).
 // Invariants: a job that is rejected or over shows nothing; an old message never hides an interview ahead; nothing is judged by a word list (whether a reply asks to book a time is the AI's
 // answer, kept on the event as `asks_to_book`; without it the item is a reply). Rows: {id, ...fields} as the app's store records (src/stores/base.py).
 const ENDED = ['Rejected', 'Withdrawn', 'No response', 'Closed', 'Dismissed'];
@@ -7,7 +8,11 @@ const NEEDS_ANSWER = ['Reply received', 'Recruiter lead', 'Offer'];
 const YOURS = ['Replied'], THEIRS = [...NEEDS_ANSWER, 'Interview scheduled', 'Rejected', 'Confirmation received', 'Feedback received'];
 const BOOKKEEPING = /First event for an application tracked before the ledger|Already talking to the recruiter when tracked/i;   // the app's own two notes, not anyone's words
 const STILL_DAYS = 14, STALE_DAYS = 30, FOLLOW_UP_HOURS = 24, SOON_HOURS = 48, AHEAD_HOURS = 14 * 24, HOUR = 3600_000, DAY = 24 * HOUR, MOST = 20, LINE = 300;
-const ORDER = {offer: 0, book: 1, reply: 2, prepare: 3, follow_up: 4.5};
+const ORDER = {offer: 0, book: 1, happened: 1.3, details: 1.5, reply: 2, prepare: 3, follow_up: 4.5, feedback: 6, feedback_wait: 10};
+const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
+const SENT = ['Applied', 'Confirmation received'];   // went out, by the Mac's rule (focus_state.py): "I'm out: withdraw" rather than "Dismiss"
+const REACHED = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];   // jobadabra src/feedback.py: asked for feedback only after one of these
+const NO_PAGE = /mail\.google\.com|linkedin\.com\/messaging|(?:jobpilotto|jobadabra)\.(?:workers\.dev|top)\/lead/;   // a link that is no posting
 
 const key = id => String(id || '').replaceAll('-', '');
 const at = value => { const found = Date.parse(value || ''); return Number.isFinite(found) ? found : null; };
@@ -56,24 +61,55 @@ function followUp(row, history, reviewed, now, timeZone) {
   return item('follow_up', 2, row, {title: `Follow up with ${who}`, due: 'Follow up', tone: 'warn', button: link.includes('mail.google') ? 'Open email' : link.includes('linkedin') ? 'Open chat' : '', link});
 }
 
-/** The one item of one application, or null: the Mac's order of questions, stopping where it stops. */
-function itemOf(row, history, seen, now, timeZone) {
-  if (ENDED.includes(row.stage)) return null;
+/** "Ask for feedback", or "asked": a rejected job that reached a screening or later, until feedback is received or skipped. */
+function feedback(row, history) {
+  const said = kind => history.some(one => one.kind === kind), status = row.feedback_status ?? '';
+  if (row.employer_feedback || said('Feedback skipped') || status === 'Skipped') return [];
+  const asked = said('Feedback requested') || status === 'Asked for feedback';
+  const rejected = history.filter(one => one.kind === 'Rejected' && one.time !== null), cutoff = rejected[0]?.time ?? Infinity;
+  if (!asked && status !== 'Not asked' && !history.some(one => REACHED.includes(one.kind) && one.time !== null && one.time <= cutoff)) return [];
+  const who = row.company || row.via || 'the recruiter', link = gmail(history.findLast(one => one.kind === 'Rejected')?.source_id);
+  return [item(asked ? 'feedback_wait' : 'feedback', asked ? 4 : 2, row, {title: asked ? `Waiting for ${who} feedback` : `Ask ${who} for feedback`, due: asked ? 'Asked for feedback' : 'Learn from it', tone: 'info', button: link ? 'Open email' : '', link})];
+}
+
+/** "Add details": an interview is booked or under way and the employer (or the pay and the posting) is unknown, until the person logs something or skips it for this interview. */
+function details(row, history, seen, coming, now) {
+  if (!['Interview scheduled', 'Interviewing'].includes(row.stage) || (coming !== null && coming <= now) || history.some(one => String(one.source_id || '').startsWith('paste:'))) return [];
+  let missing = row.company ? [] : ['company'];
+  if (!row.salary && NO_PAGE.test(row.url || '')) missing.push('salary', 'job description');
+  if (row.via && seen.reviewed) missing = missing.filter(one => one !== 'company');   // an agency keeping its client to itself after the call
+  if (!missing.length || history.some(one => skips(one, coming, row.stage))) return [];
+  const who = row.company || row.via || 'the recruiter';
+  return [item('details', 1, row, {title: row.company || !missing.includes('company') ? `Tell Jobadabra about the ${who} interview` : `Who is the employer behind ${who}?`,
+    due: 'Add details', tone: row.stage === 'Interview scheduled' ? 'bad' : 'warn'})];
+}
+/** A saved Skip for this interview (the Mac's event `skip-details:<its time, or the stage>`); a new date asks again. */
+function skips(one, coming, stage) {
+  const source = String(one.source_id || ''), stored = source.startsWith('skip-details:') ? source.slice('skip-details:'.length) : '';
+  if (one.kind !== 'Details skipped' && !source.startsWith('skip-details:')) return false;
+  return !stored || (coming === null ? stored === (stage || 'unknown') : Math.floor((at(stored) ?? NaN) / 1000) === Math.floor(coming / 1000));
+}
+
+/** The items of one application: the Mac's order of questions, stopping where it stops. */
+function itemsOf(row, history, seen, now, timeZone) {
+  if (row.stage === 'Rejected') return feedback(row, history);
+  if (ENDED.includes(row.stage)) return [];
   const who = row.company || row.via || 'the recruiter', coming = at(row.next_interview), ahead = coming !== null && coming > now;
-  const last = history.filter(one => !bookkeeping(one)).at(-1);
+  const asks = details(row, history, seen, coming, now), last = history.filter(one => !bookkeeping(one)).at(-1);
   if (last && NEEDS_ANSWER.includes(last.kind)) {
     const asked = answer(row, last, who, ahead, now, timeZone);
+    if (asked) asks.push(asked);
     // An interview still ahead keeps its own "Prepare" beside what waits: both are said.
-    const both = ahead && last.kind !== 'Offer' ? prepare(row, who, coming, now, timeZone) : null;
-    return [asked, both].filter(Boolean);
+    if (!(ahead && last.kind !== 'Offer')) return asks;
   }
-  if (ahead) { const soon = prepare(row, who, coming, now, timeZone); if (soon) return [soon]; }
-  if (coming !== null && !ahead) {   // "did it happen?" and "review it" are Suggestions, and they stand in a follow-up's way
+  if (ahead) { const soon = prepare(row, who, coming, now, timeZone); if (soon) return [...asks, soon]; }
+  if (coming !== null && !ahead) {   // "did it happen?"; reviewing it happens on a computer, and both stand in a follow-up's way
     const held = local(coming, timeZone).day;
-    if (seen.day < held || (seen.reviewed < held && now - 3 * DAY < coming)) return null;
+    if (seen.day < held) return [...asks, {...item('happened', 1, row, {title: `Interview with ${who}`, due: 'Did it happen?', tone: 'warn'}), interview_at: String(row.next_interview)}];
+    if (seen.reviewed < held && now - 3 * DAY < coming) return asks;
   }
   const follow = ahead ? null : followUp(row, history, seen.reviewed, now, timeZone);
-  return follow ? [follow] : null;
+  return follow ? [...asks, follow] : asks;
 }
 
 function prepare(row, who, coming, now, timeZone) {
@@ -83,7 +119,7 @@ function prepare(row, who, coming, now, timeZone) {
   return item('prepare', soon ? 1 : 2, row, {title: `Prepare for ${who}`, due: `Interview ${local(coming, timeZone).words}`, tone: soon ? 'bad' : 'warn'});
 }
 
-/** -> [{kind, title, company, line, due, tone, button, link, job, app}], what cannot wait first. `now`: ms; `timeZone`: the person's own (IANA). */
+/** -> [{kind, title, company, line, due, tone, button, link, job, app, applied, interview_at? (happened)}], what cannot wait first. `now`: ms; `timeZone`: the person's own (IANA). */
 export function focusItems({applications = [], events = [], interviews = []}, {now, timeZone = 'UTC'}) {
   const histories = new Map(), seen = new Map();
   for (const event of events) if (event.app_id) {
@@ -96,6 +132,12 @@ export function focusItems({applications = [], events = [], interviews = []}, {n
     if (day > info.day) info.day = day;
     if (one.overall && day >= info.reviewed) info.reviewed = day;
   }
-  return applications.flatMap(row => itemOf(row, histories.get(key(row.id)) || [], seen.get(key(row.id)) || {day: '', reviewed: ''}, now, timeZone) || [])
-    .sort((a, b) => a.priority - b.priority || ORDER[a.kind] - ORDER[b.kind]).slice(0, MOST).map(({priority, ...shown}) => shown);
+  const all = applications.flatMap(row => {
+    const history = histories.get(key(row.id)) || [];
+    const applied = !!row.applied_on || SENT.includes(row.stage) || history.some(one => SENT.includes(one.kind));
+    return itemsOf(row, history, seen.get(key(row.id)) || {day: '', reviewed: ''}, now, timeZone).map(one => ({...one, applied}));
+  }).sort((a, b) => a.priority - b.priority || ORDER[a.kind] - ORDER[b.kind]);
+  // The two places are counted apart, as on the Mac: questions never push a waiting answer off the list.
+  const shown = new Set([true, false].flatMap(next => all.filter(one => UP_NEXT.includes(one.kind) === next).slice(0, MOST)));
+  return all.filter(one => shown.has(one)).map(({priority, ...one}) => one);
 }

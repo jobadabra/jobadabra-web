@@ -1,5 +1,5 @@
 // What a press on an allowed iPhone writes into the account's store, for an account that lives there: Save, Dismiss and their undos, the Mac's Done, Withdraw, Skip details and the feedback presses on Focus.
-// `job`: the listed job's code, or for a Focus press the application's id. Nothing here starts, fills or sends an application.
+// `job`: the listed job's code, or for a Focus press (and its Dismiss) the application's id. Nothing here starts, fills or sends an application.
 // Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job that was applied to is never dismissed or reopened from the phone (409 'sent'), only withdrawn;
 // an undo writes back only what the server itself noted for that press, and only while nothing newer stands;
 // the meaning is the Mac's (jobadabra src/desktop_status.py set_status/unsave, src/focus.py `done`). Guard: test/unit/shared/store/act.test.js.
@@ -33,6 +33,8 @@ const rows = async (store, table) => Promise.all(store.rows(`SELECT * FROM ${tab
 /** The listed job with this code -> {match, application}, either may be null. */
 async function jobOf(store, wanted) {
   const [matches, applications] = [await rows(store, 'matches'), await rows(store, 'applications')];
+  const named = applications.find(one => one.id === wanted);   // a Focus row names its application's id
+  if (named) return {match: matches.find(m => m.hash === named.hash) || null, application: named};
   for (const one of [...matches, ...applications]) {
     if (!one.data?.url || await jobCode(one.data.url) !== wanted) continue;
     return {match: matches.find(m => m.hash === one.hash) || null, application: applications.find(a => a.hash === one.hash) || null};

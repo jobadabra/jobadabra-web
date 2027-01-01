@@ -10,6 +10,7 @@ import {focusItems} from '../../../shared/focus.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const NOW = Date.parse('2027-01-01T10:00:00Z'), ago = hours => new Date(NOW - hours * 3600_000).toISOString();
+const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
 const job = (more = {}) => ({id: 'a', title: 'Made-up Engineer', company: 'Quarry', stage: 'Applied', url: 'https://example.com/a', ...more});
 const said = (kind, hours, more = {}) => ({app_id: 'a', kind, at: ago(hours), note: '', source_id: 'm1', source: 'Gmail', ...more});
 const kinds = (rows, timeZone = 'UTC') => focusItems(rows, {now: NOW, timeZone}).map(one => one.kind);
@@ -21,12 +22,15 @@ test('the same steps as the Mac, for 500 made-up accounts', () => {
   rmSync(home, {recursive: true, force: true});
   assert.equal(run.status, 0, run.stderr);
   const {now, cases} = JSON.parse(run.stdout), seen = new Set();
-  cases.forEach(({applications, events, interviews, mac}, n) => {
+  cases.forEach(({applications, events, interviews, mac, asked: questions, applied}, n) => {
     const asked = events.map(one => ({...one, asks_to_book: one.note.includes('Booking link')}));
-    assert.deepEqual(focusItems({applications, events: asked, interviews}, {now: Date.parse(now), timeZone: 'UTC'}).map(({app, ...shown}) => shown), mac, `account ${n}`);
-    mac.forEach(one => seen.add(one.kind));
+    const given = focusItems({applications, events: asked, interviews}, {now: Date.parse(now), timeZone: 'UTC'}), bare = ({app, applied: sent, interview_at, ...shown}) => shown;
+    assert.deepEqual(given.filter(one => UP_NEXT.includes(one.kind)).map(bare), mac, `account ${n}`);
+    assert.deepEqual(given.filter(one => !UP_NEXT.includes(one.kind)).map(bare), questions, `account ${n}, questions`);
+    given.forEach(one => assert.equal(one.applied, applied[one.app + one.kind], `account ${n}, applied ${one.kind}`));
+    [...mac, ...questions].forEach(one => seen.add(one.kind));
   });
-  assert.deepEqual([...seen].sort(), ['book', 'follow_up', 'offer', 'prepare', 'reply'], 'the accounts must show every kind');
+  assert.deepEqual([...seen].sort(), ['book', 'details', 'feedback', 'feedback_wait', 'follow_up', 'happened', 'offer', 'prepare', 'reply'], 'the accounts must show every kind');
 });
 test('whether a reply asks to book is the event\'s own answer, never read off its words', () => {
   const rows = more => ({applications: [job()], events: [said('Reply received', 2, {note: 'Booking link: https://example.com/b', ...more})]});
