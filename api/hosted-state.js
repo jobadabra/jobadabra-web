@@ -108,6 +108,12 @@ export async function wipe(env, account, now = new Date()) {
 }
 
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
+// Always on turned on after the delete was asked stays, with what it runs on (profile, search memory, connections: their files carry no date to judge by). What it found and ran before `asked` has one, and goes.
+async function wipeOlder(env, account, asked) {
+  const gone = async (table, dated) => (await env.STATS.prepare(`DELETE FROM ${table} WHERE account = ? AND ${dated} < ?`).bind(account, asked.toISOString()).run()).meta?.changes ?? 0;
+  return {objects: 0, inbox: await gone('hosted_inbox', 'at'), runs: await gone('hosted_runs', 'started_at'), schedules: 0};
+}
+
 /** Whether Always on was turned on by the person after `asked` and is still on (turned_on_at, shared/hosted.js). */
 async function turnedOnSince(env, account, asked) {
   if (!asked) return false;
@@ -150,7 +156,7 @@ export async function own(request, env, now = new Date()) {
   if (request.method === 'DELETE') {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const alwaysOn = await turnedOnSince(env, account.id, asked);
-    const receipt = alwaysOn ? {objects: 0, inbox: 0, runs: 0, schedules: 0} : await wipe(env, account.id, now), applications = alwaysOn ? null : await withdrawAccount(env, account.id, install, now, asked);
+    const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install, now, asked);   // also with Always on kept: what was agreed to before `asked` goes
     let store = false;
     try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
       console.error(`store not deleted: ${error.message}`);

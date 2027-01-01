@@ -918,3 +918,19 @@ test('never a yes, and no SENT_KEY: every word of the computer is taken as with 
   const count = table => w.records.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
   assert.deepEqual([count('sent_jobs'), count('sent_key')], [0, 0]);
 });
+
+// Why (1 Jan 2027, #937 review): a late "No" that names an older attempt freed whatever claim was open by then.
+test('a "No" that names an attempt frees no other one, on a computer with no row', () => withRealStore(async (w, store) => {
+  await claimed(w);
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, B, URL_KEY, minutes(9)), '');
+  assert.deepEqual([ledger(w), store.state()], [['claimed'], ['claimed']]);
+  assert.equal(await settleElsewhere(w.e, ACC, MY_SECOND, null, A, URL_KEY, minutes(9)), 'freed');
+}));
+
+test('a "No" that names an older attempt leaves our server\'s newer Send alone', () => withRealStore(async (w, store) => {
+  const hold = await heldNow(w);
+  await send(w, hold);
+  const before = all(w, store);
+  assert.equal((await mac(w, {do: 'answer', sent: false, attempt: B, urlKey: URL_KEY}, minutes(30))).error, 'settled');
+  assert.deepEqual(all(w, store), before);
+}));

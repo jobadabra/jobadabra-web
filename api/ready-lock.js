@@ -174,7 +174,10 @@ async function answered(env, install, job, {sent, urlKey, attempt, chrome}, now)
   const freed = !sent && handoverOn(env, account) ? await settleElsewhere(env, account, install, own, attempt, String(urlKey), now) : '';
   if (freed === 'young') return reply(409, {error: 'sending'});
   if (freed === 'later') return reply(503, {error: 'later'});
-  if (!own && await serverSend(env, install, job)) return answeredServer(env, await accountIdOf(env, install), job, {sent, urlKey, word}, now);
+  const server = !own && await serverSend(env, install, job);
+  // Why (1 Jan 2027, #937 review): a late "No" that names an older attempt says nothing about the one our server made since.
+  if (server && !sent && attempt && server.attempt !== attempt) return freed ? reply(200, {}) : reply(409, {error: 'settled'});
+  if (server) return answeredServer(env, await accountIdOf(env, install), job, {sent, urlKey, word}, now);
   if (!own && sent && chrome === true) return told(env, install, job, {chrome: true, urlKey}, now);   // sent in their own browser, nothing recorded yet
   if (sent && own && attempt && own.attempt !== attempt && handoverOn(env, account)) await sentElsewhere(env, account, String(urlKey), now);
   if (freed && (!own || (attempt && own.attempt !== attempt))) return reply(200, {});

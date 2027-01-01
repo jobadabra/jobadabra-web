@@ -48,16 +48,21 @@ export async function claimJob(env, account, urlKey, now = new Date(), {by, atte
   }
 }
 
+// A proof over whatever row is there, yes or no; a new row only with the yes. Why (1 Jan 2027, #937 review): one statement, so that no claim or release can fall between the two and lose the proof.
+async function prove(env, account, job, at, attempt, yes) {
+  const guard = yes === undefined ? '' : ` WHERE ${YES} OR EXISTS (SELECT 1 FROM sent_jobs WHERE account = ? AND job = ?)`;
+  const values = [account, job, 'sent', at, attempt], made = `INSERT INTO sent_jobs (account, job, state, at, attempt)${yes === undefined ? ' VALUES (?, ?, ?, ?, ?)' : ` SELECT ?, ?, ?, ?, ?${guard}`}`;
+  await env.RECORDS.prepare(`${made} ON CONFLICT (account, job) DO UPDATE SET state = 'sent', at = excluded.at, attempt = excluded.attempt WHERE sent_jobs.state != 'sent'`)
+    .bind(...values, ...(yes === undefined ? [] : [yes, account, account, job])).run();
+}
+
 /** How the Send of `attempt` ended. 'sent' is a proof: it is written whatever is there (no claim, "not sent", another attempt's claim). Every other end changes only this attempt's open claim, and 'failed_before_send' only while `call` is still its own.
  *  Throws when it could not be written: the row then stays 'claimed', which only the same attempt gets back. */
 export async function endJob(env, account, urlKey, state, now = new Date(), attempt = null, call = null, {yes} = {}) {
   if (!ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
   await sameKey(env);
   const job = await jobNumber(env, account, urlKey), at = now.toISOString();
-  if (state === 'sent') {
-    await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'sent', at = ?, attempt = ? WHERE account = ? AND job = ? AND state != 'sent'").bind(at, attempt, account, job).run();   // closes the row that is there, yes or no
-    await onlyWith(env, 'INSERT OR IGNORE INTO sent_jobs (account, job, state, at, attempt)', [account, job, 'sent', at, attempt], yes, account).run();
-  }
+  if (state === 'sent') await prove(env, account, job, at, attempt, yes);
   else if (state === 'failed_before_send') {
     await env.RECORDS.prepare("DELETE FROM sent_jobs WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed'").bind(account, job, attempt, call).run();
     await env.RECORDS.prepare("UPDATE sent_jobs SET state = 'not_sent', at = ? WHERE account = ? AND job = ? AND attempt IS ? AND call IS ? AND state = 'claimed_by_person'").bind(at, account, job, attempt, call).run();

@@ -142,8 +142,10 @@ export async function settleElsewhere(env, account, install, own, about, urlKey,
   const claims = await claimsOf(env, account, urlKey, now);
   if (!claims) return 'later';
   // Every claim is judged before any is freed: one that is young in one place frees nothing in the other.
-  const open = [], mine = own && (!about || about === own.attempt) ? own.attempt : '';
+  const open = [], mine = own && !about ? own.attempt : '';
   for (const claim of claims) {
+    // Why (1 Jan 2027, #937 review): an answer frees only the attempt it names, with or without a row here: a late "No" about an older Send must not free a newer one.
+    if (about && claim.attempt !== about) continue;
     const row = await rowOf(env, account, claim.attempt), server = row?.install === accountRow(account);
     if (row && (row.install === install || (server && !own) || row.ended === 'confirmed' || row.state === 'submitted' || (mine && claim.attempt !== mine))) continue;
     if (!(now.getTime() - Date.parse(claim.at) >= LOCK_MS)) return 'young';
