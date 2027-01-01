@@ -67,7 +67,8 @@ export const MIGRATIONS = [
   ['ALTER TABLE sends ADD COLUMN call TEXT'],   // which request holds a claim, so only it can take it back (account-store.js claimSend); never synced
   Object.keys(PERSON_FIELD).map(table => `ALTER TABLE ${table} ADD COLUMN person_at TEXT`),
   [   // a run on our server (run.js): the parts of a save not committed yet, and what the search remembers; neither is ever synced
-    'CREATE TABLE staged (save TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (save, part))',
+    'CREATE TABLE staged (kind TEXT NOT NULL, save TEXT NOT NULL, part INTEGER NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save, part))',
+    'CREATE TABLE applied (kind TEXT PRIMARY KEY, save TEXT NOT NULL, data BLOB NOT NULL)',
     'CREATE TABLE memory (tbl TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tbl, id))',
   ],
 ];
