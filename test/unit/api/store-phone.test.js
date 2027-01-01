@@ -306,3 +306,35 @@ test('Save on a job Always on found lands in the database though the computer ha
   env.STATS = real; env.HOSTED_ALWAYS_ON = 'off';
   assert.ok((await read(env)).items.some(one => one.list === 'jobs' && one.role === 'Found role' && one.saved));
 });
+
+// The same three cases as the computer's builder (jobadabra desktop/test/unit/main/phone-lists.test.js), so the two cannot drift.
+const SHARES = [{saved: 89, unsaved: 368, gives: [89, 30]}, {saved: 120, unsaved: 50, gives: [100, 30]}, {saved: 0, unsaved: 140, gives: [0, 100]}];
+test('saved jobs never take every place: new matches keep at least 30, the strong ones first', async () => {
+  for (const {saved, unsaved, gives} of SHARES) {
+    const {env} = await phoneWorld();
+    await yes(env);
+    const ops = [...Array.from({length: saved}, (_, i) => job(i + 1, 'Saved')).flat(),
+      ...Array.from({length: unsaved}, (_, i) => push('matches', undefined, {url: `https://jobs.example/n${i}`, title: `New ${i}`, status: 'Open', fit: i < 5 ? 90 : 10, first_seen: i < 5 ? '2026-12-01' : '2026-12-31'}, `n${i}`))];
+    for (let at = 0; at < ops.length; at += 100) assert.ok((await call(env, {ops: ops.slice(at, at + 100)})).results.every(one => one.status === 'ok'));
+    await give(env, true);
+    const jobs = (await read(env)).items.filter(one => one.list === 'jobs');
+    assert.deepEqual([jobs.filter(one => one.saved).length, jobs.filter(one => !one.saved).length], gives, `${saved} saved, ${unsaved} new`);
+    assert.equal(jobs.slice(0, 100).filter(one => !one.saved).length, Math.min(gives[1], Math.max(30, 100 - saved)), 'a phone that keeps the first 100 still gets the new ones');
+    assert.equal(jobs.filter(one => !one.saved && one.fit === 90).length, Math.min(unsaved, 5), 'an older strong match is not pushed out by newer weak ones');
+  }
+});
+
+test('a job carries what its posting says, and Applying shows the job\'s current fit', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const url = 'https://jobs.example/1';
+  const done = await call(env, {ops: [push('matches', undefined, {url, title: 'Role', status: 'Open', fit: 92, first_seen: '2026-12-30', posting_text: 'What the posting says.', salary: 'CHF 120,000', contract: 'Permanent',
+    workload: '100%', seniority: 'Senior', languages: ['English', 'German +'], technologies: ['Go', 'Kubernetes'], responsibilities: 'Run it; Fix it', remote_scope: 'Europe', visa: 'No', on_call: 'Yes', deadline: '2027-01-20'}, 'k1'),
+    push('applications', 'a1', {url, title: 'Role', stage: 'Saved', fit: 84}, 'k1'), push('lists', 'applying:s1', {urlKey: 'k1', step: 'ready', order: 0})]});
+  assert.ok(done.results.every(one => one.status === 'ok'), JSON.stringify(done.results));
+  await give(env, true);
+  const items = (await read(env)).items, [one] = items.filter(item => item.list === 'jobs');
+  assert.deepEqual([one.about, one.salary, one.contract, one.workload, one.seniority, one.languages, one.technologies, one.does, one.remote, one.visa, one.onCall, one.deadline],
+    ['What the posting says.', 'CHF 120,000', 'Permanent', '100%', 'Senior', 'English, German (a plus)', 'Go, Kubernetes', ['Run it', 'Fix it'], 'Europe', 'No', 'Yes', '2027-01-20']);
+  assert.equal(items.find(item => item.list === 'applying').fit, 92);
+});

@@ -423,7 +423,7 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 
 | List | Built from | Only the Mac has |
 |---|---|---|
-| Jobs | `matches` with status `Open`, and `applications` at `Saved`, `Kit ready` or `Recruiter lead` (`saved: true`); a job with an application at any later stage is left out; Always on's finds that no record holds yet are merged in | nothing (`about`, the posting's text, comes if the Mac puts it on the match record) |
+| Jobs | `matches` with status `Open`, and `applications` at `Saved`, `Kit ready` or `Recruiter lead` (`saved: true`); a job with an application at any later stage is left out; Always on's finds that no record holds yet are merged in | nothing (`about` is the match's `posting_text`; on an account that has not moved the computer pushes neither it nor why a job scored, so those come from the locked copy) |
 | Applying | `applications`; a job sent in the last 7 days (`applied_on`) shows as `sent` without the Mac | `step` before Send (`filling`, `needs`, `ready`), `section`, `mark`, `form`, and which applications are open: pushed per application |
 | Focus | the Mac's list, as pushed, with stable ids and its time (`made`) | the whole list. The server could work it out once Focus's rules (from interviews, events that need you, next steps) run on it too |
 
@@ -444,11 +444,11 @@ An allowed iPhone reads **Focus, Jobs and Applying** from its account's store, r
 |---|---|
 | `rev` | an opaque string: send it back as `after` |
 | `full` | `true`: `items` is everything, replace what you hold. `false` (nothing changed): `items` is empty, keep it |
-| Size of a full read | at the limits about 0.5 MB of JSON for Latin text (mostly the 100 jobs' `about`), up to about 1.5 MB in other scripts, less compressed; most reads are `full: false` |
+| Size of a full read | at the limits about 1.6 MB of JSON for Latin text (mostly up to 130 jobs' `about`), up to about 4.5 MB in other scripts, less compressed; most reads are `full: false` |
 | `items` | inside a list sort by `order` |
 | `made`, `language` | when the Mac last made the lists (show its age), and its language |
 | Store or locked copy | the phone shows the store once it is offered and the Mac has pushed to it (`made` set), unless the locked copy is more than 30 minutes newer than `made`; then it shows the copy plus the store's `sent` applications, matched by id |
-| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Jobs 100, Applying 100, `about` 4000 characters. The `id` of a job **and of an application** is the app's job code, as the locked copy gives its sent and not-started ones (its rows for open browser sessions carry a session id) |
+| Item fields | those of the locked copy (`jobadabra: desktop/lib/phone-lists.js`), same limits: Focus 20, Applying 100, `about` 12,000 characters. Jobs: saved ones up to 100, and at least 30 places for new ones, strong first, placed before the last saved ones so a phone that keeps 100 still gets them. The `id` of a job **and of an application** is the app's job code, as the locked copy gives its sent and not-started ones (its rows for open browser sessions carry a session id) |
 
 | Answer | Means | The phone |
 |---|---|---|

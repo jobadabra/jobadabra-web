@@ -4,10 +4,11 @@
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
 import {phoneFocus} from './phone-focus.js';
 
-export const LIMITS = {focus: 20, jobs: 100, applying: 100, about: 4000, line: 300, sentDays: 7};
+export const LIMITS = {focus: 20, jobs: 100, newJobs: 30, applying: 100, about: 12_000, line: 300, sentDays: 7};
 const PUSHED = {focus: ['kind', 'title', 'company', 'line', 'due', 'tone', 'button', 'link', 'job'], applying: ['urlKey', 'step', 'section', 'mark', 'form'], meta: ['made', 'language', 'version']};
 const SAVED = ['Saved', 'Kit ready', 'Recruiter lead'], OUT = ['Dismissed', 'Closed'], META = 'lists:meta', DAY = 86400_000;
 const STEPS = ['filling', 'needs', 'ready', 'sent'];
+const STRONG = 50;   // the digest's own default minimum, as the computer's builder takes it; the store does not hold the person's setting
 
 /** True when this is a record the computer may push for the phone, under this id. */
 export function listItem(id, data) {
@@ -21,6 +22,11 @@ const web = value => (/^https:\/\//.test(value || '') ? text(value, 2000) : '');
 const day = value => String(value || '').slice(0, 10);
 const number = value => (Number.isFinite(value) ? value : null);
 const parts = value => String(value || '').split(/;\s+/).map(one => text(one)).filter(Boolean).slice(0, 8);
+const lines = value => (Array.isArray(value) ? value : String(value || '').split(/\n+|;\s+/)).map(one => text(one)).filter(Boolean).slice(0, 12);
+const joined = value => text((Array.isArray(value) ? value.join(', ') : String(value || '')).replace(/ \+(?=,|$)/g, ' (a plus)'));
+/** What the search read from the posting, named as the computer's builder names it (jobadabra desktop/lib/phone-lists.js facts). */
+const facts = data => ({salary: text(data.salary), contract: text(data.contract, 60), workload: text(data.workload, 60), seniority: text(data.seniority, 60), languages: joined(data.languages), technologies: joined(data.technologies),
+  does: lines(data.responsibilities), remote: text(data.remote_scope), visa: text(data.visa), onCall: text(data.on_call), deadline: day(data.deadline)});
 const hex = async (algorithm, words) => [...new Uint8Array(await crypto.subtle.digest(algorithm, new TextEncoder().encode(words)))].map(b => b.toString(16).padStart(2, '0')).join('');
 /** The app's short code of a job (jobadabra src/notion/client.py job_code): the same id the locked copy gives it. */
 export const jobCode = async url => (await hex('SHA-1', String(url).trim())).slice(0, 8);
@@ -31,11 +37,23 @@ async function held(store, table, where = '') {
   return Promise.all(rows.map(async row => ({id: row.id, hash: row.url_hash, data: await store.unseal(table, row)})));
 }
 
+/**
+ * Saved jobs up to LIMITS.jobs, and new ones too: at least LIMITS.newJobs of them, more when the saved ones leave room, the strong ones first.
+ * The phone keeps the first 100 by order, so the new ones' share comes before the last saved ones. The same rule as jobadabra desktop/lib/phone-lists.js chosenJobs.
+ */
+function chosen(rows) {
+  const newest = (a, b) => b.found.localeCompare(a.found) || (b.fit ?? -1) - (a.fit ?? -1), strong = row => (row.fit ?? -1) >= STRONG;
+  const saved = rows.filter(row => row.saved).sort(newest).slice(0, LIMITS.jobs);
+  const fresh = rows.filter(row => !row.saved).sort((a, b) => strong(b) - strong(a) || newest(a, b)).slice(0, Math.max(LIMITS.newJobs, LIMITS.jobs - saved.length));
+  const first = LIMITS.jobs - Math.min(LIMITS.newJobs, fresh.length);
+  return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
+}
+
 async function jobsOf(matches, applications, found) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
   const add = (url, data, saved) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), item: {role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
-    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.about, LIMITS.about), saved}});
+    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)}});
   for (const one of matches) {
     if (one.data.status !== 'Open') continue;
     const stage = applied.get(one.hash)?.data.stage ?? '';
@@ -48,15 +66,14 @@ async function jobsOf(matches, applications, found) {
   // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
-  rows.sort((a, b) => b.saved - a.saved || b.found.localeCompare(a.found) || (b.fit ?? -1) - (a.fit ?? -1));
-  return Promise.all(rows.filter(row => row.url).slice(0, LIMITS.jobs).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
+  return Promise.all(chosen(rows.filter(row => row.url)).map(async (row, order) => ({list: 'jobs', id: await jobCode(row.url), order, ...row.item})));
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
 // the application with that link, or, before there is one, the open match. A row that joins neither shows nothing.
 async function applyingOf(store, applications, matches, records, now) {
   const states = new Map(await Promise.all(records.filter(one => one.id.startsWith('applying:') && one.data.urlKey).map(async one => [await store.codec.hash(one.data.urlKey), one.data])));
-  const applied = new Set(applications.map(one => one.hash));
+  const applied = new Set(applications.map(one => one.hash)), fits = new Map(matches.map(one => [one.hash, number(one.data.fit)]));
   const ahead = matches.filter(one => !applied.has(one.hash) && states.has(one.hash)).map(one => ({...one, data: {...one.data, stage: ''}}));
   const rows = [];
   for (const {id, hash, data} of [...applications, ...ahead]) {
@@ -66,7 +83,7 @@ async function applyingOf(store, applications, matches, records, now) {
     // Once sent, the record says so and the computer's older step no longer counts.
     const step = gone ? (recent ? 'sent' : '') : STEPS.includes(state?.step) && state.step !== 'sent' ? state.step : '';
     if (!step) continue;
-    rows.push({url: data.url, at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: number(data.fit), step,
+    rows.push({url: data.url, at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: fits.get(hash) ?? number(data.fit), step,
       section: gone ? '' : text(state?.section, 20), mark: gone ? '' : text(state?.mark), sent: step === 'sent' ? day(data.applied_on) : '', form: gone ? '' : text(state?.form, 60)}});
   }
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
