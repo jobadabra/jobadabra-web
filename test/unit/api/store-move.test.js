@@ -110,6 +110,15 @@ test('drop: by the beginning device, or as lost after seven quiet days; a finish
   assert.equal((await go('drop', NEXT)).state, 'mac');
 });
 
+test('a drop need not wait once the beginning device is signed out, and no caller can claim that for it', async () => {
+  const {env, go} = await world();
+  await go('begin', FIRST);
+  assert.equal((await go('drop', FIRST, {lost: true, signedIn: []}, TWO)).why, 'other');
+  env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
+  assert.equal((await go('drop', FIRST, {}, TWO)).why, 'other', 'only when said to be lost');
+  assert.equal((await go('drop', FIRST, {lost: true}, TWO)).state, 'mac');
+});
+
 test('the way back: nothing is emptied, writes by others wait, it is never taken over by time, and after it nobody writes into rows nobody reads', async () => {
   const {clock, go, call} = await world();
   assert.equal((await go('begin', NEXT, {to: 'mac'})).why, 'not moved');
