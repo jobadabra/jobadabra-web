@@ -87,7 +87,7 @@ test('what was filled is kept and shown, a private field without its value; a fr
 
 // The phone answers what the form was left waiting on: kept in the account's database, and the form is filled again with it.
 const OPEN = [{label: 'Notice period', kind: 'text', required: true, value: '', state: 'missing', why: '', category: 'normal'}, {label: 'Team', kind: 'text', required: true, value: 'Core', state: 'guess', why: 'from your CV', category: 'normal'},
-  {label: 'Disability', kind: 'text', required: false, value: '', state: 'yours', why: '', category: 'demographic'}];
+  {label: 'Disability', kind: 'text', required: false, value: '', state: 'yours', why: '', category: 'demographic'}, {label: 'Password', kind: 'text', required: true, value: '', state: 'yours', why: '', secret: true}];
 const look = fields => async () => ({state: 'filled', fields, picture: JPEG});
 async function waiting() {
   const w = await ready();
@@ -112,11 +112,11 @@ test('the phone\'s answers are kept, the form is filled again with them, and wha
   assert.deepEqual([seen.includes('Notice period: One month'), seen.includes('- Team:')], [true, false]);
 });
 
-test('only a question of the kept form is answered, never a private one, and never past a run or a missing fill', async () => {
+test('only a question of the kept form is answered, never a password, and never past a run or a missing fill', async () => {
   const early = await ready();
   assert.deepEqual(await early.answer([{label: 'Notice period', value: 'One month'}]), {status: 409, ok: false, error: 'not filled'});
   const w = await waiting();
-  for (const answers of [[{label: 'Invented', value: 'x'}], [{label: 'Disability', value: 'None'}]]) assert.equal((await w.answer(answers)).error, 'no such question');
+  for (const answers of [[{label: 'Invented', value: 'x'}], [{label: 'Password', value: 'x'}]]) assert.equal((await w.answer(answers)).error, 'no such question');
   for (const answers of [[], 'x', [{label: 'Team', value: 3}], [{label: 'Team', value: 'x'.repeat(4001)}]]) assert.equal((await w.answer(answers)).error, 'bad body');
   assert.equal((await w.answer([{label: 'Team', value: 'x'}], {})).status, 401);
   assert.equal(w.started.length, 1);
@@ -246,4 +246,35 @@ test('they go with all the account\'s data', async () => {
   const w = await kept();
   assert.equal((await w.consentCall({kind: 'store'})).ok, true);
   assert.equal(w.env.STORE_FILES.held.size, 0);
+});
+
+test('a private answer typed on the phone reaches that one fill and is in no reply and no kept file', async () => {
+  const w = await ready();
+  await fill(w);
+  const rows = [{label: 'Criminal record?', kind: 'text', required: true, value: '', state: 'empty', category: 'knockout'}, {label: 'Password', kind: 'text', required: true, value: '', state: 'yours', secret: true}];
+  await runFill(body => w.call(w.started[0], body), {review: look(rows)});
+  assert.deepEqual((await fill(w, 'GET')).fields.map(each => [each.state, each.filled, each.answerable]), [['yours', false, true], ['yours', false, false]]);
+  assert.equal((await w.answer([{label: 'Password', value: 'x'}])).status, 409);
+  const replies = [await w.answer([{label: 'Criminal record?', value: 'SECRET-ANSWER'}])];
+  assert.equal(replies[0].state, 'started');
+  const run = body => w.call(w.started[1], body);
+  const read = await run({action: 'read'});
+  assert.deepEqual(read.batch.jobs[0].private, [{label: 'Criminal record?', value: 'SECRET-ANSWER'}]);
+  assert.ok(!read.batch.facts.standard.includes('SECRET-ANSWER'), 'never a standard answer, which the AI reads');
+  assert.equal((await run({action: 'read'})).batch.jobs[0].private, undefined, 'read once, then gone');
+  await runFill(run, {review: look([{...rows[0], value: 'SECRET-ANSWER', state: 'page'}, rows[1]])});
+  replies.push(await fill(w, 'GET'));
+  assert.deepEqual([replies[1].fields[0].filled, replies[1].fields[0].value], [true, '']);
+  assert.ok(!JSON.stringify(replies).includes('SECRET-ANSWER'));
+  assert.deepEqual((await w.names()).filter(name => name.includes('once')), []);
+});
+
+test('a private answer no run read is deleted at the next look', async () => {
+  const w = await ready();
+  await fill(w);
+  await runFill(body => w.call(w.started[0], body), {review: look([{label: 'Disability', kind: 'text', required: false, value: '', state: 'empty'}])});
+  await w.answer([{label: 'Disability', value: 'SECRET-ANSWER'}]);
+  [...w.stores.values()][0].sql.exec('DELETE FROM runs');   // the run died before reading
+  await fill(w, 'GET');
+  assert.deepEqual((await w.names()).filter(name => name.includes('once')), []);
 });

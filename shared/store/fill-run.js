@@ -1,7 +1,7 @@
 // Filling a prepared job's real form with the computer off (off): what its run may read, ask and keep, and what the phone is told. Called by prepare-run.js, after the yes was checked, inside the account's object.
 // Invariants: only a job whose prepared documents are current is filled (prepare-run.js asks for them first); nothing here sends anything to an employer; a private or unread field is kept without its value whatever the run says.
 // A person has at most FILL_DAY_JOBS filled jobs and FILL_DAY_CALLS AI calls for filling a day, a run at most FILL_CALLS. Guard: test/unit/api/fill-job.test.js.
-import {keepFile} from './account-files.js';
+import {keepFile, removeFile} from './account-files.js';
 import {kept, keptBytes, sources} from './job-source.js';
 
 export const FILL_MINUTES = 10, FILL_DAY_JOBS = 5, FILL_CALLS = 20, FILL_DAY_CALLS = 60;
@@ -33,15 +33,26 @@ export function fillSlot(sql, code, day) {
 // What the person typed on the phone for this job, by the form's own question: {at, answers}. Kept in the account's database beside the filled form, and read by every later fill of it.
 const typedAt = (env, account, codec, store, code) => kept(env, account, codec, store, `fill/${code}.answers.json`);
 
-// Only a question the kept form asked is answered, never a private or unread one, nor a document's; an emptied answer is taken out. -> null (kept) or a refusal.
+// A private answer goes one way (owner, 2 Jan 2027): held sealed for the one fill its press starts, deleted when that run reads it, never part of the kept answers, the kept form or a reply.
+const ONCE = code => `fill/${code}.once.json`;
+const save = (env, account, codec, store, name, value) => keepFile(env, account, codec, store, {name, bytes: new TextEncoder().encode(JSON.stringify(value))}, {writer: 'server'});
+async function dropOnce(env, account, store, code) {
+  for (const row of await store.list('files')) if (row.data.name === ONCE(code)) await removeFile(env, account, store, row.id, {writer: 'server'});
+}
+
+// Only a question the kept form asked is answered, never an unread one nor a document's, and a private one only where the form says it takes one; an emptied answer is taken out. -> null (kept) or a refusal.
 async function keepAnswers({env, account, codec, store, code, asked, current, now}) {
   const open = new Set(current.fields.filter(field => !NO_VALUE.includes(field.state) && field.state !== 'document').map(field => field.label));
-  if (asked.answers.some(each => !open.has(each.label))) return no(409, 'no such question');
-  const answers = {...(await typedAt(env, account, codec, store, code))?.answers};
-  for (const {label, value} of asked.answers) { if (value) answers[label] = value; else delete answers[label]; }
-  const bytes = new TextEncoder().encode(JSON.stringify({at: now.toISOString(), answers}));
-  const made = await keepFile(env, account, codec, store, {name: `fill/${code}.answers.json`, bytes}, {writer: 'server'});
-  return made.full ? no(507, 'full') : made.moved !== undefined ? no(409, 'busy') : null;
+  const hidden = new Set(current.fields.filter(field => field.answerable).map(field => field.label));
+  if (asked.answers.some(each => !open.has(each.label) && !hidden.has(each.label))) return no(409, 'no such question');
+  const answers = {...(await typedAt(env, account, codec, store, code))?.answers}, once = asked.answers.filter(each => hidden.has(each.label) && each.value);
+  for (const {label, value} of asked.answers.filter(each => !hidden.has(each.label))) { if (value) answers[label] = value; else delete answers[label]; }
+  for (const [name, value] of [[`fill/${code}.answers.json`, {at: now.toISOString(), answers}], ...(once.length ? [[ONCE(code), once.map(({label, value}) => ({label, value}))]] : [])]) {
+    const made = await save(env, account, codec, store, name, value);
+    if (made.full) return no(507, 'full');
+    if (made.moved !== undefined) return no(409, 'busy');
+  }
+  return null;
 }
 
 /** 'fill-start' | 'fill-state' | 'fill-answer' for a prepared job prepare-run.js resolved (`row`, `job` its ref, `code` its name). -> {ok, state, reason, fields?, picture?}. */
@@ -52,6 +63,7 @@ export async function fillPress({env, account, codec, store, sql, asked, row, jo
   const {stamp} = await sources(env, account, store, row);
   const held = await kept(env, account, codec, store, `fill/${code}.json`);
   const current = held?.stamp === stamp ? held : null;
+  await dropOnce(env, account, store, code);   // no run is open, so none is still to read one
   if (answering) {
     if (!current) return no(409, 'not filled');
     if (!hasSlot(sql, code, day)) return no(429, 'daily limit');   // before the answers are kept: a refused press changes nothing
@@ -78,7 +90,9 @@ const fieldOf = typed => given => {
   const label = text(given?.label, 300), value = NO_VALUE.includes(said) ? '' : text(given?.value, VALUE_MAX);
   // What the box holds is what the person typed on the phone: theirs, not a guess.
   const state = value && Object.hasOwn(typed, label) && typed[label] === value ? 'saved' : said;
-  return {label, kind: text(given?.kind, 12), required: given?.required === true, state, value, why: state === claimed ? text(given?.why, 200) : ''};
+  // Of a private box the phone learns only whether it holds something, and whether it may type into it (never a password or a secret number).
+  const hidden = state === 'yours' && {filled: given?.filled === true || String(given?.value ?? '') !== '', answerable: given?.secret !== true && text(given?.kind, 12) !== 'file'};
+  return {label, kind: text(given?.kind, 12), required: given?.required === true, state, value, why: state === claimed ? text(given?.why, 200) : '', ...hidden};
 };
 
 // The facts a fill answers from, in the night batch's shape (public repo desktop/ready-fill). No work table for a run without one.
@@ -94,10 +108,12 @@ async function batch({env, account, codec, store, open, job}) {
   // The job's own CV and letter, or no fill: never without one of them, and never the general ones in their place.
   const letterPdf = await pdf(`cover-letter/jobs/${code}.pdf`);
   if (!cv || !letterPdf) return no(409, 'changed');
+  const own = await kept(env, account, codec, store, ONCE(code));
+  if (own) await dropOnce(env, account, store, code);   // read once
   return json(200, {ok: true, batch: {
     contact: {...inputs?.contact, acceptConsents: inputs?.acceptConsents !== false},
     facts: {profile, standard, search: inputs?.search || '', cvFacts: inputs?.cvFacts || '', knowledge: '', work: inputs?.work || ''},
-    jobs: [{id: code.slice(0, 8), url, title: title || '', company: company || '', location: location || '', kit: {answers: kit?.answers || []}, letter: kit?.cover_letter || '', cv, letterPdf}],
+    jobs: [{id: code.slice(0, 8), url, title: title || '', company: company || '', location: location || '', kit: {answers: kit?.answers || []}, letter: kit?.cover_letter || '', cv, letterPdf, ...(own && {private: own})}],
   }});
 }
 
