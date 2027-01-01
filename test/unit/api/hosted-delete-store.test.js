@@ -70,9 +70,11 @@ async function filled() {
   env.RECORDS.db.prepare("INSERT INTO sent_jobs (account, job, state, at) VALUES ('acc_a', 'coded-job', 'sent', 'x')").run();
   return made;
 }
-const remove = async env => {
-  const base = await request(env, ONE, null, '/api/hosted/data');
-  const answer = await own(new Request(base.url, {method: 'DELETE', headers: base.headers}), env);
+const remove = async (env, install = ONE, secret = SECRET) => {
+  const base = await request(env, install, null, '/api/hosted/data', secret);
+  const headers = new Headers(base.headers);
+  if (!secret) headers.delete('x-device-secret');
+  const answer = await own(new Request(base.url, {method: 'DELETE', headers}), env);
   return {status: answer.status, ...await answer.json()};
 };
 const records = async env => (await call(env, {since: 0})).changes?.length ?? 0;
@@ -127,4 +129,51 @@ test('a delete asked before the yes leaves the copy; the answer says kept, so th
   assert.deepEqual([answer.ok, answer.everything, answer.kept, answer.receipt.store], [true, false, ['copy'], undefined]);
   assert.equal(await agreed(env, 'acc_a', 'store', words), true);
   assert.equal(await records(env), 1);
+});
+
+// One install number on two computers (copied app data): the second sends the key, and no secret or its own.
+const kept = async env => [await agreed(env, 'acc_a', 'store', words), await records(env), env.STORE_KEYS.held.size > 0];
+
+test('the key alone, or another computer\'s secret, deletes the rest and leaves the copy: never "deleted", never "nothing held"', async () => {
+  for (const secret of ['', 'b'.repeat(64)]) {
+    const {env} = await filled();
+    env.HOSTED_STATE.put('x', new Uint8Array(1));
+    const answer = await remove(env, ONE, secret);
+    assert.deepEqual([answer.status, answer.ok, answer.error, answer.everything], [503, false, DELETE_LATER, undefined]);
+    assert.deepEqual(await kept(env), [true, 1, true]);
+  }
+});
+
+test('the proof gate\'s setting changes nothing about it', async () => {
+  for (const gate of ['off', 'count', 'on']) {
+    const {env} = await filled();
+    env.PROOF_GATE = gate;
+    assert.equal((await remove(env, ONE, '')).status, 503, gate);
+    assert.deepEqual(await kept(env), [true, 1, true], gate);
+  }
+});
+
+test('a computer that lost its secret: another computer of the account deletes the copy with its own', async () => {
+  const {env} = await filled();
+  assert.equal((await remove(env, ONE, '')).status, 503);
+  const answer = await remove(env, TWO);
+  assert.deepEqual([answer.status, answer.everything, answer.receipt.store], [200, true, true]);
+  assert.equal(await agreed(env, 'acc_a', 'store', words), false);
+});
+
+test('once the yes is taken back, finishing the delete asks for no proof', async () => {
+  const {env} = await filled();
+  const real = env.ACCOUNT_STORE;
+  env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => Response.json({ok: false}, {status: 503})})})};
+  assert.equal((await remove(env)).status, 503);
+  env.ACCOUNT_STORE = real;
+  assert.equal((await remove(env, ONE, '')).receipt.store, true);
+});
+
+test('with no yes ever given, the key alone deletes as before', async () => {
+  const {env} = await world();
+  Object.assign(env, {HOSTED_STATE: bucket(), HOSTED_ALWAYS_ON: 'on'});
+  env.HOSTED_STATE.list = async () => ({objects: [], truncated: false});
+  const answer = await remove(env, ONE, '');
+  assert.deepEqual([answer.status, answer.everything], [200, true]);
 });

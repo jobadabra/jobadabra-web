@@ -13,6 +13,7 @@ import {EXPORT_PAUSED, oldDownload} from './hosted-export.js';
 export {EXPORT_PAUSED};
 import {agreedAfter, withdrawAccount} from './ready-consent.js';
 import {agreedSince, answered, askedAt, badAge, withdraw} from '../shared/store/consent.js';
+import {proofOf} from '../shared/install-proof.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
@@ -122,11 +123,15 @@ async function turnedOnSince(env, account, asked) {
 }
 
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
-// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, or 'kept' when agreed to after `asked`.
-async function eraseAccountStore(env, account, install, asked, now) {
+// Why (1 Jan 2027, found by a read and reproduced): two computers can carry one install number (copied app data), and an old app on the second knows nothing of the copy: its "Turn off Always on" deleted all of it, with the key alone,
+// and a delete cannot be undone. So a standing yes's copy goes only for the computer that proves its own secret, as taking the yes back does (api/store-consent.js), whatever PROOF_GATE says. A computer that lost its
+// secret deletes from another one signed in to the account. A yes already taken back asks for no proof: the delete it finishes was asked.
+// No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied, 'kept' when agreed to after `asked`, or 'unproven' when a yes stands and `proven` says no.
+async function eraseAccountStore(env, account, install, asked, now, proven) {
   if (!env.RECORDS) return false;
-  const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
+  const {ever, since} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
   if (!ever) return false;
+  if (since && !(asked && since > asked.toISOString()) && !(await proven())) return 'unproven';
   await withdraw(env, account, 'store', now, asked);   // first, so nothing is stored again while it is emptied
   if (await agreedSince(env, account, asked)) return 'kept';
   if (!hasStore(env) || !env.STORE_KEYS || !env.STORE_FILES) throw new Error('the store cannot be reached');
@@ -162,10 +167,12 @@ export async function own(request, env, now = new Date()) {
     const keepTelegram = alwaysOn || await agreedAfter(env, account.id, install, asked);
     const receipt = alwaysOn ? await wipeOlder(env, account.id, asked) : await wipe(env, account.id, now, {keepTelegram}), applications = await withdrawAccount(env, account.id, install, now, asked, {keepTelegram});   // also with Always on kept: what was agreed to before `asked` goes
     let store = false;
-    try { store = await eraseAccountStore(env, account.id, install, asked, now); } catch (error) {
+    try { store = await eraseAccountStore(env, account.id, install, asked, now, async () => (await proofOf(request, env)).state === 'proven'); } catch (error) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }
+    // Why: apps before 0.9.122 read any ok as "deleted", whatever `everything` says, and a 401 as "nothing held". An error is the one answer every released app shows truthfully. The rest above is deleted.
+    if (store === 'unproven') return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     const {newer, ...removed} = applications || {};
     const kept = [...(store === 'kept' ? ['copy'] : []), ...(alwaysOn ? ['alwaysOn'] : []), ...(newer ? ['applications'] : [])];
     return Response.json({ok: true, everything: !kept.length, ...(kept.length ? {kept} : {}), receipt: {...receipt, ...(applications ? {applications: removed} : {}), ...(store === true ? {store: true} : {})}});
