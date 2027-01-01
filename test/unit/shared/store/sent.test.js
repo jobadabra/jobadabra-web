@@ -176,3 +176,12 @@ test('a press listed while another attempt is being released keeps the job: nobo
     assert.deepEqual(e.db.prepare('SELECT state, attempt FROM sent_jobs').all().map(row => [row.state, row.attempt]), [['unknown', 'b']]);
   }
 });
+
+// Callers name the copy's words (VERSIONS.store); a yes to the words for everything covers them, else nothing would be claimed or recorded after that yes.
+test('under a yes to the words for everything, a claim and a proof still make their rows', async () => {
+  const e = env();
+  e.db.exec("INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES ('acc-4', 'store', 4, 'i', 't')");
+  assert.deepEqual(await claimJob(e, 'acc-4', link, at, {by: 'server', attempt: 'w', yes: 1}), {ok: true});
+  await endJob(e, 'acc-4', 'https://jobs.example/acme/other', 'sent', at, 'z', null, {yes: 1});
+  assert.deepEqual(e.db.prepare('SELECT attempt FROM sent_jobs ORDER BY attempt').all().map(row => row.attempt), ['w', 'z']);
+});

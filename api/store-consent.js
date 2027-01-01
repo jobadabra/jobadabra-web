@@ -7,7 +7,7 @@
 import {hasToken} from '../shared/device-token.js';
 import {proofOf} from '../shared/install-proof.js';
 import {readAccount} from '../shared/pro.js';
-import {agree, agreed, agreedSince, answered, askedAt, badAge, VERSIONS, withdraw} from '../shared/store/consent.js';
+import {agree, agreed, agreedSince, agreedVersion, answered, askedAt, badAge, VERSIONS, WHOLE, withdraw} from '../shared/store/consent.js';
 import {heldThere} from '../shared/store/only-copy.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import {signedIn} from './store-sync.js';
@@ -39,6 +39,8 @@ export async function consent(request, env, now = new Date(), versions = VERSION
         const shown = open && versions[kind] > 0;
         out[kind] = {open: shown, version: shown ? versions[kind] : 0, agreed: await agreed(env, account.id, kind, versions), agreedAt: (await answered(env, account.id, kind)).since};
       }
+      // The words for everything, and which words the standing yes was to: the owner's account only (`open` is that today), so a wider STORE must decide this again.
+      if (open && account.id === env.STORE_OWNER_ACCOUNT) Object.assign(out.store, {whole: WHOLE, agreedVersion: await agreedVersion(env, account.id, 'store')});
       return json(200, {ok: true, ...out});
     }
     const {kind, version, age} = await request.json().catch(() => ({})) || {};

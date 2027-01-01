@@ -4,11 +4,12 @@
 // (its answer was lost). `call` names the request (`<install or 'server'>/<random>`): only the request that made a claim can take it back, and not once another has asked. A claim is written BEFORE anyone may press Send; a database that cannot answer, is not bound, or has no SENT_KEY means no claim; only "nothing was pressed" removes a row;
 // 'sent' and 'unknown' are never claimed again, unless the person says it was not sent: then only the person's own Send may claim it, also after one that pressed nothing. Never read from STATS. With another
 // SENT_KEY than the one the ledger was made with, every job would look new: then nothing is claimed, ended or answered. Guard: test/unit/shared/store/sent.test.js, test/guards/store-eu.test.js.
+import {WHOLE} from './consent.js';
 import {jobNumber, sameKey} from './send-key.js';
 
 const ENDS = ['sent', 'unknown', 'failed_before_send'];
 // A new row is a job kept about a person: with `yes` (the version of the words) it is made only while the account's yes to the store stands, asked in the same statement, so a deletion cannot slip between.
-const YES = "(SELECT withdrawn_at IS NULL AND version = ? FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1";
+const YES = `(SELECT withdrawn_at IS NULL AND version IN (?, ${WHOLE}) FROM store_consents WHERE account = ? AND kind = 'store' ORDER BY id DESC LIMIT 1) = 1`;
 const onlyWith = (env, sql, values, yes, account) => env.RECORDS.prepare(yes === undefined ? `${sql} VALUES (${values.map(() => '?').join(', ')})` : `${sql} SELECT ${values.map(() => '?').join(', ')} WHERE ${YES}`).bind(...values, ...(yes === undefined ? [] : [yes, account]));
 
 // The claim row holds one attempt. Every press with an open outcome is also listed (sent_presses), and freeing the row hands it to another listed one, in the statement that frees it.
