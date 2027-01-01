@@ -1,6 +1,7 @@
 // Free AI (owner, 16 Oct 2026): /api/ai/* answers the app's Anthropic-shaped calls with an open model on Workers AI (env.AI), for every install, no key.
 // The app's "API key" is JPF1.<install>.<token> (a token minted by /api/install-token with purpose "ai"), so both SDKs carry it unchanged.
 // Fair use per install (minute, day), a global daily line with a Telegram alert, and a kill switch (FREE_AI=off). Nothing is stored: not the request, not the answer.
+import {error, usedUp} from './free-ai-errors.js';
 import {record as recordCost} from './aicost.js';
 import {authorize, digestOf} from './guard.js';
 import {verifyLicense} from './license.js';
@@ -26,9 +27,6 @@ export const DAY_MESSAGE = `You reached today's Free AI use. It resets tomorrow,
 export const MONTH_MESSAGE = `You reached this month's Free AI use. It resets next month, or ${ADD_KEY}`;
 export const TRIAL_MESSAGE = `You've used the Free AI included in your trial. Get Pro, or connect your own Claude or ChatGPT key in Settings → Connections → AI.`;
 const BUSY_MONTH = `Free AI is busy this month. Try again next month, or ${ADD_KEY}`;
-const error = (status, message, type = 'api_error') => Response.json({type: 'error', error: {type, message}}, {status});
-// A limit that stays until tomorrow or next month: the app's SDK is told not to ask again (2 Jan 2027, #5609).
-const usedUp = (status, message) => { const response = error(status, message); response.headers.set('x-should-retry', 'false'); return response; };
 // Workers AI's own "3040: Capacity temporarily exceeded, please try again": the model is full for a moment, not our line and not the day's allowance.
 // Why (owner's alert, 19 Dec 2026: 5 of 8 calls in 5 minutes became 502 "could not answer" for one install): asked once more after a short pause; still full,
 // it is a 503 "busy" with a Retry-After, which the app's SDK waits for and asks again (src/ai/providers/anthropic_api.py transient_errors), instead of a failed step.
@@ -44,7 +42,7 @@ async function runAi(env, model, input) {
   }
 }
 // An install's own line: the same error plus which line it is, so the app never reads a day's use as a busy minute (the app's src/ai/providers/anthropic_api.py own_line), and the SDK's own "do not retry" header.
-const capped = ({status, message, capped: line}) => Response.json({type: 'error', error: {type: 'rate_limit_error', message, capped: line}}, {status, headers: {'x-should-retry': 'false'}});
+const capped = ({status, message, capped: line}) => usedUp(status, message, 'rate_limit_error', {capped: line});
 const num = (value, fallback) => (Number(value) > 0 ? Number(value) : fallback);
 // The two lines the admin Monetization page shows, read the same way the route enforces them.
 export const monthStopUsd = env => num(env.FREE_AI_MONTH_STOP_USD, LIMITS.monthStopUsd);
