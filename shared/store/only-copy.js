@@ -5,7 +5,7 @@ import {deviceOf} from '../device-token.js';
 import {moveOf} from './move.js';
 import {hasStore, storeOf} from './place.js';
 
-export const KEPT_HERE = 'Your data is kept on our servers. Move it back to this computer first, then turn Always on off.';   // owner's words, 1 Jan 2027; installed apps show `error` as it is
+export const KEPT_HERE = 'Your data is kept on our servers. Move it back to this computer first, then try again.';   // owner's words, 2 Jan 2027; installed apps show `error` as it is
 const MOVING = 'A move of your data is not finished, so nothing was deleted. Finish the move first, then try again.';   // owner's words, 1 Jan 2027
 
 /** Inside the account's object. -> null (it may be emptied) or the refusal, for a 409. */
