@@ -1,17 +1,21 @@
 # The prepare runner's image: one container runs one job's whole preparation (ops/hosted/prepare/main.mjs): the answers in the engine's Python, the CV and letter in the app's JavaScript (off: not deployed).
 # One image for both (1 Jan 2027): two would mean two starts and two ways to end half done. Built from the root of the public tree with this repo's ops/hosted as hosted/.
-# It carries the night's filler too, for filling a prepared job's form later; nothing here sends one: no Submit gate. The Playwright base carries Node, Chromium and Python 3.12, the engine's own version.
+# It carries the night's filler too, for filling a prepared job's form later; nothing here sends one: no Submit gate.
+# Ubuntu noble, as the Playwright base was, for its Python 3.12 (the engine's own version) and its fonts; only the one browser this uses is installed (that base also carries Firefox, WebKit and a second Chromium).
 # Its Chromium must be new enough for the app's PDF reader (1.55 was not: no Map.getOrInsertComputed, so no CV could be read).
-FROM mcr.microsoft.com/playwright:v1.63.0-noble
+FROM node:24-bookworm-slim AS node
+FROM ubuntu:noble
+COPY --from=node /usr/local /usr/local
 WORKDIR /night
-RUN apt-get update && apt-get install -y --no-install-recommends python3-pip openssl && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 COPY requirements.txt engine/
 RUN pip install --no-cache-dir --break-system-packages -r engine/requirements.txt
 COPY src engine/src
 COPY config engine/config
 COPY templates engine/templates
 COPY hosted/prepare/package.json ./
-RUN npm install --no-audit --no-fund --omit=dev
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN npm install --no-audit --no-fund --omit=dev && npx playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/* /root/.npm
 COPY desktop/package.json desktop/package-lock.json desktop/
 RUN cd desktop && npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY desktop/lib desktop/lib

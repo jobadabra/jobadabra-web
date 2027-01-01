@@ -4,7 +4,9 @@ import http from 'node:http';
 import {draftInPython, runPrepare} from './run.mjs';
 import {BROWSER_ARGS, headlessWindows} from './window.mjs';
 
-const sender = (site, token) => async body => (await fetch(`${site}/api/store/prepare`, {method: 'POST', headers: {'x-run-token': token, 'content-type': 'application/json'}, body: JSON.stringify(body)})).json();
+// The run's token goes to our own site and nowhere else: any other address is refused, and a redirect is an error, never followed with the token.
+export const OWN_SITE = /^https:\/\/www\.jobadabra\.top$/;
+const sender = (site, token) => async body => (await fetch(`${site}/api/store/prepare`, {method: 'POST', redirect: 'error', headers: {'x-run-token': token, 'content-type': 'application/json'}, body: JSON.stringify(body)})).json();
 
 /** A headless Chromium of this run's own. -> {BrowserWindow, close}. */
 async function openWindows() {
@@ -17,7 +19,7 @@ async function openWindows() {
 // A log line holds a short code only: an answer from the site must not be able to put a person's facts in it.
 const codeOf = error => (/^[a-z0-9 -]{1,40}$/.test(String(error)) ? String(error) : 'other');
 
-export function server({open = openWindows, run = runPrepare, allowed = /^https:\/\//, finished = () => {}} = {}) {
+export function server({open = openWindows, run = runPrepare, allowed = OWN_SITE, finished = () => {}} = {}) {
   let busy = false;
   const work = async (site, token) => {
     let windows;
