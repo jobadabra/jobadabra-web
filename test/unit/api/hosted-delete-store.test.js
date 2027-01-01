@@ -4,12 +4,14 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {DELETE_LATER, own} from '../../../api/hosted-state.js';
+import {consent} from '../../../api/store-consent.js';
 import {sync} from '../../../api/store-sync.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {keyOf} from '../../../shared/hosted-storage.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, agreed} from '../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
+import {KEPT_HERE} from '../../../shared/store/only-copy.js';
 
 const ROOT = new URL('../../../', import.meta.url);
 function d1(folder) {
@@ -39,7 +41,7 @@ async function world() {
     STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
   const objects = new Map();
   env.ACCOUNT_STORE = {jurisdiction: where => { assert.equal(where, 'eu'); return {idFromName: name => name, get: id => {
-    if (!objects.has(id)) objects.set(id, new AccountStoreObject({storage: storage()}, env));
+    if (!objects.has(id)) { const own = storage(); objects.set(id, Object.assign(new AccountStoreObject({storage: own}, env), {held: own})); }
     return {fetch: (url, init) => objects.get(id).fetch(new Request(url, init))};
   }}; }};
   env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('acc_a', 'h', 'a@example.com', 'x', 'pro')").run();
@@ -192,7 +194,7 @@ test('a computer that lost its secret: another computer of the account deletes t
 test('once the yes is taken back, finishing the delete asks for no proof', async () => {
   const {env} = await filled();
   const real = env.ACCOUNT_STORE;
-  env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => Response.json({ok: false}, {status: 503})})})};
+  env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async url => (String(url).endsWith('/may-empty') ? Response.json({ok: true, held: null}) : Response.json({ok: false}, {status: 503}))})})};   // it answers, and fails to empty
   assert.equal((await remove(env)).status, 503);
   env.ACCOUNT_STORE = real;
   assert.equal((await remove(env, ONE, '')).receipt.store, true);
@@ -215,4 +217,60 @@ test('deleting everything signs the account\'s devices out; one signed in after 
   add('dev_after', '2999-01-01T00:00:00.000Z');
   assert.equal((await remove(env)).status, 200);
   assert.deepEqual(env.STATS.db.prepare('SELECT id FROM devices').all().map(row => row.id), ['dev_after']);
+});
+
+// After a move the database is the only whole copy: nothing empties it and no yes is taken back, whatever asks. Guard: data — without it one press of Turn off deletes a moved account for good.
+const moveStands = (objects, move) => objects.get('acc_a').held.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(JSON.stringify(move));
+const takeBack = async env => {
+  const base = await request(env, ONE, null, '/api/store/consent');
+  const answer = await consent(new Request(base.url, {method: 'DELETE', headers: base.headers, body: JSON.stringify({kind: 'store'})}), env, new Date(), words);   // clock: relative to the yes this run just gave
+  return {status: answer.status, ...await answer.json()};
+};
+const STANDS = [{state: 'moved'}, {state: 'moving', to: 'mac'}, {state: 'moving', to: 'server'}];
+const everything = (env, objects) => [alwaysOn(env), env.STORE_KEYS.held.size, objects.get('acc_a').held.db.prepare('SELECT COUNT(*) AS n FROM texts').get().n, env.STATS.db.prepare('SELECT COUNT(*) AS n FROM devices').get().n];
+
+for (const move of STANDS) {
+  test(`moved or moving (${move.state} ${move.to || ''}): no route deletes anything or takes the yes back`, async () => {
+    const {env, objects} = await filledAlwaysOn();
+    env.STATS.db.prepare("INSERT INTO devices VALUES ('dev_a', 'acc_a', 'h', 'mac', 'n', '2020', '2020')").run();
+    moveStands(objects, move);
+    const before = everything(env, objects);
+    const sentence = move.to === 'server' ? 'A move of your data is not finished, so nothing was deleted. Finish the move first, then try again.' : KEPT_HERE;
+    for (const [name, got] of [['delete everything', await remove(env)], ['stop and delete', await takeBack(env)], ['erase', await call(env, {erase: true})]]) {
+      assert.deepEqual([got.status, got.ok, got.error, got.why], [409, false, sentence, move.state], name);
+      assert.deepEqual(everything(env, objects), before, name);
+      assert.equal(await agreed(env, 'acc_a', 'store', words), true, name);
+    }
+    for (const ask of [{close: true}, {erase: true, writer: {device: 'dev_a'}}]) {   // the object itself refuses, for a route added later
+      const answer = await objects.get('acc_a').fetch(new Request('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_a', install: ONE, ...ask})}));
+      assert.equal(answer.status, 409);
+      assert.deepEqual(everything(env, objects), before);
+    }
+  });
+}
+
+test('once everything is back on the computer, deleting works as before', async () => {
+  for (const ask of [remove, takeBack]) {
+    const {env, objects} = await filled();
+    moveStands(objects, {state: 'mac', done: 'move-back-1'});
+    assert.equal((await ask(env)).status, 200);
+    assert.deepEqual([env.STORE_KEYS.held.size, await agreed(env, 'acc_a', 'store', words)], [0, false]);
+  }
+});
+
+test('whether the data has moved cannot be read: later, nothing deleted, the yes stays', async () => {
+  const {env} = await filledAlwaysOn();
+  env.ACCOUNT_STORE = {jurisdiction: () => ({idFromName: name => name, get: () => ({fetch: async () => Response.json({ok: false}, {status: 503})})})};
+  assert.deepEqual([(await remove(env)).status, (await takeBack(env)).status], [503, 503]);
+  assert.deepEqual([alwaysOn(env), await agreed(env, 'acc_a', 'store', words)], [WHOLE, true]);
+});
+
+// No subscription end, sweep or e-mail change empties a store: only these files can ask, and each is refused for a moved account above. A new one must be added here on purpose.
+test('only these places can ask for an account\'s store to be emptied', () => {
+  const found = [];
+  for (const folder of ['api', 'shared', 'workers']) for (const name of readdirSync(new URL(`${folder}/`, ROOT), {recursive: true})) {
+    if (!name.endsWith('.js') || name.includes('node_modules')) continue;
+    if (/close: true|erase: erase === true|eraseStore\(|\.deleteAll\(/.test(readFileSync(new URL(`${folder}/${name}`, ROOT), 'utf8'))) found.push(`${folder}/${name}`);
+  }
+  assert.deepEqual(found.sort(), ['api/hosted-state.js', 'api/store-consent.js', 'api/store-sync.js', 'shared/store/account-store.js', 'shared/store/erase.js', 'shared/store/object.js']);
 });

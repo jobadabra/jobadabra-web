@@ -1,13 +1,18 @@
-// What a press on an allowed iPhone writes into the account's store, for an account that lives there: Save, its undo, Dismiss, and the Mac's Done on a Focus step.
-// `job`: the listed job's code, or for Done the application's id. Nothing here starts, fills or sends an application.
-// Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job under way is never closed or reopened from the phone (409 'sent');
+// What a press on an allowed iPhone writes into the account's store, for an account that lives there: Save, Dismiss and their undos, the Mac's Done, Withdraw, Skip details and the feedback presses on Focus.
+// `job`: the listed job's code, or for a Focus press the application's id. Nothing here starts, fills or sends an application.
+// Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job that was applied to is never dismissed or reopened from the phone (409 'sent'), only withdrawn;
+// an undo writes back only what the server itself noted for that press, and only while nothing newer stands;
 // the meaning is the Mac's (jobadabra src/desktop_status.py set_status/unsave, src/focus.py `done`). Guard: test/unit/shared/store/act.test.js.
 import {jobCode} from './phone-lists.js';
 import {push} from './sync.js';
 import {urlKey} from './url-key.js';
 
-export const ACTS = ['save', 'unsave', 'dismiss', 'replied', 'followed_up'];
+export const ACTS = ['save', 'unsave', 'dismiss', 'undismiss', 'replied', 'followed_up', 'withdraw', 'details_skipped', 'feedback_skip', 'feedback_request'];
 const UNDECIDED = ['', 'Saved', 'Recruiter lead'];   // a job the phone may still decide about
+const UNDER_WAY = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];   // dismissed as on the Mac: Closed (desktop_status._mark)
+// jobadabra src/feedback.py: only after a recorded Screening or later, before the rejection, and only while nothing was asked, received or skipped.
+const ASKABLE = ['', 'Not asked'];
+const FEEDBACK = {feedback_skip: ['Skipped', 'Feedback skipped', 'You chose not to request feedback.'], feedback_request: ['Asked for feedback', 'Feedback requested', 'You sent a feedback request.']};
 const DONE_NOTE = {replied: 'You answered (marked done in Focus)', followed_up: 'You followed up (marked done in Focus)'};
 const APP = 'Jobadabra app';   // the source the app writes on its own rows (jobadabra src/app_source.py)
 const NAMESPACE_URL = '6ba7b8119dad11d180b400c04fd430c8';
@@ -39,40 +44,85 @@ async function foundAs(found, wanted) {
   return null;
 }
 
-/** The one record this press writes -> an op for push(), null when it is already so, or {error}. */
-async function opFor(store, {job, what}, found) {
-  const at = store.now().toISOString();
-  if (DONE_NOTE[what]) {
-    if (!await store.get('applications', job)) return {error: 'gone'};
-    return {table: 'events', base: 0, set: {app_id: job, kind: 'Replied', at, source: APP, note: DONE_NOTE[what], source_id: '', created_at: at}};
+const history = async (store, appId) => (await rows(store, 'events')).map(one => one.data).filter(data => data.app_id === appId);
+const sentOne = (data, events) => !!data.applied_on || data.stage === 'Applied' || events.some(one => one.kind === 'Applied');
+const event = (appId, kind, note, at, more = {}) => ({table: 'events', base: 0, set: {app_id: appId, kind, at, source: APP, note, source_id: '', created_at: at, ...more}});
+const onApplication = (application, set, at) => ({table: 'applications', id: application.id, urlKey: urlKey(application.data.url), base: application.rev, set: {...set, updated_at: at},
+  was: Object.fromEntries(Object.keys(set).map(name => [name, application.data[name] ?? ''])), age: Object.fromEntries(Object.keys(set).map(name => [name, 0]))});
+const utcSecond = value => { const time = Date.parse(value); return Number.isNaN(time) ? '' : new Date(time).toISOString().replace(/\.\d{3}Z$/, 'Z'); };
+
+/** A press on a Focus item (`job`: the application's id) -> the ops it writes, the record's own change last so a press cut off after the event is whole when sent again; [] when already so. */
+async function focusOps(store, job, what, at) {
+  const application = (await rows(store, 'applications')).find(one => one.id === job);
+  if (!application) return {error: 'gone'};
+  const data = application.data, stage = data.stage ?? '';
+  if (DONE_NOTE[what]) return [event(job, 'Replied', DONE_NOTE[what], at)];
+  if (what === 'withdraw') {
+    if (stage === 'Withdrawn') return [];
+    if (['Rejected', 'Closed', 'Dismissed'].includes(stage)) return {error: 'sent'};
+    return [event(job, 'Withdrawn', 'Marked in Jobadabra', at), onApplication(application, {stage: 'Withdrawn'}, at)];
   }
+  const events = await history(store, job);
+  if (what === 'details_skipped') {
+    const key = `skip-details:${utcSecond(data.next_interview) || stage || 'unknown'}`;   // a new interview date asks again
+    return events.some(one => one.source_id === key) ? [] : [event(job, 'Details skipped', "You don't know the employer yet", at, {source_id: key})];
+  }
+  const [status, kind, note] = FEEDBACK[what];
+  if (data.feedback_status === status) return [];
+  const noted = events.some(one => one.kind === kind);   // a press cut off after its event: only the record is still to write
+  const rejected = Math.min(...events.filter(one => one.kind === 'Rejected').map(one => Date.parse(one.at)).filter(time => !Number.isNaN(time)), Infinity);
+  const reached = data.feedback_status === 'Not asked' || events.some(one => UNDER_WAY.includes(one.kind) && Date.parse(one.at) <= rejected);
+  if (stage !== 'Rejected' || !ASKABLE.includes(data.feedback_status ?? '') || !reached) return {error: 'sent'};
+  return [...(noted ? [] : [event(job, kind, note, at)]), onApplication(application, {feedback_status: status}, at)];
+}
+
+/** The one record a press on a listed job writes -> {ops, was?} (`was`: the stage a dismissal replaced, null when it changed nothing), or {error}. */
+async function jobOps(store, {job, what, of}, found, at) {
   const held = await jobOf(store, job), application = held.application, match = held.match || (application ? null : await foundAs(found, job));
   if (!match && !application) return {error: found ? 'gone' : 'later'};   // not looked up: never 'gone', which drops the press
   const stage = application?.data.stage ?? '';
-  const set = to => ({table: 'applications', id: application.id, urlKey: urlKey(application.data.url), base: application.rev, set: {stage: to, updated_at: at}, was: {stage}, age: {stage: 0}});
-  if (what === 'unsave') return ['', 'Dismissed', 'Recruiter lead'].includes(stage) ? null : stage === 'Saved' && !prepared(store, application) ? set('') : {error: 'sent'};   // nothing was saved, or it is under way
-  const to = what === 'save' ? 'Saved' : 'Dismissed';
-  if (stage === to || (what === 'save' && ['Kit ready', 'Recruiter lead'].includes(stage))) return null;
-  if (application && ![...UNDECIDED, 'Dismissed'].includes(stage)) return {error: 'sent'};
-  if (what === 'dismiss' && application && prepared(store, application)) return {error: 'sent'};
-  if (application) return set(to);
-  const {url, title, company, location, work_mode, fit} = match.data, key = urlKey(url);
-  return {table: 'applications', id: await jobId(key), urlKey: key, base: 0, set: {url, title, company, location, work_mode, fit, stage: to, source: APP, origin: 'Outbound', created_at: at, updated_at: at}, age: {stage: 0}};
+  const set = to => onApplication(application, {stage: to}, at);
+  if (what === 'unsave') return ['', 'Dismissed', 'Recruiter lead'].includes(stage) ? {ops: []} : stage === 'Saved' && !prepared(store, application) ? {ops: [set('')]} : {error: 'sent'};   // nothing was saved, or it is under way
+  if (what === 'undismiss') {
+    const noted = await store.opResult(`${of}:was`);   // what the server saw before that dismissal, never a stage the phone names
+    if (!noted || noted.job !== job) return {error: 'gone'};
+    // Only while the job still stands as that dismissal left it: one that failed, or anything written since, leaves nothing to take back.
+    return {ops: noted.was !== null && application && ['Dismissed', 'Closed'].includes(stage) && application.data.updated_at === noted.at ? [set(noted.was)] : []};
+  }
+  if (what === 'save' && ['Saved', 'Kit ready', 'Recruiter lead'].includes(stage)) return {ops: []};
+  if (what === 'dismiss' && ['Dismissed', 'Closed'].includes(stage)) return {ops: [], was: null};
+  if (application) {
+    const decidable = [...UNDECIDED, 'Dismissed'].includes(stage), under = what === 'dismiss' && UNDER_WAY.includes(stage);
+    if (!decidable && !under) return {error: 'sent'};
+    if (what === 'dismiss' && (sentOne(application.data, await history(store, application.id)) || (!under && prepared(store, application)))) return {error: 'sent'};
+    return what === 'save' ? {ops: [set('Saved')]} : {ops: [set(under ? 'Closed' : 'Dismissed')], was: stage};
+  }
+  const {url, title, company, location, work_mode, fit} = match.data, key = urlKey(url), to = what === 'save' ? 'Saved' : 'Dismissed';
+  return {ops: [{table: 'applications', id: await jobId(key), urlKey: key, base: 0, set: {url, title, company, location, work_mode, fit, stage: to, source: APP, origin: 'Outbound', created_at: at, updated_at: at}, age: {stage: 0}}],
+    ...(what === 'dismiss' && {was: ''})};
 }
 
-/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'full' | 'later'}. With `full` (limits.js) nothing new is written, as for the computer's push. */
-export async function act(store, {opId, job, what} = {}, {full = false, found = []} = {}) {
-  if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what)) return {ok: false, error: 'bad body'};
+const ON_JOBS = ['save', 'unsave', 'dismiss', 'undismiss'];
+const ID = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'full' | 'later'}. `of`: for undismiss, the opId of the dismissal it takes back. With `full` (limits.js) nothing new is written, as for the computer's push. */
+export async function act(store, {opId, job, what, of} = {}, {full = false, found = []} = {}) {
+  if (!ID.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what) || (what === 'undismiss' && !ID.test(of ?? ''))) return {ok: false, error: 'bad body'};
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
-  const op = await opFor(store, {job, what}, found);
-  if (op?.error) return {ok: false, error: op.error};
-  if (!op) {   // kept too: the same press sent again must not act on a job that changed since
-    const rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
-    await store.keepOp(opId, {status: 'ok', rev});
-    return {ok: true, rev};
+  const kept = await store.opResult(`${opId}:was`), at = kept?.at ?? store.now().toISOString();   // a dismissal sent again writes the time its note names
+  const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found, at) : await focusOps(store, job, what, at);
+  if (made.error) return {ok: false, error: made.error};
+  const ops = Array.isArray(made) ? made : made.ops;
+  // Noted before the write: a dismissal cut off here is still one that can be taken back.
+  if (made.was !== undefined) await store.keepOp(`${opId}:was`, {job, was: made.was, at});
+  let rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
+  for (const [at, op] of ops.entries()) {
+    const id = at === ops.length - 1 ? opId : `${opId.slice(0, 62)}_${at}`;   // the press is done when its last write is
+    const [result] = await push(store, [{...op, opId: id, id: op.id ?? id}], {writer: 'phone', full});
+    if (result.status !== 'ok') return {ok: false, error: result.status === 'refused' && ['sent', 'full'].includes(result.why) ? result.why : 'later'};
+    rev = result.rev;
   }
-  const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone', full});
-  if (result.status === 'ok') return {ok: true, rev: result.rev};
-  return {ok: false, error: result.status === 'refused' && ['sent', 'full'].includes(result.why) ? result.why : 'later'};
+  if (!ops.length) await store.keepOp(opId, {status: 'ok', rev});   // kept too: the same press sent again must not act on a job that changed since
+  return {ok: true, rev};
 }

@@ -1,6 +1,7 @@
 // Hosted Always on, the person's data at rest (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §2): the run's state (tar of data/) and the profile/search/CV the app pushes live encrypted in R2
 // (env.HOSTED_STATE) under a key per account derived from the Worker secret HOSTED_KEK. Routes: GET/PUT /api/hosted/state and GET /api/hosted/config (the run token, for the container);
 // PUT /api/hosted/config, DELETE /api/hosted/data (the install key, for the person; also the account's server store). Guard: test/unit/api/hosted-state.test.js.
+import {heldThere} from '../shared/store/only-copy.js';
 import {hostOf} from '../shared/added-boards.js';
 import {dropKept, keepPrevious} from '../shared/hosted-kept.js';
 import {claim, forgetOwner, markDeleted, seen, wasDeleted} from '../shared/hosted-owner.js';
@@ -175,6 +176,13 @@ export async function own(request, env, now = new Date()) {
   if (request.method === 'DELETE') {
     const refused = await unprovenDelete(request, env, account.id);
     if (refused) return refused;
+    // Why (1 Jan 2027): a moved account's data is only on our servers, so nothing of it is deleted and no yes is taken back (shared/store/only-copy.js).
+    let held = null;
+    try { if (env.RECORDS && (await storeAnswer(env, account.id)).ever) held = await heldThere(env, account.id); } catch (error) {
+      console.error(`nothing deleted: ${error.message}`);
+      return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
+    }
+    if (held) return Response.json(held, {status: 409});
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const alwaysOn = await turnedOnSince(env, account.id, asked);
     // Why (1 Jan 2027, #937 review): the Telegram key is the account's, so it stays with whatever stays: Always on, or a newer yes to applications.

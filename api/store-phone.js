@@ -1,7 +1,7 @@
 // An allowed iPhone reads Focus, Jobs and Applying from its account's store, read only (spec "The phone's read path"):
 // GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
 // GET /api/store/focus?tz= (the phone's secret) -> {ok, rev, items}: Focus worked out from the account's records, through the same gates (shared/store/phone-focus.js).
-// POST /api/phone/act {opId, job, what} (the phone's secret) -> {ok, rev}: Save, its undo, Dismiss, Done (shared/store/act.js), only once the account has moved to this database.
+// POST /api/phone/act {opId, job, what, of?} (the phone's secret) -> {ok, rev}: the presses of shared/store/act.js (`of`: the dismissal an undismiss takes back), only once the account has moved to this database.
 // A signed-in device's token does as a computer. `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer or a signed-in device of the account;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
@@ -32,7 +32,7 @@ async function phoneCaller(request, env, now, method) {
   return {row, account};
 }
 
-// POST /api/phone/act {opId, job, what}: one press, written by the account's own object.
+// POST /api/phone/act {opId, job, what, of}: one press, written by the account's own object.
 async function press(request, env, now, versions) {
   const {row, account, refused} = await phoneCaller(request, env, now, 'POST');
   if (refused) return refused;
@@ -40,12 +40,12 @@ async function press(request, env, now, versions) {
   let given;
   try { given = text.length <= MAX_PRESS ? JSON.parse(text) : null; } catch { given = null; }
   if (!given || typeof given !== 'object') return json(400, {ok: false, error: 'bad body'});
-  const {opId, job, what} = given;
+  const {opId, job, what, of} = given;
   let answer, body;
   try {
     // As the read: a job Always on found may be on the list and in no record yet. null when that lookup fails, so presses on records still go.
     const found = await live(env, row.install, '', now).then(said => said.jobs ?? [], error => { console.error(`found jobs not read: ${error.message}`); return null; });
-    answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what, found}, versions});
+    answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what, of, found}, versions});
     body = await answer.json();
   } catch (error) {
     console.error(`phone press not written: ${error.message}`);
