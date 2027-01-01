@@ -5,6 +5,7 @@ import {issues, fixer} from './sentry.js';
 import {read, summarize} from './jobcost.js';
 import {headline as schedules} from './schedules.js';
 import {mainRuns} from './integration-page.js';
+import {bestPair, combosOf, pairName} from './code-review.js';
 
 const first = async (env, sql, ...binds) => { try { return env.STATS ? await env.STATS.prepare(sql).bind(...binds).first() : null; } catch { return null; } };
 const all = async (env, sql, ...binds) => { try { return env.STATS ? (await env.STATS.prepare(sql).bind(...binds).all()).results || [] : []; } catch { return []; } };
@@ -65,6 +66,19 @@ async function agentCoding(env, now) {
   return [{label: 'Areas going in circles', value: String(circles), sub: 'areas with 3+ fix PRs in 7 days', status: circles ? 'bad' : 'good'}];
 }
 
+// AI code review: the share of real bugs the best pair of reviewers caught, from the newest stored reading (admin/code-review.js).
+async function codeReview(env) {
+  // A failed read or a broken card is said as such, as on the page: "nothing stored" would be untrue.
+  let data = {};
+  try {
+    const row = env.STATS ? await env.STATS.prepare("SELECT card FROM agent_coding_days WHERE kind = 'reviews-table' ORDER BY day DESC LIMIT 1").first() : null;
+    if (row) data = JSON.parse(row.card);
+  } catch { return [{label: 'AI code review', value: '–', sub: 'could not read the numbers', status: 'none'}]; }
+  const best = bestPair(combosOf(data));
+  if (!best || !data.real) return [{label: 'AI code review', value: 'No data', sub: 'no numbers stored yet', status: 'none', placeholder: true}];
+  return [{label: `Best review pair: ${pairName(best)}`, value: `${num(best.caught)} of ${num(data.real)}`, sub: `real bugs caught, on ${num(data.versions)} versions all three reviewed`, status: 'none'}];
+}
+
 // Build log: the PRs and goals of the newest day with a digest.
 async function buildLog(env) {
   const row = await first(env, 'SELECT day, groups, numbers FROM digest_days ORDER BY day DESC LIMIT 1');
@@ -94,4 +108,4 @@ async function integration(env, now) {
   return [{label: 'Integration green, 7 days', value: runs.length ? `${num(greens)} of ${num(runs.length)}` : 'No runs', sub: 'main runs of the three layers that ended green', status: !runs.length ? 'none' : greens === runs.length ? 'good' : greens / runs.length >= 0.9 ? 'warn' : 'bad'}];
 }
 
-export const OPERATIONS = {'/admin/agents/build-log': buildLog, '/admin/testing/pr-checks': prChecks, '/admin/agents/agent-coding': agentCoding, '/admin/testing/e2e': e2e, '/admin/testing/integrations': integration, '/admin/operations/scheduled': schedules, '/admin/testing/bug-loop': selfHealing, '/admin/testing/sentry': sentry, '/admin/ai/costs': aiCost};
+export const OPERATIONS = {'/admin/agents/build-log': buildLog, '/admin/testing/pr-checks': prChecks, '/admin/agents/agent-coding': agentCoding, '/admin/agents/ai-code-review': codeReview, '/admin/testing/e2e': e2e, '/admin/testing/integrations': integration, '/admin/operations/scheduled': schedules, '/admin/testing/bug-loop': selfHealing, '/admin/testing/sentry': sentry, '/admin/ai/costs': aiCost};

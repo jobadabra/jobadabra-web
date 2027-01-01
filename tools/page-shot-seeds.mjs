@@ -21,6 +21,14 @@ async function demoRelease(env) {
 }
 
 export const seeds = {...notifySeeds, ...publishSeeds, ...storySeeds,
+  // AI code review (admin/code-review.js): made-up counts and a made-up price; the real ones are only in the live database.
+  'code-review': async ({env}) => {
+    const put = (kind, card) => env.STATS.prepare('INSERT INTO agent_coding_days (kind, day, card, updated_at) VALUES (?, ?, ?, ?)').bind(kind, '2026-12-01', JSON.stringify(card), '2026-12-02T00:00:00Z').run();
+    await put('reviews-table', {from: '1 Dec', to: '14 Dec 2026', versions: 120, prs: 60, real: 40, hurt: 18, checked: 30,
+      tools: [{id: 'gitar', caught: 22, hurt: 9, real: 24, notes: 60, noise: 15}, {id: 'codex', caught: 18, hurt: 11, real: 19, notes: 27, noise: 2}, {id: 'claude', caught: 12, hurt: 5, real: 12, notes: 22, noise: 4}],
+      combos: [{tools: ['gitar', 'codex', 'claude'], caught: 40, hurt: 18}, {tools: ['gitar', 'codex'], caught: 34, hurt: 16}, {tools: ['gitar', 'claude'], caught: 30, hurt: 12}, {tools: ['codex', 'claude'], caught: 27, hurt: 14}]});
+    await put('review-prices', {gitar: {extra: true, usd: 10}, codex: {extra: false}, claude: {extra: false}});
+  },
   // One stable release as a plain list (before) and with its stored grouping by topic (after), made-up wording.
   'release-plain': async ({env}) => { await demoRelease(env); },
   'release-topics': async ({env}) => {
