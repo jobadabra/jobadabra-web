@@ -7,6 +7,7 @@
 // Guard: test/unit/api/store-sync.test.js.
 import {keepFile, readFile, removeFile} from './account-files.js';
 import {AccountStore, BadRecord} from './account-store.js';
+import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
@@ -45,8 +46,9 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting}) {
     try {
+      if (acting) return await this.press(account, acting, versions);
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
@@ -102,6 +104,23 @@ export class AccountStoreObject {
     if (held) return say({ok: true, held: await store.heldClaim(held)});
     if (here) store.computerSeen(here);
     return say({ok: true, lastSeen: store.lastSeen(), ...(away ? {computers: store.computersSeen()} : {})});
+  }
+
+  // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
+  // its next push would not know of the press (`meta` 'move' is the move's own state, shared/store/move.js).
+  async press(account, {phone, opId, job, what, found}, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(403, {ok: false, error: 'no consent'});
+    const store = new AccountStore(this.state.storage, await codecFrom(key));
+    if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
+    const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
+    if (wait) return tooMany(wait);
+    const move = store.rows("SELECT value FROM meta WHERE name = 'move'")[0], state = move ? JSON.parse(move.value).state : 'mac';
+    if (state === 'moving') return json(503, {ok: false, error: 'moving'});
+    if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
+    const done = await act(store, {opId, job, what}, {full: databaseFull(this.state.storage), found});
+    return json(done.ok ? 200 : {gone: 404, sent: 409, 'bad body': 400}[done.error] || 503, done);
   }
 
   // An allowed phone's read. It makes no key, trusts no computer and hands out the three lists only.

@@ -1,6 +1,7 @@
 // An allowed iPhone reads Focus, Jobs and Applying from its account's store, read only (spec "The phone's read path"):
 // GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
 // GET /api/store/focus?tz= (the phone's secret) -> {ok, rev, items}: Focus worked out from the account's records, through the same gates (shared/store/phone-focus.js).
+// POST /api/phone/act {opId, job, what} (the phone's secret) -> {ok, rev}: Save, its undo, Dismiss, Done (shared/store/act.js), only once the account has moved to this database.
 // `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
@@ -12,21 +13,53 @@ import {live} from './phone-live.js';
 import {caller} from './store-sync.js';
 
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
+const MAX_PRESS = 2000;
 const ask = (env, account, body) => storeOf(env, account).fetch('https://store/phone', {method: 'POST', body: JSON.stringify({account, ...body})});
+
+// Why (PR 952): the phone's read and press go through one set of gates, so they cannot drift apart. -> {row, account} or {refused}.
+async function phoneCaller(request, env, now, method) {
+  const no = (status, error) => ({refused: json(status, {ok: false, error})});
+  if (env.STORE !== 'owner' || !['on', 'owner'].includes(env.PHONE_COPY)) return no(404, 'not found');
+  if (request.method !== method) return no(405, `Use ${method}`);
+  if (!hasStore(env) || !env.STORE_KEYS || !env.RECORDS || !env.STATS) return no(503, 'later');
+  const row = await phoneOf(env, request, now);
+  if (!row) return no(410, 'disconnected');
+  if (!copyOn(env, row.install)) return no(404, 'not found');
+  if (!row.allowed_at) return no(403, 'not allowed');
+  let account;
+  try { account = await readAccount(env, row.install); } catch { return no(503, 'later'); }
+  if (!account || account.id !== env.STORE_OWNER_ACCOUNT) return no(403, 'not allowed');
+  return {row, account};
+}
+
+// POST /api/phone/act {opId, job, what}: one press, written by the account's own object.
+async function press(request, env, now, versions) {
+  const {row, account, refused} = await phoneCaller(request, env, now, 'POST');
+  if (refused) return refused;
+  const text = await request.text().catch(() => '');
+  let given;
+  try { given = text.length <= MAX_PRESS ? JSON.parse(text) : null; } catch { given = null; }
+  if (!given || typeof given !== 'object') return json(400, {ok: false, error: 'bad body'});
+  const {opId, job, what} = given;
+  let answer, body;
+  try {
+    // As the read: a job Always on found may be on the list and in no record yet. null when that lookup fails, so presses on records still go.
+    const found = await live(env, row.install, '', now).then(said => said.jobs ?? [], error => { console.error(`found jobs not read: ${error.message}`); return null; });
+    answer = await ask(env, account.id, {acting: {phone: row.id, opId, job, what, found}, versions});
+    body = await answer.json();
+  } catch (error) {
+    console.error(`phone press not written: ${error.message}`);
+    return json(503, {ok: false, error: 'later'});
+  }
+  return json(answer.status, body);   // written already: a phone disconnected meanwhile is still told so, and the answer holds nothing of the account's
+}
 
 export async function phoneStore(request, env, now = new Date(), versions = VERSIONS) {
   const url = new URL(request.url);
   if (url.pathname === '/api/app/phone/store') return give(request, env, versions);
-  if (env.STORE !== 'owner' || !['on', 'owner'].includes(env.PHONE_COPY)) return json(404, {ok: false, error: 'not found'});
-  if (request.method !== 'GET') return json(405, {ok: false, error: 'Use GET'});
-  if (!hasStore(env) || !env.STORE_KEYS || !env.RECORDS || !env.STATS) return json(503, {ok: false, error: 'later'});
-  const row = await phoneOf(env, request, now);
-  if (!row) return json(410, {ok: false, error: 'disconnected'});
-  if (!copyOn(env, row.install)) return json(404, {ok: false, error: 'not found'});
-  if (!row.allowed_at) return json(403, {ok: false, error: 'not allowed'});
-  let account;
-  try { account = await readAccount(env, row.install); } catch { return json(503, {ok: false, error: 'later'}); }
-  if (!account || account.id !== env.STORE_OWNER_ACCOUNT) return json(403, {ok: false, error: 'not allowed'});
+  if (url.pathname === '/api/phone/act') return press(request, env, now, versions);
+  const {row, account, refused} = await phoneCaller(request, env, now, 'GET');
+  if (refused) return refused;
   const focus = url.pathname === '/api/store/focus';
   let answer, body;
   try {

@@ -33,15 +33,21 @@ async function jobOf(store, wanted) {
 }
 const prepared = (store, application) => !!application.data.next_step || store.rows('SELECT 1 AS x FROM sections WHERE app_id = ? AND deleted = 0 LIMIT 1', application.id).length > 0;
 
+/** A job Always on found that no record holds yet, in the shape of a match. Why (PR 952): it is on the phone's list, so its Save and Dismiss must land with the computer off. */
+async function foundAs(found, wanted) {
+  for (const job of found || []) if (job.link && await jobCode(job.link) === wanted) return {data: {url: job.link, title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit}};
+  return null;
+}
+
 /** The one record this press writes -> an op for push(), null when it is already so, or {error}. */
-async function opFor(store, {job, what}) {
+async function opFor(store, {job, what}, found) {
   const at = store.now().toISOString();
   if (DONE_NOTE[what]) {
     if (!await store.get('applications', job)) return {error: 'gone'};
     return {table: 'events', base: 0, set: {app_id: job, kind: 'Replied', at, source: APP, note: DONE_NOTE[what], source_id: '', created_at: at}};
   }
-  const {match, application} = await jobOf(store, job);
-  if (!match && !application) return {error: 'gone'};
+  const held = await jobOf(store, job), application = held.application, match = held.match || (application ? null : await foundAs(found, job));
+  if (!match && !application) return {error: found ? 'gone' : 'later'};   // not looked up: never 'gone', which drops the press
   const stage = application?.data.stage ?? '';
   const set = to => ({table: 'applications', id: application.id, urlKey: urlKey(application.data.url), base: application.rev, set: {stage: to, updated_at: at}, was: {stage}, age: {stage: 0}});
   if (what === 'unsave') return ['', 'Dismissed', 'Recruiter lead'].includes(stage) ? null : stage === 'Saved' && !prepared(store, application) ? set('') : {error: 'sent'};   // nothing was saved, or it is under way
@@ -54,19 +60,19 @@ async function opFor(store, {job, what}) {
   return {table: 'applications', id: await jobId(key), urlKey: key, base: 0, set: {url, title, company, location, work_mode, fit, stage: to, source: APP, origin: 'Outbound', created_at: at, updated_at: at}, age: {stage: 0}};
 }
 
-/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'later'}. */
-export async function act(store, {opId, job, what} = {}) {
+/** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'full' | 'later'}. With `full` (limits.js) nothing new is written, as for the computer's push. */
+export async function act(store, {opId, job, what} = {}, {full = false, found = []} = {}) {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what)) return {ok: false, error: 'bad body'};
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
-  const op = await opFor(store, {job, what});
+  const op = await opFor(store, {job, what}, found);
   if (op?.error) return {ok: false, error: op.error};
   if (!op) {   // kept too: the same press sent again must not act on a job that changed since
     const rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
     await store.keepOp(opId, {status: 'ok', rev});
     return {ok: true, rev};
   }
-  const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone'});
+  const [result] = await push(store, [{...op, opId, id: op.id ?? opId}], {writer: 'phone', full});
   if (result.status === 'ok') return {ok: true, rev: result.rev};
-  return {ok: false, error: result.status === 'refused' && result.why === 'sent' ? 'sent' : 'later'};
+  return {ok: false, error: result.status === 'refused' && ['sent', 'full'].includes(result.why) ? result.why : 'later'};
 }

@@ -10,6 +10,7 @@ import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
+import {LIMITS} from '../../../shared/store/limits.js';
 
 const ROOT = new URL('../../../', import.meta.url);
 function d1(folder) {
@@ -239,4 +240,69 @@ test('Focus is worked out from the records, in the person\'s time zone or else t
   await call(env, {ops: [push('settings', 'preferences', {time_zone: 'Europe/Zurich'})]});
   assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 00:30', 'the person\'s own zone wins');
   assert.ok(!/private note/.test(JSON.stringify(utc)));
+});
+
+test('a press is written only once the account has moved, and a sent or prepared job is never reopened from the phone', async () => {
+  const {env, objects} = await phoneWorld();
+  const act = async (what, job, opId, world = env) => {
+    const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job, what})}), world, new Date('2026-12-31T20:00:00Z'), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const [open, sent, ready] = await Promise.all([1, 2, 3].map(i => jobCode(`https://jobs.example/${i}`)));
+  assert.equal((await act('save', open, 'press-0001', {...env, STORE: 'off'})).status, 404);
+  assert.equal((await act('save', open, 'press-0001')).error, 'no consent');
+  await yes(env);
+  await call(env, {ops: [...job(1), ...job(2, 'Applied'), ...job(3, 'Kit ready')]});
+  assert.equal((await act('save', open, 'press-0001')).error, 'not allowed');
+  await give(env, true);
+  const held = await act('save', open, 'press-0001');
+  assert.deepEqual([held.status, held.error], [409, 'not here'], 'the computer still holds the data');
+  const storage = [...objects.values()][0].state.storage;
+  const move = state => storage.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(JSON.stringify({state}));
+  move('moving');
+  assert.deepEqual([(await act('save', open, 'press-0001')).error], ['moving']);
+  move('moved');
+  const stages = async () => (await read(env)).items.filter(one => one.list === 'jobs').map(one => [one.role, one.saved]).sort();
+  assert.equal((await act('save', open, 'press-0001')).status, 200);
+  assert.ok((await stages()).some(([role, saved]) => role === 'Role 1' && saved));
+  assert.equal((await act('save', open, 'press-0001')).status, 200, 'the same press again changes nothing');
+  for (const [what, code] of [['save', sent], ['unsave', sent], ['dismiss', sent], ['unsave', ready], ['dismiss', ready]]) {
+    const refused = await act(what, code, `press-${what}-${code}`);
+    assert.deepEqual([refused.status, refused.error], [409, 'sent'], `${what} on a job that is sent or prepared`);
+  }
+  assert.equal((await act('dismiss', 'ffffffff', 'press-0002')).status, 404);
+  assert.equal((await act('apply', open, 'press-0003')).status, 400);
+  storage.sql.databaseSize = LIMITS.databaseBytes;
+  const full = await act('dismiss', open, 'press-0005');
+  assert.deepEqual([full.status, full.error], [503, 'full'], 'a full database takes no new write from the phone either');
+  assert.equal((await act('save', open, 'press-0001')).status, 200, 'a press already written is answered as before');
+  env.STATS.db.exec('DELETE FROM phones');
+  assert.equal((await act('save', open, 'press-0004')).status, 410);
+});
+
+test('Save on a job Always on found lands in the database though the computer has not synced it', async () => {
+  const {env, objects} = await phoneWorld();
+  await yes(env);
+  await call(env, {ops: job(1)});
+  await give(env, true);
+  [...objects.values()][0].state.storage.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?)").run(JSON.stringify({state: 'moved'}));
+  // Always on's own tables, as far as live() asks them.
+  env.HOSTED_ALWAYS_ON = 'on'; env.HOSTED_STATE = {head: async () => null, get: async () => null, list: async () => ({objects: []})};
+  const real = env.STATS, rows = [{id: 'f1', payload: JSON.stringify({title: 'Found role', company: 'Northwind', url: 'https://jobs.example/found', fit: 80}), at: '2026-12-31T09:00:00Z'}];
+  env.STATS = {...real, prepare: text => (/hosted_|pro_accounts|mail_/.test(text)
+    ? {bind() { return this; }, first: async () => (/hosted_schedules/.test(text) ? {state: 'on'} : /pro_accounts/.test(text) ? {id: 'acc_a'} : null), all: async () => ({results: /hosted_inbox/.test(text) ? rows : []}), run: async () => ({meta: {}})}
+    : real.prepare(text))};
+  const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId: 'press-0001', job: await jobCode('https://jobs.example/found'), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words);
+  assert.equal(answer.status, 200);
+  const press2 = async (opId, what) => (await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: await jobCode('https://jobs.example/found'), what})}), env, new Date('2026-12-31T20:00:00Z'), words)).status;
+  assert.equal(await press2('press-0009', 'unsave'), 200);
+  const listed = (await phoneStore(new Request('https://x/api/phone/store?after=', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date('2026-12-31T20:00:00Z'), words).then(said => said.json())).items;
+  assert.ok(listed.some(one => one.list === 'jobs' && one.role === 'Found role' && !one.saved), 'undone Save leaves the find on the list');
+  assert.equal(await press2('press-0010', 'save'), 200);
+  // The lookup failing: a job in the records is still written, and an unknown one is kept by the phone to try again.
+  env.HOSTED_STATE = {}; env.STATS = {...real, prepare: text => { if (/hosted_/.test(text)) throw new Error('down'); return real.prepare(text); }};
+  const press = async (opId, link) => (await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: await jobCode(link), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words)).status;
+  assert.deepEqual([await press('press-0002', 'https://jobs.example/1'), await press('press-0003', 'https://jobs.example/unknown')], [200, 503]);
+  env.STATS = real; env.HOSTED_ALWAYS_ON = 'off';
+  assert.ok((await read(env)).items.some(one => one.list === 'jobs' && one.role === 'Found role' && one.saved));
 });
