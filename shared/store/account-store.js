@@ -163,32 +163,70 @@ export class AccountStore {
 
   /**
    * Takes the one right to press Send for a job, before anything is pressed. -> {ok: true, claim} | {ok: false, state}.
-   * Only a claim that ended `failed_before_send` can be taken again.
+   * Only a claim that ended `failed_before_send` can be taken again, or, by the person's own press (`by` 'person'), one they answered "not sent".
    * This covers the life of the store. TODO(AI): the D1 ledger that survives deletion, written before a claim is granted, comes with the first route that claims (30 Dec 2026)
    */
-  async claimSend(urlKey, {writer} = {}) {
+  async claimSend(urlKey, {writer, by, attempt = null, call = null} = {}) {
     if (!urlKey || !WRITERS.includes(writer)) throw new Error('a claim needs the job and who asks');
     const job = await this.codec.hash(urlKey), claim = crypto.randomUUID(), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0];
-      if (held && held.state !== 'failed_before_send') return {ok: false, state: held.state};
-      this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at',
-        job, 'claimed', claim, this.nextRev(), writer, at);
+      const held = this.rows('SELECT state, claim, writer, attempt, call FROM sends WHERE url_hash = ?', job)[0];
+      // The same attempt of the same computer asking again (its answer was lost) gets its own open claim back, and from now only this request can take it back.
+      const holder = call ? call.slice(0, call.indexOf('/') + 1) : '';
+      if (attempt && held?.attempt === attempt && held.writer === writer && (held.call ?? '').startsWith(holder) && (held.state === 'claimed' || held.state === 'claimed_by_person')) {
+        this.storage.sql.exec('UPDATE sends SET call = ?, at = ? WHERE url_hash = ?', call, at, job);
+        return {ok: true, claim: held.claim};
+      }
+      const again = by === 'person' && held?.state === 'not_sent';
+      if (held && held.state !== 'failed_before_send' && !again) return {ok: false, state: held.state};
+      this.storage.sql.exec('INSERT INTO sends (url_hash, state, claim, rev, writer, at, attempt, call) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = excluded.state, claim = excluded.claim, rev = excluded.rev, writer = excluded.writer, at = excluded.at, attempt = excluded.attempt, call = excluded.call',
+        job, again ? 'claimed_by_person' : 'claimed', claim, this.nextRev(), writer, at, attempt, call);
       return {ok: true, claim};
     });
   }
 
-  /** How the claimed Send ended: 'sent', 'unknown' or 'failed_before_send'. Only the holder of the claim, and only once. -> {ok}. */
-  async finishSend(urlKey, claim, state) {
+  /** How the claimed Send ended: 'sent', 'unknown' or 'failed_before_send'. 'sent' is a proof and is written whatever is there. Any other end is for the holder of the claim, only once:
+   *  named by the claim's id, or by its attempt and writer when the answer with the id was lost. -> {ok}. */
+  async finishSend(urlKey, claim, state, {attempt = null, writer = 'server', call = null} = {}) {
     if (!SEND_ENDS.includes(state)) throw new Error('a send ends as sent, unknown or failed_before_send');
     const job = await this.codec.hash(urlKey), at = this.now().toISOString();
     return this.storage.transactionSync(() => {
-      const held = this.rows("SELECT claim FROM sends WHERE url_hash = ? AND state = 'claimed'", job)[0];
-      if (!held || held.claim !== claim) return {ok: false};
-      this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', state, this.nextRev(), at, job);
+      if (state === 'sent') {
+        if (this.rows('SELECT state FROM sends WHERE url_hash = ?', job)[0]?.state !== 'sent') this.storage.sql.exec("INSERT INTO sends (url_hash, state, claim, rev, writer, at, attempt) VALUES (?, 'sent', ?, ?, ?, ?, ?) ON CONFLICT (url_hash) DO UPDATE SET state = 'sent', rev = excluded.rev, writer = excluded.writer, at = excluded.at, attempt = excluded.attempt",
+          job, claim || '', this.nextRev(), writer, at, attempt);
+        return {ok: true};
+      }
+      const held = this.rows("SELECT claim, state, writer, attempt, call FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person')", job)[0];
+      if (!held || !(claim ? held.claim === claim : attempt && held.attempt === attempt && held.writer === writer)) return {ok: false};
+      if (state === 'failed_before_send' && (held.call ?? null) !== call) return {ok: false};   // another request has asked for this claim since
+      // The person's own press that pressed nothing stays theirs.
+      const ends = state === 'failed_before_send' && held.state === 'claimed_by_person' ? 'not_sent' : state;
+      this.storage.sql.exec('UPDATE sends SET state = ?, rev = ?, at = ? WHERE url_hash = ?', ends, this.nextRev(), at, job);
       return {ok: true};
     });
   }
+
+  /** The open or unproven claim of the job: {attempt, at, call} or null. */
+  async heldClaim(urlKey) {
+    return this.rows("SELECT attempt, at, call FROM sends WHERE url_hash = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", await this.codec.hash(urlKey))[0] ?? null;
+  }
+
+  /** The person answered "No, it was not sent" about `attempt`. -> {ok}; false when that attempt's claim is not open or unproven: an answer repeated later frees no newer claim. */
+  async answerNotSent(urlKey, attempt, was = null) {
+    const job = await this.codec.hash(urlKey), at = this.now().toISOString();
+    return this.storage.transactionSync(() => {
+      const held = this.rows("SELECT call, at FROM sends WHERE url_hash = ? AND attempt = ? AND state IN ('claimed', 'claimed_by_person', 'unknown')", job, String(attempt || ''))[0];
+      // `was` {call, at}: only the claim exactly as it was read (shared/store/sent.js).
+      if (!held || (was && ((held.call ?? null) !== (was.call ?? null) || held.at !== was.at))) return {ok: false};
+      this.storage.sql.exec("UPDATE sends SET state = 'not_sent', rev = ?, at = ? WHERE url_hash = ?", this.nextRev(), at, job);
+      return {ok: true};
+    });
+  }
+
+  /** A computer said it is awake with the app open; the time is ours. */
+  computerSeen(install) { this.storage.sql.exec('INSERT INTO seen (install, at) VALUES (?, ?) ON CONFLICT (install) DO UPDATE SET at = excluded.at', install, this.now().toISOString()); }
+  /** When any computer of the account last said so, or ''. */
+  lastSeen() { return this.rows('SELECT MAX(at) AS at FROM seen')[0]?.at ?? ''; }
 
   /** The state of the send claim on the job this application record is for, or null. By the record's own link, never one a caller names. */
   async sendState(id) { return this.rows('SELECT s.state FROM applications a JOIN sends s ON s.url_hash = a.url_hash WHERE a.id = ?', String(id))[0]?.state ?? null; }

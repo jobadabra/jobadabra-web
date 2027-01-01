@@ -47,6 +47,15 @@ Your install number: the app's Send feedback window, under "Always sent", "insta
 
 Until step 6, nobody can say yes, so steps 1-5 store nothing.
 
+## If every Send is refused as "later"
+
+Nothing can check the first `SENT_KEY`: the first claim pins whatever is set. So paste the saved value, do not retype it. `npx wrangler@4 tail www` shows the reason at the next press, after `send not claimed:`.
+
+| It says | Do |
+|---|---|
+| `SENT_KEY is not the one the sent ledger was made with` | `secret put SENT_KEY` with the value from the password manager. If that is not the pinned one: **only while** `SELECT COUNT(*) FROM sent_jobs` on `www-store-records` is 0, `DELETE FROM sent_key`, and the next claim pins the current value. With rows there, emptying it forgets what was sent: decide first |
+| `no such table: sent_key` | apply the record migrations (step 3): the deploy's step for them may fail without stopping it |
+
 ## Going back
 
 | Want | Do, in this order |

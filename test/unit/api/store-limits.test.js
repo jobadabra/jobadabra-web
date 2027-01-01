@@ -139,3 +139,14 @@ test('taking a phone\'s view away from an account with no key makes no key', asy
   assert.equal(out.status, 200);
   assert.equal(env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size, keys, 'no key was made');
 });
+
+// The claim before a Send comes from our own routes, not from the writer's requests: a spent allowance must not stand between a person and their own Send.
+test('the claim before a Send is taken and ended while the computer is over its limit', () => lowered({computer: {perMinute: 1, perDay: 1}}, async () => {
+  const {env} = await world();
+  assert.equal((await call(env)).status, 200);
+  assert.equal((await call(env)).status, 429);
+  const store = async body => answered(await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/handover', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})}));
+  const got = await store({claim: {urlKey: 'jobs.example/1', writer: 'mac', attempt: 'one'}});
+  assert.deepEqual([got.status, got.ok, typeof got.claim], [200, true, 'string']);
+  assert.equal((await store({finish: {urlKey: 'jobs.example/1', claim: got.claim, state: 'sent'}})).status, 200);
+}));
