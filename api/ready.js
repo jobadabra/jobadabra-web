@@ -12,6 +12,8 @@ import {fillAgain} from './ready-again.js';
 import {ENDED, LIVE, progress, stop} from './ready-line.js';
 import {heldUntil, holding} from './ready-hold.js';
 import {lock} from './ready-lock.js';
+import {send} from './ready-send.js';
+import {writerOf} from './store-sync.js';
 import {serverDone, serverGone, sweepLocks} from './ready-turn.js';
 import {runNow, startBatch} from './ready-tick.js';
 import {stoppedAt} from './ready-stop-all.js';
@@ -385,6 +387,13 @@ export async function ready(request, env, now = new Date()) {
     if (!install) return deny();
     if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
     const done = await lock(env, install, await request.json().catch(() => null), now);
+    return json(done.body, done.status);
+  }
+  if (sub === 'send') {   // the one Send record: asked right before a press, told how it ended (api/ready-send.js)
+    const install = await installOf(request, env);
+    if (!install) return deny();
+    if (request.method !== 'POST') return json({ok: false, error: 'Use POST'}, 405);
+    const done = await send(env, install, await writerOf(request), await request.json().catch(() => null), now);
     return json(done.body, done.status);
   }
   if (sub === 'batch') return batch(request, env, now);

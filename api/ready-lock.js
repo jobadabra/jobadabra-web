@@ -4,6 +4,7 @@
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
 import {readAccount} from '../shared/pro.js';
+import {WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
 import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere, pressKept} from './ready-handover.js';
@@ -220,19 +221,93 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
   return !sent || (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
 }
 
+// The one Send record (shared/store/send-record.js), asked by account and job beside the lock above. Why (1 Jan 2027, the move's rehearsal): the lock is one per install, so two computers of one account with
+// their own install numbers could both send a job. SEND_RECORD: "off", "owner" (STORE_OWNER_ACCOUNT) or "on". Apps as old as 0.9.112 send only a job code; newer ones also the link key, a second name.
+// Known: one job under two unrelated addresses, with no link key in common, is two jobs. Guard: test/unit/api/ready/ready-lock-record.test.js.
+export const recordOn = (env, account) => !!account && (env.SEND_RECORD === 'on' || (env.SEND_RECORD === 'owner' && account === env.STORE_OWNER_ACCOUNT));
+const hexOf = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
+const namesOf = async (job, urlKey) => [`code:${job}`, ...(urlKey ? [`link:${await hexOf(String(urlKey))}`] : [])];
+const chromePress = job => `chrome-${job}`.replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
+const REFUSED = {sent: {state: 'submitted', ended: ''}, open: {state: 'unknown', ended: ''}, not_sent: {state: 'not_submitted', ended: 'person_not_sent'}};   // in the words apps already read
+
+const deviceOfInstall = async install => `computer:app:${(await hexOf(install)).slice(0, 32)}`;
+/**
+ * What the lock knows of this job on the account's OTHER computers and the record does not yet (a Send made before the switch), written into the record before anything is asked or answered: confirmed = sent,
+ * their "No" = only their own press, anything not proven = open. Said again it adds nothing. Why (1 Jan 2027, the Coordinator on #946): on the day of the switch the record is empty.
+ */
+export async function carryOver(env, account, install, job, names, now) {
+  const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
+  if (!results.length) return;
+  const known = new Set((await pressesOf(env, account, names)).map(row => row.press));
+  for (const row of results) {
+    const press = String(row.attempt).replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
+    if (known.has(press) || row.ended === 'not_taken') continue;
+    const said = {press, names, device: await deviceOfInstall(row.install)};
+    if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
+    await pressedAnyway(env, account, said, now);
+    await pressEnded(env, account, {...said, how: WORDS.includes(row.ended) ? row.ended : 'no_word'}, now);
+    if (row.state === 'not_submitted') await answerPress(env, account, {press, sent: false}, now);
+  }
+}
+
+async function recorded(env, install, account, job, given, now) {
+  const device = await deviceOfInstall(install), names = await namesOf(job, given.urlKey), press = String(given.attempt || '');
+  if (given.do !== 'told') await carryOver(env, account, install, job, names, now);
+  if (given.do === 'send') {
+    if (!ATTEMPT.test(press)) return permit(env, install, job, given, now);   // refused there, nothing recorded
+    const got = await askAgain(env, account, {press, names, device, by: given.person === true ? 'person' : 'automatic'}, now);
+    if (!got.ok) return REFUSED[got.why] ? reply(409, {error: 'already', sent: REFUSED[got.why]}) : reply(503, {error: 'later'});
+    const back = () => got.fresh && pressEnded(env, account, {press, names, device, how: 'nothing_pressed'}, now);
+    let old;
+    try { old = await permit(env, install, job, given, now); } catch (error) { await back(); throw error; }
+    if (old.status !== 200) await back();
+    return old;
+  }
+  if (given.do === 'told') {
+    const old = await told(env, install, job, given, now);
+    if (old.status !== 200) return old;
+    const how = given.chrome === true || given.ended === 'confirmed' ? 'sent' : given.ended === 'not_taken' ? 'nothing_pressed' : given.ended;
+    if (how !== 'sent' && how !== 'nothing_pressed' && !WORDS.includes(how)) return old;
+    const said = {press: given.chrome === true ? chromePress(job) : press, names, device};
+    if (WORDS.includes(how)) await pressedAnyway(env, account, said, now);   // a press in their own browser is heard of here first
+    await pressEnded(env, account, {...said, how}, now);
+    return old;
+  }
+  // The person's answer. The record takes it when the lock does, or when this computer has no Send there (another computer pressed). "Yes" is a proof and is written whatever the lock says.
+  const old = await answered(env, install, job, given, now);
+  if (typeof given.sent !== 'boolean' || (!given.sent && old.status !== 200 && old.body.error !== 'no send')) return old;
+  const about = (await pressesOf(env, account, names)).filter(row => (given.attempt ? row.press === press : row.state === 'open'));
+  let young = false;
+  for (const row of about) young = (await answerPress(env, account, {press: row.press, sent: given.sent}, now)).why === 'young' || young;
+  if (given.sent && !about.length) await pressEnded(env, account, {press: chromePress(job), names, device, how: 'sent'}, now);
+  if (young) return reply(409, {error: 'sending'});
+  return about.length ? reply(200, {}) : old;
+}
+
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */
-export async function lock(env, install, given, now = new Date()) {
-  try { return await asked(env, install, given, now); } catch (error) {
+export async function lock(env, install, given, now = new Date(), from = {}) {
+  try { return await asked(env, install, given, now, from); } catch (error) {
     if (error instanceof Unread) return reply(503, {error: 'later'});
     throw error;
   }
 }
 
-async function asked(env, install, given, now) {
+// `from.recorded`: /api/ready/send has asked or told the record already, under its own press and names.
+async function asked(env, install, given, now, from) {
   if (given?.do === 'here') return here(env, install);
   const job = String(given?.job || ''), turn = given?.turn;
   if (!JOB.test(job)) return reply(400, {error: 'bad job'});
   if (['renew', 'give', 'send'].includes(given.do) && !(Number.isInteger(turn) && turn > 0)) return reply(400, {error: 'bad turn'});
+  if (!from.recorded && ['send', 'told', 'answer'].includes(given.do) && ['owner', 'on'].includes(env.SEND_RECORD)) {
+    const account = await accountIdOf(env, install);
+    if (recordOn(env, account)) {
+      try { return await recorded(env, install, account, job, given, now); } catch (error) {
+        if (error instanceof Unread) throw error;
+        console.error(`send record: ${error.message}`);
+        return reply(503, {error: 'later'});   // no record, no Send; what was told is said again
+      }
+    }
+  }
   switch (given.do) {
     case 'take': return take(env, install, job, now);
     case 'renew': case 'give': return keep(env, install, job, turn, given.do === 'give', now);

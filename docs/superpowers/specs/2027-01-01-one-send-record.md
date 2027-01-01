@@ -46,7 +46,7 @@ Cost: if that database is down, Sends with Always on wait.
 | `ask` | `press`, `names`, `by` (`person`, `automatic`), `job`, `turn` | 200 `{ok: true, until}` · 409 `{why, press, where, at}` · 503 `{why: 'later'}` |
 | `pressed` | `press`, `names`, `job`: a press in their own browser | 200 · 503 |
 | `ended` | `press`, `names`, `job`, `how`: `sent`, `nothing_pressed`, `moved_on`, `form_open`, `no_word` | 200 · 503 |
-| `answer` | `press`, `sent` (true, false) | 200 · 409 `{why: 'sent', 'young' or 'unknown'}` · 503 |
+| `answer` | `press`, `sent` (true, false), `job` when the app has it | 200 · 409 `{why: 'sent', 'young' or 'unknown'}` · 503 |
 | `list` | `names` | 200 `{presses: [{press, state, where, word, at}]}` · 503 |
 
 Everywhere: 400 a bad request (a bug, never pressed) · 401 not signed in · 404 the site has no such route yet: the app goes on with `/api/ready/lock` alone · 409 `{why: 'old_turn' or 'server'}` from `ask`: the job is not this computer's to work on now. `where`: `here`, `computer`, `phone`, `server` or `browser`.
