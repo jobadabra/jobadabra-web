@@ -68,10 +68,15 @@ test('the computer takes the job while the page is open: it ends within 15 secon
   await page.clock.runFor(1000);
   await page.fill('#f-a', 'Robin');
   await page.locator('#f-b').focus();   // leaving the box hands the words over
+  await page.clock.runFor(1000);   // the redraw owed to the first answer is done before the next words are typed
+  await page.fill('#f-b', 'Example');   // still in the box when the computer takes the job: nothing handed over yet
+  // Chrome fires `change` as a focused box is removed, which hands the words over by chance; a phone browser need not, so the box stays silent here.
+  await page.evaluate(() => { document.getElementById('f-b').onchange = null; });
   await page.evaluate(() => { window.taken = true; });
   await page.clock.runFor(16_000);
   await page.getByText('Your computer has this job now').waitFor();
   assert.equal(await page.getByText('First name: Robin').count(), 1);
+  assert.equal(await page.getByText('Last name: Example').count(), 1);
   assert.equal(await page.locator('#f-a').count(), 0, 'nothing left to type into');
   if (process.env.SHOT) await page.screenshot({path: process.env.SHOT});
 });

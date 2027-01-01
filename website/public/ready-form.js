@@ -207,6 +207,7 @@ function start(app) {
     const box = document.activeElement?.closest?.('.field') ? document.activeElement : null, field = box && s.fields?.find(each => each.id === box.closest('.field').dataset.id);
     const typing = !!field && ['INPUT', 'TEXTAREA'].includes(box.tagName) && !['radio', 'checkbox'].includes(box.type) && box.value !== (s.saving.get(field.id) ?? field.value);
     if (!now && name === 'form' && typing) return;   // words not handed over yet: drawn once the box is left (its change event)
+    if (typing && name !== 'form') s.typed.set(field.id, {label: field.label, words: words({...field, value: box.value})});   // the box goes with this redraw, and its words were not handed over yet
     busy = typing ? box : null;
     drawn = shows; SCREENS[name]();
   }
