@@ -182,3 +182,50 @@ test('a fault of the held forms stops no run: without its column a person\'s run
   assert.equal((await w.finish(made.batch)).status, 200);
   assert.deepEqual(w.closed, ['/close']);
 });
+
+// Why (31 Dec 2026, read in the code): a phone page already open went on taking words after the computer had the job; they reached nobody.
+const take = (w, id) => call(w.e, 'POST', 'lock', {job: id, do: 'take'});
+const formNow = (w, id = 'j1') => call(w.e, 'GET', `form?job=${id}`);
+
+test('the computer takes the job of a held form: its server is closed at once, and the form says the computer has it', async () => {
+  const w = await begun();
+  assert.equal((await formNow(w)).form.taken, undefined);
+  assert.equal((await take(w, 'j1')).status, 200);
+  assert.deepEqual([w.closed, w.held()], [['/close'], 0]);
+  const {form} = await formNow(w);
+  assert.deepEqual([form.held, form.taken, form.ended], [false, true, 'not_held']);
+});
+
+test('a close that fails leaves the take standing, and the tick closes the server', async () => {
+  const w = await begun();
+  w.reply = () => { throw new Error('away'); };
+  assert.equal((await take(w, 'j1')).status, 200);
+  assert.equal(w.held(), 1);
+  assert.equal((await formNow(w)).form.taken, true);
+  w.reply = () => Response.json({ok: true});
+  await tick(w.e, later(5));
+  assert.equal(w.held(), 0);
+});
+
+test('a server that still holds another job of the person stays open; the taken one alone is over', async () => {
+  const w = trial(ME), made = await call(w.e, 'POST', 'batch', fill([job(), job('j2')]));
+  await tick(w.e, now);
+  for (const id of ['j1', 'j2']) await call(w.e, 'POST', 'result', {job: id, state: 'prepared', filled: 5, left: 0, ms: 1000, costMicro: 12}, {headers: {authorization: `Bearer ${await readyToken(w.e, made.batch)}`}});
+  assert.equal((await take(w, 'j1')).status, 200);
+  await tick(w.e, later(5));
+  assert.deepEqual([w.closed, w.held()], [[], 1]);
+  assert.deepEqual([(await formNow(w)).form.taken, (await formNow(w, 'j2')).form.held], [true, true]);
+});
+
+test('a fault in asking who has the job stops nothing: the tick goes on, and the phone still gets its form', async t => {
+  const w = await begun(), prepare = w.e.STATS.prepare.bind(w.e.STATS), logged = t.mock.method(console, 'error', () => {});
+  const away = pattern => sql => pattern.test(sql) ? {bind: () => ({first: async () => { throw new Error('away'); }})} : prepare(sql);   // fails when run, as a database does
+  w.e.STATS.prepare = away(/^SELECT 1 AS yes WHERE EXISTS /);
+  await tick(w.e, later(5));
+  assert.deepEqual([w.closed, w.held(), logged.mock.calls.filter(each => /away/.test(each.arguments.join(' '))).length], [[], 1, 0], 'the other held forms are still looked at');
+  w.e.STATS.prepare = prepare;
+  await take(w, 'j1');
+  w.e.STATS.prepare = away(/^SELECT EXISTS /);
+  const got = await formNow(w);
+  assert.deepEqual([got.status, got.form.held, got.form.taken], [200, false, undefined]);
+});

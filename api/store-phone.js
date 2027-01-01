@@ -1,5 +1,6 @@
 // An allowed iPhone reads Focus, Jobs and Applying from its account's store, read only (spec "The phone's read path"):
-// GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow}.
+// GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
+// `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
 import {accountOf} from '../shared/pro.js';
@@ -40,12 +41,12 @@ async function give(request, env, versions) {
   const {account, install, writer, refused} = await caller(request, env, 'PUT');
   if (refused) return refused;
   if (!copyOn(env, install)) return json(404, {ok: false});
-  const {id, allow} = await request.json().catch(() => ({})) || {};
-  if (typeof id !== 'string' || !id || typeof allow !== 'boolean') return json(400, {ok: false, error: 'bad body'});
+  const {id, allow, store} = await request.json().catch(() => ({})) || {};
+  if (typeof id !== 'string' || !id || typeof allow !== 'boolean' || (store !== undefined && typeof store !== 'string')) return json(400, {ok: false, error: 'bad body'});
   // Taking it back needs no yes and no connected phone; giving needs both.
   if (allow) {
     if (!(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     if (!await env.STATS.prepare('SELECT 1 AS x FROM phones WHERE id = ? AND install = ? AND allowed_at IS NOT NULL').bind(id, install).first()) return json(409, {ok: false, error: 'not connected'});
   }
-  return ask(env, account.id, {writer, phone: id, allow, versions});
+  return ask(env, account.id, {writer, phone: id, allow, known: allow ? store || undefined : undefined, versions});   // taking back is never refused for an old id
 }

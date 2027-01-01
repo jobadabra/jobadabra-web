@@ -81,7 +81,7 @@ const byLink = async (env, link) => (typeof link === 'string' && SECRET.test(lin
 /** What the page shows of this form now. `titleOf(row)` -> {title, company} from the sealed batch (api/ready.js), {} once it is gone. */
 async function shown(env, row, now, titleOf) {
   const {form, press} = await formOf(env, row.install, row.job, now), {title = '', company = ''} = await titleOf(row).catch(() => ({}));
-  return {ok: true, title: String(title).slice(0, 160), company: String(company).slice(0, 120), form: {held: form.held, until: form.until, ended: form.ended, check: form.check}, press, said: row.said || ''};
+  return {ok: true, title: String(title).slice(0, 160), company: String(company).slice(0, 120), form: {held: form.held, until: form.until, ended: form.ended, check: form.check, ...(form.taken && {taken: true})}, press, said: row.said || ''};
 }
 
 // POST open {link}: the first phone that asks gets the form; the same phone asking again finds its own.
