@@ -3,7 +3,9 @@
 // Design: a take adds 1 to the job's turn in one statement, so an older turn's renewal, Send and Stop find another number. Our server takes a job when it starts to fill it (api/ready-turn.js `serverStep`), not when it is handed over: a form still waiting in line is
 //   the computer's to take, and that take ends the server's row (api/ready-line.js endRows), so every check of a live row refuses the old run too. The Send itself stays in ready_attempts: one per install AND job, for good.
 // Invariants: only the site's clock counts; a lock that ran out stays its owner's until someone else takes it; a late "it was sent" is always kept; an app that never calls this works as before. Guard: test/unit/api/ready/ready-lock.test.js.
+import {deviceOf} from '../shared/device-token.js';
 import {readAccount} from '../shared/pro.js';
+import {hasStore, storeOf} from '../shared/store/place.js';
 import {PRESS_MS, WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
@@ -287,6 +289,29 @@ async function recorded(env, install, account, job, given, now) {
   return about.length ? reply(200, {}) : old;
 }
 
+/**
+ * May this computer be permitted to send? An account whose data moved to our database (or is moving) permits only its own signed-in device: the install number is copied with the app's data, and an old copy that
+ * sees none of the account's records could send a job twice. -> a refusal, or null. Why (1 Jan 2027): 401 / 403, never 409, which apps as old as 0.9.112 read as an answer about the job; this they wait on.
+ */
+export async function movedRefusal(env, install, token, now = new Date()) {
+  if (!hasStore(env) || !env.STORE_OWNER_ACCOUNT) return null;
+  try {
+    const account = await accountIdOf(env, install);
+    if (account !== env.STORE_OWNER_ACCOUNT) return null;   // only this account can move (api/store-move.js)
+    const {state} = await (await storeOf(env, account).fetch('https://store/where', {method: 'POST', body: JSON.stringify({account, where: true})})).json();
+    if (state === 'mac') return null;
+    if (state !== 'moving' && state !== 'moved') throw new Error(`state not read: ${state}`);
+    const got = await deviceOf(new Request('https://store/device', {headers: token ? {authorization: `Bearer ${token.replace(/^Bearer /, '')}`} : {}}), env, now);
+    if (got.state === 'unknown') return reply(503, {error: 'later'});
+    if (got.state !== 'ok') return reply(401, {error: 'signed out'});
+    return got.account === account ? null : reply(403, {error: 'other account'});
+  } catch (error) {
+    if (error instanceof Unread) throw error;   // no account read: lock() answers, as for every other question about it
+    console.error(`moved account not checked: ${error.message}`);
+    return reply(503, {error: 'later'});
+  }
+}
+
 /** POST /api/ready/lock {do, job, …} with the install's own key. Like a take-back it asks for no consent, plan or switch: it only takes work away from our server or refuses a Send. -> {status, body} */
 export async function lock(env, install, given, now = new Date(), from = {}) {
   try { return await asked(env, install, given, now, from); } catch (error) {
@@ -295,12 +320,17 @@ export async function lock(env, install, given, now = new Date(), from = {}) {
   }
 }
 
-// `from.recorded`: /api/ready/send has asked or told the record already, under its own press and names.
+// `from.recorded`: /api/ready/send has asked or told the record already, under its own press and names. `from.device`: the x-account-device header, the signed-in device's token.
 async function asked(env, install, given, now, from) {
   if (given?.do === 'here') return here(env, install);
   const job = String(given?.job || ''), turn = given?.turn;
   if (!JOB.test(job)) return reply(400, {error: 'bad job'});
   if (['renew', 'give', 'send'].includes(given.do) && !(Number.isInteger(turn) && turn > 0)) return reply(400, {error: 'bad turn'});
+  if (!from.recorded && ['take', 'send'].includes(given.do)) {
+    const refused = await movedRefusal(env, install, from.device, now);
+    // A take is no permit: when nobody can say whether the account moved, it goes on as it did, and the Send right after it waits.
+    if (refused && !(given.do === 'take' && refused.status === 503)) return refused;
+  }
   if (!from.recorded && ['send', 'told', 'answer'].includes(given.do) && ['owner', 'on'].includes(env.SEND_RECORD)) {
     const account = await accountIdOf(env, install);
     if (recordOn(env, account)) {
