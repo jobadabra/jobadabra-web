@@ -181,6 +181,7 @@ export class AccountStoreObject {
   // Why (review of #914): the mail goes as soon as the database is emptied (its keys are already gone). Told after the files, one failed cleanup lost it: the retry finds nothing to tell of.
   async emptied(account, held, install) {
     await this.state.storage.deleteAll();
+    this.built = {};   // deleted data is not held on to
     if (held) await tellOwner(this.env, 'store-deleted', install, undefined, account);
   }
 
