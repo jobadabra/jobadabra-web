@@ -47,7 +47,7 @@ async function keepAnswers({env, account, codec, store, code, asked, current, no
   if (asked.answers.some(each => !open.has(each.label) && !hidden.has(each.label))) return no(409, 'no such question');
   const answers = {...(await typedAt(env, account, codec, store, code))?.answers}, once = asked.answers.filter(each => hidden.has(each.label) && each.value);
   for (const {label, value} of asked.answers.filter(each => !hidden.has(each.label))) { if (value) answers[label] = value; else delete answers[label]; }
-  for (const [name, value] of [[`fill/${code}.answers.json`, {at: now.toISOString(), answers}], ...(once.length ? [[ONCE(code), once.map(({label, value}) => ({label, value}))]] : [])]) {
+  for (const [name, value] of [[`fill/${code}.answers.json`, {at: now.toISOString(), answers}], ...(once.length ? [[ONCE(code), {run: asked.run, answers: once.map(({label, value}) => ({label, value}))}]] : [])]) {
     const made = await save(env, account, codec, store, name, value);
     if (made.full) return no(507, 'full');
     if (made.moved !== undefined) return no(409, 'busy');
@@ -96,8 +96,11 @@ const fieldOf = typed => given => {
 };
 
 // The facts a fill answers from, in the night batch's shape (public repo desktop/ready-fill). No work table for a run without one.
-async function batch({env, account, codec, store, open, job}) {
-  const {inputs, profile, answers, stamp} = await sources(env, account, store, job), code = open.name;
+async function batch({env, account, codec, store, open, job, run}) {
+  const code = open.name, once = await kept(env, account, codec, store, ONCE(code));
+  if (once) await dropOnce(env, account, store, code);   // read once, also by a run that is refused below
+  const own = once?.run === run ? once.answers : undefined;   // only the fill the person's press started
+  const {inputs, profile, answers, stamp} = await sources(env, account, store, job);
   if (stamp !== open.stamp) return no(409, 'changed');   // the facts or the posting moved since the press: nothing old is typed into a form
   const pdf = async name => { const bytes = await keptBytes(env, account, codec, store, name); return bytes ? base64(bytes) : ''; };
   const kit = await kept(env, account, codec, store, `prepared/${code}.kit.json`);
@@ -108,8 +111,6 @@ async function batch({env, account, codec, store, open, job}) {
   // The job's own CV and letter, or no fill: never without one of them, and never the general ones in their place.
   const letterPdf = await pdf(`cover-letter/jobs/${code}.pdf`);
   if (!cv || !letterPdf) return no(409, 'changed');
-  const own = await kept(env, account, codec, store, ONCE(code));
-  if (own) await dropOnce(env, account, store, code);   // read once
   return json(200, {ok: true, batch: {
     contact: {...inputs?.contact, acceptConsents: inputs?.acceptConsents !== false},
     facts: {profile, standard, search: inputs?.search || '', cvFacts: inputs?.cvFacts || '', knowledge: '', work: inputs?.work || ''},
@@ -127,7 +128,7 @@ export async function fillStep({env, account, codec, store, sql, asked, open, jo
     sql.exec('INSERT INTO fill_days (day, job, calls) VALUES (?, ?, 1) ON CONFLICT (day, job) DO UPDATE SET calls = calls + 1', day, code);
     return json(200, {ok: true});
   }
-  if (asked.action === 'read') return batch({env, account, codec, store, open, job});
+  if (asked.action === 'read') return batch({env, account, codec, store, open, job, run: asked.run});
   const given = asked.fill;
   if (asked.action !== 'keep' || !STATES.includes(given?.state) || !Array.isArray(given.fields)) return no(400, 'bad body');
   let picture;

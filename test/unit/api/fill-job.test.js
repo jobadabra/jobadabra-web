@@ -281,6 +281,22 @@ test('a private answer no run read is deleted at the next look', async () => {
   assert.deepEqual((await w.names()).filter(name => name.includes('once')), []);
 });
 
+test('a private answer whose own run could not use it is deleted, and no other run types it', async () => {
+  const w = await ready();
+  await fill(w);
+  await runFill(body => w.call(w.started[0], body), {review: look([{label: 'Disability', kind: 'text', required: false, value: '', state: 'empty'}])});
+  await w.answer([{label: 'Disability', value: 'SECRET-ANSWER'}]);
+  const [storage] = w.stores.values();
+  storage.sql.exec("UPDATE runs SET run = 'another-run'");
+  const other = await w.call(w.started[1].replace(/~[^~]+~/, '~another-run~'), {action: 'read'});
+  assert.ok(!JSON.stringify(other).includes('SECRET-ANSWER'));
+  storage.sql.exec('DELETE FROM runs');
+  await w.answer([{label: 'Disability', value: 'SECRET-ANSWER'}]);
+  storage.sql.exec("UPDATE runs SET stamp = 'facts changed since'");
+  assert.equal((await w.call(w.started[2], {action: 'read'})).error, 'changed');
+  assert.deepEqual((await w.names()).filter(name => name.includes('once')), []);
+});
+
 test('a run is told a site our container accepts', async () => {
   const w = await ready();
   await fill(w);

@@ -168,6 +168,12 @@ test('the computer comes back and takes the job on itself: no run starts, and a 
   assert.deepEqual(await sent.route('POST'), [200, 'applied']);
 });
 
+test('the same job under a link with tracking, another host case or a last slash is still left alone', async () => {
+  const w = await pressed();
+  await w.application({stage: 'Applied', applied_on: '2027-01-01', url: 'https://JOBS.example/1/?utm_source=mail'});
+  assert.deepEqual(await w.route('POST'), [200, 'applied']);
+});
+
 // A Background or Full automation Apply leaves the record's stage as it was while it waits; only the computer's Applying list says it has the job.
 test('a job in the computer\'s Applying list is the computer\'s, whatever its record says', async () => {
   const w = await pressed();

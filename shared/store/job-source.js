@@ -32,7 +32,8 @@ export function neverPrepared(job) {
 /** The job's name in everything a run writes: from its link alone, so an Always on find and the computer's own record of it are one job, and the computer can work the name out itself. */
 export const keyOf = async url => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(String(url).trim())))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
-const linked = async (store, table, url) => (await store.list(table)).filter(row => String(row.data.url || '').trim() === String(url).trim());
+// By the store's own link key: the same job with a tracking parameter, another host case or a trailing slash is this job.
+const linked = async (store, table, url) => (await store.list(table)).filter(row => urlKey(row.data.url) === urlKey(url));
 
 /** 'applied' | 'closed' | 'on-computer' | null: why the job is no longer ours to prepare, by what the computer's records of the same link and its Applying list say. `applying_here` never runs out. */
 export async function takenElsewhere(store, url) {
