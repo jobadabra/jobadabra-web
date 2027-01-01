@@ -13,7 +13,7 @@ export const WRITERS = ['mac', 'server', 'phone'];
 const ID = /^[A-Za-z0-9_:-]{1,128}$/;
 const WORD = /^[\p{L}\p{N} _.+-]{0,30}$/u;   // one of the app's fixed words
 // The columns whose value has a narrower shape than a word; empty is always allowed.
-const SHAPES = {app_id: ID, active: /^[01]$/, day: /^\d{4}-\d{2}-\d{2}$/, started_at: /^\d{4}-\d{2}-\d{2}[T ][\d:.+Z-]{4,20}$/};
+const SHAPES = {app_id: ID, active: /^[01]$/, private: /^[01]$/, day: /^\d{4}-\d{2}-\d{2}$/, started_at: /^\d{4}-\d{2}-\d{2}[T ][\d:.+Z-]{4,20}$/};
 // How a value stands in its column, when written and when asked for: the same both ways, or a filter finds nothing.
 const cell = value => (typeof value === 'boolean' ? String(Number(value)) : String(value ?? ''));
 const SEND_ENDS = ['sent', 'unknown', 'failed_before_send'];

@@ -19,6 +19,15 @@ export async function agreed(env, account, kind, versions = VERSIONS) {
   return true;
 }
 
+/** The words from this version on say that answers about health or a criminal record are kept too (approved 1 Jan 2027). */
+export const PRIVATE_VERSION = 4;
+
+/** Whether the standing yes covers private answers. A database failure counts as no. */
+export async function privateAgreed(env, account) {
+  const row = await Promise.resolve().then(() => latest(env, account, 'store')).catch(() => null);
+  return !!row && !row.withdrawn_at && row.version >= PRIVATE_VERSION;
+}
+
 /** The yes to the store in one read: 'yes' now, 'past' (given once: taken back, or to other words) or 'never'. Throws when the database cannot answer, for a caller where that is "later" and not "no". */
 export async function storeYes(env, account, versions = VERSIONS) {
   const row = await latest(env, account, 'store');

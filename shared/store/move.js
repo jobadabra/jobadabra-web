@@ -36,7 +36,7 @@ export function gate(storage, {device, given}, now) {
   return move.state === 'moved' ? json(409, {ok: false, error: 'moved'}) : null;
 }
 
-const counts = storage => Object.fromEntries(COUNTED.map(table => [table, rows(storage, `SELECT COUNT(*) AS n FROM ${table} WHERE deleted = 0`)[0].n]));
+const counts = (storage, tables) => Object.fromEntries(tables.map(table => [table, rows(storage, `SELECT COUNT(*) AS n FROM ${table} WHERE deleted = 0`)[0].n]));
 
 // Everything goes but what must outlive a move: which jobs were sent or are being sent (`sends`: never send twice), the phones a computer allowed, and the store's own counters and move (`meta`).
 // Why (#955 review): those tables are never touched and the rows go in one transaction, so no failure can lose them (the files go before it; `emptying` covers that). A new store id, so an old cache is told "store changed"; revs only go on.
@@ -99,8 +99,9 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
   if (what === 'commit') {
     if (!mine) return no('other');
     if (!told || COUNTED.some(table => !Number.isInteger(told[table]))) return json(400, {ok: false, error: 'bad body'});
-    const have = counts(storage);
-    if (COUNTED.some(table => have[table] !== told[table])) return no('counts', {have});
+    // `answers` is counted when the caller says a number: a computer from before the table says none, and must still finish its move.
+    const asked = Number.isInteger(told.answers) ? [...COUNTED, 'answers'] : COUNTED, have = counts(storage, asked);
+    if (asked.some(table => have[table] !== told[table])) return no('counts', {have});
     keep(storage, {state: move.to === 'server' ? 'moved' : 'mac', since: now.toISOString(), done: moveId});
     return answer(storage, store, jobs);
   }

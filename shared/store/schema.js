@@ -26,6 +26,9 @@ export const TABLES = {
   cron_runs: {clear: ['kind', 'started_at'], hashed: {}},
   texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge', 'sensitive']},
   settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten']},
+  // One answer or note line (section, question, value, order, private, changed at, computer: all sealed). The id is the app's, the same for one question on every computer, and holds none of its words:
+  // it is kept readable. `private` stays on a removed row, so a later stale change to it keeps nothing (sync.js).
+  answers: {clear: ['private'], hashed: {}},
   conflicts: {clear: [], hashed: {}},   // the losing side of a sync conflict, kept for the person to read (shared/store/sync.js)
   lists: {clear: [], hashed: {}},   // what only the computer can work out for the phone: Focus, and each application's step (phone-lists.js)
 };
@@ -39,7 +42,7 @@ const createRecordTable = (name, table) => `CREATE TABLE ${name} (id TEXT PRIMAR
 /** The migration steps in order; step n+1 brings a database at version n up to date. */
 export const MIGRATIONS = [
   [
-    ...Object.entries(TABLES).filter(([name]) => !['conflicts', 'lists'].includes(name)).flatMap(([name, table]) => [
+    ...Object.entries(TABLES).filter(([name]) => !['conflicts', 'lists', 'answers'].includes(name)).flatMap(([name, table]) => [
       createRecordTable(name, table),
       `CREATE INDEX ${name}_rev ON ${name}(rev)`,
       ...(table.unique ? [`CREATE UNIQUE INDEX ${name}_live ON ${name}(${table.unique}) WHERE deleted = 0`] : []),
@@ -71,6 +74,7 @@ export const MIGRATIONS = [
     'CREATE TABLE applied (kind TEXT NOT NULL, save TEXT NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save))',
     'CREATE TABLE memory (tbl TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tbl, id))',
   ],
+  [createRecordTable('answers', TABLES.answers), 'CREATE INDEX answers_rev ON answers(rev)'],
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

@@ -174,3 +174,11 @@ test('a file cleanup that fails after the copy is gone still mails the person, o
   assert.equal((await back(env, A)).status, 200);
   assert.equal(sent.length, 1);
 });
+
+test('a takeover hands over no private answer', async () => {
+  const {env, db} = await held();
+  db.exec("INSERT INTO answers (id, private, data, rev, writer, deleted) VALUES ('open', '0', NULL, 1, 'mac', 1), ('closed', '1', NULL, 2, 'mac', 1)");
+  await mailed(env, C);
+  assert.equal((await take(env, C)).status, 200);
+  assert.deepEqual(db.prepare('SELECT id FROM answers').all().map(one => one.id), ['open']);
+});

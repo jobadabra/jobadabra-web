@@ -204,3 +204,12 @@ test('what was sent, and what is being sent, outlives a begin, a commit, a drop 
   assert.equal(await refused(), true, 'after commit');
   assert.equal((await ask({finish: {urlKey: 'x.test/open', claim: open.claim, state: 'sent', writer: 'server'}})).ok, true);
 });
+
+test('a move counts answers when the computer says a number, and finishes for one that says none', async () => {
+  for (const [counts, state] of [[none, 'moved'], [{...none, answers: 1}, 'moved'], [{...none, answers: 2}, undefined]]) {
+    const {go, call} = await world();
+    await go('begin', FIRST, {to: 'server'});
+    await call({move: FIRST, since: 0, ops: [{opId: 'op-answer-1', table: 'answers', id: 'q1', base: 0, set: {question: 'Notice?', value: 'one month', private: false}}]});
+    assert.equal((await go('commit', FIRST, {counts})).state, state, JSON.stringify(counts));
+  }
+});
