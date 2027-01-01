@@ -26,7 +26,7 @@ function local(moment, timeZone) {
 const daysBetween = (from, to, timeZone) => Math.round((Date.parse(local(to, timeZone).day) - Date.parse(local(from, timeZone).day)) / DAY);
 
 function item(kind, priority, row, {title, due, tone, button = '', link = ''}) {
-  return {priority, kind, title: text(title), company: text(row.company), line: text(row.title), due: text(due), tone, button, link: web(link), job: web(row.url)};
+  return {priority, kind, title: text(title), company: text(row.company), line: text(row.title), due: text(due), tone, button, link: web(link), job: web(row.url), app: String(row.id)};   // `app`: what the phone's Done names
 }
 
 /** Their message is the latest one: reply, book or offer, or null when nothing is asked of the person here. */
@@ -83,7 +83,7 @@ function prepare(row, who, coming, now, timeZone) {
   return item('prepare', soon ? 1 : 2, row, {title: `Prepare for ${who}`, due: `Interview ${local(coming, timeZone).words}`, tone: soon ? 'bad' : 'warn'});
 }
 
-/** -> [{kind, title, company, line, due, tone, button, link, job}], what cannot wait first. `now`: ms; `timeZone`: the person's own (IANA). */
+/** -> [{kind, title, company, line, due, tone, button, link, job, app}], what cannot wait first. `now`: ms; `timeZone`: the person's own (IANA). */
 export function focusItems({applications = [], events = [], interviews = []}, {now, timeZone = 'UTC'}) {
   const histories = new Map(), seen = new Map();
   for (const event of events) if (event.app_id) {
