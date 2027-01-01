@@ -24,6 +24,7 @@ function site() {
   const w = trial('', {});
   w.e.RECORDS = records();
   w.e.SENT_KEY = 'k'.repeat(32);
+  w.e.SEND_RECORD = 'on';
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', 'a@example.com', 'pro', 'active', 'x')").run();
   w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(ME);

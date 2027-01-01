@@ -52,6 +52,27 @@ export async function askToSend(env, account, {press, names, device, by}, now = 
   }
 }
 
+/**
+ * For a sender that names one attempt again after a lost answer or a page that took nothing (the old lock's callers, api/ready-lock.js): its own press may go again while it is open or told `nothing_pressed`,
+ * and only when no other press of the job is in the way. -> askToSend's answer, with `fresh` on a yes: whether this call opened the press (only then may a refusal elsewhere take it back).
+ */
+export async function askAgain(env, account, press_, now = new Date()) {
+  const got = await askToSend(env, account, press_, now);
+  if (got.ok) return {...got, fresh: true};
+  if (got.why !== 'used') return got;
+  const {press, names, device, by} = press_;
+  try {
+    const jobs = await numbers(env, account, names), at = now.toISOString(), until = new Date(now.getTime() + PRESS_MS).toISOString();
+    const reopened = await env.RECORDS.prepare(`UPDATE send_record SET state = 'open', word = '', by_whom = ?, device = ?, at = ?, until = ? WHERE account = ? AND press = ? AND state = 'nothing_pressed' AND NOT EXISTS (SELECT 1 ${OTHERS(jobs.length)} AND r.state IN ('open', 'sent'))`).bind(by, device, at, until, account, press, account, ...jobs, press).run();
+    if (reopened.meta.changes === 1) return {ok: true, until, fresh: true};
+    const row = await rowOf(env, account, press);
+    return row?.state === 'open' ? {ok: true, until: row.until, fresh: false} : {ok: false, why: row?.state === 'nothing_pressed' || !row ? 'later' : row.state, press};
+  } catch (error) {
+    console.error(`send not permitted: ${error.message}`);
+    return {ok: false, why: 'later'};
+  }
+}
+
 /** A press nobody could hold back (the person's own browser), told when it is heard of. It is written whatever else is there. Said again, it changes nothing. Throws when it could not be written: say it again. */
 export async function pressedAnyway(env, account, {press, names, device}, now = new Date()) {
   checked({press, names, device});

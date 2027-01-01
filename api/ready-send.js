@@ -5,7 +5,7 @@
 // Guard: test/unit/api/ready/ready-send.test.js.
 import {readAccount} from '../shared/pro.js';
 import {answerPress, askToSend, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
-import {lock} from './ready-lock.js';
+import {lock, recordOn} from './ready-lock.js';
 
 const HOW = ['sent', 'nothing_pressed', 'moved_on', 'form_open', 'no_word'];
 const JOB = /^[\w.:-]{1,64}$/, UUID = /^[0-9a-f-]{36}$/;
@@ -21,6 +21,7 @@ export async function send(env, install, writer, given, now = new Date()) {
   let account;
   try { account = (await readAccount(env, install))?.id || ''; } catch { return later(); }
   if (!account) return reply(401, {error: 'no account'});
+  if (!recordOn(env, account)) return reply(404, {error: 'not found'});   // the app goes on with /api/ready/lock alone
   try {
     return await asked(env, install, account, `computer:${writer.secret.slice(0, 32)}`, given || {}, now);
   } catch (error) {
@@ -42,7 +43,7 @@ async function asked(env, install, account, device, given, now) {
   if (what === 'ask') return ask(env, install, account, device, given, now);
   if (what === 'pressed') {
     await pressedAnyway(env, account, {press, names, device}, now);
-    const told = await lock(env, install, {do: 'told', job, attempt: press, ended: 'no_word'}, now);
+    const told = await lock(env, install, {do: 'told', job, attempt: press, ended: 'no_word'}, now, {recorded: true});
     return told.status === 200 ? reply(200) : later();
   }
   if (what === 'ended') return ended(env, install, account, device, given, now);
@@ -60,7 +61,7 @@ async function ask(env, install, account, device, {press, names, by, job, turn},
   // The old lock knows one attempt per job, and lets the same one go again only after "nothing was pressed": so the new press takes that name there.
   const held = await attemptOf(env, install, job);
   const attempt = held?.ended === 'not_taken' ? held.attempt : press;
-  const old = await lock(env, install, {do: 'send', job, turn, attempt, person: by === 'person'}, now);
+  const old = await lock(env, install, {do: 'send', job, turn, attempt, person: by === 'person'}, now, {recorded: true});
   if (old.status === 200) return reply(200, {until: got.until});
   await takeBack();
   if (old.status === 503) return later();
@@ -76,7 +77,7 @@ async function ended(env, install, account, device, {press, names, job, how}, no
   // Refused by the record (another machine's press, or one since settled): the old lock is not told either. Nor while another press may have gone: its attempt is the one the old lock holds.
   if (how === 'nothing_pressed' && (mine?.state !== 'nothing_pressed' || presses.some(row => row.state === 'open' || row.state === 'sent'))) return reply(200);
   const held = await attemptOf(env, install, job);
-  const told = await lock(env, install, {do: 'told', job, attempt: held?.attempt || press, ended: how === 'sent' ? 'confirmed' : how === 'nothing_pressed' ? 'not_taken' : how}, now);
+  const told = await lock(env, install, {do: 'told', job, attempt: held?.attempt || press, ended: how === 'sent' ? 'confirmed' : how === 'nothing_pressed' ? 'not_taken' : how}, now, {recorded: true});
   return told.status === 200 ? reply(200) : later();
 }
 
@@ -87,7 +88,7 @@ async function answer(env, install, account, {press, sent, job}, now) {
   const got = await answerPress(env, account, {press, sent}, now);
   if (!got.ok && got.why !== 'unknown') return reply(409, {why: got.why});
   if (!job) return got.ok ? reply(200) : reply(409, {why: 'unknown'});
-  const old = await lock(env, install, {do: 'answer', job, sent, attempt: press}, now);
+  const old = await lock(env, install, {do: 'answer', job, sent, attempt: press}, now, {recorded: true});
   if (old.status === 200) return reply(200);
   if (old.status === 503) return later();
   if (got.ok) return reply(200);   // the record has it; the old lock holds nothing this answer is about

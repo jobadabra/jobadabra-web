@@ -1,0 +1,108 @@
+// Guard: one application must not go twice from two computers of one account, each with its own install number, also with the apps people have today (a job code, no link key).
+// Plays POST /api/ready/lock through the real route and databases. Everyone here is made up.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {readFileSync, readdirSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {test} from 'node:test';
+import {ready} from '../../../../api/ready.js';
+import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
+
+const TWO = '99999999-2222-4333-8444-555555555555';
+
+function records() {
+  const db = new DatabaseSync(':memory:'), folder = new URL('../../../../db/record-migrations/', import.meta.url);
+  for (const file of readdirSync(folder).sort()) db.exec(readFileSync(new URL(file, folder), 'utf8'));
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), now: () => ({meta: {changes: Number(db.prepare(text).run(...args).changes)}}), async run() { return this.now(); },
+    first: async () => db.prepare(text).get(...args) ?? null, all: async () => ({results: db.prepare(text).all(...args)})});
+  const batch = async list => { db.exec('BEGIN'); try { const done = list.map(one => one.now()); db.exec('COMMIT'); return done; } catch (error) { db.exec('ROLLBACK'); throw error; } };
+  return {db, prepare: text => statement(text), batch};
+}
+function site({installs = [ME, TWO], mode = 'on'} = {}) {
+  const w = trial('', {});
+  Object.assign(w.e, {RECORDS: records(), SENT_KEY: 'k'.repeat(32), SEND_RECORD: mode});
+  w.e.STATS.db.exec('DELETE FROM pro_devices');
+  w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', 'a@example.com', 'pro', 'active', 'x')").run();
+  for (const install of installs) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
+  return w;
+}
+// What 0.9.112 sends: {do, job, turn, attempt, person?}; no link key, no writer headers.
+const post = async (w, install, body, at = now) => {
+  const response = await ready(new Request(`${SITE}/api/ready/lock`, {method: 'POST', headers: await keyOf(install), body: JSON.stringify(body)}), w.e, at);
+  return {status: response.status, ...(await response.json())};
+};
+async function press(w, install, {job = '1a2b3c4d', attempt = randomUUID(), person, urlKey, at = now} = {}) {
+  const {turn} = await post(w, install, {do: 'take', job}, at);
+  return {...await post(w, install, {do: 'send', job, turn, attempt, ...(person && {person}), ...(urlKey && {urlKey})}, at), attempt, turn};
+}
+
+test('two computers of one account, one job: the second is refused, in the words the old app reads, also a person\'s press', async () => {
+  const w = site(), one = await press(w, ME);
+  assert.equal(one.status, 200);
+  for (const person of [false, true]) {
+    const two = await press(w, TWO, {person});
+    assert.deepEqual([two.status, two.error, two.sent.state], [409, 'already', 'unknown']);
+  }
+  await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: one.attempt, ended: 'confirmed'});
+  assert.deepEqual((await press(w, TWO, {person: true, at: later(9)})).sent, {state: 'submitted', ended: ''});
+});
+
+test('asked again after a lost answer it is the same Send; a page that took nothing frees the job for either computer', async () => {
+  const w = site(), one = await press(w, ME);
+  assert.equal((await post(w, ME, {do: 'send', job: '1a2b3c4d', turn: one.turn, attempt: one.attempt})).status, 200);
+  assert.equal((await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: one.attempt, ended: 'not_taken'})).status, 200);
+  assert.equal((await press(w, ME, {attempt: one.attempt})).status, 200);
+  await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: one.attempt, ended: 'not_taken'});
+  assert.equal((await press(w, TWO)).status, 200);
+});
+
+test('"No" lets only the person\'s own press follow, from either computer; "Yes" closes it for both', async () => {
+  const w = site(), one = await press(w, ME);
+  await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: one.attempt, ended: 'no_word'});
+  assert.equal((await post(w, ME, {do: 'answer', job: '1a2b3c4d', sent: false}, later(5))).status, 200);
+  assert.deepEqual((await press(w, TWO, {at: later(5)})).sent, {state: 'not_submitted', ended: 'person_not_sent'});
+  const two = await press(w, TWO, {person: true, at: later(5)});
+  assert.equal(two.status, 200, JSON.stringify(two));
+  await post(w, TWO, {do: 'told', job: '1a2b3c4d', attempt: two.attempt, ended: 'no_word'}, later(5));
+  await post(w, TWO, {do: 'answer', job: '1a2b3c4d', sent: true}, later(9));
+  assert.equal((await press(w, ME, {person: true, at: later(9)})).sent.state, 'submitted');
+});
+
+test('a press in one computer\'s own browser is heard of once, and the other computer does not send it', async () => {
+  const w = site();
+  await post(w, ME, {do: 'told', job: '1a2b3c4d', attempt: randomUUID(), ended: 'no_word'});
+  assert.equal((await press(w, TWO, {person: true})).error, 'already');
+});
+
+test('the lock refuses (an old turn): nothing stays recorded against the other computer', async () => {
+  const w = site();
+  const {turn} = await post(w, ME, {do: 'take', job: '1a2b3c4d'});
+  assert.equal((await post(w, ME, {do: 'send', job: '1a2b3c4d', turn: turn + 1, attempt: randomUUID()})).error, 'old_turn');
+  assert.equal((await press(w, TWO)).status, 200);
+});
+
+test('one job under two addresses: a shared link key blocks it; two job codes with no link key in common are two jobs (known limit)', async () => {
+  const w = site();
+  assert.equal((await press(w, ME, {job: 'aaaa1111', urlKey: 'jobs.example/acme'})).status, 200);
+  assert.equal((await press(w, TWO, {job: 'bbbb2222', urlKey: 'jobs.example/acme'})).error, 'already');
+  assert.equal((await press(w, ME, {job: 'cccc3333'})).status, 200);
+  assert.equal((await press(w, TWO, {job: 'dddd4444'})).status, 200);
+});
+
+test('unchanged: switched off, another account while only the owner is on, and an install with no account', async () => {
+  for (const w of [site({mode: 'off'}), Object.assign(site({mode: 'owner'}), {}), site({installs: []})]) {
+    assert.equal((await press(w, ME)).status, 200);
+    assert.equal((await press(w, TWO)).status, 200);
+    assert.equal(w.e.RECORDS.db.prepare('SELECT COUNT(*) AS n FROM send_record').get().n, 0);
+  }
+  const owner = site({mode: 'owner'});
+  owner.e.STORE_OWNER_ACCOUNT = 'acc_a';
+  await press(owner, ME);
+  assert.equal((await press(owner, TWO)).error, 'already');
+});
+
+test('a record that cannot be written: no Send', async () => {
+  const w = site();
+  delete w.e.SENT_KEY;
+  assert.deepEqual([(await press(w, ME)).status, w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts').get().n], [503, 0]);
+});
