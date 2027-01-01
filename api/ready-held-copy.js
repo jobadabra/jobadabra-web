@@ -71,7 +71,7 @@ const copiesOf = async (env, id, now) => (await env.STATS.prepare('SELECT c.job 
 async function makeCopies(env, row, now) {
   if (!offered(env, row.install) || await said(env, row.install) !== 'yes' || !await agreed(env, row.install)) return;   // and the yes to our servers itself, to its current words
   const {results} = await env.STATS.prepare(`SELECT j.job FROM ready_jobs j WHERE j.batch = ? AND j.cleared_at IS NULL AND j.state IN ('prepared', 'partial') AND NOT ${SENT}`).bind(row.id, row.install).all();
-  const until = new Date(heldUntil(row) + DAYS_MS).toISOString();
+  const until = new Date(heldUntil(env, row) + DAYS_MS).toISOString();
   if (until <= now.toISOString()) return;
   for (const {job} of results) {
     const kept = await env.HOSTED_STATE.get(keptKey(row.install, 'handoff', row.id, job));
