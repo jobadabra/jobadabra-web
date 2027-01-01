@@ -58,6 +58,12 @@ export async function endJob(env, account, urlKey, state, now = new Date(), atte
   } else await env.RECORDS.prepare("UPDATE sent_jobs SET state = ?, at = ? WHERE account = ? AND job = ? AND attempt IS ? AND state IN ('claimed', 'claimed_by_person')").bind(state, at, account, job, attempt).run();
 }
 
+/** The job's row, whatever its state: {state, attempt} or null. Throws when it cannot be read. */
+export async function jobRow(env, account, urlKey) {
+  await sameKey(env);
+  return env.RECORDS.prepare('SELECT state, attempt FROM sent_jobs WHERE account = ? AND job = ?').bind(account, await jobNumber(env, account, urlKey)).first();
+}
+
 /** The open or unproven claim of the job: {attempt, at, call} or null. */
 export async function openClaim(env, account, urlKey) {
   await sameKey(env);

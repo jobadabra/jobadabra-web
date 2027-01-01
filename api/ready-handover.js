@@ -5,6 +5,7 @@
 import {accountOf} from '../shared/pro.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import * as ledger from '../shared/store/sent.js';
+import {agreed, answered as saidYes} from '../shared/store/consent.js';
 import {HELD_BY_A_COMPUTER, accountRow, release, renew, reserve} from './ready-reserve.js';
 import {LOCK_MS, confirmed} from './ready-turn.js';
 
@@ -131,9 +132,31 @@ export async function notSent(env, account, urlKey, attempt, now = new Date()) {
 // A claim's state in the words the app reads (api/ready-lock.js STATE): only the person's "No" differs; every other one reads as "it may have gone out".
 const appWord = state => (state === 'not_sent' ? 'not_submitted' : state);
 
-/** A computer's Send, before its permit: the ledger, then the store. -> {claim} or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
+// The person's yes to the store: 'yes' now, 'past' (given once, not now) or 'never'. Throws when the database cannot answer: that is "later", never "no".
+async function yesOf(env, account) {
+  if (!(await saidYes(env, account, 'store')).ever) return 'never';
+  return (await agreed(env, account, 'store')) ? 'yes' : 'past';
+}
+
+// Why (1 Jan 2027): without a current yes a computer's Send works as with the handover off, and nothing new is recorded; without it our server cannot send either (the store refuses).
+// What was recorded under an earlier yes still holds: a job it names is not sent again by itself. Only read here.
+async function withoutYes(env, account, urlKey, {person, attempt}) {
+  const row = await ledger.jobRow(env, account, urlKey);
+  const theirs = row && attempt && row.attempt === attempt && (row.state === 'claimed' || row.state === 'claimed_by_person');   // this very Send asking again
+  return !row || theirs || (person && row.state === 'not_sent') ? {off: true} : {refused: 'already', state: appWord(row.state)};
+}
+
+/** A computer's Send, before its permit: the ledger, then the store. -> {claim}, {off: true} (no yes: nothing claimed, send as ever) or {refused: 'already' | 'later', state}; nothing is left claimed when refused. */
 export async function claimForComputer(env, account, urlKey, {person, attempt, install}, now = new Date()) {
   const by = person ? 'person' : undefined, call = callOf(install);
+  try {
+    const yes = await yesOf(env, account);
+    if (yes === 'never') return {off: true};
+    if (yes === 'past') return await withoutYes(env, account, urlKey, {person, attempt});
+  } catch (error) {
+    console.error(`send not checked: ${error.message}`);
+    return {refused: 'later'};
+  }
   const sent = await ledger.claimJob(env, account, urlKey, now, {by, attempt, call});
   if (!sent.ok) return sent.state ? {refused: 'already', state: appWord(sent.state)} : {refused: 'later'};
   const got = await ask(env, account, {claim: {urlKey, writer: 'mac', by, attempt, call}});
@@ -143,10 +166,19 @@ export async function claimForComputer(env, account, urlKey, {person, attempt, i
   return got.status === 200 ? {refused: 'already', state: appWord(got.state)} : {refused: 'later'};
 }
 
+/** A Send permitted before the yes, whose end is not a proof: claimed now if nothing is recorded, so it is not sent again by itself. -> as claimForComputer. */
+export async function claimLate(env, account, urlKey, {attempt, install}, now = new Date()) {
+  const row = await ledger.jobRow(env, account, urlKey).catch(() => undefined);
+  if (row === undefined) return {refused: 'later'};
+  return row ? {} : claimForComputer(env, account, urlKey, {person: true, attempt, install}, now);
+}
+
 /** How the Send of `attempt` ended: `end` is 'sent', 'unknown' or 'failed_before_send'. 'sent' needs no claim id. -> false when the ledger or the store could not be written; the claim then stays, nobody sends by itself. */
 export async function endClaim(env, account, urlKey, claim, end, now = new Date(), {attempt = null, writer, call = null} = {}) {
   const got = claim || end === 'sent' || attempt ? await ask(env, account, {finish: {urlKey, claim, state: end, attempt, writer, call}}) : {status: 200};
-  const wrote = await ledger.endJob(env, account, urlKey, end, now, attempt, call).then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
+  // Without a current yes only what is already recorded is ended: 'sent' would otherwise add a row.
+  const write = async () => ((await yesOf(env, account)) === 'yes' || await ledger.jobRow(env, account, urlKey) ? ledger.endJob(env, account, urlKey, end, now, attempt, call) : null);
+  const wrote = await write().then(() => true, error => { console.error(`send end not written: ${error.message}`); return false; });
   return wrote && got.status !== 503;
 }
 

@@ -6,7 +6,7 @@
 import {accountOf} from '../shared/pro.js';
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
-import {claimEnd, claimForComputer, endClaim, freeUnwritten, handoverOn, here, notSent} from './ready-handover.js';
+import {claimEnd, claimForComputer, claimLate, endClaim, freeUnwritten, handoverOn, here, notSent} from './ready-handover.js';
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
@@ -84,6 +84,7 @@ async function permit(env, install, job, {turn, attempt, person, urlKey}, now) {
     if (!(mine_?.attempt === attempt && mine_.ended && mine_.ended !== 'not_taken')) {
       claimed = await claimForComputer(env, account, String(urlKey), {person: person === true, attempt, install}, now);
       if (claimed.refused) return claimed.refused === 'later' ? reply(503, {error: 'later'}) : reply(409, {error: 'already', sent: {state: claimed.state || 'unknown', ended: ''}});
+      if (claimed.off) claimed = null;
     }
   }
   // Only the request that made a claim takes it back, and not once another has asked for it: that one may have been permitted.
@@ -118,7 +119,8 @@ async function told(env, install, job, given, now) {
   if (!handoverOn(env, account)) return done;
   const key = String(urlKey), end = chrome === true ? 'sent' : claimEnd(ended);
   // Sent in the person's own browser was never claimed: claim it now, so nothing sends it again.
-  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now) : {claim};
+  const own = chrome === true ? await claimForComputer(env, account, key, {person: true, install}, now)
+    : end === 'unknown' && !claim ? await claimLate(env, account, key, {attempt: String(attempt || ''), install}, now) : {claim};
   let written = true;
   if (end && !own.refused) written = await endClaim(env, account, key, own.claim, end, now, {attempt: chrome === true ? null : String(attempt || ''), writer: 'mac'});
   else if (end === 'sent') written = await endClaim(env, account, key, null, end, now, {writer: 'mac'});   // a proof is written also where a claim is refused
