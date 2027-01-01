@@ -105,3 +105,15 @@ test('no record, no send; no writer, no account or a bad name: never a yes', asy
   w.e.STATS.db.exec('DELETE FROM pro_devices');
   assert.equal((await ask(w, turn, randomUUID())).status, 401);
 });
+
+test('asked through this route, a Send another computer made before the switch is refused too; if it cannot be carried over, "later"', async () => {
+  const {w, turn} = await held(), other = '99999999-2222-4333-8444-555555555555';
+  w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(other);
+  w.e.STATS.db.prepare("INSERT INTO ready_attempts (install, session, job, attempt, batch, at, state, ended) VALUES (?, 'computer', 'j1', ?, '', 'x', 'submitted', 'confirmed')").run(other, randomUUID());
+  const real = w.e.RECORDS.batch;
+  w.e.RECORDS.batch = async () => { throw new Error('down'); };
+  assert.equal((await ask(w, turn, randomUUID(), 'person')).status, 503);
+  w.e.RECORDS.batch = real;
+  const got = await ask(w, turn, randomUUID(), 'person');
+  assert.deepEqual([got.status, got.why], [409, 'sent']);
+});

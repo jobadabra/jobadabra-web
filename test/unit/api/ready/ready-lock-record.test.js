@@ -115,6 +115,20 @@ test('sent from the other computer before the switch: asked after it, refused', 
   w.e.SEND_RECORD = 'on';
   const got = await press(w, ME, {person: true, at: later(9)});
   assert.deepEqual([got.status, got.sent.state], [409, 'submitted']);
+  const carried = w.e.RECORDS.db.prepare('SELECT state, device FROM send_record WHERE press = ?').get(before.attempt);
+  assert.equal(carried.state, 'sent');
+  assert.match(carried.device, /^computer:app:/);
+});
+
+test('the earlier sends cannot be read or carried over: "later", nothing permitted; asked again it finishes', async () => {
+  const w = site({mode: 'off'});
+  await press(w, TWO);
+  w.e.SEND_RECORD = 'on';
+  const real = w.e.RECORDS.batch;
+  w.e.RECORDS.batch = async () => { throw new Error('down'); };
+  assert.deepEqual([(await press(w, ME, {at: later(5)})).status, w.e.STATS.db.prepare('SELECT COUNT(*) AS n FROM ready_attempts WHERE install = ?').get(ME).n], [503, 0]);
+  w.e.RECORDS.batch = real;
+  assert.equal((await press(w, ME, {at: later(6)})).error, 'already');
 });
 
 test('still open on the other computer before the switch: refused; the person\'s "No" on either computer then lets their own press', async () => {
