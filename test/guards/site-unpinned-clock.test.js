@@ -15,7 +15,7 @@ const SELF = 'guards/site-unpinned-clock.test.js';
 // CI's joined tree holds test/python and test/media elsewhere (tools/layout-map.txt), so the scan leaves them out in every tree.
 const MOVED = /^(python|media)\//;
 const READ = /\bDate\.now\(\)|\bnew Date\(\)/;
-const DATED = /new Date\(\s*Date\.now\(\)/;   // a date built from now, whatever is added or taken away, is a calendar value
+const DATED = /new Date\(.*Date\.now\(\)/;   // a date built from now, whatever is added or taken away, is a calendar value
 const SPAN = [/(?:-|(?<!=)[<>]=?)\s*Date\.now\(\)/, /Date\.now\(\)\s*(?:-\s*[A-Za-z_]|(?<!=)[<>])/, /\b(?:start|began|begin|t0)\w*\s*=\s*(?:await\s+)?Date\.now\(\)/i,
   /\b(?:deadline|end|until|timeout|limit|stop)\w*\s*=.*Date\.now\(\)\s*\+\s*\d/i];
 
@@ -43,5 +43,6 @@ test('what counts: a calendar read; not a span, a comment or a marked line', () 
   assert.equal(countLines('const deadline = Date.now() + 5000;'), 0);
   assert.equal(countLines('// new Date() in a comment\nconst now = new Date();   // clock: relative one reading for both'), 0);
   assert.equal(countLines('const before = new Date(Date.now() - DAY_MS);'), 1);
+  assert.equal(countLines('const old = new Date(Math.floor(Date.now() / 1000) * 1000 - DAY_MS);'), 1);
   assert.equal(countLines("t.mock.timers.enable({apis: ['setTimeout']});\nconst now = new Date();"), 1);
 });
