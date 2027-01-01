@@ -181,3 +181,26 @@ test('a wipe that fails halfway leaves a move to finish, not an account that loo
   assert.equal((await go('begin', 'move-cccc')).state, 'moving');
   assert.equal((await call({move: 'move-cccc', since: 0})).changes.length, 0);
 });
+
+test('what was sent, and what is being sent, outlives a begin, a commit, a drop and a wipe that fails (never send twice)', async () => {
+  const {env, go} = await world();
+  const stub = env.ACCOUNT_STORE.jurisdiction('eu'), object = stub.get(stub.idFromName('acc_a'));
+  const ask = async body => (await object.fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})})).json();
+  const claim = (urlKey, attempt) => ask({claim: {urlKey, writer: 'server', by: 'automatic', attempt}});
+  const sent = await claim('x.test/sent', 'attempt-1');
+  await ask({finish: {urlKey: 'x.test/sent', claim: sent.claim, state: 'sent', writer: 'server'}});
+  const open = await claim('x.test/open', 'attempt-2');
+  const refused = async () => (await claim('x.test/sent', 'attempt-9')).ok === false && (await claim('x.test/open', 'attempt-9')).ok === false;
+  await go('begin', FIRST);
+  assert.equal(await refused(), true, 'after begin');
+  await go('drop', FIRST);
+  assert.equal(await refused(), true, 'after drop');
+  const real = env.STORE_FILES.list;
+  env.STORE_FILES.list = async () => { throw new Error('down'); };
+  try { await go('begin', NEXT); } finally { env.STORE_FILES.list = real; }
+  assert.equal(await refused(), true, 'after a wipe that failed');
+  await go('begin', NEXT);
+  await go('commit', NEXT, {counts: none});
+  assert.equal(await refused(), true, 'after commit');
+  assert.equal((await ask({finish: {urlKey: 'x.test/open', claim: open.claim, state: 'sent', writer: 'server'}})).ok, true);
+});
