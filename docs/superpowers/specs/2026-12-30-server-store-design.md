@@ -567,7 +567,7 @@ In "In short", "We keep no database of your job search" becomes "Unless you turn
 | # | Question | Answer |
 |---|---|---|
 | 1 | Sensitive answers stored? | never (31 Dec 2026; replaces "only with a separate yes" of 30 Dec) |
-| 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to |
+| 3 | Turning Always on off deletes the store? | yes, everything except the coded record of jobs already applied to (1 Jan 2027: the copy writes no such record, STORE_SENDS is off, so /privacy no longer names one for it) |
 | 4 | May an e-mailed code alone restore CV, answers and history? | yes: CV, letters, ordinary answers, history; never Gmail, Notion, AI keys or sensitive answers |
 | 5 | Data in the EU? | yes, permanently, from the first creation |
 
