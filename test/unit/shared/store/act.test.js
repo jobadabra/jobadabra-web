@@ -50,7 +50,7 @@ test('Save makes the application the Mac would find, and takes it back; Dismiss 
   assert.deepEqual([(await press(store, 'save')).ok, await stageOf(store)], [true, 'Saved']);
 });
 test('a job under way is not closed, reopened or unsaved from the phone', async () => {
-  for (const stage of ['Applied', 'Interviewing', 'Kit ready', 'Rejected']) {
+  for (const stage of ['Applied', 'Kit ready', 'Rejected']) {
     const store = await withJob(stage);
     for (const what of ['dismiss', 'unsave']) assert.deepEqual(await press(store, what), {ok: false, error: 'sent'}, `${what} at ${stage}`);
     assert.equal(await stageOf(store), stage);
@@ -87,4 +87,69 @@ test('a job that is not there is gone, and a strange press is refused', async ()
   const store = await withJob();
   assert.deepEqual(await act(store, {opId: opId(), job: '00000000', what: 'save'}), {ok: false, error: 'gone'});
   for (const given of [{job: 'a1', what: 'send'}, {job: '', what: 'save'}, {what: 'save'}]) assert.deepEqual(await act(store, {opId: opId(), ...given}), {ok: false, error: 'bad body'});
+});
+
+const focus = (store, what, more = {}) => act(store, {opId: opId(), job: 'a1', what, ...more});
+const kinds = async store => Promise.all(store.rows('SELECT * FROM events WHERE deleted = 0').map(async row => (await store.unseal('events', row)).kind)).then(all => all.sort());
+const add = (store, table, id, set) => push(store, [{opId: opId(), table, id, base: 0, set}], {writer: 'mac'});
+
+test('Dismiss as on the Mac: a conversation under way is Closed, one that was applied to stays; the undo writes back what stood', async () => {
+  const store = await withJob('Interviewing'), once = {opId: opId(), job: await jobCode(LINK), what: 'dismiss'};
+  assert.deepEqual([(await act(store, once)).ok, await stageOf(store)], [true, 'Closed']);
+  assert.deepEqual([(await press(store, 'undismiss', {of: once.opId})).ok, await stageOf(store)], [true, 'Interviewing']);
+  const applied = await withJob('Interviewing');
+  await add(applied, 'events', 'e1', {app_id: 'a1', kind: 'Applied', at: '2026-12-01T10:00:00Z'});
+  assert.deepEqual([await press(applied, 'dismiss'), await stageOf(applied)], [{ok: false, error: 'sent'}, 'Interviewing']);
+});
+
+test('an undo takes only its own dismissal and never writes over a newer stage', async () => {
+  const store = await withJob('Saved'), once = {opId: opId(), job: await jobCode(LINK), what: 'dismiss'};
+  await act(store, once);
+  assert.deepEqual(await press(store, 'undismiss', {of: 'press-other1'}), {ok: false, error: 'gone'});
+  await press(store, 'save');
+  assert.deepEqual([(await press(store, 'undismiss', {of: once.opId})).ok, await stageOf(store)], [true, 'Saved']);
+});
+
+test('Withdraw writes the stage and one event, once; also on a job that was sent', async () => {
+  const store = await withJob('Applied'), once = {opId: opId(), job: 'a1', what: 'withdraw'};
+  assert.equal((await act(store, once)).ok, true);
+  await act(store, once);
+  await focus(store, 'withdraw');
+  assert.deepEqual([await stageOf(store), await kinds(store)], ['Withdrawn', ['Withdrawn']]);
+});
+
+test('Skip details once for a stage; the feedback presses only after a rejection that followed a screening, once', async () => {
+  const store = await withJob('Screening');
+  await focus(store, 'details_skipped');
+  await focus(store, 'details_skipped');
+  assert.deepEqual(await kinds(store), ['Details skipped']);
+  assert.deepEqual(await focus(store, 'feedback_request'), {ok: false, error: 'sent'});
+  const rejected = await withJob('Rejected');
+  assert.deepEqual(await focus(rejected, 'feedback_skip'), {ok: false, error: 'sent'});   // no screening on record
+  await add(rejected, 'events', 'e1', {app_id: 'a1', kind: 'Screening', at: '2026-12-01T10:00:00Z'});
+  await add(rejected, 'events', 'e2', {app_id: 'a1', kind: 'Rejected', at: '2026-12-02T10:00:00Z'});
+  assert.equal((await focus(rejected, 'feedback_request')).ok, true);
+  assert.equal((await focus(rejected, 'feedback_request')).ok, true);
+  const all = ['Feedback requested', 'Rejected', 'Screening'];
+  assert.deepEqual([(await rejected.byLink('applications', urlKey(LINK))).data.feedback_status, await kinds(rejected)], ['Asked for feedback', all]);
+  assert.deepEqual([(await focus(rejected, 'feedback_skip')), await kinds(rejected)], [{ok: false, error: 'sent'}, all]);
+});
+
+test('a feedback press cut off after its event still writes the record, without a second event', async () => {
+  const store = await withJob('Rejected');
+  await add(store, 'events', 'e1', {app_id: 'a1', kind: 'Screening', at: '2026-12-01T10:00:00Z'});
+  await add(store, 'events', 'e2', {app_id: 'a1', kind: 'Feedback requested', at: '2026-12-03T10:00:00Z'});
+  assert.equal((await focus(store, 'feedback_request')).ok, true);
+  assert.deepEqual([(await store.byLink('applications', urlKey(LINK))).data.feedback_status, await kinds(store)], ['Asked for feedback', ['Feedback requested', 'Screening']]);
+});
+
+test('an older undo leaves a later dismissal alone, and undoing a dismissal that changed nothing is fine', async () => {
+  const store = await withJob('Saved'), first = {opId: opId(), job: await jobCode(LINK), what: 'dismiss'}, again = {...first, opId: opId()};
+  await act(store, first);
+  await act(store, again);
+  assert.deepEqual([(await press(store, 'undismiss', {of: again.opId})).ok, await stageOf(store)], [true, 'Dismissed']);
+  await press(store, 'save');
+  await new Promise(done => setTimeout(done, 5));   // the two dismissals are told apart by their time
+  await press(store, 'dismiss');
+  assert.deepEqual([(await press(store, 'undismiss', {of: first.opId})).ok, await stageOf(store)], [true, 'Dismissed']);
 });
