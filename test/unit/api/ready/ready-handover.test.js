@@ -620,11 +620,12 @@ test('a "No" about another computer\'s claim does not free it once its retry has
   const arrived = new Promise(done => { reached = done; }), gate = new Promise(done => { go = done; });
   w.e.RECORDS.prepare = text => {
     const statement = prepare(text);
-    if (!text.includes("SET state = 'not_sent', at = ?")) return statement;
+    if (!/UPDATE sent_jobs SET state = CASE/.test(text)) return statement;
     return {bind: (...values) => ({run: async () => { reached(); await gate; return statement.bind(...values).run(); }})};
   };
   const no = mac(w, {do: 'answer', sent: false, urlKey: URL_KEY}, minutes(4), MY_SECOND);
-  await arrived;
+  // The "No" must stop at the ledger's statement: if it ends first, the hook above no longer matches it (it hung the file, and CI, without saying so).
+  assert.equal(await Promise.race([arrived.then(() => 'held'), no.then(() => 'ended')]), 'held');
   w.e.RECORDS.prepare = prepare;
   assert.equal((await mac(w, ask, minutes(4))).status, 200);
   go();
