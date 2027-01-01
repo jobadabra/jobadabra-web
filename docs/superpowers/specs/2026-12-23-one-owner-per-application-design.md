@@ -74,5 +74,17 @@ Counts and codes only: old turns refused, locks that ran out, "Was it sent?" ask
 - **Routes:** `POST /api/ready/lock` {do: take, renew, give, send, told, answer}; `stop` also takes {task, run, turn}; `runs` also tells each job's owner and turn, and how each Send ended.
 - **Left for 4/4:** after "No" on a held form, the new Send goes from the computer, not from that held form.
 
+## Before our server may send (31 Dec 2026)
+
+Three gaps in what the site hears from the computer, found while the app side of the lock was built. Each is closed, with its test, before any server Send is switched on.
+
+| # | Gap | Condition | Test |
+|---|---|---|---|
+| 1 | The person presses Submit in their own Chrome and no confirmation is seen: the app tells `no_word` with `urlKey` and no `chrome`, so no account claim is written and another machine could send. | `told` with `urlKey` and an end that may have gone out, with no claim to finish, claims as the person and ends `unknown`. | Tell `no_word` with `urlKey` and no claim; a server send of the same job is refused. |
+| 2 | After `not_taken` the claim stays. A later automatic attempt is refused `already` with `ended: ''`, so the app asks "was it sent?" though nothing was pressed. | That refusal carries the attempt row's `ended`. | `not_taken`, then a new automatic attempt: 409 with `ended: 'not_taken'`. |
+| 3 | A computer that is offline presses in Chrome and the site does not know. | Whatever starts a server Send (`startJob` has no caller yet) does not start one for a job a computer prepared or held, unless that computer has been heard from since. | A held job whose computer is silent: no server Send starts. |
+
+Also: after "Stop and delete" the app still sends `urlKey` and `claim` on `told` and `answer` for a job it holds a claim for (never on `send`). The site takes those with no consent and no plan, since they only end a claim or refuse a Send. Test: consent withdrawn, `told` with a claim still ends it.
+
 ## Progress
 - [x] 1/4 web: the lock, one permit to send, Stop per run and turn · [x] 2/4 app: asks before every Send (jobadabra #5335) · [x] 3/4 app + server filler: takes the job before it opens a form, a Stop names its run (jobadabra #5340) · [ ] 4/4

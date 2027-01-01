@@ -38,7 +38,7 @@ const checkWaits = async (env, {install, job, batch}) => !!(await env.STATS.prep
 async function sendLink(env, account, {batch, job}, link, now) {
   const locale = await recipientNotificationLanguage(env, await addrOf(account.email));
   // The time in words a mail can keep: the site does not know the person's time zone, so it says how long, never a clock that may be wrong.
-  const hours = Math.max(1, Math.floor((heldUntil(batch) - now.getTime()) / 3600_000));
+  const hours = Math.max(1, Math.floor((heldUntil(env, batch) - now.getTime()) / 3600_000));
   const check = await checkWaits(env, {install: batch.install, job, batch: batch.id}), subject = mailText(locale, check ? 'phoneCheckSubject' : 'phoneSubject'), first = check ? [mailText(locale, 'phoneCheck')] : [];
   const note = mailText(locale, 'phoneNote'), lines = [...first, mailText(locale, 'phoneIntro', {count: hours}), note];
   const url = `${SITE}/ready-form#${link}`, button = {text: mailText(locale, 'phoneButton'), url};
@@ -81,7 +81,7 @@ const byLink = async (env, link) => (typeof link === 'string' && SECRET.test(lin
 /** What the page shows of this form now. `titleOf(row)` -> {title, company} from the sealed batch (api/ready.js), {} once it is gone. */
 async function shown(env, row, now, titleOf) {
   const {form, press} = await formOf(env, row.install, row.job, now), {title = '', company = ''} = await titleOf(row).catch(() => ({}));
-  return {ok: true, title: String(title).slice(0, 160), company: String(company).slice(0, 120), form: {held: form.held, until: form.until, ended: form.ended, check: form.check}, press, said: row.said || ''};
+  return {ok: true, title: String(title).slice(0, 160), company: String(company).slice(0, 120), form: {held: form.held, until: form.until, ended: form.ended, check: form.check, ...(form.taken && {taken: true})}, press, said: row.said || ''};
 }
 
 // POST open {link}: the first phone that asks gets the form; the same phone asking again finds its own.
@@ -93,7 +93,7 @@ async function open(request, env, given, now, titleOf) {
   const phone = secret();
   const first = await env.STATS.prepare('UPDATE ready_phone SET phone = ?, opened_at = ? WHERE batch = ? AND job = ? AND link = ? AND phone IS NULL').bind(await hash(phone), now.toISOString(), row.batch, row.job, row.link).run();
   if (!first.meta?.changes) return gone();
-  const seconds = Math.max(60, Math.floor((heldUntil(await batchRow(env, row.batch)) - now.getTime()) / 1000) + 3600);   // an hour more: what became of the Send can still be read
+  const seconds = Math.max(60, Math.floor((heldUntil(env, await batchRow(env, row.batch)) - now.getTime()) / 1000) + 3600);   // an hour more: what became of the Send can still be read
   return json(await shown(env, row, now, titleOf), 200, {'set-cookie': `${COOKIE}=${phone}; Path=${PATH}; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Strict`});
 }
 
