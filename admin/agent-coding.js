@@ -1,4 +1,5 @@
 // /admin/agents/agent-coding: how our agent codes, ships and verifies (owner, 1 Nov 2026: "the way our agent is coding, is shipping and is verifying"). Report only: it never blocks anything.
+// The AI code review counts (kind "reviews", review-compare.yml) are stored here too and drawn by their own page.
 // Two uploads feed it, both PUT to /agent-coding/data with Bearer SELFHEAL_PUBLISH_KEY like the PR checks scorecard: kind "gate" (counts and seconds of the push gate, from the owner's Mac:
 // tools/gate-stats-upload.mjs, once a day from ship.sh) and kind "ci" (reds, fixes, areas and CI minutes, from GitHub: agent-coding-stats.yml). One row per kind and day; a repeat replaces it.
 // Only counts, seconds and short fixed labels are stored: never a branch, a path, commit text or a log. Guard: test/unit/admin/agent-coding.test.js. Page drawing: admin/agent-coding-page.js.
@@ -8,6 +9,7 @@ import {HOOKS, page} from './agent-coding-page.js';
 import {sdlcPage} from './agent-coding-sdlc.js';
 import {cleanHarness} from './harness-clean.js';
 import {cleanFixer} from './harness-usage.js';
+import {cleanReviews} from './review-counts.js';
 
 const authorized = (request, env) => Boolean(env.SELFHEAL_PUBLISH_KEY && equal((request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, ''), env.SELFHEAL_PUBLISH_KEY));
 const json = (body, status = 200) => new Response(JSON.stringify(body), {status, headers: {'Content-Type': 'application/json'}});
@@ -58,7 +60,7 @@ export function cleanAgents(card) {
     engine: pick(item?.engine, ['broker', 'api-key', 'free', 'workers-ai'], 'broker'), ...(item?.product === true ? {product: true} : {}), ...(item?.state ? {state: pick(item.state, ['on', 'idle', 'off'], 'idle'), runs: (typeof item.runs === 'string' && /^[grsc.]{0,8}$/.test(item.runs)) ? item.runs : '', lastRun: DAY.test(item.lastRun) ? item.lastRun : ''} : {})})).filter(item => item.name && item.file);
   return agents.length ? {agents, steps} : null;
 }
-const CLEAN = {gate: cleanGate, ci: cleanCi, sdlc: cleanSdlc, agents: cleanAgents, harness: cleanHarness, 'harness-fixer': cleanFixer};
+const CLEAN = {gate: cleanGate, ci: cleanCi, sdlc: cleanSdlc, agents: cleanAgents, harness: cleanHarness, 'harness-fixer': cleanFixer, reviews: cleanReviews};
 const DAY = /^\d{4}-\d\d-\d\d$/;
 
 export async function ingest(request, env, now = new Date()) {
@@ -84,6 +86,6 @@ export async function view(request, env, now = new Date()) {
   if (url.searchParams.has('key')) return remember(url, env, request);
   const since = new Date(now.getTime() - 63 * 86400000).toISOString().slice(0, 10);
   let rows = [];
-  try { rows = env.STATS ? (await env.STATS.prepare('SELECT kind, day, card, updated_at FROM agent_coding_days WHERE day >= ? AND kind NOT IN (\'harness\', \'harness-fixer\') ORDER BY day').bind(since).all()).results || [] : []; } catch { rows = []; }
+  try { rows = env.STATS ? (await env.STATS.prepare('SELECT kind, day, card, updated_at FROM agent_coding_days WHERE day >= ? AND kind NOT IN (\'harness\', \'harness-fixer\', \'reviews\') ORDER BY day').bind(since).all()).results || [] : []; } catch { rows = []; }
   return new Response(url.searchParams.get('tab') === 'sdlc' ? sdlcPage(rows, now) : page(rows, now), {headers: {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex'}});
 }
