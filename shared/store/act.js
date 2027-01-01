@@ -68,15 +68,17 @@ async function focusOps(store, {job, what, when, notes}, at) {
   const events = await history(store, job);
   if (what === 'interview_moved') {
     if (ENDED.includes(stage)) return {error: 'sent'};
-    const there = events.some(one => one.kind === 'Interview scheduled' && one.interview_at === when);
+    const same = value => Date.parse(value) === Date.parse(when);   // one moment, however its offset is written
+    const there = events.some(one => one.kind === 'Interview scheduled' && same(one.interview_at));
     return [...(there ? [] : [event(job, 'Interview scheduled', `Moved to ${when} (from Focus)`, at, {interview_at: when})]),
-      ...(data.next_interview === when ? [] : [onApplication(application, {next_interview: when}, at)])];
+      ...(same(data.next_interview) ? [] : [onApplication(application, {next_interview: when}, at)])];
   }
   if (what === 'interview_cancelled') {
     if (ENDED.includes(stage)) return {error: 'sent'};
     const said = events.some(one => one.kind === 'Interview cancelled');
     if (!data.next_interview) return said ? [] : {error: 'sent'};   // no interview to cancel
-    return [event(job, 'Interview cancelled', 'The interview did not happen (from Focus)', at), onApplication(application, {next_interview: ''}, at)];
+    const today = events.some(one => one.kind === 'Interview cancelled' && Date.parse(at) - Date.parse(one.at) < 86_400_000);   // a press cut off after its event
+    return [...(today ? [] : [event(job, 'Interview cancelled', 'The interview did not happen (from Focus)', at)]), onApplication(application, {next_interview: ''}, at)];
   }
   if (what === 'interview_held') return heldOps(store, application, events, notes, at);
   if (what === 'details_skipped') {
@@ -96,9 +98,11 @@ async function focusOps(store, {job, what, when, notes}, at) {
 async function heldOps(store, application, events, notes, at) {
   const data = application.data, stage = data.stage ?? '', coming = Date.parse(data.next_interview), past = coming <= Date.parse(at);
   const day = (past ? data.next_interview : at).slice(0, 10);
-  const saved = (await rows(store, 'interviews')).some(one => one.data.app_id === application.id && one.data.input === 'Notes' && (one.data.at === day || !data.next_interview));   // with no interview on the job, "it happened" was already said
+  const transcript = String(notes || '').trim() || NO_NOTES;
+  // Said already: the same words for that day, or, once the job names no interview, the same words at all. Other words are always kept.
+  const saved = (await rows(store, 'interviews')).some(one => one.data.app_id === application.id && one.data.input === 'Notes' && one.data.transcript === transcript && (one.data.at === day || !data.next_interview));
   const record = {table: 'interviews', base: 0, set: {app_id: application.id, title: `${data.company || data.via || 'Interview'} · ${String(data.title || 'interview').replace(/ · via .*$/, '')}`.slice(0, 200),
-    at: day, input: 'Notes', transcript: String(notes || '').trim() || NO_NOTES, created_at: at}};
+    at: day, input: 'Notes', transcript, created_at: at}};
   const ops = saved ? [] : [record];
   if (stage === 'Offer' || ENDED.includes(stage)) return ops;
   const kind = 'Interviewing';

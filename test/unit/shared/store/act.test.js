@@ -177,7 +177,7 @@ test('It happened on an offer: the notes are kept and the stage stays; sent agai
   await focus(offer, 'interview_held');
   assert.deepEqual([(await job(offer)).stage, (await record(offer, 'interviews')).length, await kinds(offer)], ['Offer', 1, []]);
   const cut = await interviewing('Screening'), press = {opId: opId(), job: 'a1', what: 'interview_held'};
-  await push(cut, [{opId: `${press.opId}_i`, table: 'interviews', id: 'iv1', base: 0, set: {app_id: 'a1', at: '2026-12-20', input: 'Notes'}}], {writer: 'phone'});   // only the first write landed
+  await push(cut, [{opId: `${press.opId}_i`, table: 'interviews', id: 'iv1', base: 0, set: {app_id: 'a1', at: '2026-12-20', input: 'Notes', transcript: 'No notes written. The interview was held (confirmed in Focus).'}}], {writer: 'phone'});   // only the first write landed
   assert.equal((await act(cut, press)).ok, true);
   assert.deepEqual([(await job(cut)).stage, await kinds(cut), (await record(cut, 'interviews')).length], ['Interviewing', ['Interviewing'], 1]);
 });
@@ -192,4 +192,17 @@ test('Moved takes a time with its offset, cancelled clears it; both once, and ne
   await focus(store, 'interview_cancelled');
   assert.deepEqual([(await job(store)).next_interview, (await job(store)).stage, await kinds(store)], ['', 'Interview scheduled', ['Interview cancelled', 'Interview scheduled']]);
   assert.deepEqual(await focus(await interviewing('Rejected'), 'interview_cancelled'), {ok: false, error: 'sent'});
+});
+
+test('other notes are never dropped; one moment written two ways is one move; a cancel cut after its event writes no second one', async () => {
+  const store = await interviewing('Interview scheduled');
+  await focus(store, 'interview_held', {notes: 'First round.'});
+  await focus(store, 'interview_held', {notes: 'Second round.'});
+  assert.equal((await record(store, 'interviews')).length, 2);
+  const moved = await interviewing('Interview scheduled', '2027-01-09T10:00:00Z');
+  await focus(moved, 'interview_moved', {when: '2027-01-09T12:00:00+02:00'});
+  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['2027-01-09T10:00:00Z', []]);
+  await add(moved, 'events', 'e1', {app_id: 'a1', kind: 'Interview cancelled', at: new Date().toISOString()});   // clock: relative just now
+  await focus(moved, 'interview_cancelled');
+  assert.deepEqual([(await job(moved)).next_interview, await kinds(moved)], ['', ['Interview cancelled']]);
 });
