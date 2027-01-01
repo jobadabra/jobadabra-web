@@ -36,8 +36,14 @@ function nextStep(row) {
 
 const opens = (link, label, job) => [...(https(link) && label ? [{does: 'link', text: label, link}] : []), ...(https(job) && job !== link ? [{does: 'job', text: 'Open job', job}] : [])];
 
-const step = one => ({id: `${one.kind}:${one.app}`, app: one.app, kind: one.kind, title: one.title, company: one.company, due: one.due, tone: one.tone,
-  lines: [one.line].filter(Boolean), buttons: opens(one.link, one.button, one.job)});
+// Where there is nothing to open, what the Mac's row offers, in its words: the phone says to finish it on the computer.
+const ON_THE_MAC = {which_job: 'Pick the job', apply: 'Apply', review: 'Interviews', happened: 'Yes, it happened', details: 'Add details', feedback: 'Ask for feedback',
+  feedback_wait: 'Add job activity', feedback_review: 'Read feedback'};
+const step = one => {
+  const buttons = opens(one.link, one.button, one.job);
+  return {id: `${one.kind}:${one.event_id || one.app}`, app: one.app, kind: one.kind, title: one.title, company: one.company, due: one.due, tone: one.tone,
+    lines: [one.line].filter(Boolean), buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
+};
 
 function conversation(row, kind, turn, now, timeZone) {
   const wrote = turn ? `${turn.theirs ? 'they' : 'you'} wrote on ${day(turn.time, now, timeZone)}` : '', next = nextStep(row);
@@ -48,9 +54,9 @@ function conversation(row, kind, turn, now, timeZone) {
 const list = (rows, most) => ({total: rows.length, items: rows.slice(0, most)});
 
 /** -> {yourMove, waiting, suggestions: {total, items}}. */
-export function focusLists(records, {now, timeZone = 'UTC'}) {
+export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   const {applications = [], events = []} = records;
-  const items = focusItems(records, {now, timeZone, all: true});
+  const items = focusItems(records, {now, timeZone, target, all: true});
   const histories = new Map();
   for (const event of [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) if (event.app_id) {
     (histories.get(key(event.app_id)) || histories.set(key(event.app_id), []).get(key(event.app_id))).push(event);

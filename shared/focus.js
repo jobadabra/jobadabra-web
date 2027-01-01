@@ -8,8 +8,8 @@ const NEEDS_ANSWER = ['Reply received', 'Recruiter lead', 'Offer'];
 const YOURS = ['Replied'], THEIRS = [...NEEDS_ANSWER, 'Interview scheduled', 'Rejected', 'Confirmation received', 'Feedback received'];
 const BOOKKEEPING = /First event for an application tracked before the ledger|Already talking to the recruiter when tracked/i;   // the app's own two notes, not anyone's words
 const STILL_DAYS = 14, STALE_DAYS = 30, FOLLOW_UP_HOURS = 24, SOON_HOURS = 48, AHEAD_HOURS = 14 * 24, HOUR = 3600_000, DAY = 24 * HOUR, MOST = 20, LINE = 300;
-const ORDER = {offer: 0, book: 1, happened: 1.3, details: 1.5, reply: 2, prepare: 3, review: 4, follow_up: 4.5, feedback: 6, nudge: 7, still: 9.5, feedback_wait: 10};
-const LISTS_ONLY = ['still', 'review', 'nudge'], TALKING = ['Recruiter lead', 'Screening', 'Interview scheduled', 'Interviewing'], QUIET_DAYS = 3;
+const ORDER = {offer: 0, book: 1, which_job: 1.2, happened: 1.3, details: 1.5, reply: 2, prepare: 3, review: 4, follow_up: 4.5, feedback_review: 5, feedback: 6, nudge: 7, apply: 8, still: 9.5, feedback_wait: 10};
+const LISTS_ONLY = ['still', 'review', 'nudge', 'which_job', 'feedback_review', 'apply'], TALKING = ['Recruiter lead', 'Screening', 'Interview scheduled', 'Interviewing'], QUIET_DAYS = 3;
 const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
 const SENT = ['Applied', 'Confirmation received'];   // went out, by the Mac's rule (focus_state.py): "I'm out: withdraw" rather than "Dismiss"
 const REACHED = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];   // jobadabra src/feedback.py: asked for feedback only after one of these
@@ -136,8 +136,48 @@ function prepare(row, who, coming, now, timeZone) {
   return item('prepare', soon ? 1 : 2, row, {title: `Prepare for ${who}`, due: `Interview ${local(coming, timeZone).words}`, tone: soon ? 'bad' : 'warn'});
 }
 
+/** "Learn from their feedback": they sent some and it was not read since. At any stage, a rejected or ended one too. */
+function feedbackReview(row, history) {
+  if (!row.employer_feedback) return [];
+  const latest = kind => Math.max(-Infinity, ...history.filter(one => one.kind === kind && one.time !== null).map(one => one.time));
+  const reviewed = latest('Feedback reviewed');
+  if (reviewed !== -Infinity && !(latest('Feedback received') > reviewed)) return [];
+  return [item('feedback_review', 2, row, {title: `Learn from ${row.company || row.via || 'the recruiter'} feedback`, due: 'Received feedback', tone: 'info'})];
+}
+
+// Only what the person can still act on: never an acknowledgement or a rejection, never an invitation whose time has passed.
+const NOTHING_TO_DO = ['Confirmation received', 'Rejected'];
+const plain = value => String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** E-mails the Gmail check was not sure about. The likeliest job is offered only when the e-mail names no other company; in doubt, "which job?". */
+function questions(applications, events, now) {
+  const byUrl = new Map(applications.filter(row => row.url).map(row => [row.url, row]));
+  return events.filter(event => event.needs_you && !event.app_id && !NOTHING_TO_DO.includes(event.kind) && !(at(event.interview_at) !== null && at(event.interview_at) <= now)).map(event => {
+    const named = plain(event.changes?.company), guess = byUrl.get(typeof event.suggested_job === 'string' ? event.suggested_job : '');
+    const theirs = guess && plain(guess.company || guess.via);
+    const row = guess && (!named || (theirs && (theirs.includes(named) || named.includes(theirs)))) ? guess : null;
+    const title = row ? `Is this email about ${row.company || row.via || '?'} — ${String(row.title || '').slice(0, 60)}?` : 'Which job is this email about?';
+    return {...item('which_job', 1, row || {id: ''}, {title, due: 'Which job?', tone: 'warn', button: '', link: ''}), event_id: String(event.id),
+      line: text([event.kind, String(event.note || '').replace(/\s+/g, ' ').trim().slice(0, 60)].filter(Boolean).join(' · '))};
+  });
+}
+
+/** "Apply to N more today": the best saved jobs, prepared ones first, then by fit (the order the Mac's Apply takes them). */
+function applyMore(applications, histories, target, now, timeZone) {
+  const today = local(now, timeZone).day;
+  const done = applications.filter(row => String(row.applied_on || '').slice(0, 10) === today
+    || (histories.get(key(row.id)) || []).some(one => one.kind === 'Applied' && one.time !== null && local(one.time, timeZone).day === today)).length;
+  const left = target - done;
+  if (left <= 0) return [];
+  const prepared = row => (row.stage === 'Kit ready' || /^(📝 Kit ready|⛔ Not eligible)/u.test(String(row.next_step || '')) ? 1 : 0);
+  const saved = applications.filter(row => ['Saved', 'Kit ready'].includes(row.stage)).sort((a, b) => prepared(b) - prepared(a) || (b.fit || 0) - (a.fit || 0));
+  const best = [...new Set(saved.map(row => row.company).filter(Boolean))].slice(0, 2);
+  const line = [best.length ? `Your best: ${best.join(', ')}` : 'Your application is prepared automatically when you apply', `${done} of ${target} today`].join(' · ');
+  return [{...item('apply', 3, {id: ''}, {title: done ? `Apply to ${left} more today` : 'Apply to your next role', due: 'Next step', tone: 'info'}), line: text(line)}];
+}
+
 /** -> [{kind, title, company, line, due, tone, button, link, job, app, applied, interview_at? (happened)}], what cannot wait first. `now`: ms; `timeZone`: the person's own (IANA). */
-export function focusItems({applications = [], events = [], interviews = []}, {now, timeZone = 'UTC', all: everything = false}) {
+export function focusItems({applications = [], events = [], interviews = []}, {now, timeZone = 'UTC', all: everything = false, target = 0}) {   // `target`: applications a day, 0 = no "apply" row
   const histories = new Map(), seen = new Map();
   for (const event of events) if (event.app_id) {
     const list = histories.get(key(event.app_id)) || histories.set(key(event.app_id), []).get(key(event.app_id));
@@ -149,12 +189,14 @@ export function focusItems({applications = [], events = [], interviews = []}, {n
     if (day > info.day) info.day = day;
     if (one.overall && day >= info.reviewed) info.reviewed = day;
   }
-  const all = applications.flatMap(row => {
+  const own = applications.flatMap(row => {
     const history = histories.get(key(row.id)) || [];
     const applied = !!row.applied_on || SENT.includes(row.stage) || history.some(one => SENT.includes(one.kind));
-    const found = itemsOf(row, history, seen.get(key(row.id)) || {day: '', reviewed: ''}, now, timeZone);
+    const found = [...feedbackReview(row, history), ...itemsOf(row, history, seen.get(key(row.id)) || {day: '', reviewed: ''}, now, timeZone)];
     return found.filter(one => everything || !LISTS_ONLY.includes(one.kind)).map(one => ({...one, applied}));
-  }).sort((a, b) => a.priority - b.priority || ORDER[a.kind] - ORDER[b.kind]);
+  });
+  const asked = everything ? [...questions(applications, events, now), ...(target ? applyMore(applications, histories, target, now, timeZone) : [])] : [];
+  const all = [...own, ...asked].sort((a, b) => a.priority - b.priority || ORDER[a.kind] - ORDER[b.kind]);
   // The two places are counted apart, as on the Mac: questions never push a waiting answer off the list.
   const shown = new Set([true, false].flatMap(next => all.filter(one => UP_NEXT.includes(one.kind) === next).slice(0, MOST)));
   return all.filter(one => shown.has(one)).map(({priority, ...one}) => one);

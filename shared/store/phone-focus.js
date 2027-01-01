@@ -13,7 +13,8 @@ export async function phoneFocus(store, {tz = '', now = Date.now()} = {}, db = n
   const timeZone = [held, tz].find(known) || 'UTC';
   const applications = await live(store, 'applications'), shown = await shownNames(db, applications, {cache, now});
   const records = {applications: applications.map(one => ({...one, company: shown(one.company, one.url)})), events: await live(store, 'events'), interviews: await live(store, 'interviews')};
-  const items = focusItems(records, {now, timeZone}), board = focusLists(records, {now, timeZone});
+  const target = Number((await store.get('settings', 'search'))?.data?.preferences?.daily_applications_target) || 5;   // the Mac's own default
+  const items = focusItems(records, {now, timeZone}), board = focusLists(records, {now, timeZone, target});
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([items, board])));
   return {rev: [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 12), items, board};
 }

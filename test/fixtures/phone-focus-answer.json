@@ -1,0 +1,175 @@
+{
+ "items": [
+  {
+   "kind": "reply",
+   "title": "Reply to Quarry Labs",
+   "company": "Quarry Labs",
+   "line": "Site Reliability Engineer",
+   "due": "Reply today",
+   "tone": "bad",
+   "button": "Open email",
+   "link": "https://mail.google.com/mail/u/0/#all/ma",
+   "job": "https://jobs.example/a",
+   "app": "a",
+   "applied": false
+  },
+  {
+   "kind": "follow_up",
+   "title": "Follow up with Alpine Data",
+   "company": "Alpine Data",
+   "line": "Site Reliability Engineer",
+   "due": "Follow up",
+   "tone": "warn",
+   "button": "Open email",
+   "link": "https://mail.google.com/mail/u/0/#all/mb",
+   "job": "https://jobs.example/b",
+   "app": "b",
+   "applied": true
+  }
+ ],
+ "board": {
+  "yourMove": {
+   "total": 2,
+   "items": [
+    {
+     "id": "reply:a",
+     "app": "a",
+     "kind": "reply",
+     "title": "Reply to Quarry Labs",
+     "company": "Quarry Labs",
+     "due": "Reply today",
+     "tone": "bad",
+     "lines": [
+      "Site Reliability Engineer"
+     ],
+     "buttons": [
+      {
+       "does": "link",
+       "text": "Open email",
+       "link": "https://mail.google.com/mail/u/0/#all/ma"
+      },
+      {
+       "does": "job",
+       "text": "Open job",
+       "job": "https://jobs.example/a"
+      }
+     ]
+    },
+    {
+     "id": "follow_up:b",
+     "app": "b",
+     "kind": "follow_up",
+     "title": "Follow up with Alpine Data",
+     "company": "Alpine Data",
+     "due": "Follow up",
+     "tone": "warn",
+     "lines": [
+      "Site Reliability Engineer"
+     ],
+     "buttons": [
+      {
+       "does": "link",
+       "text": "Open email",
+       "link": "https://mail.google.com/mail/u/0/#all/mb"
+      },
+      {
+       "does": "job",
+       "text": "Open job",
+       "job": "https://jobs.example/b"
+      }
+     ]
+    }
+   ]
+  },
+  "waiting": {
+   "total": 1,
+   "items": [
+    {
+     "id": "waiting:c",
+     "app": "c",
+     "kind": "waiting",
+     "title": "Site Reliability Engineer",
+     "company": "Northwind",
+     "due": "Screening",
+     "tone": "info",
+     "lines": [
+      "you wrote on 4 Jan",
+      "Next: Send the take-home task"
+     ],
+     "buttons": [
+      {
+       "does": "job",
+       "text": "Open job",
+       "job": "https://jobs.example/c"
+      }
+     ]
+    }
+   ]
+  },
+  "suggestions": {
+   "total": 3,
+   "items": [
+    {
+     "id": "still:d",
+     "app": "d",
+     "kind": "still",
+     "title": "Still interested in Meridian?",
+     "company": "Meridian",
+     "due": "When you can",
+     "tone": "neutral",
+     "lines": [
+      "Site Reliability Engineer"
+     ],
+     "buttons": [
+      {
+       "does": "link",
+       "text": "Reply",
+       "link": "https://mail.google.com/mail/u/0/#all/md"
+      },
+      {
+       "does": "job",
+       "text": "Open job",
+       "job": "https://jobs.example/d"
+      }
+     ]
+    },
+    {
+     "id": "which_job:q1",
+     "app": "",
+     "kind": "which_job",
+     "title": "Which job is this email about?",
+     "company": "",
+     "due": "Which job?",
+     "tone": "warn",
+     "lines": [
+      "Reply received · Are you free on Tuesday?"
+     ],
+     "buttons": [
+      {
+       "does": "mac",
+       "text": "Pick the job"
+      }
+     ]
+    },
+    {
+     "id": "apply:",
+     "app": "",
+     "kind": "apply",
+     "title": "Apply to your next role",
+     "company": "",
+     "due": "Next step",
+     "tone": "info",
+     "lines": [
+      "Your best: Cedar Works · 0 of 3 today"
+     ],
+     "buttons": [
+      {
+       "does": "mac",
+       "text": "Apply"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}
