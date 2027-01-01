@@ -115,3 +115,20 @@ test('the draw runs daily, on Free AI, and its header says what a day costs', as
   assert.match(yml, /Actions minutes \(about 800 a month/);
   assert.ok(!/secrets\.RANDOM_DRAWS_ANTHROPIC_KEY|Jobadabra Tests workspace/.test(yml), 'no Anthropic key read, none described');
 });
+
+// Why (1 Jan 2027): a draw with 0 relevant jobs had 9 refused calls, counted by status only, so nobody could say which step of the search lost its answer.
+test('a refused call is counted by the step that asked, beside the count by status', async () => {
+  const cf = fakeCloudflare(), {env, key} = await setup(SECRETS, cf.fetcher);
+  env.FREE_AI_INSTALL_DAY_USD = '0.000001';
+  const server = serve(env, cf.fetcher).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  const {port} = server.address();
+  const ask = action => fetch(`http://127.0.0.1:${port}/api/ai/v1/messages`, {method: 'POST', headers: {'x-api-key': key, 'content-type': 'application/json', ...(action ? {'x-jp-action': action} : {})},
+    body: JSON.stringify({model: 'claude-haiku-5-5', max_tokens: 100, messages: [{role: 'user', content: 'Hello'}]})}).then(response => response.status);
+  try {
+    assert.deepEqual([await ask('score'), await ask('score'), await ask('score'), await ask('')], [200, 429, 429, 429]);
+    const seen = await (await fetch(`http://127.0.0.1:${port}/__report`)).json();
+    assert.deepEqual(seen.refused, {429: 3});
+    assert.deepEqual(seen.refused_steps, {'score 429': 2, 'unnamed 429': 1});
+  } finally { server.close(); }
+});

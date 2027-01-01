@@ -6,7 +6,7 @@
 //   - the web search lane: off unless FREE_AI_LOCAL_WEB_ANTHROPIC_KEY is given (owner, 26 Oct 2026: "I don't want to top up anymore"), never WEB_SEARCH_ANTHROPIC_KEY;
 //   - KV and D1 in memory (this run only), the caps from workers/www/wrangler.toml [vars] (production's), no Telegram (no alert reaches the owner);
 //   - one throwaway install whose JPF1 key is signed with a salt made for this run.
-// GET /__report: {usd, calls, refused: {status: n}, by_action: {action: usd}} from the run's own ai_calls rows (the site's cost meter).
+// GET /__report: {usd, calls, refused: {status: n}, refused_steps: {"action status": n}, by_action: {action: usd}}; dollars and calls from the run's own ai_calls rows.
 //   node jobs/persona-search/free-ai-local.mjs <port> <key file> [--install-prefix ci-e2e-]     (prints "free-ai-local: listening on <port>"; prefix default ci-draw-)
 // Guard: test/unit/jobs/free-ai-local.test.js.
 import crypto from 'node:crypto';
@@ -82,25 +82,29 @@ export async function setup(source = process.env, fetcher = fetch, {installPrefi
   return {env, key: `JPF1.${install}.${await tokenFor(install, env, 'ai')}`};
 }
 
-export function report(env, refused) {
+export function report(env, refused, refused_steps = {}) {
   const rows = env.STATS.db.prepare('SELECT action, SUM(calls) AS calls, SUM(micro_usd) AS micro FROM ai_calls GROUP BY action').all();
   const usd = rows.reduce((sum, row) => sum + (row.micro || 0), 0) / 1e6;
-  return {usd: Math.round(usd * 1e4) / 1e4, calls: rows.reduce((sum, row) => sum + (row.calls || 0), 0), refused,
+  return {usd: Math.round(usd * 1e4) / 1e4, calls: rows.reduce((sum, row) => sum + (row.calls || 0), 0), refused, refused_steps,
     by_action: Object.fromEntries(rows.map(row => [row.action, Math.round((row.micro || 0) / 100) / 1e4]))};
 }
 
-// The server: Node's request -> a fetch Request -> freeAi -> Node's response. Refusals (4xx/5xx) are counted by status.
+// The server: Node's request -> a fetch Request -> freeAi -> Node's response. Refusals (4xx/5xx) are counted by status, and by the step that asked (x-jp-action).
 export function serve(env, fetcher = fetch) {
-  const refused = {};
+  const refused = {}, steps = {};
   return http.createServer(async (req, res) => {
-    if (req.url === '/__report') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(report(env, refused))); return; }
+    if (req.url === '/__report') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(report(env, refused, steps))); return; }
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const headers = new Headers(Object.entries(req.headers).flatMap(([name, value]) => (Array.isArray(value) ? value.map(v => [name, v]) : [[name, value]])));
     const request = new Request(`http://localhost${req.url}`, {method: req.method, headers, body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(chunks)});
     let response;
     try { response = await freeAi(request, env, new Date(), null, fetcher); } catch (error) { response = Response.json({type: 'error', error: {type: 'api_error', message: String(error.message)}}, {status: 500}); }
-    if (response.status >= 400) refused[response.status] = (refused[response.status] || 0) + 1;
+    if (response.status >= 400) {
+      const step = `${request.headers.get('x-jp-action') || 'unnamed'} ${response.status}`;
+      refused[response.status] = (refused[response.status] || 0) + 1;
+      steps[step] = (steps[step] || 0) + 1;
+    }
     res.writeHead(response.status, Object.fromEntries(response.headers));
     if (response.body) Readable.fromWeb(response.body).pipe(res); else res.end();
   });
