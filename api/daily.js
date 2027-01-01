@@ -10,6 +10,7 @@ import {changed, cleanPart, cleanParts, drawParts, dueNow, fresh, joinMatches, l
 import {sourceLine} from '../shared/install-names.js';
 import {recipientNotificationLanguage} from '../shared/notification-preference.js';
 import {readAccount} from '../shared/pro.js';
+import {movedWrite} from '../shared/store/only-copy.js';
 import {installOfTrialKey} from '../shared/trial-key.js';
 import {deliver, digestOf, dropRefused, muteLine, REFUSED} from './mail-held.js';
 
@@ -22,10 +23,13 @@ export async function list(request, env, now = new Date()) {
   const key = request.headers.get('x-api-key') || '', install = (await installOfTrialKey(key, env))?.install;
   if (!install || !env.STATS) return json(401, {ok: false, reason: 'unauthorized'});
   if (!key.startsWith('JPF1.')) return json(403, {ok: false, reason: 'app_only'});
-  if (request.method === 'DELETE') { await env.STATS.prepare('DELETE FROM daily_lists WHERE install = ?').bind(install).run(); return json(200, {ok: true}); }
-  if (request.method !== 'PUT') return json(405, {ok: false});
+  if (!['PUT', 'DELETE'].includes(request.method)) return json(405, {ok: false});
   let account;
   try { account = await readAccount(env, install); } catch { return json(503, {ok: false, reason: 'not_read'}); }
+  // A moved account's daily e-mail is not to be replaced, or emptied, by an old copy's list (shared/store/only-copy.js).
+  const moved = account && await movedWrite(request, env, account.id, now);
+  if (moved) return moved;
+  if (request.method === 'DELETE') { await env.STATS.prepare('DELETE FROM daily_lists WHERE install = ?').bind(install).run(); return json(200, {ok: true}); }
   if (!account?.email) return json(200, {ok: false, reason: 'no_address'});
   const raw = await request.text();
   if (raw.length > MAX_BYTES) return json(413, {ok: false, reason: 'too_large'});
