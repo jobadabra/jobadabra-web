@@ -239,4 +239,8 @@ test('a press heard of again after it was told as nothing takes the new time wit
   await pressEnded(env, ME, {...say, how: 'nothing_pressed'}, after(0));
   await pressedAnyway(env, ME, {...say, until: after(3 * PRESS_MS).toISOString()}, after(0));
   assert.equal(why(await answer('press-one', false, after(2 * PRESS_MS))), 'young');
+  // Said again with no time of its own: the held one stays.
+  await pressEnded(env, ME, {...say, how: 'nothing_pressed'}, after(0));
+  await pressedAnyway(env, ME, say, after(0));
+  assert.equal(why(await answer('press-one', false, after(2 * PRESS_MS))), 'young');
 });

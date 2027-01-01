@@ -169,3 +169,11 @@ test('a Send still going out on the other computer when the switch goes on: a "N
   await no(later);
   assert.equal(w.e.RECORDS.db.prepare('SELECT state FROM send_record WHERE press = ?').get(live.attempt).state, 'not_sent');
 });
+
+test('a Send with no readable time is taken as just started (#951)', async () => {
+  const w = site({mode: 'off'}), live = await press(w, TWO);
+  w.e.STATS.db.exec("UPDATE ready_attempts SET at = ''; UPDATE ready_locks SET until = ''");
+  w.e.SEND_RECORD = 'on';
+  await press(w, ME, {person: true});
+  assert.equal((await post(w, ME, {do: 'answer', job: '1a2b3c4d', attempt: live.attempt, sent: false})).error, 'sending');
+});
