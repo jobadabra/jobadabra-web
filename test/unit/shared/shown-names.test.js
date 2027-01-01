@@ -44,6 +44,38 @@ test('two feeds under one code leave the stored name', async () => {
 
 test('a read that failed is said, so its answer is not kept', async () => {
   const seen = {};
-  await shownNames({prepare: () => { throw new Error('down'); }}, [{company: 'Acme', url}], seen);
+  await shownNames({prepare: () => { throw new Error('down'); }}, [{company: 'Acme', url}], {seen});
   assert.equal(seen.failed, true);
+});
+
+// The list, counting what it is asked.
+function counted(feeds, down = () => false) {
+  const real = list(feeds), asked = [];
+  return {asked, prepare: query => { asked.push(query); if (down()) throw new Error('down'); return real.prepare(query); }};
+}
+
+test('two Focus reads ask the list once, and a name or none is held for an hour', async () => {
+  const db = counted([['smartrecruiters', 'Acme', {company: 'Acme', name: 'Acme Labs'}]]), cache = {}, now = Date.parse('2027-01-02T10:00:00Z');
+  for (const at of [now, now + 60_000]) await phoneFocus(store, {now: at}, db, cache);
+  assert.equal(db.asked.length, 1);
+  await phoneFocus(store, {now: now + 3_600_001}, db, cache);
+  assert.equal(db.asked.length, 2);
+  const other = counted([]), rows = [{company: 'Gone', url: 'https://jobs.smartrecruiters.com/gone/1'}];
+  await shownNames(other, rows, {cache: {}});
+  const held = {};
+  await shownNames(other, rows, {cache: held});
+  const before = other.asked.length;
+  await shownNames(other, rows, {cache: held});
+  assert.equal(other.asked.length, before);
+});
+
+test('a failed read is asked again, but not more than once a minute', async () => {
+  let down = true;
+  const db = counted([['smartrecruiters', 'Acme', {company: 'Acme', name: 'Acme Labs'}]], () => down), cache = {}, rows = [{company: 'Acme', url}];
+  const ask = async now => { const seen = {}, shown = await shownNames(db, rows, {seen, cache, now}); return [shown('Acme', url), !!seen.failed]; };
+  assert.deepEqual(await ask(0), ['Acme', true]);
+  down = false;
+  assert.deepEqual(await ask(30_000), ['Acme', true]);
+  assert.equal(db.asked.length, 1);
+  assert.deepEqual(await ask(61_000), ['Acme Labs', false]);
 });

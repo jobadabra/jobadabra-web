@@ -12,48 +12,68 @@ function feedOf(url, company) {
   const address = at.hostname + at.pathname + at.search;
   for (const [ats, pattern] of LINKS) {
     const found = pattern.exec(address);
-    if (found && found[1].toLowerCase() !== 'embed') return {ats, slug: found[1].toLowerCase()};
+    if (found && found[1].toLowerCase() !== 'embed') return {ats, slug: found[1].toLowerCase(), exact: found[1]};
   }
   // Greenhouse also links a job to the employer's own site, with `gh_jid`: then the stored code says which feed.
   return company && /[?&]gh_jid=\d/.test(at.search) ? {ats: 'greenhouse', code: company} : null;
 }
 
 const BATCH = 40;   // D1 takes at most 100 values in one statement
+const HELD_MS = 3_600_000, RETRY_MS = 60_000;
 const marks = list => list.map(() => '?').join(',');
 const readable = body => { try { return JSON.parse(body); } catch { return null; } };
+const batches = list => Array.from({length: Math.ceil(list.length / BATCH)}, (_, n) => list.slice(n * BATCH, (n + 1) * BATCH));
 
-/** Every feed these rows could point to, by slug (any case) and, for a `gh_jid` link, by the stored code. */
-async function read(db, ats, slugs, codes) {
-  const feeds = new Map();
-  for (let from = 0; from < Math.max(slugs.length, codes.length); from += BATCH) {
-    const some = slugs.slice(from, from + BATCH), same = codes.slice(from, from + BATCH), where = [];
-    if (some.length) where.push(`lower(slug) IN (${marks(some)})`);
-    if (same.length) where.push(`CASE WHEN json_valid(body) THEN json_extract(body, '$.company') END IN (${marks(same)})`);
-    const {results} = await db.prepare(`SELECT slug, body FROM index_feeds WHERE ats = ? AND (${where.join(' OR ')})`).bind(ats, ...some, ...same).all();
-    for (const row of results || []) { const feed = readable(row.body); if (feed) feeds.set(row.slug.toLowerCase(), feed); }
-  }
-  return feeds;
+async function select(db, ats, where, values) {
+  const {results} = await db.prepare(`SELECT slug, body FROM index_feeds WHERE ats = ? AND (${where})`).bind(ats, ...values).all();
+  return (results || []).map(row => ({slug: row.slug.toLowerCase(), feed: readable(row.body)})).filter(row => row.feed);
 }
 
 /**
- * -> shown(company, url): the real name, or the company as stored. A list that cannot be read shows the stored names and marks `seen.failed`,
- * so that answer is not kept.
+ * Read what `asked` lacks into it: {slugs: Map slug -> the feed or null, codes: Map code -> its feeds}. The slug as the link writes it is found by the table's key;
+ * only another case, or a stored code, reads the whole job system.
  */
-export async function shownNames(db, rows, seen = {}) {
-  const wanted = new Map(), feeds = new Map();
+async function read(db, ats, slugs, codes, held) {
+  const found = new Map(), byCode = new Map(codes.map(code => [code, new Map()]));
+  for (const some of batches([...slugs])) {
+    const spellings = [...new Set(some.flatMap(([slug, exact]) => [exact, slug]))];
+    for (const row of await select(db, ats, `slug IN (${marks(spellings)})`, spellings)) found.set(row.slug, row.feed);
+  }
+  for (const some of batches([...slugs.keys()].filter(slug => !found.has(slug)))) {
+    for (const row of await select(db, ats, `lower(slug) IN (${marks(some)})`, some)) found.set(row.slug, row.feed);
+  }
+  for (const some of batches(codes)) {
+    for (const row of await select(db, ats, `CASE WHEN json_valid(body) THEN json_extract(body, '$.company') END IN (${marks(some)})`, some)) byCode.get(row.feed.company)?.set(row.slug, row.feed);
+  }
+  for (const slug of slugs.keys()) held(`${ats}\ns\n${slug}`, found.get(slug) || null);
+  for (const [code, feeds] of byCode) held(`${ats}\nc\n${code}`, [...feeds.values()]);
+}
+
+/**
+ * -> shown(company, url): the real name, or the company as stored. What was read (a name or none) is kept in `cache` for an hour; a list that cannot be read
+ * is asked again after a minute, shows the stored names until then and marks `seen.failed`, so that answer is not kept.
+ */
+export async function shownNames(db, rows, {seen = {}, cache = {}, now = Date.now()} = {}) {
+  const read_ = cache.feeds ||= new Map(), keyOf = feed => `${feed.ats}\n${feed.slug ? `s\n${feed.slug}` : `c\n${feed.code}`}`;
+  const fresh = key => now - (read_.get(key)?.at ?? -Infinity) < HELD_MS;
+  const wanted = new Map();
   for (const {company, url} of rows) {
     const feed = company && feedOf(url, company);
-    if (!feed) continue;
-    if (!wanted.has(feed.ats)) wanted.set(feed.ats, [new Set(), new Set()]);
-    wanted.get(feed.ats)[feed.slug ? 0 : 1].add(feed.slug || feed.code);
+    if (!feed || fresh(keyOf(feed))) continue;
+    if (!wanted.has(feed.ats)) wanted.set(feed.ats, [new Map(), new Set()]);
+    const [slugs, codes] = wanted.get(feed.ats);
+    if (feed.slug) slugs.set(feed.slug, feed.exact); else codes.add(feed.code);
   }
-  try {
-    for (const [ats, [slugs, codes]] of db ? wanted : []) feeds.set(ats, await read(db, ats, [...slugs], [...codes]));
-  } catch (error) { seen.failed = true; console.error('employer names not read', error.name); }
+  if (db && wanted.size) {
+    if (now - (cache.failedAt ?? -Infinity) < RETRY_MS) seen.failed = true;
+    else try {
+      for (const [ats, [slugs, codes]] of wanted) await read(db, ats, slugs, [...codes], (key, value) => read_.set(key, {at: now, value}));
+    } catch (error) { cache.failedAt = now; seen.failed = true; console.error('employer names not read', error.name); }
+  }
   return (company, url) => {
-    const feed = company && feedOf(url, company), held = feed && feeds.get(feed.ats);
+    const feed = company && feedOf(url, company), held = feed && read_.get(keyOf(feed))?.value;
     // Two Greenhouse feeds under one code: either could be this job's, so neither name is.
-    const same = held && (feed.slug ? [held.get(feed.slug)] : [...held.values()].filter(one => one.company === company));
+    const same = held && (feed.slug ? [held] : held);
     return same?.length === 1 && same[0]?.company === company && same[0].name ? same[0].name : company;
   };
 }

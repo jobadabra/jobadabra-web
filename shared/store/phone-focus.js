@@ -7,10 +7,10 @@ const known = zone => { try { new Intl.DateTimeFormat('en-GB', {timeZone: zone})
 const live = async (store, table) => Promise.all(store.rows(`SELECT * FROM ${table} WHERE deleted = 0`).map(async row => ({...await store.unseal(table, row), id: row.id})));
 
 /** -> {rev, items}. `rev` names this exact answer. */
-export async function phoneFocus(store, {tz = '', now = Date.now()} = {}, db = null) {
+export async function phoneFocus(store, {tz = '', now = Date.now()} = {}, db = null, cache = {}) {   // `cache`: the names already read
   const held = (await store.get('settings', 'preferences'))?.data?.time_zone;
   const timeZone = [held, tz].find(known) || 'UTC';
-  const applications = await live(store, 'applications'), shown = await shownNames(db, applications);
+  const applications = await live(store, 'applications'), shown = await shownNames(db, applications, {cache, now});
   const items = focusItems({applications: applications.map(one => ({...one, company: shown(one.company, one.url)})), events: await live(store, 'events'), interviews: await live(store, 'interviews')}, {now, timeZone});
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(items)));
   return {rev: [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('').slice(0, 12), items};
