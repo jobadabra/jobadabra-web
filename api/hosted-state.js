@@ -16,7 +16,7 @@ import {hasStore, storeOf} from '../shared/store/place.js';
 export const STATE_MAX = 50 * 1024 * 1024, CONFIG_MAX = 2 * 1024 * 1024;
 const notFound = () => new Response('Not found', {status: 404});
 const deny = () => Response.json({ok: false, error: 'unauthorized'}, {status: 401});
-export const OTHER_COMPUTER = 'Another of your computers keeps your profile on our servers. Turn on Always on here to use this one instead.';
+export const OTHER_COMPUTER = 'Another of your computers keeps your profile on our servers. Your changes here stay on this computer.';
 
 
 // The container: GET gives back its state (404 on the first run), PUT keeps the new one. Only while its run is open.

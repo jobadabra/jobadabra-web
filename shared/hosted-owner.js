@@ -7,6 +7,7 @@
 import {keyOf} from './hosted-storage.js';
 
 export const OWNER_SILENT_DAYS = 14;
+const SINCE = 'hosted-owner-since';
 const DAY = 86400000;
 const ownerKey = account => `hosted-owner/${account}`, deletedKey = account => `hosted-deleted/${account}`;
 const note = async (env, key) => (await env.HOSTED_STATE?.head?.(key))?.customMetadata || null;
@@ -32,9 +33,18 @@ export async function ownerOf(env, account) {
   return install ? {install, since: ''} : null;
 }
 
+// Why (1 Jan 2027): until this shipped `last_seen` was written only when a computer joined, so silence counts from the first time it is asked about here at the earliest.
+async function countedFrom(env, now) {
+  const noted = await note(env, SINCE);
+  if (noted?.at) return Date.parse(noted.at);
+  await keep(env, SINCE, {at: now.toISOString()});
+  return now.getTime();
+}
+
 async function heardFrom(env, account, install, now) {
   const row = await env.STATS.prepare('SELECT last_seen FROM pro_devices WHERE install = ? AND account = ?').bind(install, account).first();
-  return now.getTime() - Date.parse(row?.last_seen) < OWNER_SILENT_DAYS * DAY;
+  if (!row) return false;   // taken off the account
+  return now.getTime() - Math.max(Date.parse(row.last_seen) || 0, await countedFrom(env, now)) < OWNER_SILENT_DAYS * DAY;
 }
 
 // A restore's hand-over (api/hosted-restore.js) after the owner's turn-on: that computer is the one now, and its first word is an hours push without the e-mail.

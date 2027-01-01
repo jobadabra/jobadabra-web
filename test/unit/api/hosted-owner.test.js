@@ -31,8 +31,9 @@ function r2() {
 }
 const start = new Date('2027-01-01T10:00:00Z'), days = n => new Date(start.getTime() + n * 86400000);
 const A = 'install-aaaa-1', B = 'install-bbbb-2', MAIL = 'a@example.com';
-async function world() {
+async function world({fresh = false} = {}) {
   const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on'};
+  if (!fresh) await e.HOSTED_STATE.put('hosted-owner-since', new Uint8Array(0), {customMetadata: {at: days(-100).toISOString()}});   // long after this shipped
   e.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', ?, 'pro', 'active', 'x')").run(MAIL);
   for (const install of [A, B]) e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', ?)").run(install, start.toISOString());
   const request = async (install, method, body) => new Request('https://x/h', {method, headers: {'x-api-key': `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`}, ...(body ? {body: JSON.stringify(body)} : {})});
@@ -89,7 +90,7 @@ test('a delete while another computer\'s upload is being written leaves nothing'
     await w.erase(B);
   };
   assert.equal(await w.push(A, 'late'), 410);
-  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()], ['hosted-deleted/acc_a']);
+  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()].filter(k => k !== 'hosted-owner-since'), ['hosted-deleted/acc_a']);
 });
 
 test('a copy with no schedule is still the writer\'s, and said so', async () => {
@@ -120,4 +121,13 @@ test('a restore hands the copy over with the hours push, without an e-mail', asy
   await w.turnOn(A, {at: days(2)});
   assert.equal(await w.hours(B, 12, days(2)), 200);
   assert.equal(await w.push(B, 'B later', {at: days(2)}), 409, 'the restore is older than that turn-on');
+});
+
+test('right after this shipped, a computer last noted long ago still holds the copy for the full days', async () => {
+  const w = await world({fresh: true});
+  await w.turnOn(A); await w.push(A, 'from A');
+  w.seenLong(A, days(-200));
+  assert.equal(await w.push(B, 'from B'), 409);
+  assert.equal(await w.push(B, 'from B', {at: days(OWNER_SILENT_DAYS - 1)}), 409);
+  assert.equal(await w.push(B, 'from B', {at: days(OWNER_SILENT_DAYS)}), 200);
 });

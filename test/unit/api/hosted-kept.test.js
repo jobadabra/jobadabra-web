@@ -32,6 +32,7 @@ async function world() {
   const e = {STATS: d1(), HOSTED_STATE: r2(), STATS_SALT: 'salt', HOSTED_KEK: 'kek-for-tests', HOSTED_ALWAYS_ON: 'on'};
   e.STATS.db.exec("INSERT INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', 'a@example.com', 'pro', 'active', 'x')");
   for (const install of [OLD, NEW]) e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
+  await e.HOSTED_STATE.put('hosted-owner-since', new Uint8Array(0), {customMetadata: {at: days(-100).toISOString()}});   // long after shared/hosted-owner.js shipped, neither computer heard from
   const key = async install => ({'x-api-key': `JPF1.${install}.${await tokenFor(install, {STATS_SALT: 'salt'}, 'ai')}`});
   const push = async (install, profile, at = now) => (await config(new Request('https://x/c', {method: 'PUT', headers: await key(install), body: JSON.stringify({search: {words: profile}, profile})}), e, at)).status;
   const kept = async at => (await readKept(e, 'acc_a', at || now))?.config.profile ?? null;
@@ -84,7 +85,7 @@ test('deleting everything (what turning Always on off does) deletes the kept cop
   await w.push(OLD, 'my real profile');
   await w.push(NEW, '');
   assert.equal((await w.call('DELETE')).status, 200);
-  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()], ['hosted-deleted/acc_a']);   // only that it was deleted (shared/hosted-owner.js)
+  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()].filter(k => k !== 'hosted-owner-since'), ['hosted-deleted/acc_a']);   // only that it was deleted (shared/hosted-owner.js)
 });
 
 test('when the earlier one cannot be set aside, nothing is written over it', async () => {
