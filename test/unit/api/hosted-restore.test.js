@@ -14,7 +14,7 @@ import {HOSTED} from '../../../admin/api-list/hosted.js';
 
 const sql = file => readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 const MIGRATIONS = ['0002_telemetry.sql', '0015_ai_calls.sql', '0079_pro.sql', '0082_pro_trial.sql', '0083_hosted.sql', '0083_mail.sql', '0084_pro_codes.sql', '0085_mail_held.sql', '0170_join_asks.sql', '0135_mail_on.sql',
-  '0141_notification_language.sql', '0196_hosted_restores.sql'];
+  '0141_notification_language.sql', '0196_hosted_restores.sql', '0199_restore_writer.sql'];
 function d1() {
   const db = new DatabaseSync(':memory:');
   for (const file of MIGRATIONS) db.exec(sql(file));
@@ -146,4 +146,15 @@ test('"Delete everything" takes the restore rows of that account too, and ends a
   await wipe(e, id);
   assert.deepEqual(rows(), ['acc_other']);
   assert.equal((await ask(take, e, NEW)).status, 409);
+});
+
+test('the permit remembers the store writer that entered the code (only its secret\'s hash), and nothing when none was sent', async () => {
+  for (const [headers, stored] of [[{'x-store-writer': 'ab'.repeat(16), 'x-store-writer-secret': 'cd'.repeat(32)}, /^(ab){16}:[0-9a-f]{64}$/], [{}, null]]) {
+    const {e, sent} = await setup();
+    await ask(start, e, NEW, {email: ME});
+    const made = new Request('https://x/api', {method: 'POST', headers: {'x-api-key': await keyOf(NEW), ...headers}, body: JSON.stringify({email: ME, code: codeIn(sent)})});
+    assert.equal((await verify(made, e, now)).status, 200);
+    const {writer} = e.STATS.db.prepare('SELECT writer FROM hosted_restores').get();
+    if (stored) { assert.match(writer, stored); assert.ok(!writer.includes('cd'.repeat(32))); } else assert.equal(writer, null);
+  }
 });

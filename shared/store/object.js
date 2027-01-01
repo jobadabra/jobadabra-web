@@ -11,9 +11,11 @@ import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
 import {databaseFull, overLimit} from './limits.js';
+import {tellOwner} from './notice.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
+import {takeover} from './takeover.js';
 
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
@@ -41,12 +43,16 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take}) {
     try {
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
-      if (close) return await this.close(account);
-      if (erase) return await this.erase(account, writer);
+      if (close) return await this.close(account, install);
+      if (take) {
+        if (!writer) return taken();
+        return (await agreed(this.env, account, 'store', versions)) ? await takeover(this.env, this.state.storage, {account, writer, install, ...take}) : json(403, {ok: false, error: 'no consent'});
+      }
+      if (erase) return await this.erase(account, writer, install);
       // Taking a phone's access away is open to any computer of the account; everything else is the one writer's (no writer headers: nobody's).
       const revoke = !!phone && allow === false;
       if (!revoke && !writer) return taken();
@@ -107,9 +113,17 @@ export class AccountStoreObject {
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.
-  async close(account) {
-    const {files} = await eraseStore(this.env, account, () => this.state.storage.deleteAll());
+  async close(account, install) {
+    const rows = query => this.state.storage.sql.exec(query).toArray();
+    const held = rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length;   // no computer ever wrote: there was no copy to tell of
+    const {files} = await eraseStore(this.env, account, () => this.emptied(held, install));
     return json(200, {ok: true, files});
+  }
+
+  // Why (review of #914): the mail goes as soon as the database is emptied (its keys are already gone). Told after the files, one failed cleanup lost it: the retry finds nothing to tell of.
+  async emptied(held, install) {
+    await this.state.storage.deleteAll();
+    if (held) await tellOwner(this.env, 'store-deleted', install);
   }
 
   async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
@@ -127,13 +141,13 @@ export class AccountStoreObject {
   }
 
   // Trust is read from the database itself, which needs no key; a store whose key is already gone can still be emptied.
-  async erase(account, writer) {
+  async erase(account, writer, install) {
     const storage = this.state.storage;
     migrate(storage);
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
     if (any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
-    const {files} = await eraseStore(this.env, account, () => storage.deleteAll());
+    const {files} = await eraseStore(this.env, account, () => this.emptied(any.length, install));
     return json(200, {ok: true, files});
   }
 }
