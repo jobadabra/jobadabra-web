@@ -20,6 +20,10 @@ const copyButton = target => `<button type="button" class="copy" title="Copy" ar
 const ends = code => (code.kind === 'credit' ? 'No one new can redeem it; the credit already added stays.' : 'Pro ends now for everyone who used it.');
 const stamp = value => (value ? esc(String(value).slice(0, 16).replace('T', ' ')) : 'never');
 
+// The form's end date, counted from today: a date written into the page went past its own minimum on 1 Jan 2027.
+const DEFAULT_MONTHS = 3;
+const monthsAhead = (now, months) => { const day = new Date(now); day.setUTCMonth(day.getUTCMonth() + months); return day.toISOString().slice(0, 10); };
+
 export function stateOf(code, used, now = Date.now()) {
   if (code.revoked_at) return {text: 'Revoked', tone: 'bad'};
   if (Date.parse(code.ends_at) <= now) return {text: 'Expired', tone: 'bad'};
@@ -76,7 +80,7 @@ ${created ? `<section class="card created"><h2>New code for ${esc(created.label)
 <section class="card"><h2>Make a code</h2><small class="muted">A Pro upgrade turns on Pro, with no AI credit. An AI credit top-up adds its euros once per install, for Pro installs only (a Free install hears "Upgrade to Pro first"); top-ups stack. In the app both are a "promo code". Both serve the people cap you set, until the end date (or until you revoke it). Leave Code empty for a random one, or type your own: 8+ letters, digits or dashes. A short or common word is easy to guess, so prefer a long one.</small>
 <form method="post" class="make"><input type="hidden" name="action" value="generate"><label class="muted">Label <input type="text" name="label" placeholder="e.g. Friends" required maxlength="60"></label><label class="muted">Code <input type="text" name="code" placeholder="optional: random if empty" maxlength="40" autocomplete="off" spellcheck="false"></label>
 <label class="muted">Gives <select name="kind" onchange="this.form.querySelector('.credit-field').hidden=this.value!=='credit'"><option value="pro">${KIND_NAMES.pro}</option><option value="credit">${KIND_NAMES.credit}</option></select></label><label class="muted credit-field" hidden>€ of AI credit <input type="number" name="credit" value="10" min="1" max="${MAX_CREDIT_EUR}" aria-label="Euros of AI credit"></label>
-<label class="muted">People who can use it <input type="number" name="cap" value="20" min="1" max="10000"></label><label class="muted">Ends <input type="date" name="ends" value="2026-12-31" min="${new Date(now).toISOString().slice(0, 10)}" required></label><button class="primary">Make</button></form></section>
+<label class="muted">People who can use it <input type="number" name="cap" value="20" min="1" max="10000"></label><label class="muted">Ends <input type="date" name="ends" value="${monthsAhead(now, DEFAULT_MONTHS)}" min="${monthsAhead(now, 0)}" required></label><button class="primary">Make</button></form></section>
 <section class="card"><h2>Codes</h2><small class="muted">People: who redeemed it of how many may. Dates in UTC.</small><div class="wrap"><table class="codes-table"><tr><th>Label</th><th>Code</th><th>Gives</th><th>People</th><th>Ends</th><th>Last used</th><th>State</th><th></th></tr>
 ${rows || '<tr><td colspan="8" class="muted">No codes yet.</td></tr>'}</table></div></section>
 ${detail ? `<section class="card"><h2>Uses of ${esc(detail.label)}</h2><small class="muted">One row per install: a short id, never the full install id.</small><table><tr><th>Install</th><th>Redeemed (UTC)</th><th>Last seen (UTC)</th><th>${detail.kind === 'credit' ? 'Gave' : 'Pro now'}</th></tr>

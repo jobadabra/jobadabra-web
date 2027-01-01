@@ -59,6 +59,8 @@ export const MIGRATIONS = [
   ],
   // The one computer that writes is known by its own writer id and the hash of its own secret, not by the install number, which a copy of the app's data carries along.
   ['DROP TABLE trusted', 'CREATE TABLE trusted (writer TEXT PRIMARY KEY, secret TEXT NOT NULL, at TEXT NOT NULL)'],
+  ['CREATE TABLE seen (install TEXT PRIMARY KEY, at TEXT NOT NULL)', 'ALTER TABLE sends ADD COLUMN attempt TEXT'],   // when each computer last said it is awake, for the handover to our server; never synced
+  ['ALTER TABLE sends ADD COLUMN call TEXT'],   // which request holds a claim, so only it can take it back (account-store.js claimSend); never synced
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

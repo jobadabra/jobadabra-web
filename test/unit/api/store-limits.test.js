@@ -80,7 +80,8 @@ test('too many requests are told to wait, and another computer of the account ca
 test('the day has its own limit, per computer and phone, and starts again the next day', () => lowered({computer: {perMinute: 100, perDay: 2}, phone: {perMinute: 100, perDay: 2}}, async () => {
   const {env, held} = await world();
   await call(env);
-  const day = Date.parse('2027-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
+  // Why (#930): the call above is counted on the real clock, so this day must never be the real one.
+  const day = Date.parse('2999-01-01T12:00:00Z'), count = (who, at) => overLimit(held, new Map(), who, at);
   assert.deepEqual([count('computer', day), count('computer', day), count('computer', day) > 0, count('phone:a', day), count('phone:b', day), count('phone:a', day), count('phone:b', day), count('computer', day + 86_400_000)], [0, 0, true, 0, 0, 0, 0, 0]);
   assert.equal(held.sql.exec("SELECT COUNT(*) AS n FROM meta WHERE name LIKE 'requests:%'").toArray()[0].n, 1, 'old days are dropped');
 }));
@@ -129,4 +130,23 @@ test('over the request limit and full, taking a phone\'s view away and deleting 
   const ask = async body => answered(await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})}));
   assert.equal((await ask({phone: 'p'.repeat(22), allow: false})).status, 200);
   assert.equal((await call(env, {erase: true})).status, 200);
+}));
+
+test('taking a phone\'s view away from an account with no key makes no key', async () => {
+  const {env} = await world();
+  const keys = env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size;
+  const out = await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_none').fetch('https://store/x', {method: 'POST', body: JSON.stringify({account: 'acc_none', phone: 'p'.repeat(22), allow: false})});
+  assert.equal(out.status, 200);
+  assert.equal(env.STORE_KEYS?.held?.size ?? env.STORE_KEYS?.size, keys, 'no key was made');
+});
+
+// The claim before a Send comes from our own routes, not from the writer's requests: a spent allowance must not stand between a person and their own Send.
+test('the claim before a Send is taken and ended while the computer is over its limit', () => lowered({computer: {perMinute: 1, perDay: 1}}, async () => {
+  const {env} = await world();
+  assert.equal((await call(env)).status, 200);
+  assert.equal((await call(env)).status, 429);
+  const store = async body => answered(await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/handover', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})}));
+  const got = await store({claim: {urlKey: 'jobs.example/1', writer: 'mac', attempt: 'one'}});
+  assert.deepEqual([got.status, got.ok, typeof got.claim], [200, true, 'string']);
+  assert.equal((await store({finish: {urlKey: 'jobs.example/1', claim: got.claim, state: 'sent'}})).status, 200);
 }));

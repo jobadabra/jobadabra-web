@@ -160,3 +160,54 @@ test('taking the view back, taking the yes back, and disconnecting each end the 
   env.STATS.db.exec('DELETE FROM phones');
   assert.equal((await read(env)).status, 410);
 });
+
+test('the handover asks of the object: a claim, its end, "not sent" and when a computer was seen, only with the yes', async () => {
+  const {env} = await world();
+  const ask = async body => {
+    const answer = await env.ACCOUNT_STORE.jurisdiction('eu').get('acc_a').fetch('https://store/handover', {method: 'POST', body: JSON.stringify({account: 'acc_a', versions: words, ...body})});
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await ask({here: ONE})).status, 403);
+  await yes(env);
+  assert.equal((await ask({away: true})).lastSeen, '');
+  assert.ok((await ask({here: ONE})).lastSeen);
+  const got = await ask({claim: {urlKey: 'k', writer: 'server', attempt: 'one'}});
+  assert.equal(got.ok, true);
+  assert.equal((await ask({finish: {urlKey: 'k', claim: got.claim, state: 'unknown'}})).ok, true);
+  assert.equal((await ask({notSent: {urlKey: 'k', attempt: 'one'}})).ok, true);
+  assert.equal((await ask({claim: {urlKey: 'k', writer: 'mac', by: 'person'}})).ok, true);
+  // A server run keeps the store it started on: another one here stops its next step and its claim, but how a Send ended is still recorded.
+  const {store} = await ask({away: true});
+  assert.match(store, /^[0-9a-f-]{36}$/);
+  for (const step of [{away: true}, {claim: {urlKey: 'z', writer: 'server'}}]) assert.deepEqual([(await ask({...step, known: 'another'})).status, (await ask({...step, known: store})).status], [409, 200]);
+  assert.equal((await ask({known: 'another', notSent: {urlKey: 'k'}})).status, 200);
+});
+
+test('giving a phone the view never lets a computer claim a store it does not name', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const turnOn = async (allow, store) => {
+    const base = await request(env, ONE, null, '/api/app/phone/store');
+    const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow, store})}), env, new Date(), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await turnOn(true)).error, 'taken', 'no writer yet, no id: the place is not claimed');
+  assert.equal((await turnOn(true, 'the-deleted-one')).error, 'store changed');
+  const {store} = await call(env, {}, TWO);
+  assert.equal((await turnOn(true, store)).error, 'taken', 'the writer is the other computer');
+  assert.equal((await turnOn(false, 'the-deleted-one')).status, 200, 'taking back is never refused for an old id');
+});
+
+test('with the store named, the first computer may turn a phone on before it has sent anything, and becomes the writer', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const turnOn = async (install, store) => {
+    const base = await request(env, install, null, '/api/app/phone/store');
+    const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow: true, store})}), env, new Date(), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const {store} = await turnOn(ONE, 'not-this-one');   // the refusal names the store that is here
+  assert.equal((await turnOn(ONE, store)).status, 200);
+  assert.equal((await call(env, {}, TWO)).error, 'taken', 'the place is that computer\'s now');
+  assert.equal((await turnOn(ONE)).status, 200, 'and the writer needs no id');
+});
