@@ -17,6 +17,8 @@ import {phoneLists} from './phone-lists.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
 
+// Which class of writer a signed-in device is in a row (account-store.js WRITERS): every kind is named, so a new one is placed on purpose.
+const CLASS_OF = {mac: 'mac', windows: 'mac', linux: 'mac', iphone: 'phone'};
 export const PAGE = 100;   // records can be 1 MB each: a page stays small
 const json = (status, body) => Response.json(body, {status});
 
@@ -65,16 +67,19 @@ export class AccountStoreObject {
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
       if (known && known !== id) return json(409, {ok: false, error: 'store changed', store: id});
-      if (!revoke && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
+      // A signed-in device needs no claim: any device of the account may write. The older one-writer rule stays for computers without a token.
+      if (!revoke && !writer.device && !(await store.trust(writer, {claim: !phone || !!known}))) return taken();
+      const pusher = writer?.device ? CLASS_OF[writer.kind] : 'mac';
+      if (!pusher) return json(400, {ok: false, error: 'unknown device kind'});
       const deleting = file ? file.action === 'delete' : ops.length > 0 && ops.every(op => op?.delete);
-      const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, 'computer');
+      const wait = revoke || deleting ? 0 : overLimit(this.state.storage, this.minutes, writer?.device ? `device:${writer.device}` : 'computer');
       if (wait) return tooMany(wait);
-      if (file) return await this.file(account, codec, store, {...file, bytes}, id);
+      if (file) return await this.file(account, codec, store, {...file, bytes}, id, pusher);
       if (phone) {
         store.phone(phone, allow);
         return json(200, {ok: true});
       }
-      const results = await push(store, ops, {writer: 'mac', full: databaseFull(this.state.storage)});
+      const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage)});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -115,23 +120,23 @@ export class AccountStoreObject {
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.
   async close(account, install) {
     const rows = query => this.state.storage.sql.exec(query).toArray();
-    const held = rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length;   // no computer ever wrote: there was no copy to tell of
-    const {files} = await eraseStore(this.env, account, () => this.emptied(held, install));
+    const held = String(install).startsWith('dev_') || (rows("SELECT 1 AS x FROM sqlite_master WHERE name = 'trusted'").length && rows('SELECT 1 AS x FROM trusted LIMIT 1').length);   // no computer ever wrote: there was no copy to tell of
+    const {files} = await eraseStore(this.env, account, () => this.emptied(account, held, install));
     return json(200, {ok: true, files});
   }
 
   // Why (review of #914): the mail goes as soon as the database is emptied (its keys are already gone). Told after the files, one failed cleanup lost it: the retry finds nothing to tell of.
-  async emptied(held, install) {
+  async emptied(account, held, install) {
     await this.state.storage.deleteAll();
-    if (held) await tellOwner(this.env, 'store-deleted', install);
+    if (held) await tellOwner(this.env, 'store-deleted', install, undefined, account);
   }
 
-  async file(account, codec, store, {action, id, app, name, bytes, base}, storeId) {
+  async file(account, codec, store, {action, id, app, name, bytes, base}, storeId, pusher) {
     try {
       const done = made => (made.full ? full() : made.moved === undefined ? json(200, {ok: true, store: storeId, ...made}) : json(409, {ok: false, error: 'moved', rev: made.moved}));
       if (action === 'put' && databaseFull(this.state.storage)) return full();
-      if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: 'mac'}));
-      if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: 'mac', base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
+      if (action === 'put') return done(await keepFile(this.env, account, codec, store, {app, name, bytes, base}, {writer: pusher}));
+      if (action === 'delete') { const gone = await removeFile(this.env, account, store, id, {writer: pusher, base}); return gone ? done(gone) : json(404, {ok: false, error: 'no such file'}); }
       const held = await readFile(this.env, account, codec, store, id);
       return held ? new Response(held, {headers: {'content-type': 'application/octet-stream'}}) : json(404, {ok: false, error: 'no such file'});
     } catch (error) {
@@ -145,9 +150,9 @@ export class AccountStoreObject {
     const storage = this.state.storage;
     migrate(storage);
     const any = storage.sql.exec('SELECT writer, secret FROM trusted').toArray();
-    if (any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
+    if (!writer?.device && any.length && !any.some(row => row.writer === writer?.id && row.secret === writer.secret)) return taken();
     await withdraw(this.env, account, 'store');   // first, so nothing is made again; a failure here deletes nothing and says so
-    const {files} = await eraseStore(this.env, account, () => this.emptied(any.length, install));
+    const {files} = await eraseStore(this.env, account, () => this.emptied(account, any.length || writer?.device, install));
     return json(200, {ok: true, files});
   }
 }

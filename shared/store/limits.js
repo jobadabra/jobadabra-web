@@ -4,9 +4,9 @@
 // Design: the minute is kept in memory (it may start again when the object does), the day in the database. Guard: test/unit/api/store-limits.test.js.
 // The numbers stand well over a heavy honest day (31 Dec 2026, read from the apps). The computer pushes 45 s after a change and every 15 minutes, one to three requests each: about 6,000 on a day
 // of changes without pause, plus one request a file at the first upload (up to 2,000). A phone looks every 20 s while its screen is in front: 4,320 a day at most, counted for each phone by itself.
-export const LIMITS = {computer: {perMinute: 600, perDay: 20_000}, phone: {perMinute: 60, perDay: 10_000}, databaseBytes: 200 * 1024 * 1024, files: 2000, fileBytes: 500 * 1024 * 1024};
+export const LIMITS = {computer: {perMinute: 600, perDay: 20_000}, device: {perMinute: 600, perDay: 20_000}, phone: {perMinute: 60, perDay: 10_000}, databaseBytes: 200 * 1024 * 1024, files: 2000, fileBytes: 500 * 1024 * 1024};
 
-/** Counts one request of `who`: 'computer', or 'phone:<id>'. -> seconds to wait when it is over a limit, else 0. `minutes`: the object's own map. */
+/** Counts one request of `who`: 'computer', 'device:<id>' or 'phone:<id>'. -> seconds to wait when it is over a limit, else 0. `minutes`: the object's own map. */
 export function overLimit(storage, minutes, who, now = Date.now()) {
   const {perMinute, perDay} = LIMITS[who.split(':')[0]];
   const minute = Math.floor(now / 60_000), held = minutes.get(who), here = held?.minute === minute ? held : {minute, n: 0};

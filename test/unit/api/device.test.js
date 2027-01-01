@@ -6,6 +6,8 @@ import {test} from 'node:test';
 import {DEVICES_MAX, HOURLY, device} from '../../../api/device.js';
 import {remember} from '../../../shared/address-history.js';
 import {deviceOf} from '../../../shared/device-token.js';
+import {tokenFor} from '../../../shared/guard.js';
+import {register} from '../../../shared/install-proof.js';
 import {addrOf} from '../../../shared/mail.js';
 
 const DIR = new URL('../../../db/migrations/', import.meta.url);
@@ -49,7 +51,7 @@ test('a code signs a device in; its token names the account, and only its hash i
   assert.deepEqual([got.status, got.account], [200, 'acc_a']);
   assert.equal(mails.length, 1);
   const me = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token}`}}), env);
-  assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a'});
+  assert.deepEqual(me, {state: 'ok', device: got.device, account: 'acc_a', kind: 'mac'});
   assert.ok(!JSON.stringify(env.STATS.db.prepare('SELECT * FROM devices').all()).includes(got.token.split('.').at(-1)));
   const wrong = await deviceOf(new Request('https://x', {headers: {authorization: `Bearer ${got.token.slice(0, -1)}${got.token.endsWith('0') ? '1' : '0'}`}}), env);
   assert.equal(wrong.state, 'out');
@@ -99,8 +101,10 @@ test('the list, signing one out, another account\'s device is not to be signed o
   assert.equal((await call('/api/device', {id: 'dev_other'}, {method: 'DELETE', token: first.token})).status, 404);
   assert.equal((await call('/api/device', {id: second.device}, {method: 'DELETE', token: first.token})).status, 200);
   assert.equal((await call('/api/device', null, {method: 'GET', token: second.token})).error, 'signed out');
+  assert.equal((await call('/api/device', null, {method: 'GET'})).offered, false);   // only the owner may, and this asks without a proven install
   for (let i = 1; i < DEVICES_MAX; i++) env.STATS.db.prepare("INSERT INTO devices VALUES (?, 'acc_a', 'h', 'mac', 'n', 'x', 'x')").run(`dev_${i}`);
-  assert.equal((await signIn('mac', {now: later(2)})).error, 'devices');
+  const full = await signIn('windows', {now: later(2)});
+  assert.deepEqual([full.status, full.error, full.devices.length, Object.keys(full.devices[0]).sort()], [409, 'devices', DEVICES_MAX, ['name', 'seen']]);
 });
 
 test('a database that does not answer is "later", never "signed out"', async () => {
@@ -120,4 +124,25 @@ test('start answers before it looks anyone up or mails, so its time tells nobody
   release();
   await later_[0];
   assert.equal(mails.length, 1);
+});
+
+test('sign-in is offered to a proven computer of the owner only, while only the owner may', async () => {
+  const {env} = await world();
+  const install = '11111111-2222-4333-8444-555555555555';
+  env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
+  const headers = {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': 'a'.repeat(64)};
+  await register(new Request('https://x/api/install-proof', {method: 'POST', headers}), env);
+  const ask = async () => (await device(new Request('https://x/api/device', {headers}), env, NOW)).json();
+  assert.equal((await ask()).offered, true);
+  env.STORE_OWNER_ACCOUNT = 'acc_b';
+  assert.equal((await ask()).offered, false);
+});
+
+test('a database that does not answer while asking whether sign-in is offered is "later", never "not offered"', async () => {
+  const {env} = await world();
+  const real = env.STATS.prepare.bind(env.STATS);
+  env.STATS.prepare = sql => { if (/install_proof|pro_devices|pro_accounts/.test(sql)) throw new Error('down'); return real(sql); };
+  const headers = {'x-api-key': `JPF1.11111111-2222-4333-8444-555555555555.${(await tokenFor('11111111-2222-4333-8444-555555555555', env, 'ai')).split('.').at(-1)}`, 'x-device-secret': 'a'.repeat(64)};
+  const answer = await device(new Request('https://x/api/device', {headers}), env, NOW);
+  assert.deepEqual([answer.status, (await answer.json()).error], [503, 'later']);
 });
