@@ -240,3 +240,37 @@ test('Focus is worked out from the records, in the person\'s time zone or else t
   assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 00:30', 'the person\'s own zone wins');
   assert.ok(!/private note/.test(JSON.stringify(utc)));
 });
+
+test('a press is written only once the account has moved, and a sent or prepared job is never reopened from the phone', async () => {
+  const {env, objects} = await phoneWorld();
+  const act = async (what, job, opId, world = env) => {
+    const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job, what})}), world, new Date('2026-12-31T20:00:00Z'), words);
+    return {status: answer.status, ...await answer.json()};
+  };
+  const [open, sent, ready] = await Promise.all([1, 2, 3].map(i => jobCode(`https://jobs.example/${i}`)));
+  assert.equal((await act('save', open, 'press-0001', {...env, STORE: 'off'})).status, 404);
+  assert.equal((await act('save', open, 'press-0001')).error, 'no consent');
+  await yes(env);
+  await call(env, {ops: [...job(1), ...job(2, 'Applied'), ...job(3, 'Kit ready')]});
+  assert.equal((await act('save', open, 'press-0001')).error, 'not allowed');
+  await give(env, true);
+  const held = await act('save', open, 'press-0001');
+  assert.deepEqual([held.status, held.error], [409, 'not here'], 'the computer still holds the data');
+  const storage = [...objects.values()][0].state.storage;
+  const move = state => storage.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value").run(JSON.stringify({state}));
+  move('moving');
+  assert.deepEqual([(await act('save', open, 'press-0001')).error], ['moving']);
+  move('moved');
+  const stages = async () => (await read(env)).items.filter(one => one.list === 'jobs').map(one => [one.role, one.saved]).sort();
+  assert.equal((await act('save', open, 'press-0001')).status, 200);
+  assert.ok((await stages()).some(([role, saved]) => role === 'Role 1' && saved));
+  assert.equal((await act('save', open, 'press-0001')).status, 200, 'the same press again changes nothing');
+  for (const [what, code] of [['save', sent], ['unsave', sent], ['dismiss', sent], ['unsave', ready], ['dismiss', ready]]) {
+    const refused = await act(what, code, `press-${what}-${code}`);
+    assert.deepEqual([refused.status, refused.error], [409, 'sent'], `${what} on a job that is sent or prepared`);
+  }
+  assert.equal((await act('dismiss', 'ffffffff', 'press-0002')).status, 404);
+  assert.equal((await act('apply', open, 'press-0003')).status, 400);
+  env.STATS.db.exec('DELETE FROM phones');
+  assert.equal((await act('save', open, 'press-0004')).status, 410);
+});

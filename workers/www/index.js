@@ -414,6 +414,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/hosted/restore') return hostedRestore.notices(request, env);   // the restores the account's other computers are told of
   if (pathname === '/api/hosted/gmail') return hostedGmail.connection(request, env);   // Gmail on Always on: the sealed Truto connection while the switch is on (api/hosted-gmail.js)
   if (pathname === '/api/hosted/phone-telegram') return phoneTelegram.connection(request, env);   // the person's Telegram bot for the link to a kept-open form (shared/phone-telegram.js)
+  if (pathname === '/api/phone/act') return phoneStore(request, env);   // that phone's Save, Dismiss and Done, for an account that lives in the database (api/store-phone.js)
   if (pathname === '/api/store/focus') return phoneStore(request, env);   // that phone's Focus, worked out from the account's records (api/store-phone.js)
   if (pathname === '/api/phone/store' || pathname === '/api/app/phone/store') return phoneStore(request, env);   // the account's lists for an allowed phone (api/store-phone.js; 404 while STORE is off)
   if (pathname.startsWith('/api/phone/') || pathname.startsWith('/api/app/phone/')) return phoneCopy(request, env);   // the iPhone app's locked copy of the three lists (api/phone-copy.js; 404 while PHONE_COPY is off, deleting always works)
