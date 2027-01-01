@@ -41,6 +41,9 @@ async function countedFrom(env, now) {
   return now.getTime();
 }
 
+// An owner from before the note has no turn-on time: only a restore from about when this rule began counts, never an old one. An hour back: the restore's first push is what may begin it.
+const sinceRule = async (env, now) => new Date(await countedFrom(env, now) - DAY / 24).toISOString();
+
 async function heardFrom(env, account, install, now) {
   const row = await env.STATS.prepare('SELECT last_seen FROM pro_devices WHERE install = ? AND account = ?').bind(install, account).first();
   if (!row) return false;   // taken off the account
@@ -58,7 +61,8 @@ async function restored(env, account, install, since) {
 export async function claim(env, account, install, {turnOn = false, aware = false, replace = false} = {}, now = new Date()) {
   if (!env.HOSTED_STATE) return true;   // nowhere to hold a copy, so nothing to belong to
   const owner = await ownerOf(env, account), mine = !owner || owner.install === install;
-  const takes = mine || replace || (turnOn && !aware) || await restored(env, account, install, owner.since) || !(await heardFrom(env, account, owner.install, now));
+  const takes = mine || replace || (turnOn && !aware) 
+    || await restored(env, account, install, owner.since || await sinceRule(env, now)) || !(await heardFrom(env, account, owner.install, now));
   if (takes && (turnOn || !mine || !owner)) await keep(env, ownerKey(account), {install, since: now.toISOString()});
   return takes;
 }

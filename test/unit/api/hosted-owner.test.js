@@ -131,3 +131,46 @@ test('right after this shipped, a computer last noted long ago still holds the c
   assert.equal(await w.push(B, 'from B', {at: days(OWNER_SILENT_DAYS - 1)}), 409);
   assert.equal(await w.push(B, 'from B', {at: days(OWNER_SILENT_DAYS)}), 200);
 });
+
+test('a restore from long ago takes nothing from a computer the copy was stored by before owners were noted', async () => {
+  const w = await world();
+  await w.push(A, 'from A');
+  w.e.HOSTED_STATE.m.delete('hosted-owner/acc_a');
+  w.e.STATS.db.prepare("INSERT INTO hosted_restores (id, account, install, at, until, taken_at) VALUES ('r0', 'acc_a', ?, 'x', 'x', ?)").run(B, days(-101).toISOString());
+  assert.equal(await w.push(B, 'B starts'), 409);
+  assert.equal(await w.stored(), 'from A');
+});
+
+test('a delete while a first upload is noting its computer leaves no note of it', async () => {
+  const w = await world();
+  await w.turnOn(A);
+  w.e.HOSTED_STATE.m.delete('hosted-owner/acc_a');
+  w.e.STATS.db.exec('DELETE FROM hosted_schedules');
+  w.e.HOSTED_STATE.during = async key => {
+    if (key !== 'hosted-owner/acc_a') return;
+    w.e.HOSTED_STATE.during = null;
+    await w.erase(B);
+  };
+  assert.equal(await w.push(A, 'late'), 410);
+  assert.deepEqual([...w.e.HOSTED_STATE.m.keys()].filter(k => k !== 'hosted-owner-since'), ['hosted-deleted/acc_a']);
+});
+
+test('a restore made now takes over from a computer the copy was stored by before owners were noted', async () => {
+  const w = await world({fresh: true});
+  await w.push(A, 'from A');
+  w.e.HOSTED_STATE.m.delete('hosted-owner/acc_a');
+  w.e.STATS.db.prepare("INSERT INTO hosted_restores (id, account, install, at, until, taken_at) VALUES ('r2', 'acc_a', ?, 'x', 'x', ?)").run(B, new Date(start.getTime() - 60000).toISOString());
+  assert.equal(await w.push(B, 'restored on B'), 200);
+});
+
+test('a delete while another computer\'s hours push is looking up whose copy it is answers deleted', async () => {
+  const w = await world();
+  await w.turnOn(A);
+  const head = w.e.HOSTED_STATE.head;
+  w.e.HOSTED_STATE.head = async key => {
+    if (key === 'hosted-owner-since') { w.e.HOSTED_STATE.head = head; await w.erase(A); }
+    return head(key);
+  };
+  assert.equal(await w.hours(B, 12), 410);
+  assert.equal(w.row(), null);
+});

@@ -84,6 +84,7 @@ export async function config(request, env, now = new Date()) {
   if (await wasDeleted(env, account.id)) {
     await env.HOSTED_STATE.delete(keyOf(account.id, 'config.json'));
     await dropKept(env, account.id);
+    await forgetOwner(env, account.id);   // claim() may have noted this computer after the delete forgot the owner
     return gone();
   }
   return Response.json({ok: true});

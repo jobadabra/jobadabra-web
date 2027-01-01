@@ -9,7 +9,7 @@ export {MIN_FREQ_HOURS, TRIAL_FREQ_HOURS};
 import {chargeCompute} from './hosted-budget.js';
 import {digest} from './hosted-notify.js';
 import {wasHere} from './hosted-away.js';
-import {claim, liftDeleted, ownerOf, seen, wasDeleted} from './hosted-owner.js';
+import {claim, forgetOwner, liftDeleted, ownerOf, seen, wasDeleted} from './hosted-owner.js';
 import {PHONE_TELEGRAM, drop, keyOf} from './hosted-storage.js';
 import {recordNews} from './mail-lists.js';
 import {scrub} from './telemetry.js';
@@ -105,13 +105,15 @@ export async function schedule(request, env, now = new Date()) {
   if (turnOn) await liftDeleted(env, account.id);
   // Hours are the person's setting, so any of their computers may change them; whose copy it is changes only as shared/hosted-owner.js says.
   const yours = await claim(env, account.id, install, {turnOn, aware: typeof body.replace === 'boolean', replace: body.replace === true}, now);
-  const keeper = yours ? install : (await ownerOf(env, account.id)).install;
+  const keeper = yours ? install : (await ownerOf(env, account.id))?.install;
+  if (!keeper) return gone();   // the other computer's copy was deleted just now
   await env.STATS.prepare(`INSERT INTO hosted_schedules (account, install, freq_hours, next_run_at, state, last_seen_at, created_at) VALUES (?, ?, ?, ?, 'on', ?, ?)
     ON CONFLICT (account) DO UPDATE SET install = excluded.install, freq_hours = excluded.freq_hours, state = 'on', pause_reason = NULL, last_seen_at = excluded.last_seen_at,
     next_run_at = CASE WHEN hosted_schedules.state = 'on' AND hosted_schedules.freq_hours > 0 THEN hosted_schedules.next_run_at ELSE excluded.next_run_at END`)
     .bind(account.id, keeper, asked, next, now.toISOString(), now.toISOString()).run();
   if (!turnOn && await wasDeleted(env, account.id)) {   // deleted while this was being written
     await env.STATS.prepare('DELETE FROM hosted_schedules WHERE account = ?').bind(account.id).run();
+    await forgetOwner(env, account.id);
     return gone();
   }
   return Response.json({ok: true, ...(!yours && {yours}), state: 'on', freqHours: freq, ...(asked !== freq && {askedHours: asked}), nextRunAt: freq ? next : null});
