@@ -185,3 +185,14 @@ test('with the day\'s fills used up, an answer is refused and not kept', async (
   assert.equal((await w.answer([{label: 'Team', value: 'Core'}])).error, 'daily limit');
   assert.equal((await w.names()).filter(name => name.endsWith('answers.json')).length, 0);
 });
+
+test('a suggested answer is never kept for a declaration of fact, a legal or a private question, or one whose kind the run did not say', async () => {
+  const w = await ready();
+  await fill(w);
+  const offer = (label, category, required = true) => ({label, kind: 'choice', required, value: 'No', state: 'proposed', why: 'proposed: a guess', ...(category && {category})});
+  await runFill(body => w.call(w.started[0], body), {review: look([offer('Criminal record?', 'knockout'), offer('I certify this', 'legal'), offer('Disability', 'demographic', false),
+    offer('Public official?'), offer('Start date', 'normal')])});
+  const shown = await fill(w, 'GET');
+  assert.deepEqual(shown.fields.map(each => [each.state, each.value, each.why]), [['missing', '', ''], ['missing', '', ''], ['empty', '', ''], ['missing', '', ''], ['proposed', 'No', 'proposed: a guess']]);
+  assert.ok(shown.fields.every(each => !('category' in each)), 'the kind of question is not kept or told');
+});
