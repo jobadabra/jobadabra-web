@@ -14,6 +14,8 @@ export const SAMPLES = {
   'account-code': {code: '482913'},
   'restore-code': {code: '482913'},
   'data-restored': {computer: 'Demo MacBook'},
+  'store-deleted': {computer: 'Demo MacBook'},
+  'store-taken': {computer: 'Demo MacBook'},
   'digest': {matches: jobs, total: 12, openUrl: SITE},
   'feedback-update': {kind: 'fixed', on: '2026-10-28', excerpt: 'Setup stops at Connect LinkedIn and the button does nothing', message: 'Thank you: this is fixed in 0.9.12.'},
   'trial-left': {left: 5},

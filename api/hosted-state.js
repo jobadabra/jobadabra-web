@@ -107,13 +107,13 @@ export async function wipe(env, account, now = new Date()) {
 
 // The account's server store (shared/store/object.js), with the same erase as taking the yes back (api/store-consent.js). Every DELETE /api/hosted/data does it, which is what the app calls for "Delete everything" and for turning Always on off (design 2026-12-30: both delete everything stored; the sent-jobs record and the consent record stay). PUT /api/hosted/schedule {on: false} alone erases nothing yet.
 // No yes ever given = nothing was ever stored. Whenever there was one, only the store's own "ok" counts: anything else throws, and nobody is told "deleted". -> whether it was emptied.
-async function eraseAccountStore(env, account) {
+async function eraseAccountStore(env, account, install) {
   if (!env.RECORDS) return false;
   const {ever} = await answered(env, account, 'store').catch(error => { if (/no such table/i.test(error.message)) return {ever: false}; throw error; });
   if (!ever) return false;
   await withdraw(env, account, 'store');   // first, so nothing is stored again while it is emptied
   if (!hasStore(env) || !env.STORE_KEYS || !env.STORE_FILES) throw new Error('the store cannot be reached');
-  const answer = await storeOf(env, account).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account, close: true})});
+  const answer = await storeOf(env, account).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account, install, close: true})});
   if (!answer.ok) throw new Error('the store did not remove');
   return true;
 }
@@ -135,7 +135,7 @@ export async function own(request, env, now = new Date()) {
     // Why (owner, 13 Dec 2026): the consent screen says turning Always on off deletes all it names, at once; only the search's data went. A failure answers an error, never "deleted".
     const receipt = await wipe(env, account.id, now), applications = await withdrawAccount(env, account.id, install);
     let store = false;
-    try { store = await eraseAccountStore(env, account.id); } catch (error) {
+    try { store = await eraseAccountStore(env, account.id, install); } catch (error) {
       console.error(`store not deleted: ${error.message}`);
       return Response.json({ok: false, error: DELETE_LATER}, {status: 503});
     }

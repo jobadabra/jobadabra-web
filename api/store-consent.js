@@ -37,7 +37,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
     await withdraw(env, account.id, kind, now);
     // Also on a second try, so a removal that failed is finished.
     if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {
-      const answer = await storeOf(env, account.id).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account: account.id, close: true})});
+      const answer = await storeOf(env, account.id).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account: account.id, install, close: true})});
       if (!answer.ok) throw new Error('the store did not remove');
     }
     return json(200, {ok: true});

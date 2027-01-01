@@ -39,6 +39,9 @@ const askLines = ({days, away, pausesAt, search, locale} = {}) => {
 
 const restoredLine = (computer, locale) => (computer ? mailText(locale, 'restoredOn', {computer}) : mailText(locale, 'restoredBody'));
 
+const deletedLine = (computer, locale) => (computer ? mailText(locale, 'storeDeletedOn', {computer}) : mailText(locale, 'storeDeletedBody'));
+const takenLine = (computer, locale) => (computer ? mailText(locale, 'storeTakenOn', {computer}) : mailText(locale, 'storeTakenBody'));
+
 export const TEMPLATES = {
   message: {list: 'service',
     subject: ({subject} = {}) => String(subject || 'Jobadabra').slice(0, 150),
@@ -78,6 +81,16 @@ export const TEMPLATES = {
     title: ({locale} = {}) => mailText(locale, 'restoredTitle'),
     text: ({computer, locale} = {}) => `${restoredLine(computer, locale)}\n\n${mailText(locale, 'restoredNotYou')}`,
     html: ({computer, locale} = {}) => `<p>${esc(restoredLine(computer, locale))}</p><p>${esc(mailText(locale, 'restoredNotYou'))}</p>`},
+  'store-deleted': {list: 'service', essential: true,
+    subject: ({locale} = {}) => mailText(locale, 'storeDeletedTitle'),
+    title: ({locale} = {}) => mailText(locale, 'storeDeletedTitle'),
+    text: ({computer, locale} = {}) => `${deletedLine(computer, locale)}\n\n${mailText(locale, 'storeDeletedNotYou')}`,
+    html: ({computer, locale} = {}) => `<p>${esc(deletedLine(computer, locale))}</p><p>${esc(mailText(locale, 'storeDeletedNotYou'))}</p>`},
+  'store-taken': {list: 'service', essential: true,
+    subject: ({locale} = {}) => mailText(locale, 'storeTakenTitle'),
+    title: ({locale} = {}) => mailText(locale, 'storeTakenTitle'),
+    text: ({computer, locale} = {}) => `${takenLine(computer, locale)}\n\n${mailText(locale, 'storeTakenNotYou')}`,
+    html: ({computer, locale} = {}) => `<p>${esc(takenLine(computer, locale))}</p><p>${esc(mailText(locale, 'storeTakenNotYou'))}</p>`},
   digest: {list: 'service',
     subject: ({total, matches = [], locale} = {}) => mailText(locale, 'digestSubject', {count: total ?? matches.length}),
     title: ({total, matches = [], locale} = {}) => mailText(locale, 'digestTitle', {count: total ?? matches.length}),
