@@ -184,7 +184,8 @@ export async function result(request, env, now = new Date()) {
     const kept = await env.STATS.prepare('INSERT OR IGNORE INTO hosted_inbox (account, run, job, payload, at) VALUES (?, ?, ?, ?, ?)').bind(run.account, run.id, String(m.job).slice(0, 120), payload, now.toISOString()).run();
     if ((kept.meta?.changes ?? kept.changes) > 0) added.push(m);
   }
-  if (added.length !== matches.length) await env.STATS.prepare('UPDATE hosted_runs SET new_count = ? WHERE id = ?').bind(added.length, run.id).run();
+  if (added.length !== matches.length) await env.STATS.prepare('UPDATE hosted_runs SET new_count = ? WHERE id = ?').bind(added.length, run.id).run()
+    .catch(error => console.error(`hosted run ${run.id}: its new count was not corrected: ${error.message}`));   // the run is closed: the digest still goes
   if (!failed) await chargeCompute(env, run, now);   // the run's compute comes out of the trial budget (a run that failed before the crawl costs the person nothing)
   // The inbox keeps INBOX_KEEP per account: first what came since the app was last here (the rest it has already), then the best scores; a job not scored yet counts as a middling one.
   // Why (23 Dec 2026): it kept the newest 200, and a daily search brings about 23, so after some 9 days away the older jobs were gone, good ones too.

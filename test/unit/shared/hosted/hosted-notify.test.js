@@ -171,3 +171,14 @@ test('jobs scored below the app\'s digest bar (50) are not mailed as matches; th
   assert.match(e.sent[0].text, /Good one/);
   assert.doesNotMatch(e.sent[0].text, /Low \d/);
 });
+
+// Why (1 Jan 2027): a search whose state was not saved finds the same jobs on every run.
+test('a job mailed once is left out of the next digest when a later search finds it again', async () => {
+  const e = await setup();
+  const job = (id, title) => ({job: `https://a/${id}`, title, url: `https://a/${id}`, fit: 90});
+  await finish(e, [job(1, 'Night Nurse')], later(1), 0);
+  assert.equal((await finish(e, [job(1, 'Night Nurse'), job(2, 'Ward Nurse')], later(5.5), 5)).mailed, true);
+  assert.equal(e.sent.length, 2);
+  assert.match(e.sent[1].text, /Ward Nurse/);
+  assert.doesNotMatch(e.sent[1].text, /Night Nurse/);
+});
