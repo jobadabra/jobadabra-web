@@ -23,7 +23,7 @@ test('the same steps as the Mac, for 500 made-up accounts', () => {
   const {now, cases} = JSON.parse(run.stdout), seen = new Set();
   cases.forEach(({applications, events, interviews, mac}, n) => {
     const asked = events.map(one => ({...one, asks_to_book: one.note.includes('Booking link')}));
-    assert.deepEqual(focusItems({applications, events: asked, interviews}, {now: Date.parse(now), timeZone: 'UTC'}), mac, `account ${n}`);
+    assert.deepEqual(focusItems({applications, events: asked, interviews}, {now: Date.parse(now), timeZone: 'UTC'}).map(({app, ...shown}) => shown), mac, `account ${n}`);
     mac.forEach(one => seen.add(one.kind));
   });
   assert.deepEqual([...seen].sort(), ['book', 'follow_up', 'offer', 'prepare', 'reply'], 'the accounts must show every kind');
@@ -47,4 +47,11 @@ test('an interview\'s day is the person\'s day, not the server\'s', () => {
 test('a booking link the phone cannot open is no booking button', () => {
   const [one] = focusItems({applications: [job()], events: [said('Reply received', 2, {note: 'Booking link: http://example.com/b', asks_to_book: true})]}, {now: NOW});
   assert.deepEqual([one.button, one.link], ['Open email', 'https://mail.google.com/mail/u/0/#all/m1']);
+});
+test('Done is the Mac\'s event: once it is written the step is gone', () => {
+  const rows = kind => ({applications: [job()], events: [said(kind, 30)]});
+  const done = (kind, note) => { const was = rows(kind); return kinds({...was, events: [...was.events, said('Replied', 0, {source: 'App', note, source_id: ''})]}); };
+  assert.deepEqual([kinds(rows('Reply received')), done('Reply received', 'You answered (marked done in Focus)')], [['reply'], []]);
+  assert.deepEqual([kinds(rows('Replied')), done('Replied', 'You followed up (marked done in Focus)')], [['follow_up'], []]);
+  assert.equal(focusItems(rows('Offer'), {now: NOW})[0].app, 'a');
 });
