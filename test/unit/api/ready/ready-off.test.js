@@ -140,3 +140,10 @@ test('the switch cannot be read: nothing is taken or started, and nobody is told
   assert.equal((await tick(w.e, now)).started, 0);
   assert.deepEqual(rows(w), [['j1', 'queued']], 'it waits; it is not taken back on a guess');
 });
+
+test('an account named in STORE_ACCOUNTS is off the same way', async () => {
+  const w = await world();
+  w.e.STORE_OWNER_ACCOUNT = 'acc_other'; w.e.STORE = 'list'; w.e.STORE_ACCOUNTS = 'acc_a';
+  await w.flip(false);
+  assert.equal((await call(w.e, 'POST', 'batch', fill())).status, 503);
+});
