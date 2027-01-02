@@ -81,7 +81,7 @@ export async function reserve(env, row, given, now = new Date(), urlKey = '') {
       .bind(row.install, attempt, at, row.id, job, row.install, job).run();   // Why (13 Dec 2026): the lock was per queued item, so a job queued again (a new session) could be pressed a second time; one attempt per install AND job, in one statement
     if (!owned.meta?.changes) return end('already', 409, 'already');   // this queued item was pressed in another night
     // Before the press, the account's copy must hold the job for this attempt: a computer of theirs may have sent it, or be sending it.
-    const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: false}, now);
+    const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: false, job}, now);
     // Never to the catch below: it ends the job as not sent, and this one may have been. A row left unwritten is told as unknown (its attempt is there).
     if (!claim.ok && claim.why === 'already') return await heldElsewhere(env, row, job, attempt, claim.state, end, now).catch(error => {
       console.error(`job held elsewhere, not written: ${error.message}`);
@@ -128,7 +128,7 @@ export async function markAttempt(env, row, job, state, now = new Date(), urlKey
     if (!mine) return;
     if (state === 'submitted') await confirmed(env, row.install, job, mine, now);
     else await env.STATS.prepare('UPDATE ready_attempts SET state = ? WHERE state IS NULL AND install = ? AND job = ? AND attempt = ?').bind(state, row.install, job, mine).run();
-    await closePress(env, {install: row.install, attempt: mine, urlKey}, state, now);
+    await closePress(env, {install: row.install, attempt: mine, urlKey, job}, state, now);
   } catch { /* the outcome itself is kept and told (keepSubmit) */ }
 }
 

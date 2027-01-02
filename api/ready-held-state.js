@@ -5,7 +5,7 @@ import {equal, tokenFor} from '../shared/guard.js';
 import {holds, testSpent} from '../shared/ready-test.js';
 import {agreed} from './ready-consent.js';
 import {keptUntil} from './ready-held-copy.js';
-import {closePress} from './ready-server-claim.js';
+import {closePress, tellRecord} from './ready-server-claim.js';
 import {holding, heldUntil} from './ready-hold.js';
 import {stoppedAt} from './ready-stop-all.js';
 import {confirmed, takenFrom} from './ready-turn.js';
@@ -51,8 +51,10 @@ export async function report(env, row, given, now = new Date(), urlKey = '') {
     const mine = (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt;
     if (mine && proven) await confirmed(env, row.install, job, mine, now);
     // `refused` is final: this form presses no more, so its claim is freed. `idle` may be followed by a press of the same attempt: the claim stays.
-    if (mine) await closePress(env, {install: row.install, attempt: mine, urlKey}, proven ? 'submitted' : 'not_submitted', now);
+    if (mine) await closePress(env, {install: row.install, attempt: mine, urlKey, job}, proven ? 'submitted' : 'not_submitted', now);
   }
+  // The page took nothing and named what is missing: the record hears it, so this job is not "may have gone" meanwhile. The same attempt asks it again before its next press.
+  if (state === 'idle' && reason === 'not_taken') await tellRecord(env, {install: row.install, job, attempt: (await env.STATS.prepare('SELECT attempt FROM ready_jobs WHERE batch = ? AND job = ?').bind(row.id, job).first())?.attempt}, 'not_submitted', now);
   return {status: 200, body: {ok: true}};
 }
 

@@ -6,7 +6,9 @@
 import {deviceOf} from '../shared/device-token.js';
 import {readAccount} from '../shared/pro.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
-import {PRESS_MS, WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
+import {WORDS, answerPress, askAgain, pressEnded, pressedAnyway, pressesOf} from '../shared/store/send-record.js';
+import {REFUSED, carryOver, chromePress, deviceOfInstall, namesOf, recordOn} from './ready-record.js';
+export {carryOver, recordOn};
 import {LIVE, endRows} from './ready-line.js';
 import {endTakenHold} from './ready-hold.js';
 import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersClaim, sentElsewhere, settleElsewhere, pressKept} from './ready-handover.js';
@@ -221,38 +223,6 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
   }
   if (!sent && !(await notSent(env, account, String(urlKey || ''), (await attemptOf(env, row, job))?.attempt, now))) return reply(503, {error: 'later'});
   return !sent || (await closeSent(env, account, urlKey, now)) ? reply(200, {}) : reply(503, {error: 'later'});
-}
-
-// The one Send record (shared/store/send-record.js), asked by account and job beside the lock above. Why (1 Jan 2027, the move's rehearsal): the lock is one per install, so two computers of one account with
-// their own install numbers could both send a job. SEND_RECORD: "off", "owner" (STORE_OWNER_ACCOUNT) or "on". Apps as old as 0.9.112 send only a job code; newer ones also the link key, a second name.
-// Known: one job under two unrelated addresses, with no link key in common, is two jobs. Guard: test/unit/api/ready/ready-lock-record.test.js.
-export const recordOn = (env, account) => !!account && (env.SEND_RECORD === 'on' || (env.SEND_RECORD === 'owner' && account === env.STORE_OWNER_ACCOUNT));
-const hexOf = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
-const namesOf = async (job, urlKey) => [`code:${job}`, ...(urlKey ? [`link:${await hexOf(String(urlKey))}`] : [])];
-const chromePress = job => `chrome-${job}`.replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
-const REFUSED = {sent: {state: 'submitted', ended: ''}, open: {state: 'unknown', ended: ''}, not_sent: {state: 'not_submitted', ended: 'person_not_sent'}};   // in the words apps already read
-
-const deviceOfInstall = async install => `computer:app:${(await hexOf(install)).slice(0, 32)}`;
-/**
- * What the lock knows of this job on the account's OTHER computers and the record does not yet (a Send made before the switch), written into the record before anything is asked or answered: confirmed = sent,
- * their "No" = only their own press, anything not proven = open. Said again it adds nothing. Why (1 Jan 2027, the Coordinator on #946): on the day of the switch the record is empty.
- */
-export async function carryOver(env, account, install, job, names, now) {
-  const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended, a.at, (SELECT until FROM ready_locks l WHERE l.install = a.install AND l.job = a.job) AS held FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
-  if (!results.length) return;
-  const known = new Set((await pressesOf(env, account, names)).map(row => row.press));
-  for (const row of results) {
-    const press = String(row.attempt).replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
-    if (known.has(press) || row.ended === 'not_taken') continue;
-    const said = {press, names, device: await deviceOfInstall(row.install)};
-    if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
-    // Why (#946 review): a Send with no word yet may be going out this minute. It keeps its time, so a "No" from another computer is refused until it can no longer be on its way.
-    const live = !row.state && !row.ended ? [new Date((Date.parse(row.at) || now.getTime()) + PRESS_MS).toISOString(), row.held || ''].sort().at(-1) : '';
-    await pressedAnyway(env, account, {...said, until: live}, now);
-    if (live > now.toISOString()) continue;
-    await pressEnded(env, account, {...said, how: WORDS.includes(row.ended) ? row.ended : 'no_word'}, now);
-    if (row.state === 'not_submitted') await answerPress(env, account, {press, sent: false}, now);
-  }
 }
 
 async function recorded(env, install, account, job, given, now) {
