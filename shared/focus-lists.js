@@ -1,6 +1,7 @@
 // Focus's three lists for a moved account, as the Mac draws them (jobadabra desktop/renderer/phone-board.js, jobs-view.js): Your move, Waiting on them, Suggestions.
 // Pure: records in, lists out. Words are the Mac's own. Each conversation is in one list only; one with no item of its own is Your move when they wrote last, else Waiting.
 // Guard: test/unit/shared/focus-cases.test.js (the cases the Mac's test reads too).
+import {adviceCards} from './focus-cards.js';
 import {stepDetail} from './focus-details.js';
 import {BOOKKEEPING, ENDED, SENT, THEIRS, UP_NEXT, YOURS, focusItems} from './focus.js';
 
@@ -39,10 +40,13 @@ const ON_THE_MAC = {which_job: 'Pick the job', apply: 'Apply', review: 'Intervie
   feedback_wait: 'Add job activity', feedback_review: 'Read feedback'};
 // Rows the phone's older list never carries: it takes their way out from these, and needs to know whether the person applied (Withdraw or Dismiss, as on the Mac).
 const WAYS_BY_APPLIED = ['still', 'nudge'];
+const PHONE_HAS = ['happened', 'feedback'];   // the phone has that button of the Mac's itself (jobadabra-phone lib/copy.mjs waysFor)
 const step = (one, detail) => {
   const buttons = opens(one.link, one.button, one.job);
+  // The Mac's main button, where it works only on the computer: said also beside "Open job".
+  const mac = ON_THE_MAC[one.kind] && !buttons.some(button => button.does === 'link') && !(buttons.length && PHONE_HAS.includes(one.kind)) ? [{does: 'mac', text: ON_THE_MAC[one.kind]}] : [];
   return {id: `${one.kind}:${one.event_id || one.app}`, app: one.app, kind: one.kind, title: one.title, company: one.company, due: one.due, tone: one.tone,
-    ...(WAYS_BY_APPLIED.includes(one.kind) ? {applied: one.applied} : {}), lines: [one.line].filter(Boolean), detail, buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
+    ...(WAYS_BY_APPLIED.includes(one.kind) ? {applied: one.applied} : {}), lines: [one.line].filter(Boolean), detail, buttons: [...buttons, ...mac]};
 };
 
 function conversation({row, turn, applied, theirs}, kind, mixed, now, timeZone) {
@@ -87,6 +91,6 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   return {
     yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(drawn), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one, 'their_turn', mixed, now, timeZone))], MOST.yourMove),
     waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one, 'waiting', mixed, now, timeZone)), MOST.waiting),
-    suggestions: list(suggested.map(drawn), MOST.suggestions, today),
+    suggestions: list([...suggested.filter(one => one.kind === 'still').map(drawn), ...adviceCards(records, {now}), ...suggested.filter(one => one.kind !== 'still').map(drawn)], MOST.suggestions, today),
   };
 }
