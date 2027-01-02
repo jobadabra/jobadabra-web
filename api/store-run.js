@@ -6,17 +6,18 @@ import {agreed, VERSIONS} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import {MEMORY} from '../shared/store/run.js';
 import {BODY_MAX, OPS_MAX} from './store-sync.js';
+import {mayUseStore, storeOpen} from '../shared/store/gate.js';
 
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 
 export async function storeRun(request, env, now = new Date(), versions = VERSIONS) {
-  if (env.STORE !== 'owner' || !hostedOn(env)) return json(404, {ok: false});
+  if (!storeOpen(env) || !hostedOn(env)) return json(404, {ok: false});
   if (request.method !== 'POST') return json(405, {ok: false});
   if (!(hasStore(env) && env.STORE_KEYS && env.STORE_KEK && env.RECORDS && env.STATS)) return json(503, {ok: false, error: 'not set up'});
   let run;
   try { run = await runOf(env, request.headers.get('authorization'), now); } catch { return json(503, {ok: false, error: 'later'}); }
   if (!run) return json(401, {ok: false, error: 'unauthorized'});
-  if (!env.STORE_OWNER_ACCOUNT || run.account !== env.STORE_OWNER_ACCOUNT) return json(404, {ok: false});
+  if (!mayUseStore(env, run.account)) return json(404, {ok: false});
   const text = await request.text();
   if (text.length > BODY_MAX) return json(413, {ok: false, error: 'too large'});
   let body;

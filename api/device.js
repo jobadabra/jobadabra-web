@@ -13,6 +13,7 @@ import {deviceOf, secretHash} from '../shared/device-token.js';
 import {digestOf} from '../shared/guard.js';
 import {addrOf, clean, send, validAddress} from '../shared/mail.js';
 import {zoneOf} from '../shared/daily-mail.js';
+import {mayUseStore} from '../shared/store/gate.js';
 
 export const HOURLY = {startAddress: 3, startNetwork: 10, verifyNetwork: 20}, DEVICES_MAX = 10;
 const KINDS = ['mac', 'windows', 'linux', 'iphone'];
@@ -28,10 +29,13 @@ async function within(env, key, most, now) {
 }
 const network = async (request, env) => digestOf(`${env.STATS_SALT || 'dev'}:${request.headers.get('cf-connecting-ip') || ''}`);
 
+// DEVICE_SIGNIN "owner": the owner, and with STORE "list" the accounts listed (shared/store/gate.js). The owner's sign-in does not depend on STORE.
+const signsIn = (env, account) => !!account && (account === env.STORE_OWNER_ACCOUNT || mayUseStore(env, account));
+
 /** The account that may get a code at `email`: -> {account, addr, email} or null. */
 async function holder(env, email, now) {
   const account = await env.STATS.prepare('SELECT * FROM pro_accounts WHERE email_hash = ?').bind(await addrOf(email)).first();
-  if (!account || (env.DEVICE_SIGNIN === 'owner' && account.id !== env.STORE_OWNER_ACCOUNT)) return null;
+  if (!account || (env.DEVICE_SIGNIN === 'owner' && !signsIn(env, account.id))) return null;
   const to = await provenAddress(env, account, now);
   return !to.none && to.addr === await addrOf(email) ? {account, ...to} : null;
 }
@@ -96,7 +100,7 @@ async function offered(request, env) {
   if (env.DEVICE_SIGNIN !== 'owner') return true;
   const {install, state} = await proofOf(request, env);
   if (state === 'unknown') throw new Error('the proof could not be checked');   // "later", never "not offered"
-  return state === 'proven' && (await readAccount(env, install))?.id === env.STORE_OWNER_ACCOUNT;
+  return state === 'proven' && signsIn(env, (await readAccount(env, install))?.id);
 }
 
 async function devices(request, env, body, now) {

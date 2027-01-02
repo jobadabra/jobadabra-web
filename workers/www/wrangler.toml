@@ -48,7 +48,8 @@ id = "a871d4644b614266b5bfa7f1b5e811c1"
 [vars]
 # The server store (shared/store/keys.js): "yes" only after the owner said STORE_KEK, VAULT_KEK and SENT_KEY are all saved outside Cloudflare. Until then no account key is made, so nothing is written.
 STORE_SECRETS_SAVED = "yes"
-# The server store's route (api/store-sync.js): "off", or "owner" for the one account named in STORE_OWNER_ACCOUNT. The owner's word turns it.
+# The server store's route (api/store-sync.js): "off", "owner" for the one account named in STORE_OWNER_ACCOUNT, or "list" for that one and the account ids in the
+# secret STORE_ACCOUNTS (shared/store/gate.js). The owner's word turns it, and adds each account.
 STORE = "owner"
 # Whether the account's copy takes part in Sends (api/ready-handover.js handoverOn). It must NEVER be set to "on": the one Send record replaces those claims, Sends made while it is "off" are in none of them,
 # so "on" could send a job twice. Part 6 of docs/superpowers/specs/2027-01-01-one-send-record.md removes it. Guard: test/guards/store-sends-off.test.js.
