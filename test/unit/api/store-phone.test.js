@@ -1,7 +1,6 @@
 // An allowed phone reading its account's lists (api/store-phone.js), with the real object and the computer's push behind it.
 import assert from 'node:assert/strict';
-import {readFileSync, readdirSync} from 'node:fs';
-import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {phoneStore} from '../../../api/store-phone.js';
 import {jobCode} from '../../../shared/store/phone-lists.js';
@@ -9,84 +8,8 @@ import {move} from '../../../api/store-move.js';
 import {sync} from '../../../api/store-sync.js';
 import {secretHash} from '../../../shared/device-token.js';
 import {COUNTED} from '../../../shared/store/move.js';
-import {tokenFor} from '../../../shared/guard.js';
-import {register} from '../../../shared/install-proof.js';
-import {agree, VERSIONS} from '../../../shared/store/consent.js';
-import {AccountStoreObject} from '../../../shared/store/object.js';
 import {LIMITS} from '../../../shared/store/limits.js';
-
-const ROOT = new URL('../../../', import.meta.url);
-function d1(folder) {
-  const db = new DatabaseSync(':memory:');
-  for (const file of readdirSync(new URL(`${folder}/`, ROOT)).filter(name => name.endsWith('.sql')).sort()) db.exec(readFileSync(new URL(`${folder}/${file}`, ROOT), 'utf8'));
-  const statement = (sql, args = []) => ({bind: (...values) => statement(sql, values), run: async () => ({meta: {changes: Number(db.prepare(sql).run(...args).changes)}}),
-    all: async () => ({results: db.prepare(sql).all(...args)}), first: async () => db.prepare(sql).get(...args) ?? null});
-  return {db, prepare: sql => statement(sql)};
-}
-function bucket() {
-  const held = new Map();
-  return {held, get: async n => (held.has(n) ? {arrayBuffer: async () => held.get(n).slice().buffer} : null),
-    put: async (n, bytes, {onlyIf} = {}) => { if (onlyIf && held.has(n)) return null; held.set(n, new Uint8Array(bytes)); return {}; },
-    head: async n => (held.has(n) ? {} : null), delete: async n => { held.delete(n); }, list: async () => ({objects: []})};
-}
-function storage() {
-  const db = new DatabaseSync(':memory:');
-  return {db, sql: {exec: (q, ...v) => { const s = db.prepare(q); const rows = s.columns().length ? s.all(...v) : (s.run(...v), []); return {toArray: () => rows.map(r => ({...r}))}; }},
-    transactionSync: work => work(), deleteAll: async () => { for (const {name} of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) db.exec(`DROP TABLE ${name}`); }};
-}
-const kv = () => { const m = new Map(); return {get: async k => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); }}; };
-const ONE = '11111111-2222-4333-8444-555555555555', TWO = '99999999-2222-4333-8444-555555555555';
-const SECRET = 'a'.repeat(64), words = {store: 1, sensitive: 1, sending: 0};
-
-async function world() {
-  const env = {STORE: 'owner', STORE_OWNER_ACCOUNT: 'acc_a', STORE_SECRETS_SAVED: 'yes', STORE_KEK: 'k'.repeat(32), STATS_SALT: 'salt', WAITLIST: kv(),
-    STATS: d1('db/migrations'), RECORDS: d1('db/record-migrations'), STORE_KEYS: bucket(), STORE_FILES: bucket()};
-  const objects = new Map();
-  env.ACCOUNT_STORE = {jurisdiction: where => { assert.equal(where, 'eu'); return {idFromName: name => name, get: id => {
-    if (!objects.has(id)) objects.set(id, new AccountStoreObject({storage: storage()}, env));
-    return {fetch: (url, init) => objects.get(id).fetch(new Request(url, init))};
-  }}; }};
-  env.STATS.db.prepare("INSERT INTO pro_accounts (id, email_hash, email, created_at, plan) VALUES ('acc_a', 'h', 'a@example.com', 'x', 'pro')").run();
-  for (const install of [ONE, TWO]) {
-    env.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
-    assert.equal((await register(await request(env, install, null, '/api/install-proof'), env)).status, 200);
-  }
-  return {env, objects};
-}
-// Each computer's own writer identity (made from its install number here, only so that two installs are two writers).
-const writerHeaders = install => ({'x-store-writer': install.replaceAll('-', ''), 'x-store-writer-secret': install.replaceAll('-', '').repeat(2)});
-async function request(env, install, body, path = '/api/store/sync', secret = SECRET) {
-  return new Request(`https://x${path}`, {method: 'POST', headers: {'x-api-key': `JPF1.${install}.${(await tokenFor(install, env, 'ai')).split('.').at(-1)}`, 'x-device-secret': secret, ...writerHeaders(install)}, body: body && JSON.stringify(body)});
-}
-const call = async (env, body, install = ONE, versions = words, secret = SECRET) => {
-  const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
-  return {status: answer.status, ...await answer.json()};
-};
-const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);
-const screen = {v: 1, at: '2026-12-31', flagged: 0, stored: false};
-const op = {opId: 'op-000001', table: 'texts', id: 'profile', base: 0, set: {markdown: 'Secret Profile', screen}};
-
-const PHONE = 'p'.repeat(22), KEY = 's'.repeat(43);
-const sha = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(b => b.toString(16).padStart(2, '0')).join('');
-async function phoneWorld() {
-  const made = await world(), {env} = made;
-  env.PHONE_COPY = 'on';
-  env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES (?, ?, ?, 'iPhone', 'x', 'x', 'x', '2999', 'x')").run(PHONE, ONE, await sha(KEY));
-  return made;
-}
-const read = async (env, after = '') => {
-  const answer = await phoneStore(new Request(`https://x/api/phone/store?after=${after}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);
-  return {status: answer.status, ...await answer.json()};
-};
-const give = async (env, allow, install = ONE) => {
-  const base = await request(env, install, null, '/api/app/phone/store');
-  const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow})}), env, new Date(), words);
-  return {status: answer.status, ...await answer.json()};
-};
-let n = 0;
-const push = (table, id, set, urlKey) => ({opId: `op-l${String(n += 1).padStart(6, '0')}`, table, id, urlKey, base: 0, set});
-const job = (i, stage) => [push('matches', undefined, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', status: 'Open', fit: 80, first_seen: '2026-12-30', notes: 'a private note'}, `k${i}`),
-  ...(stage ? [push('applications', `a${i}`, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', stage, notes: 'a private note', applied_on: stage === 'Applied' ? new Date().toISOString().slice(0, 10) : ''}, `k${i}`)] : [])];
+import {ROOT, storage, ONE, world, request, call, yes, op, PHONE, sha, phoneWorld, read, give, push, job, TWO, words, KEY} from './phone-world.js';
 
 test('off, then only a phone a trusted computer gave the lists to reads them', async () => {
   const {env} = await phoneWorld();
@@ -280,7 +203,7 @@ test('a press is written only once the account has moved, and a sent or prepared
     assert.deepEqual([refused.status, refused.error], [409, 'sent'], `${what} on a job that is sent or prepared`);
   }
   assert.equal((await act('dismiss', 'ffffffff', 'press-0002')).status, 404);
-  assert.equal((await act('apply', open, 'press-0003')).status, 400);
+  assert.equal((await act('send', open, 'press-0003')).status, 400);   // there is no press that sends: an Apply only asks the computer to fill (owner, 2 Jan 2027)
   storage.sql.databaseSize = LIMITS.databaseBytes;
   const full = await act('dismiss', open, 'press-0005');
   assert.deepEqual([full.status, full.error], [503, 'full'], 'a full database takes no new write from the phone either');
@@ -383,6 +306,53 @@ test('many matches: the chosen jobs carry their posting, and the list is built a
   assert.deepEqual(two.items, one.items);
   assert.ok((await call(env, {ops: [push('matches', undefined, {url: 'https://x.test/new', title: 'Newest', status: 'Open', fit: 99, first_seen: '2027-01-02'}, 'new')]})).results[0].status === 'ok');
   assert.equal((await read(env)).items.find(item => item.list === 'jobs').role, 'Newest');
+});
+
+// Why (2 Jan 2027, the owner's iPhone after the move): the computer's lists name a job by its match, so its copy said "Perplexity"; the server took the application's "perplexity".
+test('Jobs, Applying, Focus and the board name an application\'s company as its match does, whatever the match\'s status', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const urls = ['https://jobs.example/open', 'https://jobs.example/done', 'https://jobs.example/none'];
+  await call(env, {ops: [
+    push('matches', 'm1', {url: urls[0], title: 'Role', company: 'Perplexity', status: 'Open'}, 'k1'),
+    push('matches', 'm2', {url: urls[1], title: 'Role', company: 'Fundamental', status: 'Applied'}, 'k2'),
+    push('applications', 'a1', {url: urls[0], title: 'Role', company: 'perplexity', stage: 'Saved'}, 'k1'),
+    push('applications', 'a2', {url: urls[1], title: 'Role', company: 'fundamental', stage: 'Saved'}, 'k2'),
+    push('applications', 'a3', {url: urls[2], title: 'Role', company: 'herdify', stage: 'Saved'}, 'k3'),
+    push('applications', 'a4', {url: 'https://jobs.example/talk', title: 'Role', company: 'northwind', stage: 'Interview scheduled', next_interview: new Date(Date.now() + 3_600_000).toISOString()}, 'k4'),   // clock: relative to Focus, which reads the real clock
+    push('matches', 'm4', {url: 'https://jobs.example/talk', title: 'Role', company: 'Northwind', status: 'Applied'}, 'k4'),
+    ...['k1', 'k2', 'k3'].map((urlKey, order) => push('lists', `applying:s${order}`, {urlKey, step: 'ready', order})),
+  ]});
+  await give(env, true);
+  const {items} = await read(env), of = list => items.filter(one => one.list === list).map(one => one.company).sort();
+  assert.deepEqual(of('applying'), ['Fundamental', 'Perplexity', 'herdify']);
+  assert.deepEqual(of('jobs'), ['Fundamental', 'Perplexity', 'herdify']);
+  const focus = await (await phoneStore(new Request('https://x/api/store/focus', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words)).json();   // clock: relative beside give(), which stamps rows with the real clock
+  const said = JSON.stringify([focus.items, focus.board]);
+  assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
+});
+
+// Why (2 Jan 2027, the owner's iPhone): "Open job" on a Focus row left the app for Chrome, for an application that is in neither Jobs nor Applying.
+test('one application has its own page: what its match says, its stage, and no more than the lists show', async () => {
+  const {env} = await phoneWorld();
+  const page = async app => {
+    const answer = await phoneStore(new Request(`https://x/api/store/job?app=${app}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);   // clock: relative beside give(), which stamps rows with the real clock
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await page('a1')).error, 'no consent');
+  await yes(env);
+  await call(env, {ops: [
+    push('matches', 'm1', {url: 'https://jobs.example/1', title: 'Role', company: 'Northwind', status: 'Applied', fit: 80, posting_text: 'What the posting says.', salary: 'CHF 1', notes: 'a private note'}, 'k1'),
+    push('applications', 'a1', {url: 'https://jobs.example/1', title: 'Role', company: 'northwind', stage: 'Interviewing', notes: 'a private note'}, 'k1'),
+    push('applications', 'a2', {url: 'https://mail.google.com/mail/u/0/#inbox/abc', title: 'Recruited', company: 'Harbor', stage: 'Recruiter lead'}, 'k2'),
+  ]});
+  assert.equal((await page('a1')).error, 'not allowed');
+  await give(env, true);
+  const {job} = await page('a1');
+  assert.deepEqual([job.id, job.role, job.company, job.stage, job.about, job.salary, job.fit, job.link], ['a1', 'Role', 'Northwind', 'Interviewing', 'What the posting says.', 'CHF 1', 80, 'https://jobs.example/1']);
+  assert.ok(!/private note/.test(JSON.stringify(job)));
+  assert.equal((await page('a2')).job.link, '', 'a mail is not the job\'s posting');
+  assert.deepEqual([(await page('nothing')).status, (await page('')).status], [404, 400]);
 });
 
 test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {

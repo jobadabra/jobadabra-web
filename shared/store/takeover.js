@@ -15,7 +15,7 @@ export const KEPT = {
 export const REMOVED = {
   tables: ['events', 'conflicts', 'lists', 'vault', 'phones', 'seen', 'staged', 'applied', 'memory', 'runs'],   // seen: when the computers now out were last awake; runs: a run opened for them ends
   texts: ['sensitive'],
-  settings: ['sending'],
+  settings: ['sending', 'phone_apply'],   // phone_apply: asked of computers now out, by phones now disconnected
   keys: ['vault'],
 };
 export const REPLACED = {tables: ['trusted']};

@@ -2,7 +2,9 @@
 // Focus, and where each application stands before Send, only the computer can say, and it pushes those into the `lists` table.
 // Invariants: every field of an item is picked by name and is one the owner approved for the phone's locked copy (24 Dec 2026; jobadabra desktop/lib/phone-lists.js), so no
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
+import {phoneAsks} from './phone-apply.js';
 import {phoneFocus} from './phone-focus.js';
+import {asMatched} from './company-names.js';
 import {shownNames} from './shown-names.js';
 
 export const LIMITS = {focus: 20, jobs: 100, newJobs: 30, applying: 100, about: 12_000, line: 300, sentDays: 7};
@@ -61,12 +63,14 @@ function chosen(rows) {
   return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
 }
 
+/** One job as the phone draws it: Jobs' rows, and an application's own page (phone-job.js). */
+export const jobItem = (url, data, saved) => ({role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
+    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)});
+
 async function jobsOf(store, matches, applications, found, db, names) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
   const add = (url, data, saved, from = null) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), data, from});
-  const item = (url, data, saved) => ({role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
-    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)});
   for (const one of matches) {
     if (one.data.status !== 'Open') continue;
     const stage = applied.get(one.hash)?.data.stage ?? '';
@@ -84,7 +88,7 @@ async function jobsOf(store, matches, applications, found, db, names) {
   const filled = (url, data) => ({...read.get(String(url).trim()), ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== '' && value !== null))});
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
   const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
-  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, filled(row.url, row.from ? await full(store, row.from) : row.data), row.saved)});
+  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...jobItem(row.url, {...filled(row.url, row.from ? await full(store, row.from) : row.data), ...(row.data.company ? {company: row.data.company} : {})}, row.saved)});
   const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
   return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
@@ -123,11 +127,14 @@ export async function phoneLists(store, found = [], now = Date.now(), kept = {},
   const key = JSON.stringify([store.storeId(), store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value, Math.floor(now / 3_600_000), found]);
   if (kept.key === key) return kept.out;
   const matches = await held(store, 'matches', ofMatch, " AND status = 'Open'"), applications = await held(store, 'applications', ofApplication), records = await held(store, 'lists');
+  const named = await asMatched(store, applications, (one, company) => ({...one, data: {...one.data, company}}));
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
   const seen = {}, names = {seen, cache, now};
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found, db, names), ...await applyingOf(store, applications, matches, records, now, db, names)]};
+  const {canAsk, asks} = await phoneAsks(store, now);
+  const jobs = (await jobsOf(store, matches, named, found, db, names)).map(one => (asks.has(one.id) ? {...one, ask: asks.get(one.id)} : one));
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), ...(canAsk && {canAsk: 1}), items: [...focus, ...jobs, ...await applyingOf(store, named, matches, records, now, db, names)]};
   const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
   if (!seen.failed) Object.assign(kept, {key, out: answer});   // names that could not be read are asked again
   return answer;
