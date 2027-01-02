@@ -8,6 +8,24 @@ import {LIMITS} from './limits.js';
 
 const NAME_MAX = 200;
 
+// The sizes already read out of the sealed records, for as long as the account's object stays in memory; nothing of it is stored.
+// Why (2 Jan 2027): every upload opened every file's record to count the files and their bytes. A size is kept under the store's id and the record's rev, so one
+// written again, deleted, or of a store begun anew is never counted from here.
+const seen = new WeakMap();
+
+/** {id, rev, size} of every live file, opening only the records not opened before. */
+async function sizes(store) {
+  const storeId = store.storeId(), before = seen.get(store.storage), now = new Map();
+  const rows = store.rows('SELECT * FROM files WHERE deleted = 0');
+  const found = await Promise.all(rows.map(async row => {
+    const key = `${storeId}/${row.id}@${row.rev}`, size = before?.get(key) ?? (await store.unseal('files', row)).size;
+    now.set(key, size);
+    return {id: row.id, size};
+  }));
+  seen.set(store.storage, now);
+  return found;
+}
+
 /**
  * Keeps a file under (application, name); the same pair replaces it. `base`: the rev the writer last saw (0 = there was none); when the file there is another, nothing is written.
  * -> {id, rev, size} | {moved: rev} (0: it is gone) | {full: true} over the account's limit (limits.js). Throws BadRecord on a bad name.
@@ -20,8 +38,8 @@ export async function keepFile(env, account, codec, store, {app = '', name, byte
   const {id} = await store.place('files', {data});
   const held = await store.get('files', id), before = held?.data.blob;
   if (base !== undefined && base !== (held?.rev ?? 0)) return {moved: held?.rev ?? 0};
-  const others = (await store.list('files')).filter(one => one.id !== id);
-  if (others.length >= LIMITS.files || others.reduce((sum, one) => sum + one.data.size, bytes.byteLength) > LIMITS.fileBytes) return {full: true};
+  const others = (await sizes(store)).filter(one => one.id !== id);
+  if (others.length >= LIMITS.files || others.reduce((sum, one) => sum + one.size, bytes.byteLength) > LIMITS.fileBytes) return {full: true};
   const blob = await putFile(env, account, codec, bytes);
   let done;
   try { done = await store.put('files', {data: {...data, blob}}, {writer}); } catch (error) { await dropFile(env, account, blob); throw error; }

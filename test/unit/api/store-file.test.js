@@ -9,6 +9,7 @@ import {AccountStore} from '../../../shared/store/account-store.js';
 import {tokenFor} from '../../../shared/guard.js';
 import {register} from '../../../shared/install-proof.js';
 import {agree, VERSIONS} from '../../../shared/store/consent.js';
+import {LIMITS} from '../../../shared/store/limits.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
 
 const ROOT = new URL('../../../', import.meta.url);
@@ -108,6 +109,38 @@ test('a file is kept sealed, read back, replaced and deleted, and no object is l
   for (const bad of [upload('x', ''), {action: 'list', id: first.id}, {action: 'get'}]) assert.equal((await send(env, bad)).status, 400);
   await send(env, upload('CV three'));
   assert.equal((await call(env, {erase: true})).files, 1, 'deleting everything takes the files');
+});
+
+// Why (2 Jan 2027): every upload opened every file's record to count the files and their bytes, some 400 for one account, and the account's requests run one after another.
+test('an upload opens no more records with many files than with one, and the limits still count every file', async t => {
+  const {env} = await world();
+  await yes(env);
+  const opened = t.mock.method(crypto.subtle, 'decrypt');
+  const opens = async (text, name) => {
+    const before = opened.mock.callCount(), kept = await send(env, upload(text, name));
+    return {...kept, opens: opened.mock.callCount() - before};
+  };
+  await send(env, upload('one', 'f0'));
+  const few = await opens('one', 'f1');
+  for (let n = 2; n < 8; n++) await send(env, upload('one', `f${n}`));
+  const many = await opens('one', 'f8');
+  assert.equal(many.opens, few.opens, 'the cost of an upload does not grow with the files held');
+  // Nine files of 3 bytes. A replaced file counts once, a deleted one not at all.
+  const held = {...LIMITS};
+  t.after(() => Object.assign(LIMITS, held));
+  Object.assign(LIMITS, {files: 10, fileBytes: 40});
+  assert.equal((await send(env, upload('1234567', 'f0'))).status, 200);                  // 24 + 7 = 31
+  assert.equal((await send(env, upload('1234567890123', 'big'))).error, 'full');         // 31 + 13
+  assert.equal((await send(env, {action: 'delete', id: many.id})).status, 200);          // 28
+  assert.equal((await send(env, upload('123456789012', 'big'))).status, 200);            // 40
+  assert.equal((await send(env, upload('1', 'last'))).error, 'full');
+  Object.assign(LIMITS, {files: 9, fileBytes: 100});
+  assert.equal((await send(env, upload('1', 'last'))).error, 'full', 'the number of files');
+  assert.equal((await send(env, upload('123456789012', 'big'))).status, 200, 'a file held is replaced at the limit');
+  // Deleted and begun anew: nothing of the earlier store is counted.
+  assert.equal((await call(env, {erase: true})).files, 9);
+  await yes(env);
+  assert.equal((await send(env, upload('123456789012', 'anew'))).status, 200);
 });
 
 // Workers Logs records the address and the headers of every request to the account's object, and blanks only headers named like a key or a secret.
