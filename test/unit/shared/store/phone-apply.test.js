@@ -32,3 +32,24 @@ test('a computer may answer that they are not eligible, and the phone is told th
   assert.deepEqual(await computerApply(s, 'dev_a', {answer: 'abcd1234', at, result: 'eligible'}), {ok: true});
   assert.deepEqual((await phoneAsks(s)).asks.get('abcd1234'), {state: 'no', why: 'eligible', at});
 });
+
+test('an Undo that arrives once a computer has the press is answered "taken", and the start goes on once', async () => {
+  const s = store(), job = 'abcd1234', undo = () => pressApply(s, {opId: 'undo-0001', job, what: 'apply_undo', of: 'press-0004'});
+  await pressApply(s, {opId: 'press-0004', job, what: 'apply'});
+  const at = s.now().toISOString();
+  assert.equal((await computerApply(s, 'dev_a', {claim: job, at})).mine, true);
+  assert.deepEqual(await undo(), {ok: false, error: 'sent'});
+  assert.equal((await computerApply(s, 'dev_b', {claim: job, at})).mine, false);
+  await computerApply(s, 'dev_a', {answer: job, at, result: 'done'});
+  assert.deepEqual(await undo(), {ok: false, error: 'sent'}, 'a late Cancel is not told it worked');
+  assert.deepEqual([(await computerApply(s, 'dev_a', {list: true})).asks, (await phoneAsks(s)).asks.has(job)], [[], false]);
+  await pressApply(s, {opId: 'press-0005', job, what: 'apply'});   // cancelled on the computer, and pressed again
+  assert.equal((await phoneAsks(s)).asks.get(job).state, 'waiting');
+});
+test('an Undo between the look and the claim wins: the computer is not given the press', async () => {
+  const s = store(), job = 'abcd1234';
+  await pressApply(s, {opId: 'press-0006', job, what: 'apply'});
+  const [seen] = (await computerApply(s, 'dev_a', {list: true})).asks;
+  await pressApply(s, {opId: 'undo-0002', job, what: 'apply_undo', of: 'press-0006'});
+  assert.equal((await computerApply(s, 'dev_a', {claim: job, at: seen.at})).mine, false);
+});
