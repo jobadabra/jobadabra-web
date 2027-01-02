@@ -62,11 +62,25 @@ test('nothing of the content or of the job link is readable in the database', as
 
 test('a clear column and an id take no free text', async () => {
   const {store} = open();
-  await assert.rejects(() => store.put('applications', {id: 'a1', urlKey: 'k', data: {stage: 'Senior engineer at Example AG, Zurich and more'}}, {writer: 'mac'}), /kept readable/);
+  await assert.rejects(() => store.put('events', {id: 'v1', data: {app_id: 'Senior engineer at Example AG', kind: 'Note'}}, {writer: 'mac'}), /kept readable/);
   await assert.rejects(() => store.put('applications', {id: 'https://example.com/1', ...job}, {writer: 'mac'}), /no such id/);
   await assert.rejects(() => store.put('texts', {id: 'diary', data: 'x'}, {writer: 'mac'}), /no such id/);
   await assert.rejects(() => store.put('vault', {id: 'gmail', data: 'x'}, {writer: 'mac'}), /no table/);
   await assert.rejects(() => store.list('applications', {title: 'x'}), /narrowed/);
+});
+
+test('a name the person typed is kept, and stands in its column as nothing anyone can read: never "", and each name its own', async () => {
+  const {kept, store} = open(), typed = ['Call (2nd), Dana & co: 🎉 Secret', 'Secret take-home task / part two of three'];
+  const put = (stage, personAt) => store.put('applications', {id: 'a1', urlKey: 'k', data: {stage}, personAt}, {writer: 'mac'});
+  assert.equal((await put(typed[0], '2027-01-01T00:00:00.000Z')).ok, true);
+  const column = () => kept.db.prepare('SELECT stage FROM applications').get().stage, first = column();
+  assert.match(first, /^~/);
+  assert.equal(readable(kept.db).includes('Secret'), false);
+  assert.equal((await store.get('applications', 'a1')).data.stage, typed[0]);
+  assert.deepEqual((await store.list('applications', {stage: typed[0]})).map(r => r.id), ['a1']);
+  await put(typed[1]);
+  assert.notEqual(column(), first);
+  assert.equal(store.personAt('applications', 'a1'), null, 'another name set without a time is not the person\'s earlier press');
 });
 
 test('a filter finds a yes/no column as it was written', async () => {

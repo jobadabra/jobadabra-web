@@ -42,6 +42,7 @@ import {namedRefusal} from './ready-named.js';
 import {catchingForm, caught} from './ready-form.js';
 import {EMPLOYER_FREE, employerOf, freeAfter} from './ready-employer.js';
 import {MICRO_PER_SECOND, addMicro, chargeContainer, claimedRefusal, creditRefusal, isPro, proofOf, publicHost, readerOf, reserveOwn, reserveReads, strictNow, unpriced} from './ready-read-access.js';
+import {storeOpen} from '../shared/store/gate.js';
 export {readyToken};
 
 export const readyOn = env => env.READY_TO_SEND === 'on' && !!env.HOSTED_STATE && !!env.READY_OWNER;
@@ -92,7 +93,7 @@ const readBlob = async (env, install, id) => {
 };
 // The job's link key as the app sent it: '' when none was sent (or without the copy), null when the sealed batch could not be read. Only read where the handover can be on.
 async function linkOf(env, row, job) {
-  if (env.STORE !== 'owner') return '';
+  if (!storeOpen(env)) return '';
   const batch = await readBlob(env, row.install, row.id).catch(() => null);
   return batch ? batch.jobs?.find(one => one.id === job)?.urlKey || '' : null;
 }

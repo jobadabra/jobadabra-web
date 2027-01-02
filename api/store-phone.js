@@ -12,6 +12,7 @@ import {hasStore, storeOf} from '../shared/store/place.js';
 import {copyOn, phoneOf} from './phone-copy.js';
 import {live} from './phone-live.js';
 import {caller} from './store-sync.js';
+import {mayUseStore, storeOpen} from '../shared/store/gate.js';
 
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
 const MAX_PRESS = 80_000;   // interview notes: NOTES_MAX characters (shared/store/act.js), escaped as JSON
@@ -20,7 +21,7 @@ const ask = (env, account, body) => storeOf(env, account).fetch('https://store/p
 // Why (PR 952): the phone's read and press go through one set of gates, so they cannot drift apart. -> {row, account} or {refused}.
 async function phoneCaller(request, env, now, method) {
   const no = (status, error) => ({refused: json(status, {ok: false, error})});
-  if (env.STORE !== 'owner' || !['on', 'owner'].includes(env.PHONE_COPY)) return no(404, 'not found');
+  if (!storeOpen(env) || !['on', 'owner'].includes(env.PHONE_COPY)) return no(404, 'not found');
   if (request.method !== method) return no(405, `Use ${method}`);
   if (!hasStore(env) || !env.STORE_KEYS || !env.RECORDS || !env.STATS) return no(503, 'later');
   const row = await phoneOf(env, request, now);
@@ -29,7 +30,7 @@ async function phoneCaller(request, env, now, method) {
   if (!row.allowed_at) return no(403, 'not allowed');
   let account;
   try { account = await readAccount(env, row.install); } catch { return no(503, 'later'); }
-  if (!account || account.id !== env.STORE_OWNER_ACCOUNT) return no(403, 'not allowed');
+  if (!account || !mayUseStore(env, account.id)) return no(403, 'not allowed');
   return {row, account};
 }
 

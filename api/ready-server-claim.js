@@ -8,13 +8,14 @@ import {readAccount} from '../shared/pro.js';
 import {storeYes} from '../shared/store/consent.js';
 import {openClaim} from '../shared/store/sent.js';
 import {claimForComputer, endClaim, handoverOn} from './ready-handover.js';
+import {storeOpen} from '../shared/store/gate.js';
 
 const ENDS = {submitted: 'sent', not_submitted: 'failed_before_send'};   // any other end: it may have gone out
 const FREE = {ok: true, claimed: false, undo: async () => {}};
 
 /** The account whose copy must hold this install's Sends, '' where the handover is off. Throws when it cannot be read. */
 export async function copyAccount(env, install) {
-  if (env.STORE !== 'owner') return '';
+  if (!storeOpen(env)) return '';
   const account = (await readAccount(env, install))?.id || '';
   return handoverOn(env, account) ? account : '';
 }

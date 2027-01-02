@@ -28,6 +28,14 @@
   }
  ],
  "board": {
+  "today": {
+   "applied": 0,
+   "target": 3
+  },
+  "funnel": {
+   "applied": 4,
+   "replies": 3
+  },
   "yourMove": {
    "total": 2,
    "items": [

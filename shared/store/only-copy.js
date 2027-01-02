@@ -4,6 +4,7 @@
 import {deviceOf} from '../device-token.js';
 import {moveOf} from './move.js';
 import {hasStore, storeOf} from './place.js';
+import {holdsStore} from './gate.js';
 
 export const KEPT_HERE = 'Your data is kept on our servers. Move it back to this computer first, then try again.';   // owner's words, 2 Jan 2027; installed apps show `error` as it is
 const MOVING = 'A move of your data is not finished, so nothing was deleted. Finish the move first, then try again.';   // owner's words, 1 Jan 2027
@@ -29,8 +30,8 @@ const LATER = 'Not saved yet. It is tried again.';
  * Why (1 Jan 2027): an old computer with a copy of the app's data passes every check of this computer, and would overwrite these from what it still holds. -> null (go on) or the refusal to answer.
  * No answer about the move, or about the sign-in, writes nothing. Guard: test/unit/api/hosted-moved-write.test.js. */
 export async function movedWrite(request, env, account, now = new Date()) {
-  // Only this account can move (api/store-move.js); anyone else is exactly as before.
-  if (!hasStore(env) || !env.STORE_OWNER_ACCOUNT || account !== env.STORE_OWNER_ACCOUNT) return null;
+  // Only such an account can move (api/store-move.js); anyone else is exactly as before.
+  if (!hasStore(env) || !holdsStore(env, account)) return null;
   const no = (status, error, why) => Response.json({ok: false, error, why}, {status});
   try {
     const held = await heldThere(env, account);
