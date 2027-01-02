@@ -370,6 +370,17 @@ test('a job stored under its board code is shown under the employer\'s real name
   assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Ably (UK)']);
 });
 
+test('an application at another address of the posting and its job say the stored name, so the phone still matches them', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  env.STATS.db.prepare("INSERT INTO index_feeds (ats, slug, regions, body, generated) VALUES ('greenhouse', 'ably30', '', ?, 'x')").run(JSON.stringify({company: 'Ably30', name: 'Ably (UK)', ats: 'greenhouse', slug: 'ably30'}));
+  await call(env, {ops: [push('matches', undefined, {url: 'https://job-boards.greenhouse.io/ably30/jobs/1', title: 'Engineer', company: 'Ably30', status: 'Open', fit: 80, first_seen: '2026-12-30'}, 'kj'),
+    push('applications', 'ae', {url: 'https://ably.example/careers/engineer', title: 'Engineer', company: 'Ably30', stage: 'Applied', applied_on: new Date().toISOString().slice(0, 10)}, 'ke')]});   // clock: relative, sent today
+  await give(env, true);
+  const {items} = await read(env);
+  assert.deepEqual(items.filter(one => ['jobs', 'applying'].includes(one.list)).map(one => [one.list, one.role, one.company]), [['jobs', 'Engineer', 'Ably30'], ['applying', 'Engineer', 'Ably30']]);
+});
+
 // Guard (2 Jan 2027, found by the Phone app session): once the account has moved, the computer's key is refused, so the app gives the phone its view and keeps its Applying steps with its own sign-in.
 // Made-up data; the move is a real one through /api/store/move.
 test('after a move the signed-in computer gives the phone its view and keeps its steps; its key and other devices are refused; moved back, the key works again', async () => {
