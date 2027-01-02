@@ -92,6 +92,7 @@
      "company": "Northwind",
      "due": "Screening",
      "tone": "info",
+     "applied": false,
      "lines": [
       "you wrote on 4 Jan",
       "Next: Send the take-home task"
@@ -117,6 +118,7 @@
      "company": "Meridian",
      "due": "When you can",
      "tone": "neutral",
+     "applied": false,
      "lines": [
       "Site Reliability Engineer"
      ],
