@@ -2,8 +2,7 @@
 // Cloud browser runner 4/4, cs 2/4 (api/ready-auto.js; spec jobadabra docs/superpowers/specs/2026-11-08-cloud-browser-runner-design.md, "auto"). Owner, 10 Nov 2026 (asked via AskUserQuestion, relayed by the coordinator):
 // "Build it now (Recommended)": Pro on Always on, its jobs submitted by the cloud browser while its Mac is off; "~500/day + alert (Recommended)": an abuse ceiling only, the owner told once.
 import assert from 'node:assert/strict';
-import {readFileSync} from 'node:fs';
-import {readdirSync} from 'node:fs';
+import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
@@ -243,7 +242,7 @@ test('Stop reaches the job in whichever open night holds it; a job already press
   assert.deepEqual([late.status, (await late.json()).error], [409, 'already pressed: it can no longer be stopped']);
 });
 
-test('with the one Send record on, a night\'s press is asked for and not refused by its own attempt', async () => {
+test('with the one Send record on, a night\'s press is asked for and recorded', async () => {
   const records = new DatabaseSync(':memory:'), folder = new URL('../../../../db/record-migrations/', import.meta.url);
   for (const file of readdirSync(folder).sort()) records.exec(readFileSync(new URL(file, folder), 'utf8'));
   const statement = (text, args = []) => ({bind: (...v) => statement(text, v), now: () => ({meta: {changes: Number(records.prepare(text).run(...args).changes)}}), async run() { return this.now(); },

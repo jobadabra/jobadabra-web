@@ -29,7 +29,7 @@ async function askRecord(env, {install, attempt, urlKey, person, job}, now) {
     const account = await recordAccount(env, install);
     if (!account) return FREE;
     const names = await namesOf(job, urlKey), press = {press: attempt, names, device: DEVICE};
-    await carryOver(env, account, install, job, names, now, attempt);
+    await carryOver(env, account, install, job, names, now);
     const got = await askAgain(env, account, {...press, by: person ? 'person' : 'automatic'}, now);
     if (!got.ok) return HELD_BY[got.why] ? {ok: false, why: 'already', state: HELD_BY[got.why]} : {ok: false, why: 'later'};
     return {ok: true, undo: async () => { if (got.fresh) await pressEnded(env, account, {...press, how: 'nothing_pressed'}, now).catch(error => console.error(`server press not taken back: ${error.message}`)); }};

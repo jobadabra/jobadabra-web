@@ -15,13 +15,13 @@ export const deviceOfInstall = async install => `computer:app:${(await hexOf(ins
  * What the lock knows of this job on the account's OTHER computers and the record does not yet (a Send made before the switch), written into the record before anything is asked or answered: confirmed = sent,
  * their "No" = only their own press, anything not proven = open. Said again it adds nothing. Why (1 Jan 2027, the Coordinator on #946): on the day of the switch the record is empty.
  */
-export async function carryOver(env, account, install, job, names, now, own = null) {   // own: our server's attempt about to ask, noted by the lock already
+export async function carryOver(env, account, install, job, names, now) {
   const {results} = await env.STATS.prepare('SELECT a.install, a.attempt, a.state, a.ended, a.at, (SELECT until FROM ready_locks l WHERE l.install = a.install AND l.job = a.job) AS held FROM ready_attempts a JOIN pro_devices d ON d.install = a.install WHERE d.account = ? AND a.job = ? AND a.install != ?').bind(account, job, install).all();
   if (!results.length) return;
   const known = new Set((await pressesOf(env, account, names)).map(row => row.press));
   for (const row of results) {
     const press = String(row.attempt).replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
-    if (known.has(press) || press === own || row.ended === 'not_taken') continue;
+    if (known.has(press) || row.ended === 'not_taken') continue;
     const said = {press, names, device: await deviceOfInstall(row.install)};
     if (row.state === 'submitted') { await pressEnded(env, account, {...said, how: 'sent'}, now); continue; }
     // Why (#946 review): a Send with no word yet may be going out this minute. It keeps its time, so a "No" from another computer is refused until it can no longer be on its way.
