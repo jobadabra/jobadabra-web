@@ -3,7 +3,9 @@
 //   seal(bytes, context) -> sealed bytes; open(sealed, context) -> bytes; hash(string) -> string (keyed, so it says nothing without the account's key).
 // Invariants: no codec, no store; content and lookup words are sealed or hashed before they reach the database; every await is done before the one
 // transaction that checks and writes (another request can run during an await, never inside the transaction). A column is readable only where the app writes an
-// id, a time or one of its own fixed words; the shape check below stops an address or a sentence there, not a short title: never list a typed field as clear.
+// id, a time or one of its own fixed words: the shape check below keeps an address or a sentence out, not a short title, so never list a field as clear for being short.
+// A stage, status or kind can also be named by the person: a name that is not shaped as a fixed word stays sealed, and its column holds '~' and its keyed hash. To
+// every reader of the column that is an unknown word, never '' (no stage yet, not sent).
 // Guard: test/unit/shared/store/account-store.test.js.
 import {PERSON_FIELD, MIGRATIONS, TABLES, migrate} from './schema.js';
 
@@ -52,9 +54,11 @@ export class AccountStore {
   async place(table, {id, urlKey, data}) {
     const spec = this.spec(table), columns = {};
     for (const column of spec.clear) {
-      const word = cell(data?.[column]);
-      if (word && !(SHAPES[column] || WORD).test(word)) throw new BadRecord(`${table}.${column} is kept readable and takes a fixed word, an id or a time`);
-      columns[column] = word;
+      const word = cell(data?.[column]), shape = SHAPES[column];
+      const fits = !word || (shape || WORD).test(word);
+      if (!fits && shape) throw new BadRecord(`${table}.${column} is kept readable and takes an id or a time`);
+      // Why (2 Jan 2027): a name the person typed ("Call (2nd)", an emoji) was refused, so their move failed. Hashed, not emptied: two such names must still differ (`put`'s person time).
+      columns[column] = fits ? word : `~${await this.codec.hash(word)}`;
     }
     for (const [column, field] of Object.entries(spec.hashed)) {
       const value = field === 'urlKey' ? urlKey : data?.[field];
