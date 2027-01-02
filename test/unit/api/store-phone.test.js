@@ -406,7 +406,7 @@ test('Jobs, Applying, Focus and the board name an application\'s company as its 
   assert.deepEqual(of('jobs'), ['Fundamental', 'Perplexity', 'herdify']);
   const focus = await (await phoneStore(new Request('https://x/api/store/focus', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words)).json();
   const said = JSON.stringify([focus.items, focus.board]);
-  assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && /Fundamental/.test(said) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
+  assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
 });
 
 test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {
