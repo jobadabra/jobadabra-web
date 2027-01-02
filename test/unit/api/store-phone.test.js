@@ -413,7 +413,7 @@ test('Jobs, Applying, Focus and the board name an application\'s company as its 
 test('one application has its own page: what its match says, its stage, and no more than the lists show', async () => {
   const {env} = await phoneWorld();
   const page = async app => {
-    const answer = await phoneStore(new Request(`https://x/api/store/job?app=${app}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);
+    const answer = await phoneStore(new Request(`https://x/api/store/job?app=${app}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);   // clock: relative beside give(), which stamps rows with the real clock
     return {status: answer.status, ...await answer.json()};
   };
   assert.equal((await page('a1')).error, 'no consent');
