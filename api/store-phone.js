@@ -55,9 +55,30 @@ async function press(request, env, now, versions) {
   return json(answer.status, body);   // written already: a phone disconnected meanwhile is still told so, and the answer holds nothing of the account's
 }
 
+// GET /api/app/phone/apply -> the iPhone's waiting Apply presses; POST one of {ready}, {claim, at}, {answer, at, result} (shared/store/phone-apply.js). A signed-in device only.
+async function computer(request, env, versions) {
+  const {account, writer, refused} = await caller(request, env, request.method === 'GET' ? 'GET' : 'POST', {devices: true});
+  if (refused) return refused;
+  if (!['on', 'owner'].includes(env.PHONE_COPY) || !hasStore(env) || !writer?.device) return json(404, {ok: false});
+  let asked = {list: true};
+  if (request.method !== 'GET') {
+    const text = await request.text().catch(() => '');
+    try { asked = text.length <= 1000 ? JSON.parse(text) : null; } catch { asked = null; }
+    if (!asked || typeof asked !== 'object' || asked.list !== undefined) return json(400, {ok: false, error: 'bad body'});
+  }
+  try {
+    const answer = await ask(env, account.id, {applying: asked, writer, versions});
+    return json(answer.status, await answer.json());
+  } catch (error) {
+    console.error(`phone apply not answered: ${error.message}`);
+    return json(503, {ok: false, error: 'later'});
+  }
+}
+
 export async function phoneStore(request, env, now = new Date(), versions = VERSIONS) {
   const url = new URL(request.url);
   if (url.pathname === '/api/app/phone/store') return give(request, env, versions);
+  if (url.pathname === '/api/app/phone/apply') return computer(request, env, versions);
   if (url.pathname === '/api/phone/act') return press(request, env, now, versions);
   const {row, account, refused} = await phoneCaller(request, env, now, 'GET');
   if (refused) return refused;
