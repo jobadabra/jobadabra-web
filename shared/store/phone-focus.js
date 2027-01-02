@@ -13,7 +13,7 @@ export async function phoneFocus(store, {tz = '', now = Date.now()} = {}, db = n
   const held = (await store.get('settings', 'preferences'))?.data?.time_zone;
   const timeZone = [held, tz].find(known) || 'UTC';
   const applications = await asMatched(store, await live(store, 'applications'), (one, company) => ({...one, company})), shown = await shownNames(db, applications, {cache, now});
-  const records = {applications: applications.map(one => ({...one, company: shown(one.company, one.url)})), events: await live(store, 'events'), interviews: await live(store, 'interviews'), insights: await live(store, 'insights'), suggestions: (await store.get('settings', 'suggestions'))?.data?.cards || []};
+  const records = {applications: applications.map(one => ({...one, company: shown(one.company, one.url)})), events: await live(store, 'events'), interviews: await live(store, 'interviews'), insights: await live(store, 'insights'), suggestions: [(await store.get('settings', 'suggestions'))?.data?.cards].flat().filter(Boolean)};
   const target = Number((await store.get('settings', 'search'))?.data?.preferences?.daily_applications_target) || 5;   // the Mac's own default
   const items = focusItems(records, {now, timeZone});
   let board;   // an odd row may cost the three lists, never the list older apps draw
