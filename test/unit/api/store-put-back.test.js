@@ -35,10 +35,12 @@ test('records go back to the moment asked; what was sent, the allowed phones, th
   const held = () => kept.db.prepare('SELECT id FROM events WHERE deleted = 0 ORDER BY id').all().map(row => row.id);
   await store.put('events', {id: 'before', data: {app_id: 'a1', kind: 'Applied'}}, {writer: 'mac'});
   store.phone('phone-removed-later', true);
+  await store.trust({id: 'a'.repeat(32), secret: 'b'.repeat(64)}, {claim: true});
   kept.marked = kept.bookmark();
   await store.put('events', {id: 'after', data: {app_id: 'a1', kind: 'Note'}}, {writer: 'mac'});
   await store.claimSend('example.com/jobs/1', {writer: 'mac', by: 'person'});
   store.phone('phone-removed-later', false);
+  kept.db.exec('DELETE FROM trusted');   // that computer's access taken away since
   const rev = meta('rev');
 
   const ask = (body, key = 'api-key') => storePutBack(new Request('https://x/admin/store/put-back', {method: 'POST', headers: {Authorization: `Bearer ${key}`}, body: JSON.stringify({account: 'acc_a', ...body})}), env);
@@ -50,6 +52,7 @@ test('records go back to the moment asked; what was sent, the allowed phones, th
   assert.deepEqual(held(), ['before']);
   assert.equal((await store.claimSend('example.com/jobs/1', {writer: 'mac', by: 'person'})).ok, false, 'a job sent since is not sent again');
   assert.equal(store.phoneAllowed('phone-removed-later'), false);
+  assert.equal(kept.db.prepare('SELECT COUNT(*) AS n FROM trusted').get().n, 0, 'a computer shut out since stays shut out');
   assert.ok(meta('rev') >= rev);
   assert.notEqual(store.storeId(), id);
   assert.equal(env.STORE_FILES.held.size, 0, 'the note is gone');

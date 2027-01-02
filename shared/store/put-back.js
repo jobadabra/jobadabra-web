@@ -1,6 +1,6 @@
 // Puts one account's database back to an earlier moment (Cloudflare keeps 30 days of it: getBookmarkForTime). For the owner, when something destroyed a person's data.
 // What must not go back is noted first and written over the restored database: which jobs were sent or are being sent (never send twice), the phones allowed now (a removed
-// one stays removed), the saved keys, where the data lives, and the change number (it only goes on). The store gets a new id, so computers drop what they cached and read again.
+// one stays removed), the computers allowed to write (the same), the saved keys, where the data lives, and the change number (it only goes on). The store gets a new id, so computers drop what they cached and read again.
 // Not brought back: files deleted since (the bucket keeps no versions), so a restored record can name a file that is gone.
 // Invariants: the note is written before the restore is asked for and is taken back if asking fails; it is applied before the object answers anything else (object.js).
 // Guard: test/unit/api/store-put-back.test.js.
@@ -9,7 +9,7 @@ import {moveOf} from './move.js';
 import {migrate} from './schema.js';
 
 const DAYS = 30;
-const CARRIED = ['sends', 'phones', 'vault'];
+const CARRIED = ['sends', 'phones', 'trusted', 'vault'];
 const noteOf = async account => `${await folderOf(account)}/put-back`;   // under the account's files, so erasing the account removes it
 const rows = (storage, sql, ...values) => storage.sql.exec(sql, ...values).toArray();
 const packed = (key, value) => (value instanceof ArrayBuffer || value instanceof Uint8Array ? {bytes: btoa(String.fromCharCode(...new Uint8Array(value)))} : value);
