@@ -76,7 +76,8 @@ const call = async env => worker.fetch(new Request(`${ORIGIN}/api/ai/v1/messages
   body: JSON.stringify({max_tokens: 10, messages: [{role: 'user', content: 'x'}]})}), env, {});
 const AI = {run: async () => ({choices: [{message: {content: 'hi'}, finish_reason: 'stop'}], usage: {prompt_tokens: 1000, completion_tokens: 10}})};
 
-for (const PRO_PLAN of ['promo', 'live']) test(`Pro by a promo code has no Free line, in the caps answer and in the call itself (PRO_PLAN ${PRO_PLAN})`, async () => {
+for (const PRO_PLAN of ['promo', 'live']) test(`Pro by a promo code has no Free line, in the caps answer and in the call itself (PRO_PLAN ${PRO_PLAN})`, async t => {
+  t.mock.timers.enable({apis: ['Date'], now: Date.parse('2027-01-02T12:00:30Z')});   // the minute's count is keyed by the clock: it must not turn over between setting it and the call
   const env = site({PRO_PLAN, AI});
   const {keys} = await promoPro(env);
   assert.deepEqual(await (await ask(env)).json(), {ok: true, lane: 'pro', capped: null, message: null, resetsAt: null});
