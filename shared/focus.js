@@ -3,15 +3,15 @@
 // (happened, details, feedback, feedback_wait). The three lists (shared/focus-lists.js) also get still, review and nudge; focusItems leaves them out unless asked.
 // Invariants: a job that is over shows nothing (a rejected one only its feedback row); an old message never hides an interview ahead; nothing is judged by a word list (whether a reply asks to book a time is the AI's
 // answer, kept on the event as `asks_to_book`; without it the item is a reply). Rows: {id, ...fields} as the app's store records (src/stores/base.py).
-const ENDED = ['Rejected', 'Withdrawn', 'No response', 'Closed', 'Dismissed'];
+export const ENDED = ['Rejected', 'Withdrawn', 'No response', 'Closed', 'Dismissed'];
 const NEEDS_ANSWER = ['Reply received', 'Recruiter lead', 'Offer'];
-const YOURS = ['Replied'], THEIRS = [...NEEDS_ANSWER, 'Interview scheduled', 'Rejected', 'Confirmation received', 'Feedback received'];
-const BOOKKEEPING = /First event for an application tracked before the ledger|Already talking to the recruiter when tracked/i;   // the app's own two notes, not anyone's words
+export const YOURS = ['Replied'], THEIRS = [...NEEDS_ANSWER, 'Interview scheduled', 'Rejected', 'Confirmation received', 'Feedback received'];
+export const BOOKKEEPING = /First event for an application tracked before the ledger|Already talking to the recruiter when tracked/i;   // the app's own two notes, not anyone's words
 const STILL_DAYS = 14, STALE_DAYS = 30, FOLLOW_UP_HOURS = 24, SOON_HOURS = 48, AHEAD_HOURS = 14 * 24, HOUR = 3600_000, DAY = 24 * HOUR, MOST = 20, LINE = 300;
 const ORDER = {offer: 0, book: 1, which_job: 1.2, happened: 1.3, details: 1.5, reply: 2, prepare: 3, review: 4, follow_up: 4.5, feedback_review: 5, feedback: 6, nudge: 7, apply: 8, still: 9.5, feedback_wait: 10};
 const LISTS_ONLY = ['still', 'review', 'nudge', 'which_job', 'feedback_review', 'apply'], TALKING = ['Recruiter lead', 'Screening', 'Interview scheduled', 'Interviewing'], QUIET_DAYS = 3;
-const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
-const SENT = ['Applied', 'Confirmation received'];   // went out, by the Mac's rule (focus_state.py): "I'm out: withdraw" rather than "Dismiss"
+export const UP_NEXT = ['offer', 'book', 'reply', 'prepare', 'follow_up'];
+export const SENT = ['Applied', 'Confirmation received'];   // went out, by the Mac's rule (focus_state.py): "I'm out: withdraw" rather than "Dismiss"
 const REACHED = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];   // jobadabra src/feedback.py: asked for feedback only after one of these
 const NO_PAGE = /mail\.google\.com|linkedin\.com\/messaging|(?:jobpilotto\.top|jobpilotto\.workers\.dev|jobadabra\.(?:workers\.dev|top))\/lead/;   // a link that is no posting
 

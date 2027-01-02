@@ -1,14 +1,11 @@
 // Focus's three lists for a moved account, as the Mac draws them (jobadabra desktop/renderer/phone-board.js, jobs-view.js): Your move, Waiting on them, Suggestions.
 // Pure: records in, lists out. Words are the Mac's own. Each conversation is in one list only; one with no item of its own is Your move when they wrote last, else Waiting.
 // Guard: test/unit/shared/focus-cases.test.js (the cases the Mac's test reads too).
-import {focusItems} from './focus.js';
+import {BOOKKEEPING, ENDED, SENT, THEIRS, UP_NEXT, YOURS, focusItems} from './focus.js';
 
-const MOVE = ['offer', 'book', 'reply', 'prepare', 'follow_up'], MOST = {yourMove: 20, waiting: 20, suggestions: 30};
-const YOURS = ['Replied'], THEIRS = ['Reply received', 'Recruiter lead', 'Offer', 'Interview scheduled', 'Rejected', 'Confirmation received', 'Feedback received'];
-const TALKING = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'];
-const OVER = ['Rejected', 'Withdrawn', 'No response', 'Closed', 'Dismissed'];
-const APPLIED = ['Applied', 'Confirmation received'], LEAD = 'Recruiter lead';
-const BOOKKEEPING = /First event for an application tracked before the ledger|Already talking to the recruiter when tracked/i;
+const MOST = {yourMove: 20, waiting: 20, suggestions: 30};
+// Which stages count as a conversation under way (the Mac's jobs-view.js); focus.js's own list is for its "move them forward" row and differs.
+const UNDER_WAY = ['Screening', 'Interview scheduled', 'Interviewing', 'Offer'], LEAD = 'Recruiter lead';
 const key = id => String(id || '').replaceAll('-', '');
 const https = url => /^https:\/\//.test(url || '');
 
@@ -16,7 +13,7 @@ const https = url => /^https:\/\//.test(url || '');
 function inbound(row, kinds) {
   const column = String(row.origin || '').trim().toLowerCase(), note = String(row.notes || '').trimStart();
   if (column === 'inbound' || column === 'outbound') return column === 'inbound';
-  const applied = kinds.findIndex(kind => APPLIED.includes(kind));
+  const applied = kinds.findIndex(kind => SENT.includes(kind));
   if (applied >= 0 && kinds.includes(LEAD) && applied < kinds.indexOf(LEAD)) return false;
   if (row.stage === LEAD || kinds.includes(LEAD) || note.startsWith('Recruiter message (')) return true;
   return !note.startsWith('Logged from a paste (') && ['LinkedIn', 'Phone'].includes(String(row.source || '').trim());
@@ -68,19 +65,19 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   for (const event of [...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at))) if (event.app_id) {
     (histories.get(key(event.app_id)) || histories.set(key(event.app_id), []).get(key(event.app_id))).push(event);
   }
-  const listed = new Set(items.filter(one => MOVE.includes(one.kind) || one.kind === 'still').map(one => one.app));
+  const listed = new Set(items.filter(one => UP_NEXT.includes(one.kind) || one.kind === 'still').map(one => one.app));
   const talks = applications.map(row => {
     const history = histories.get(key(row.id)) || [];
     const said = history.filter(one => (YOURS.includes(one.kind) || THEIRS.includes(one.kind)) && Number.isFinite(Date.parse(one.at))
       && !['Backfill', 'Notion edit'].includes(one.source) && !BOOKKEEPING.test(one.note || '')).at(-1);
-    const talking = inbound(row, history.map(one => one.kind)) ? !OVER.includes(row.stage) : TALKING.includes(row.stage);
+    const talking = inbound(row, history.map(one => one.kind)) ? !ENDED.includes(row.stage) : UNDER_WAY.includes(row.stage);
     return {row, talking, turn: said ? {theirs: THEIRS.includes(said.kind), time: Date.parse(said.at)} : null};
   }).filter(one => one.talking && !listed.has(String(one.row.id)))
     .sort((a, b) => (b.row.next_step ? 1 : 0) - (a.row.next_step ? 1 : 0) || String(a.row.company || '').localeCompare(String(b.row.company || '')));
-  const suggested = items.filter(one => !MOVE.includes(one.kind));
+  const suggested = items.filter(one => !UP_NEXT.includes(one.kind));
   suggested.sort((a, b) => (b.kind === 'still' ? 1 : 0) - (a.kind === 'still' ? 1 : 0));   // an old message first, as on the Mac
   return {
-    yourMove: list([...items.filter(one => MOVE.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, now, timeZone))], MOST.yourMove),
+    yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, now, timeZone))], MOST.yourMove),
     waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one.row, 'waiting', one.turn, now, timeZone)), MOST.waiting),
     suggestions: list(suggested.map(step), MOST.suggestions, today),
   };
