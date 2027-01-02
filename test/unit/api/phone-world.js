@@ -55,7 +55,7 @@ const call = async (env, body, install = ONE, versions = words, secret = SECRET)
   const answer = await sync(await request(env, install, body, '/api/store/sync', secret), env, versions);
   return {status: answer.status, ...await answer.json()};
 };
-const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);
+const yes = env => agree(env, {account: 'acc_a', install: ONE, kind: 'store', version: 1}, new Date(), words);   // clock: relative, the routes stamp by the real clock
 const screen = {v: 1, at: '2026-12-31', flagged: 0, stored: false};
 const op = {opId: 'op-000001', table: 'texts', id: 'profile', base: 0, set: {markdown: 'Secret Profile', screen}};
 
@@ -68,17 +68,17 @@ async function phoneWorld() {
   return made;
 }
 const read = async (env, after = '') => {
-  const answer = await phoneStore(new Request(`https://x/api/phone/store?after=${after}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);
+  const answer = await phoneStore(new Request(`https://x/api/phone/store?after=${after}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);   // clock: relative, the routes stamp by the real clock
   return {status: answer.status, ...await answer.json()};
 };
 const give = async (env, allow, install = ONE) => {
   const base = await request(env, install, null, '/api/app/phone/store');
-  const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow})}), env, new Date(), words);
+  const answer = await phoneStore(new Request(base.url, {method: 'PUT', headers: base.headers, body: JSON.stringify({id: PHONE, allow})}), env, new Date(), words);   // clock: relative, the routes stamp by the real clock
   return {status: answer.status, ...await answer.json()};
 };
 let n = 0;
 const push = (table, id, set, urlKey) => ({opId: `op-l${String(n += 1).padStart(6, '0')}`, table, id, urlKey, base: 0, set});
 const job = (i, stage) => [push('matches', undefined, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', status: 'Open', fit: 80, first_seen: '2026-12-30', notes: 'a private note'}, `k${i}`),
-  ...(stage ? [push('applications', `a${i}`, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', stage, notes: 'a private note', applied_on: stage === 'Applied' ? new Date().toISOString().slice(0, 10) : ''}, `k${i}`)] : [])];
+  ...(stage ? [push('applications', `a${i}`, {url: `https://jobs.example/${i}`, title: `Role ${i}`, company: 'Example', stage, notes: 'a private note', applied_on: stage === 'Applied' ? new Date().toISOString().slice(0, 10) : ''}, `k${i}`)] : [])];   // clock: relative, the routes stamp by the real clock
 
 export {KEY, ONE, PHONE, ROOT, TWO, call, give, job, op, phoneWorld, push, read, request, sha, storage, words, world, yes};

@@ -27,10 +27,10 @@ async function movedWorld() {
   await signed(phoneStore, MAC, 'PUT', '/api/app/phone/store', {id: PHONE, allow: true}, new Date(), words);   // clock: relative, stamps by the real clock
   const code = await jobCode('https://jobs.example/1');
   const press = async (what, opId, of, job_ = code) => {
-    const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: job_, what, ...(of && {of})})}), env, new Date(), words);   // clock: as above
+    const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: job_, what, ...(of && {of})})}), env, new Date(), words);   // clock: relative, the routes stamp by the real clock
     return {status: answer.status, ...await answer.json()};
   };
-  const mac = (body, who = MAC) => signed(phoneStore, who, body ? 'POST' : 'GET', '/api/app/phone/apply', body, new Date(), words);   // clock: as above
+  const mac = (body, who = MAC) => signed(phoneStore, who, body ? 'POST' : 'GET', '/api/app/phone/apply', body, new Date(), words);   // clock: relative, the routes stamp by the real clock
   const shown = async () => { const got = await read(env); return {canAsk: got.canAsk, ask: got.items.find(one => one.list === 'jobs' && one.id === code)?.ask}; };
   return {env, press, mac, shown, code, OTHER};
 }
