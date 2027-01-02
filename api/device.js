@@ -3,7 +3,7 @@
 // GET /api/device -> {ok, devices}, without a token 401 {offered}; DELETE /api/device {id} -> {ok}. DEVICE_SIGNIN = "off" (no such routes) or "owner" (the owner's account only).
 // A device that signed in is told to the account's proven address (`new-device` mail), with no link that signs anything out.
 // Design: the code goes only to the account's proven address, never one a recent change brought (shared/address-history.js). A code opens the data, never the vault.
-// Invariants: "start" answers the same for any address, so nobody learns who has an account; `ask` ties the code to who asked, so nobody else can use up its tries; per address 5 codes and 5 wrong tries a day
+// Invariants: "start" and a wrong code answer the same for any address (one that may not sign in gets a row no code matches), so nobody learns who has an account; `ask` ties the code to who asked, so nobody else can use up its tries; per address 5 codes and 5 wrong tries a day
 // (shared/address-codes.js), and HOURLY per address and per network; a database that does not answer is "later", never "signed out". Guard: test/unit/api/device.test.js.
 import {issue, redeem, CODE_MINUTES} from '../shared/address-codes.js';
 import {provenAddress} from '../shared/address-history.js';
@@ -36,6 +36,13 @@ async function holder(env, email, now) {
   return !to.none && to.addr === await addrOf(email) ? {account, ...to} : null;
 }
 
+/**
+ * Drops sign-in code rows bound to no account once their day is over and their code has run out, so no address someone merely typed stays with us.
+ * Never sooner: until then the row's count and answer are what make such an address look like the real one.
+ */
+const forget = (env, now) => env.STATS.prepare("DELETE FROM address_codes WHERE purpose = 'device' AND bound = '' AND day < ? AND expires_at < ?")
+  .bind(now.toISOString().slice(0, 10), now.toISOString()).run();
+
 async function start(request, env, body, now, ctx) {
   const email = clean(body.email);
   if (!validAddress(email)) return no(400, 'bad_address');
@@ -43,8 +50,9 @@ async function start(request, env, body, now, ctx) {
   const ask = hex(16);
   // Why (#945): looked up and mailed after the answer, so the time it takes tells nobody whether the address has an account.
   const mail = (async () => {
+    await forget(env, now).catch(error => console.error(`old code rows not removed: ${error.message}`));
     const found = await holder(env, email, now);
-    if (!found) return;
+    if (!found) { await issue(env, {addr: await addrOf(email), purpose: 'device', install: ask, silent: true}, now); return; }
     const sent = await issue(env, {addr: found.addr, email: found.email, purpose: 'device', install: ask, bound: found.account.id, template: 'account-code', locale: body.language}, now);
     if (!sent.ok) console.error(`device code not sent: ${sent.reason}`);
   })().catch(error => console.error(`device code not sent: ${error.message}`));
@@ -66,9 +74,8 @@ async function verify(request, env, body, now, ctx) {
   const email = clean(body.email), name = String(body.name || '').replace(/[\p{Cc}]/gu, '').trim().slice(0, 60);
   if (!validAddress(email) || !KINDS.includes(body.kind) || !name || !/^[0-9a-f]{32}$/.test(body.ask || '')) return no(400, 'bad body');
   const found = await holder(env, email, now);
-  if (!found) return no(400, 'expired');
-  const said = await redeem(env, {addr: found.addr, purpose: 'device', install: body.ask, bound: found.account.id, code: body.code}, now);
-  if (said !== 'ok') return no(said === 'locked' ? 429 : 400, said);
+  const said = await redeem(env, {addr: found?.addr || await addrOf(email), purpose: 'device', install: body.ask, bound: found?.account.id || '', code: body.code}, now);
+  if (said !== 'ok' || !found) return no(said === 'locked' ? 429 : 400, said === 'ok' ? 'expired' : said);
   const id = `dev_${hex(16)}`, secret = hex(32);
   // The most is counted in the insert itself, so two signing in at once cannot pass it. Told only after the code: a stranger learns nothing about the account.
   const made = await env.STATS.prepare('INSERT INTO devices (id, account, hash, kind, name, created_at, seen_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM devices WHERE account = ?) < ?')

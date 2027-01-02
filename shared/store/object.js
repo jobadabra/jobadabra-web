@@ -198,7 +198,7 @@ export class AccountStoreObject {
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
-    const {rev, made, language, items} = await phoneLists(store, found, this.clock().getTime(), this.built);
+    const {rev, made, language, items} = await phoneLists(store, found, this.clock().getTime(), this.built, this.env.STATS);
     return json(200, {ok: true, ...(where === 'moved' && {moved: true}), store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items});
   }
 

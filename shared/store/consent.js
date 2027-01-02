@@ -8,6 +8,11 @@ export const KINDS = ['store', 'sending', 'prepare'];
  *  with the computer off). Raise one when what is kept or done changes, and everyone is asked again. */
 export const VERSIONS = {store: 3, sending: 0, prepare: 0};
 
+/** The words that say EVERYTHING goes to our servers, private answers and recorded calls too (the app's WHOLE_WORDS; the owner's words of 1 Jan 2027; the privacy page says the same). A yes to them covers
+ *  the copy's words; a yes to the copy's never covers these. The route offers them to the owner's account only. The copy's own number stays, so no yes and no installed app is turned away. */
+export const WHOLE = 4;
+const covers = (row, kind, versions) => !!row && !row.withdrawn_at && !!versions[kind] && (row.version === versions[kind] || (kind === 'store' && row.version === WHOLE));
+
 const known = kind => { if (!KINDS.includes(kind)) throw new Error(`no such consent: ${KINDS.join(', ')}`); return kind; };
 const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agreed_at, withdrawn_at FROM store_consents WHERE account = ? AND kind = ? ORDER BY id DESC LIMIT 1').bind(account, kind).first();
 
@@ -15,7 +20,7 @@ const latest = (env, account, kind) => env.RECORDS.prepare('SELECT version, agre
 export async function agreed(env, account, kind, versions = VERSIONS) {
   for (const one of known(kind) === 'store' ? [kind] : ['store', kind]) {
     const row = await Promise.resolve().then(() => latest(env, account, one)).catch(() => null);
-    if (!row || row.withdrawn_at || !versions[one] || row.version !== versions[one]) return false;
+    if (!covers(row, one, versions)) return false;
   }
   return true;
 }
@@ -24,13 +29,19 @@ export async function agreed(env, account, kind, versions = VERSIONS) {
 export async function storeYes(env, account, versions = VERSIONS) {
   const row = await latest(env, account, 'store');
   if (!row) return 'never';
-  return !row.withdrawn_at && versions.store && row.version === versions.store ? 'yes' : 'past';
+  return covers(row, 'store', versions) ? 'yes' : 'past';
 }
 
 /** For showing the answer and for taking it back: when the standing yes was given ('' for none), and whether there was ever one. Throws when the database cannot answer. */
 export async function answered(env, account, kind) {
   const row = await latest(env, account, known(kind));
   return {since: row && !row.withdrawn_at ? row.agreed_at : '', ever: !!row};
+}
+
+/** The version of the words the standing yes was given to; 0 for none. Throws when the database cannot answer. */
+export async function agreedVersion(env, account, kind) {
+  const row = await latest(env, account, known(kind));
+  return row && !row.withdrawn_at ? row.version : 0;
 }
 
 /** True when a yes to the store stands that was given after `asked` (askedAt). */
@@ -41,12 +52,13 @@ export async function agree(env, {account, install, kind, version}, now = new Da
   const current = versions[known(kind)];
   if (!account || !install) throw new Error('a yes belongs to an account and a computer');
   if (!current) return {ok: false, error: 'no words', version: 0};
-  if (version !== current) return {ok: false, error: 'other words', version: current};
+  if (version !== current && !(kind === 'store' && version === WHOLE)) return {ok: false, error: 'other words', version: current};
   if (kind !== 'store' && !(await agreed(env, account, 'store', versions))) return {ok: false, error: 'store first', version: current};
   // A yes that already stands is not written again, so asking over and over adds no rows.
   const standing = await latest(env, account, kind);
-  if (standing && !standing.withdrawn_at && standing.version === current) return {ok: true};
-  await env.RECORDS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, current, install, now.toISOString()).run();
+  // A yes to everything is never narrowed by a later one to the copy.
+  if (covers(standing, kind, versions) && (standing.version === version || standing.version === WHOLE)) return {ok: true};
+  await env.RECORDS.prepare('INSERT INTO store_consents (account, kind, version, install, agreed_at) VALUES (?, ?, ?, ?, ?)').bind(account, kind, version, install, now.toISOString()).run();
   return {ok: true};
 }
 

@@ -110,6 +110,15 @@ test('drop: by the beginning device, or as lost after seven quiet days; a finish
   assert.equal((await go('drop', NEXT)).state, 'mac');
 });
 
+test('a drop need not wait once the beginning device is signed out, and no caller can claim that for it', async () => {
+  const {env, go} = await world();
+  await go('begin', FIRST);
+  assert.equal((await go('drop', FIRST, {lost: true, signedIn: []}, TWO)).why, 'other');
+  env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
+  assert.equal((await go('drop', FIRST, {}, TWO)).why, 'other', 'only when said to be lost');
+  assert.equal((await go('drop', FIRST, {lost: true}, TWO)).state, 'mac');
+});
+
 test('the way back: nothing is emptied, writes by others wait, it is never taken over by time, and after it nobody writes into rows nobody reads', async () => {
   const {clock, go, call} = await world();
   assert.equal((await go('begin', NEXT, {to: 'mac'})).why, 'not moved');
@@ -203,4 +212,20 @@ test('what was sent, and what is being sent, outlives a begin, a commit, a drop 
   await go('commit', NEXT, {counts: none});
   assert.equal(await refused(), true, 'after commit');
   assert.equal((await ask({finish: {urlKey: 'x.test/open', claim: open.claim, state: 'sent', writer: 'server'}})).ok, true);
+});
+
+// Guard (2 Jan 2027, data loss found before the owner's move): an engine the app left running wrote with its move's id after the move was done and sent the person's texts as empty.
+test('a commit whose answer was lost is said again and stands; after it, nothing carrying the move\'s id is taken, everything without it is', async () => {
+  const {go, call, keep} = await world();
+  await go('begin', FIRST);
+  await call({move: FIRST, ops: [note('op-000001', 'the Profile')]});
+  await go('commit', FIRST, {counts: {...none, texts: 1}});   // its answer never reaches the app
+  assert.deepEqual([(await go('state')).state, (await go('commit', FIRST, {counts: {...none, texts: 1}})).state], ['moved', 'moved']);
+  const got = await call({since: 0});
+  const late = await call({move: FIRST, ops: [{opId: 'op-000002', table: 'texts', id: 'profile', base: got.rev, set: {markdown: '', screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}}]});
+  assert.deepEqual([late.status, late.error], [409, 'move over']);
+  assert.equal((await keep('late.pdf', FIRST)).error, 'move over');
+  assert.equal((await call({move: FIRST, since: 0})).error, 'move over', 'not even a read');
+  assert.equal((await call({since: 0})).changes.find(c => c.table === 'texts').data.markdown, 'the Profile');
+  assert.equal((await keep('now.pdf')).status, 200);
 });
