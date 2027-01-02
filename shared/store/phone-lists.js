@@ -62,12 +62,14 @@ function chosen(rows) {
   return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
 }
 
+/** One job as the phone draws it: Jobs' rows, and an application's own page (phone-job.js). */
+export const jobItem = (url, data, saved) => ({role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
+    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)});
+
 async function jobsOf(store, matches, applications, found, db, names) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
   const add = (url, data, saved, from = null) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), data, from});
-  const item = (url, data, saved) => ({role: text(data.title), company: text(data.company), place: text(data.location), mode: text(data.work_mode, 40),
-    fit: number(data.fit), reason: text(data.reason), fits: parts(data.fit_detail?.strengths), check: parts(data.fit_detail?.gaps), found: day(data.first_seen), posted: day(data.posted), link: web(url), about: text(data.posting_text, LIMITS.about), saved, ...facts(data)});
   for (const one of matches) {
     if (one.data.status !== 'Open') continue;
     const stage = applied.get(one.hash)?.data.stage ?? '';
@@ -85,7 +87,7 @@ async function jobsOf(store, matches, applications, found, db, names) {
   const filled = (url, data) => ({...read.get(String(url).trim()), ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== '' && value !== null))});
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
   const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
-  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, {...filled(row.url, row.from ? await full(store, row.from) : row.data), ...(row.data.company ? {company: row.data.company} : {})}, row.saved)});
+  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...jobItem(row.url, {...filled(row.url, row.from ? await full(store, row.from) : row.data), ...(row.data.company ? {company: row.data.company} : {})}, row.saved)});
   const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
   return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
