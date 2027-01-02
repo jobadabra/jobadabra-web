@@ -4,7 +4,7 @@
 import {PAGE_MAX} from './account-store.js';
 import {moveOf} from './move.js';
 import {databaseFull, jobLimit, jobRoom} from './limits.js';
-import {push} from './sync.js';
+import {noSecrets, push} from './sync.js';
 
 export const MEMORY = ['seen_jobs', 'search_memory'];
 const SAVE = /^[\w-]{8,64}$/;
@@ -100,7 +100,7 @@ export async function running(env, storage, account, open, asked, now) {
   const {store, codec} = await open();
   if (asked.memory) return memory(store, codec, storage, asked, now);
   const head = {ok: true, moved: true, store: store.storeId()};
-  if (asked.save === undefined) return json(200, {...head, ...await said(env, account, await apply(store, env, storage, account, asked.ops)), ...await store.changes(asked.since, 100)});
+  if (asked.save === undefined) return json(200, {...head, ...await said(env, account, await apply(store, env, storage, account, asked.ops)), ...noSecrets(await store.changes(asked.since, 100))});
   const staged = await stage(store, codec, 'records', asked, now);
   if (staged.missing) return json(409, {ok: false, error: 'parts missing'});
   if (staged.applied) return json(200, {...head, applied: 'already', ...staged.applied});

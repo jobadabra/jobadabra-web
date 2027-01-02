@@ -19,12 +19,8 @@ import {keptHere} from './only-copy.js';
 import {migrate} from './schema.js';
 import {phoneLists} from './phone-lists.js';
 import {running} from './run.js';
-import {push} from './sync.js';
+import {noSecrets, push} from './sync.js';
 import {takeover} from './takeover.js';
-
-// A phone is never handed a private answer, nor a value kept of one. A removal carries no content, so it goes to every device.
-const secret = one => (one.table === 'answers' || one.table === 'conflicts') && !!one.data?.private;
-const forDevice = (pusher, got) => (pusher === 'phone' ? {...got, changes: got.changes.filter(one => !secret(one))} : got);
 
 // Which class of writer a signed-in device is in a row (account-store.js WRITERS): every kind is named, so a new one is placed on purpose.
 const CLASS_OF = {mac: 'mac', windows: 'mac', linux: 'mac', iphone: 'phone'};
@@ -105,7 +101,7 @@ export class AccountStoreObject {
       const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room, privateOk});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
-      return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...forDevice(pusher, await store.changes(since, PAGE))});
+      return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...(pusher === 'phone' ? noSecrets : got => got)(await store.changes(since, PAGE))});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});

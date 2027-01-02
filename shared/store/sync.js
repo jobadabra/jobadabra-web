@@ -40,6 +40,11 @@ async function remove(store, op, writer, held) {
   return done.ok ? {status: 'ok', rev: done.rev} : null;   // null: it moved while we looked; read it again
 }
 
+// A private answer, or a value kept of one. A removal carries no content, so it goes to every reader.
+const secret = one => (one.table === 'answers' || one.table === 'conflicts') && !!one.data?.private;
+/** One read of the changes for a reader that is never handed a private answer: a phone, and our server's search (run.js). */
+export const noSecrets = got => ({...got, changes: got.changes.filter(one => !secret(one))});
+
 /** Drops the kept values of one answer: all of them when it was private, else only those kept while it was. */
 async function forget(store, id, secret) {
   for (const one of await store.list('conflicts')) if (one.data.table === 'answers' && one.data.id === id && (secret || one.data.private)) await store.remove('conflicts', one.id, {writer: 'server', base: one.rev});
