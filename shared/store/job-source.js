@@ -32,8 +32,19 @@ export function neverPrepared(job) {
 /** The job's name in everything a run writes: from its link alone, so an Always on find and the computer's own record of it are one job, and the computer can work the name out itself. */
 export const keyOf = async url => [...new Uint8Array(await crypto.subtle.digest('SHA-1', new TextEncoder().encode(String(url).trim())))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 
+// The live records of a table, a few at a time: the object has 128 MB and an account's jobs, opened all at once, take more (as shared/store/phone-lists.js held()). Only what a caller picks is kept.
+export const BATCH = 50;
+async function picked(store, table, pick) {
+  const out = [];
+  for (let last = 0; ;) {
+    const rows = store.rows(`SELECT rowid AS n, * FROM ${table} WHERE deleted = 0 AND rowid > ? ORDER BY rowid LIMIT ${BATCH}`, last);
+    for (const row of rows) { const one = {id: row.id, data: await store.unseal(table, row)}; if (await pick(one)) out.push(one); }
+    if (rows.length < BATCH) return out;
+    last = rows.at(-1).n;
+  }
+}
 // By the store's own link key: the same job with a tracking parameter, another host case or a trailing slash is this job.
-const linked = async (store, table, url) => (await store.list(table)).filter(row => urlKey(row.data.url) === urlKey(url));
+const linked = (store, table, url) => picked(store, table, row => urlKey(row.data.url) === urlKey(url));
 
 /** 'applied' | 'closed' | 'on-computer' | null: why the job is no longer ours to prepare, by what the computer's records of the same link and its Applying list say. `applying_here` never runs out. */
 export async function takenElsewhere(store, url) {
@@ -45,7 +56,7 @@ export async function takenElsewhere(store, url) {
   if (stages.some(stage => ON_COMPUTER.includes(stage)) || [...applications, ...matches].some(one => one.data.applying_here)) return 'on-computer';
   // A Background or Full automation Apply leaves the record's stage as it was while it waits: on a copy not yet moved, the computer's Applying list (lists, as the app pushes it) names it too.
   const key = urlKey(url);
-  if ((await store.list('lists')).some(row => row.id.startsWith('applying:') && row.data.urlKey === key)) return 'on-computer';
+  if ((await picked(store, 'lists', row => row.id.startsWith('applying:') && row.data.urlKey === key)).length) return 'on-computer';
   return stages.every(stage => BEFORE_SEND.includes(stage)) ? null : 'applied';
 }
 
@@ -68,7 +79,7 @@ export async function jobAt(env, account, store, ref) {
 export async function byCode(env, account, store, code) {
   const named = new Map();   // link -> where it is; the first found wins, and the computer's records are looked at first
   const add = async (url, ref, data) => { if (url && (await keyOf(url)).startsWith(code) && !named.has(String(url).trim())) named.set(String(url).trim(), {ref, data}); };
-  for (const table of ['matches', 'applications']) for (const row of await store.list(table)) await add(row.data.url, `${table}/${row.id}`, row.data);
+  for (const table of ['matches', 'applications']) await picked(store, table, async row => { await add(row.data.url, `${table}/${row.id}`, row.data); return false; });
   for (const row of await inbox(env, account)) await add(found(row).data.url, `inbox/${row.job}`, found(row).data);
   if (named.size !== 1) return {error: named.size ? 'two jobs share this code' : 'no such job'};
   return [...named.values()][0];
