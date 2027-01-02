@@ -20,6 +20,7 @@ import {keptHere} from './only-copy.js';
 import {migrate} from './schema.js';
 import {phoneJob} from './phone-job.js';
 import {phoneLists} from './phone-lists.js';
+import {finishPutBack, putBack} from './put-back.js';
 import {running} from './run.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
@@ -53,8 +54,17 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, applying, move, moveId, runs, where, mayEmpty}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, applying, move, moveId, runs, where, mayEmpty, putBack: back, restart}) {
     try {
+      // A put-back waits for the object to start again: until then nothing else is answered, so nothing is written that the restore would drop.
+      if (restart) return this.state.abort('put back');
+      if (this.putting) return json(503, {ok: false, error: 'later'});
+      if (!this.settled && this.env.STORE_FILES) { await finishPutBack(this.env, this.state.storage, account); this.settled = true; }
+      if (back) {
+        const done = await putBack(this.env, this.state.storage, account, back, this.clock());
+        this.putting = done.ok;
+        return json(200, done);
+      }
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
       if (mayEmpty) return json(200, {ok: true, held: keptHere(this.state.storage)});
       if (acting) return await this.press(account, acting, versions);
