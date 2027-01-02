@@ -15,6 +15,7 @@ import {RESULT_STATES} from '../desktop/lib/application-result.js';
 export const FLOW_STATES = ['filled', 'fill-error', 'account', 'no-form', 'no-form-after-apply', ...RESULT_STATES];   // the last ones: how an application ended (desktop/lib/application-result.js)
 export const OUTCOMES = ['reply', 'screening', 'offer', 'rejected', 'no_response'], DAY_BUCKETS = ['', '0-3', '4-7', '8-14', '15-30', '31+'];
 export const MS_COLUMNS = [...MS_BUCKETS.map(edge => `ms_${edge}`), 'ms_more'];   // form_answers' time buckets
+export const SLOW_COUNTS = ['over_160', 'over_320', 'timeouts'];   // migration 0206; the apps' desktop/lib/answer-counts.js sends these names
 export const KEEP_SINGLE_DAYS = 14, KEEP_FLOW_DAYS = 180;
 const BOARD = /^(h:[0-9a-f]{10}|[a-z0-9.-]{2,40})$/;
 const day = date => date.toISOString().slice(0, 10);
@@ -73,11 +74,13 @@ export async function store(env, body, install, now = new Date(), source = 'user
     if (!ANSWER_ENGINES.includes(item?.engine)) continue;
     const counts = ANSWER_COUNTS.map(key => Math.max(0, Math.min(100000, Math.round(Number(item[key])) || 0)));
     const ms = MS_BUCKETS.map((_, i) => i).concat(MS_BUCKETS.length).map(i => Math.max(0, Math.min(10000, Math.round(Number(item.ms?.[i])) || 0)));
-    if (!counts[0]) continue;
+    const slow = SLOW_COUNTS.map(key => Math.max(0, Math.min(10000, Math.round(Number(item[key])) || 0)));
+    if (!counts[0] && !slow[2]) continue;   // an install whose every ask timed out still counts
     const aiFamily = familyOf(item.engine) === 'unknown' ? family : familyOf(item.engine);
-    await env.STATS.prepare(`INSERT INTO form_answers (day, ai_family, ${ANSWER_COUNTS.join(', ')}, ${MS_COLUMNS.join(', ')}) VALUES (?, ?, ${[...counts, ...ms].map(() => '?').join(', ')})
-      ON CONFLICT (day, ai_family) DO UPDATE SET ${[...ANSWER_COUNTS, ...MS_COLUMNS].map(key => `${key} = ${key} + excluded.${key}`).join(', ')}`)
-      .bind(day(now), aiFamily, ...counts, ...ms).run();
+    const columns = [...ANSWER_COUNTS, ...MS_COLUMNS, ...SLOW_COUNTS];
+    await env.STATS.prepare(`INSERT INTO form_answers (day, ai_family, ${columns.join(', ')}) VALUES (?, ?, ${columns.map(() => '?').join(', ')})
+      ON CONFLICT (day, ai_family) DO UPDATE SET ${columns.map(key => `${key} = ${key} + excluded.${key}`).join(', ')}`)
+      .bind(day(now), aiFamily, ...counts, ...ms, ...slow).run();
     answers++;
   }
   for (const item of (Array.isArray(body?.applications) ? body.applications : []).slice(0, 20)) {

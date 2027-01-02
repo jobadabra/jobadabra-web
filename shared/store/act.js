@@ -3,12 +3,13 @@
 // Invariants: writes go through push() as the phone, so a repeated opId does nothing and a sent job stays sent; a job that was applied to is never dismissed or reopened from the phone (409 'sent'), only withdrawn;
 // an undo writes back only what the server itself noted for that press, and only while nothing newer stands;
 // the meaning is the Mac's (jobadabra src/desktop_status.py set_status/unsave, src/focus.py `done`). Guard: test/unit/shared/store/act.test.js.
+import {pressApply} from './phone-apply.js';
 import {jobCode} from './phone-lists.js';
 import {push} from './sync.js';
 import {urlKey} from './url-key.js';
 
 export const ACTS = ['save', 'unsave', 'dismiss', 'undismiss', 'replied', 'followed_up', 'withdraw', 'details_skipped', 'feedback_skip', 'feedback_request',
-  'interview_held', 'interview_moved', 'interview_cancelled', 'not_now', 'not_true', 'daily_target'];
+  'interview_held', 'interview_moved', 'interview_cancelled', 'not_now', 'not_true', 'daily_target', 'apply', 'apply_undo'];
 const ENDED = ['Rejected', 'Withdrawn', 'Closed', 'Dismissed'];
 const NO_NOTES = 'No notes written. The interview was held (confirmed in Focus).';   // jobadabra src/ai/interviews.py
 const UNDECIDED = ['', 'Saved', 'Recruiter lead'];   // a job the phone may still decide about
@@ -151,9 +152,11 @@ async function jobOps(store, {job, what, of}, found, at) {
   if (what === 'save' && ['Saved', 'Kit ready', 'Recruiter lead'].includes(stage)) return {ops: []};
   if (what === 'dismiss' && ['Dismissed', 'Closed'].includes(stage)) return {ops: [], was: null};
   if (application) {
-    const decidable = [...UNDECIDED, 'Dismissed'].includes(stage), under = what === 'dismiss' && UNDER_WAY.includes(stage);
+    // A Focus row names the application itself: as on the Mac (desktop_status._mark), anything never sent can be dismissed there, a recruiter's lead with its message and a ready kit too.
+    const row = what === 'dismiss' && application.id === job;
+    const decidable = [...UNDECIDED, 'Dismissed'].includes(stage) || (row && stage === 'Kit ready'), under = what === 'dismiss' && UNDER_WAY.includes(stage);
     if (!decidable && !under) return {error: 'sent'};
-    if (what === 'dismiss' && (sentOne(application.data, await history(store, application.id)) || (!under && prepared(store, application)))) return {error: 'sent'};
+    if (what === 'dismiss' && (sentOne(application.data, await history(store, application.id)) || (!under && !row && prepared(store, application)))) return {error: 'sent'};
     return what === 'save' ? {ops: [set('Saved')]} : {ops: [set(under ? 'Closed' : 'Dismissed')], was: stage};
   }
   const {url, title, company, location, work_mode, fit} = match.data, key = urlKey(url), to = what === 'save' ? 'Saved' : 'Dismissed';
@@ -163,6 +166,7 @@ async function jobOps(store, {job, what, of}, found, at) {
 
 const ON_JOBS = ['save', 'unsave', 'dismiss', 'undismiss'];
 const ID = /^[A-Za-z0-9_-]{8,64}$/;
+const APPLYING = ['apply', 'apply_undo'];   // kept beside the records, not in one (phone-apply.js)
 const WHEN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;   // with its offset: the server does not know the person's clock
 export const NOTES_MAX = 12_000;
 // jobadabra src/notion/ledger_events_util.py plausible_interview: a time over 30 days back is no interview to come.
@@ -170,10 +174,11 @@ const movable = (when, now) => typeof when === 'string' && WHEN.test(when) && Da
 
 /** -> {ok: true, rev} | {ok: false, error: 'gone' | 'sent' | 'bad body' | 'full' | 'later'}. `of`: for undismiss, the opId of the dismissal it takes back. `when`: the moved interview's new time; `notes`: what was written about a held one. With `full` (limits.js) nothing new is written, as for the computer's push. */
 export async function act(store, {opId, job, what, of, when, notes} = {}, {full = false, found = []} = {}) {
-  if (!ID.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what) || (what === 'undismiss' && !ID.test(of ?? ''))
+  if (!ID.test(opId ?? '') || typeof job !== 'string' || !/^[A-Za-z0-9_:-]{1,128}$/.test(job) || !ACTS.includes(what) || (['undismiss', 'apply_undo'].includes(what) && !ID.test(of ?? ''))
     || (what === 'interview_moved' && !movable(when, store.now().getTime())) || (notes !== undefined && (typeof notes !== 'string' || notes.length > NOTES_MAX))) return {ok: false, error: 'bad body'};
   const seen = await store.opResult(opId);
   if (seen) return {ok: true, rev: seen.rev};
+  if (APPLYING.includes(what)) return applyPress(store, {opId, job, what, of}, {full, found});
   const kept = await store.opResult(`${opId}:was`), at = kept?.at ?? store.now().toISOString();   // a dismissal sent again writes the time its note names
   const made = ON_JOBS.includes(what) ? await jobOps(store, {job, what, of}, found, at) : what in ANSWERS ? await answerOps(store, {job, what, notes}, at)
     : what === 'daily_target' ? await targetOps(store, {job}) : await focusOps(store, {job, what, when, notes}, at);
@@ -190,5 +195,22 @@ export async function act(store, {opId, job, what, of, when, notes} = {}, {full 
     rev = result.rev;
   }
   if (!ops.length) await store.keepOp(opId, {status: 'ok', rev});   // kept too: the same press sent again must not act on a job that changed since
+  return {ok: true, rev};
+}
+
+/** Apply and its Undo. A job only Always on found is saved first, as by Save: the computer starts a filling from a job it holds. */
+async function applyPress(store, press, {full, found}) {
+  if (full) return {ok: false, error: 'full'};
+  if (press.what === 'apply') {
+    const held = await jobOf(store, press.job);
+    if (!held.match && !held.application) {
+      const saved = await act(store, {opId: `${press.opId.slice(0, 62)}_s`, job: press.job, what: 'save'}, {full, found});
+      if (!saved.ok) return saved;
+    }
+  }
+  const done = await pressApply(store, press);
+  if (!done.ok) return done;
+  const rev = store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value ?? 0;
+  await store.keepOp(press.opId, {status: 'ok', rev});
   return {ok: true, rev};
 }

@@ -25,7 +25,7 @@ export const TABLES = {
   agent_runs: {clear: ['ats'], hashed: {}},
   cron_runs: {clear: ['kind', 'started_at'], hashed: {}},
   texts: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['profile', 'answers', 'knowledge', 'sensitive']},
-  settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten']},
+  settings: {clear: [], hashed: {}, idFrom: 'fixed', ids: ['search', 'boards', 'preferences', 'sending', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten', 'phone_apply']},
   // One answer or note line (section, question, value, order, private, changed at, computer: all sealed). The id is the app's, the same for one question on every computer, and holds none of its words:
   // it is kept readable. `private` stays on a removed row, so a later stale change to it keeps nothing (sync.js).
   answers: {clear: ['private'], hashed: {}},

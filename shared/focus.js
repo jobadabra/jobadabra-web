@@ -75,12 +75,27 @@ function feedback(row, history) {
   return [item(asked ? 'feedback_wait' : 'feedback', asked ? 4 : 2, row, {title: asked ? `Waiting for ${who} feedback` : `Ask ${who} for feedback`, due: asked ? 'Asked for feedback' : 'Learn from it', tone: 'info', button: link ? 'Open email' : '', link})];
 }
 
+/** What "Add details" would ask for. */
+export function missingOf(row, seen) {
+  const missing = row.company ? [] : ['company'];
+  if (!row.salary && NO_PAGE.test(row.url || '')) missing.push('salary', 'job description');
+  return row.via && seen.reviewed ? missing.filter(one => one !== 'company') : missing;   // an agency keeping its client to itself after the call
+}
+
+/** Whole days with no news on a job: since the latest of the reviewed call and what happened, else since its last message. */
+export function quietOf(history, seen, now, timeZone) {
+  if (seen.reviewed) {
+    const news = [seen.reviewed, ...history.filter(one => one.time !== null).map(one => local(one.time, timeZone).day)].sort().at(-1);
+    return Math.round((Date.parse(local(now, timeZone).day) - Date.parse(news)) / DAY);
+  }
+  const last = history.filter(one => !bookkeeping(one)).at(-1);
+  return last?.time != null ? Math.floor((now - last.time) / DAY) : QUIET_DAYS;
+}
+
 /** "Add details": an interview is booked or under way and the employer (or the pay and the posting) is unknown, until the person logs something or skips it for this interview. */
 function details(row, history, seen, coming, now) {
   if (!['Interview scheduled', 'Interviewing'].includes(row.stage) || (coming !== null && coming <= now) || history.some(one => String(one.source_id || '').startsWith('paste:'))) return [];
-  let missing = row.company ? [] : ['company'];
-  if (!row.salary && NO_PAGE.test(row.url || '')) missing.push('salary', 'job description');
-  if (row.via && seen.reviewed) missing = missing.filter(one => one !== 'company');   // an agency keeping its client to itself after the call
+  const missing = missingOf(row, seen);
   if (!missing.length || history.some(one => skips(one, coming, row.stage))) return [];
   const who = row.company || row.via || 'the recruiter';
   return [item('details', 1, row, {title: row.company || !missing.includes('company') ? `Tell Jobadabra about the ${who} interview` : `Who is the employer behind ${who}?`,
