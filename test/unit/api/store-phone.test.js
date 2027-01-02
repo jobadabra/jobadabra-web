@@ -385,8 +385,8 @@ test('many matches: the chosen jobs carry their posting, and the list is built a
   assert.equal((await read(env)).items.find(item => item.list === 'jobs').role, 'Newest');
 });
 
-// Why (2 Jan 2027, the owner's iPhone after the move): the computer's Jobs list names a job by its match, so its copy said "Perplexity"; the server took the application's "perplexity".
-test('an Applying row names the company as the job\'s match does, as the computer\'s list does, whatever the match\'s status', async () => {
+// Why (2 Jan 2027, the owner's iPhone after the move): the computer's lists name a job by its match, so its copy said "Perplexity"; the server took the application's "perplexity".
+test('Jobs, Applying, Focus and the board name an application\'s company as its match does, whatever the match\'s status', async () => {
   const {env} = await phoneWorld();
   await yes(env);
   const urls = ['https://jobs.example/open', 'https://jobs.example/done', 'https://jobs.example/none'];
@@ -396,12 +396,19 @@ test('an Applying row names the company as the job\'s match does, as the compute
     push('applications', 'a1', {url: urls[0], title: 'Role', company: 'perplexity', stage: 'Saved'}, 'k1'),
     push('applications', 'a2', {url: urls[1], title: 'Role', company: 'fundamental', stage: 'Saved'}, 'k2'),
     push('applications', 'a3', {url: urls[2], title: 'Role', company: 'herdify', stage: 'Saved'}, 'k3'),
+    push('applications', 'a4', {url: 'https://jobs.example/talk', title: 'Role', company: 'northwind', stage: 'Interview scheduled', next_interview: new Date(Date.now() + 3_600_000).toISOString()}, 'k4'),
+    push('matches', 'm4', {url: 'https://jobs.example/talk', title: 'Role', company: 'Northwind', status: 'Applied'}, 'k4'),
     ...['k1', 'k2', 'k3'].map((urlKey, order) => push('lists', `applying:s${order}`, {urlKey, step: 'ready', order})),
   ]});
   await give(env, true);
-  const {items} = await read(env);
-  assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Perplexity', 'Fundamental', 'herdify']);
+  const {items} = await read(env), of = list => items.filter(one => one.list === list).map(one => one.company).sort();
+  assert.deepEqual(of('applying'), ['Fundamental', 'Perplexity', 'herdify']);
+  assert.deepEqual(of('jobs'), ['Fundamental', 'Perplexity', 'herdify']);
+  const focus = await (await phoneStore(new Request('https://x/api/store/focus', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words)).json();
+  const said = JSON.stringify([focus.items, focus.board]);
+  assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && /Fundamental/.test(said) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
 });
+
 test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {
   const {env} = await phoneWorld();
   await yes(env);
