@@ -74,7 +74,7 @@ test('closed by default; a proven computer only; a yes to the words shown only, 
   assert.deepEqual(closed.store, {open: false, version: 0, agreed: false, agreedAt: ''});
   assert.equal(closed.sensitive, undefined);
   assert.equal((await ask({...env, STORE: 'off'}, 'PUT', {kind: 'store', version: 1})).status, 404);
-  assert.deepEqual((await ask(env, 'GET', null, VERSIONS)).store, {open: true, version: 3, agreed: false, agreedAt: ''}, 'as shipped the owner is asked the words of version 3');
+  assert.deepEqual((await ask(env, 'GET', null, VERSIONS)).store, {open: true, version: 3, agreed: false, agreedAt: '', whole: 4, agreedVersion: 0}, 'as shipped the owner is asked the words of version 3, and offered those for everything');
   assert.equal((await ask(env, 'GET', null, words, 'b'.repeat(64))).status, 401);
   assert.equal((await ask(env, 'PUT', {kind: 'store', version: 9})).status, 409);
   for (const kind of ['sensitive', 'sending']) assert.equal((await ask(env, 'PUT', {kind, version: 1})).status, 400, kind);
@@ -110,4 +110,24 @@ test('a delete asked before the yes was given leaves the copy and says so; asked
   assert.deepEqual([asked.ok, asked.kept], [true, undefined]);
   assert.equal(env.STORE_KEYS.held.size, 0);
   assert.equal((await ask(env, 'GET')).store.agreed, false);
+});
+
+test('the words for everything: the owner can say yes to them, the copy goes on, and a later yes to the copy does not narrow it', async () => {
+  const {env} = await consentWorld();
+  await ask(env, 'PUT', {kind: 'store', version: 1});
+  assert.equal((await ask(env, 'GET')).store.agreedVersion, 1);
+  assert.equal((await ask(env, 'PUT', {kind: 'store', version: 4})).status, 200);
+  await ask(env, 'PUT', {kind: 'store', version: 1});   // an app with only the copy's words
+  const {store} = await ask(env, 'GET');
+  assert.deepEqual([store.version, store.agreed, store.agreedVersion], [1, true, 4]);
+  assert.equal((await call(env, {ops: [op]})).status, 200, 'the copy is taken under the wider yes');
+  assert.equal((await ask(env, 'DELETE', {kind: 'store'})).status, 200);
+  assert.deepEqual([(await ask(env, 'GET')).store.agreed, (await ask(env, 'GET')).store.agreedVersion], [false, 0]);
+});
+
+test('the words for everything are offered and taken for the owner\'s account only', async () => {
+  const {env} = await consentWorld();
+  const other = {...env, STORE_OWNER_ACCOUNT: 'acc_other'};
+  assert.equal((await ask(other, 'GET')).store.whole, undefined);
+  assert.equal((await ask(other, 'PUT', {kind: 'store', version: 4})).status, 404);
 });
