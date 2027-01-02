@@ -24,7 +24,8 @@ export async function keepFile(env, account, codec, store, {app = '', name, byte
   if (others.length >= LIMITS.files || others.reduce((sum, one) => sum + one.data.size, bytes.byteLength) > LIMITS.fileBytes) return {full: true};
   const blob = await putFile(env, account, codec, bytes);
   let done;
-  try { done = await store.put('files', {data: {...data, blob}}, {writer}); } catch (error) { await dropFile(env, account, blob); throw error; }
+  try { done = await store.put('files', {data: {...data, blob}}, {writer, ...(writer === 'server' ? {base: held?.rev ?? 0} : {})}); } catch (error) { await dropFile(env, account, blob); throw error; }
+  if (!done.ok) { await dropFile(env, account, blob); return {moved: done.current?.rev ?? 0}; }   // written meanwhile: theirs stays
   if (before) await dropFile(env, account, before).catch(error => console.error(`an old file object stayed: ${error.message}`));   // erasing the account takes it
   return {id: done.id, rev: done.rev, size: data.size};
 }
@@ -41,5 +42,5 @@ export async function removeFile(env, account, store, id, {writer, base}) {
   if (!held) return null;
   if (base !== undefined && base !== held.rev) return {moved: held.rev};
   await dropFile(env, account, held.data.blob);
-  return {rev: (await store.remove('files', held.id, {writer})).rev};
+  return {rev: (await store.remove('files', held.id, {writer, ...(writer === 'server' ? {base: held.rev} : {})})).rev};
 }

@@ -79,3 +79,9 @@ export async function codecFrom(key) {
     hash: async value => hex(await crypto.subtle.sign('HMAC', mac, utf8(value))),
   };
 }
+
+/** The codec of one account's copy, or null when it has no data key. `create`: make the data key. */
+export async function codecOf(env, account, {create = false} = {}) {
+  const key = await (create ? createKey : loadKey)(env, account, 'data', env.STORE_KEK);
+  return key ? codecFrom(key) : null;
+}

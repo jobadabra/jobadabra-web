@@ -7,13 +7,13 @@ import {tellOwner} from './notice.js';
 import {migrate} from './schema.js';
 
 export const KEPT = {
-  tables: ['applications', 'sections', 'files', 'documents', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'sends', 'ops', 'meta', 'schema_migrations'],
+  tables: ['applications', 'sections', 'files', 'documents', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'sends', 'ops', 'meta', 'schema_migrations', 'prepare_days', 'fill_days'],
   texts: ['profile', 'answers', 'knowledge'],
   settings: ['search', 'boards', 'preferences', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten'],
   keys: ['data'],
 };
 export const REMOVED = {
-  tables: ['events', 'conflicts', 'lists', 'vault', 'phones', 'seen', 'staged', 'applied', 'memory'],   // seen: when the computers now out were last awake
+  tables: ['events', 'conflicts', 'lists', 'vault', 'phones', 'seen', 'staged', 'applied', 'memory', 'runs'],   // seen: when the computers now out were last awake; runs: a run opened for them ends
   texts: ['sensitive'],
   settings: ['sending', 'phone_apply'],   // phone_apply: asked of computers now out, by phones now disconnected
   keys: ['vault'],

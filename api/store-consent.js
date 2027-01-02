@@ -1,5 +1,5 @@
 // The person's yes to the server store, for the app (spec "Consent record").
-// GET /api/store/consent -> {ok, store: {open, version, agreed, agreedAt}}; PUT {kind: 'store', version} -> {ok, agreedAt}; DELETE {kind: 'store'} -> {ok}.
+// GET /api/store/consent -> {ok, store: {open, version, agreed, agreedAt}}; PUT {kind: 'store', version} -> {ok, agreedAt}; DELETE {kind: 'store' | 'prepare'} -> {ok}.
 // Invariants: the account comes only from the computer's proof; while STORE is off, or for any other account, nothing is open and no yes is recorded; taking the yes back works whatever
 // the switch says, and deletes the whole store in the same request (no data is held without a yes). A removal that fails answers "later", and asking again finishes it.
 // A delete that reaches us late says how long ago it was asked (`age`, seconds): a yes given after that stays, with its copy, and the answer says `kept`.
@@ -35,7 +35,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
   try {
     if (request.method === 'GET') {
       const out = {};
-      for (const kind of KINDS) {
+      for (const kind of [...KINDS, 'prepare']) {   // 'prepare' is read only, so the app learns it ended elsewhere
         const shown = open && versions[kind] > 0;
         out[kind] = {open: shown, version: shown ? versions[kind] : 0, agreed: await agreed(env, account.id, kind, versions), agreedAt: (await answered(env, account.id, kind)).since};
       }
@@ -44,17 +44,25 @@ export async function consent(request, env, now = new Date(), versions = VERSION
       return json(200, {ok: true, ...out});
     }
     const {kind, version, age} = await request.json().catch(() => ({})) || {};
-    if (!KINDS.includes(kind)) return json(400, {ok: false, error: 'bad body'});
+    // 'prepare' has no words yet, so no route gives it; taking it back already works. It gates only our server reading the copy to prepare: the copy is kept under the yes to 'store'.
+    if (!KINDS.includes(kind) && !(kind === 'prepare' && request.method === 'DELETE')) return json(400, {ok: false, error: 'bad body'});
     if (request.method === 'PUT') {
       if (!open || !versions[kind]) return json(404, {ok: false});
       const done = await agree(env, {account: account.id, install, kind, version}, now, versions);
       return done.ok ? json(200, {ok: true, agreedAt: (await answered(env, account.id, kind)).since}) : json(409, {ok: false, error: done.error, version: done.version});
     }
     if (badAge(age)) return json(400, {ok: false, error: 'bad age'});
-    const held = await heldThere(env, account.id);
+    const held = kind !== 'prepare' && await heldThere(env, account.id);   // 'prepare' removes no data of theirs, so a moved account can take it back too
     if (held) return json(409, held);
     const asked = askedAt(age, now);
     await withdraw(env, account.id, kind, now, asked);
+    if (kind === 'prepare') {   // the filled forms kept for the phone go with the yes; a second try finishes a removal that failed
+      if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {
+        const answer = await storeOf(env, account.id).fetch('https://store/consent', {method: 'POST', body: JSON.stringify({account: account.id, install, unfill: true})});
+        if (!answer.ok) throw new Error('the store kept a filled form');
+      }
+      return json(200, {ok: true});
+    }
     if (await agreedSince(env, account.id, asked)) return json(200, {ok: true, kept: ['copy']});   // agreed to after this delete was asked
     // Also on a second try, so a removal that failed is finished.
     if (hasStore(env) && env.STORE_KEYS && env.STORE_FILES) {

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {AccountStore} from '../../../../shared/store/account-store.js';
+import {keepFile} from '../../../../shared/store/account-files.js';
 import {codecFrom} from '../../../../shared/store/keys.js';
 import {push} from '../../../../shared/store/sync.js';
 
@@ -166,4 +167,28 @@ test('the date header\'s op id is not kept; a late repeat only writes an old dat
   assert.equal(await made(), '10:00');
   await send(store, header('10:30', second.rev));
   assert.deepEqual([await made(), (await store.list('lists')).length], ['10:30', 1]);
+});
+
+test('a computer\'s late removal of a posting never takes away a newer one another computer wrote', async () => {
+  const store = await make(), posting = (fields = {}) => ({opId: `op-${String(n += 1).padStart(6, '0')}`, table: 'sections', id: 'p1', base: 0, ...fields});
+  const name = `posting:${link}`;
+  const first = await send(store, posting({set: {app_id: '', name, text: 'Old wards.'}}));
+  const [held] = await store.list('sections');
+  assert.equal((await send(store, posting({id: held.id, base: held.rev, set: {app_id: '', name, text: 'New wards.'}}))).status, 'ok');
+  const late = await send(store, posting({id: held.id, base: first.rev, set: {app_id: '', name}, delete: true}));
+  assert.deepEqual([late.status, late.why, (await store.get('sections', held.id)).data.text], ['refused', 'newer', 'New wards.']);
+});
+
+test('a file another computer wrote while ours was being stored stays, and ours is dropped', async () => {
+  const store = await make(), codec = await codecFrom(new Uint8Array(32).fill(7)), held = new Map();
+  let meanwhile = null;
+  const env = {STORE_FILES: {put: async (name, bytes) => { held.set(name, bytes); const other = meanwhile; meanwhile = null; await other?.(); return {}; },
+    head: async name => (held.has(name) ? {} : null), delete: async name => { held.delete(name); }}};
+  const keep = (text, writer) => keepFile(env, 'acc_a', codec, store, {name: 'cv/tailored/a.pdf', bytes: new TextEncoder().encode(text)}, {writer});
+  await keep('first', 'server');
+  meanwhile = () => keep('from the computer', 'mac');
+  const late = await keep('from the server', 'server');
+  const [file] = await store.list('files');
+  assert.deepEqual([typeof late.moved, late.id, file.writer, file.data.size, held.size], ['number', undefined, 'mac', 'from the computer'.length, 1]);
+  assert.ok([...held.keys()][0].includes(file.data.blob), 'the record still points at a file that is there');
 });

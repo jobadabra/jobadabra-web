@@ -71,6 +71,10 @@ export const MIGRATIONS = [
     'CREATE TABLE applied (kind TEXT NOT NULL, save TEXT NOT NULL, data BLOB NOT NULL, at TEXT NOT NULL, PRIMARY KEY (kind, save))',
     'CREATE TABLE memory (tbl TEXT NOT NULL, id TEXT NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tbl, id))',
   ],
+  // The runs of our server that may read this store to prepare one job, while they last (prepare-run.js); never synced.
+  ['CREATE TABLE runs (run TEXT PRIMARY KEY, job TEXT NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT \'prepare\', ends TEXT NOT NULL, stamp TEXT, calls INTEGER NOT NULL DEFAULT 0)',
+   'CREATE TABLE prepare_days (day TEXT NOT NULL, job TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, job))',
+   'CREATE TABLE fill_days (day TEXT NOT NULL, job TEXT NOT NULL, calls INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, job))'],
 ];
 
 /** Brings the database to the latest version, each step in one transaction. -> the version. Throws on a database newer than this code. */

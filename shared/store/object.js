@@ -7,12 +7,13 @@
 // Why (1 Jan 2027): after a move the database is the only whole copy, so neither close nor erase empties a store that has moved or is moving (only-copy.js).
 // Guard: test/unit/api/store-sync.test.js.
 import {keepFile, readFile, removeFile} from './account-files.js';
+import {dropFills} from './fill-drop.js';
 import {AccountStore, BadRecord} from './account-store.js';
 import {computerApply} from './phone-apply.js';
 import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
-import {codecFrom, createKey, loadKey} from './keys.js';
+import {codecFrom, codecOf, createKey, loadKey} from './keys.js';
 import {databaseFull, jobRoom, overLimit} from './limits.js';
 import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
@@ -20,6 +21,7 @@ import {keptHere} from './only-copy.js';
 import {migrate} from './schema.js';
 import {phoneJob} from './phone-job.js';
 import {phoneLists} from './phone-lists.js';
+import {prepareRun} from './prepare-run.js';
 import {running} from './run.js';
 import {push} from './sync.js';
 import {takeover} from './takeover.js';
@@ -53,10 +55,13 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, applying, move, moveId, runs, where, mayEmpty}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, applying, move, moveId, runs, where, prepare, allowed, mayEmpty, unfill}) {
     try {
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
+      if (allowed) return json(200, {ok: true, allowed: await this.phoneSees(account, allowed, versions)});
+      if (prepare) return await prepareRun(this.env, this.state.storage, account, prepare, versions);
       if (mayEmpty) return json(200, {ok: true, held: keptHere(this.state.storage)});
+      if (unfill) return await this.unfill(account);
       if (acting) return await this.press(account, acting, versions);
       if (applying) return writer?.device ? await this.applying(account, writer.device, applying, versions) : taken();
       if (read) return await this.read(account, read, versions);
@@ -76,9 +81,8 @@ export class AccountStoreObject {
       if (!revoke && !writer) return taken();
       if (!revoke && !(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
       // A take-back never makes a key: with none there is nothing held to remove.
-      const key = revoke ? await loadKey(this.env, account, 'data', this.env.STORE_KEK) : await createKey(this.env, account, 'data', this.env.STORE_KEK);
-      if (!key) return json(200, {ok: true});
-      const codec = await codecFrom(key);
+      const codec = await codecOf(this.env, account, {create: !revoke});
+      if (!codec) return json(200, {ok: true});
       const store = new AccountStore(this.state.storage, codec);
       const id = store.storeId();
       // A computer names the store it said yes to. Another one here means it was deleted and started again: nothing is taken in or handed out, and it does not become trusted.
@@ -101,6 +105,7 @@ export class AccountStoreObject {
       // A move is asked its size before it starts (move.js); the slack is for what came in since. One that did not say is capped all the same.
       const room = jobRoom(this.env, this.state.storage, account, {slack: moveOf(this.state.storage).state === 'moving' ? 0.1 : 0});
       const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room});
+      if (ops.some(op => op?.delete)) await dropFills(this.env, account, store, {gone: true});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
       return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
@@ -118,7 +123,22 @@ export class AccountStoreObject {
     const wait = overLimit(this.state.storage, this.minutes, `device:${writer.device}`);
     if (wait) return tooMany(wait);
     const codec = await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK));
-    return moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+    const done = await moving(this.env, this.state.storage, account, given, writer.device, () => new AccountStore(this.state.storage, codec).storeId(), this.clock());
+    if (done.ok && given.do === 'commit' && moveOf(this.state.storage).state === 'mac') {   // moved back: a run still going on ends first, so nothing of it is written after
+      this.state.storage.sql.exec('DELETE FROM runs');
+      await dropFills(this.env, account, new AccountStore(this.state.storage, codec));
+    }
+    return done;
+  }
+
+  // The yes to preparing was taken back: no filled form stays, and no fill run goes on. Without a key there is nothing held.
+  async unfill(account) {
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(200, {ok: true});
+    migrate(this.state.storage);
+    this.state.storage.sql.exec("DELETE FROM runs WHERE kind = 'fill'");
+    await dropFills(this.env, account, new AccountStore(this.state.storage, await codecFrom(key)));
+    return json(200, {ok: true});
   }
 
   // A run on our server (api/store-run.js). The yes is asked again here, in turn.
@@ -134,7 +154,7 @@ export class AccountStoreObject {
   // The handover between the computer and our server (spec "Handover"): the Send claim and when a computer was last seen. Asked by our own routes only, which have checked who is asking.
   async handover(account, {claim, finish, notSent, held, here, away, known}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-    const store = new AccountStore(this.state.storage, await codecFrom(await createKey(this.env, account, 'data', this.env.STORE_KEK)));
+    const store = new AccountStore(this.state.storage, await codecOf(this.env, account, {create: true}));
     // Every answer names the store. A server run passes the one it started on (`known`) at each step and with its claim, in the same turn: another store here (taken over, or started again) and it stops.
     const id = store.storeId(), say = got => json(200, {...got, store: id});
     if (known && known !== id && !finish && !notSent) return json(409, {ok: false, error: 'store changed', store: id});   // how a Send ended is always recorded
@@ -144,6 +164,13 @@ export class AccountStoreObject {
     if (held) return say({ok: true, held: await store.heldClaim(held)});
     if (here) store.computerSeen(here);
     return say({ok: true, lastSeen: store.lastSeen(), ...(away ? {computers: store.computersSeen()} : {})});
+  }
+
+  /** Whether a computer has given this phone the view of the account's lists, and the yes to the copy stands. */
+  async phoneSees(account, phone, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return false;
+    const codec = await codecOf(this.env, account);
+    return !!codec && new AccountStore(this.state.storage, codec).phoneAllowed(phone);
   }
 
   // A computer's side of the iPhone's Apply (phone-apply.js), for a moved account: one request at a time here, so only one computer can take a press.
@@ -164,9 +191,9 @@ export class AccountStoreObject {
   // its next push would not know of the press (the move's state, shared/store/move.js).
   async press(account, {phone, opId, job, what, of, when, notes, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
-    if (!key) return json(403, {ok: false, error: 'no consent'});
-    const store = new AccountStore(this.state.storage, await codecFrom(key));
+    const codec = await codecOf(this.env, account);
+    if (!codec) return json(403, {ok: false, error: 'no consent'});
+    const store = new AccountStore(this.state.storage, codec);
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);

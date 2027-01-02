@@ -30,7 +30,7 @@ export function stopsAt(storage, {job, inputs}) {
   if (inputs?.version !== VERSION) return stop('waits', 'no-inputs');
   if (!inputs.cvHash || inputs.cvHash !== cvlib.pdfHash(storage)) return stop('waits', 'cv-changed');
   if (job.eligible === false && inputs.allowIneligible !== true) return stop('skipped', 'not-eligible');
-  if (wordCv(storage)) return stop('waits', 'word-cv');
+  if (inputs.wordCv || wordCv(storage)) return stop('waits', 'word-cv');   // the copy carries no Word file: the computer says it is one
   const kind = inputs.ai?.kind;
   if (!ON_SERVER.includes(kind)) return stop('waits', !kind ? 'no-ai' : OWN_PLAN.includes(kind) ? 'your-plan' : 'other-engine');
   return null;

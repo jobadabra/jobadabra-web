@@ -1,6 +1,6 @@
 // How a computer's or phone's changes enter the account's store (spec "Sync with an offline Mac"). Pull is AccountStore.changes(since). Nothing calls this yet.
 // The Profile and search settings are kept as written (owner, 31 Dec 2026). Answers to private form questions stay on the computer: the texts/sensitive record is never kept.
-// One record is replaced whole, not merged: settings/prepare_inputs, which one computer derives from the facts, so its parts must never be mixed.
+// Two records are replaced whole, never merged and with no losing side kept: settings/prepare_inputs (its parts must never be mixed) and a job's posting text (the latest one stands).
 // Design: an op names the fields it changed (`set`) and their old values (`was`); a field is merged when the server still holds `was`, so no per-field history is kept.
 // Which change is newer is the computer's call, without comparing clocks: an op may say how many seconds ago the person set the stage or status (`age: {field: seconds}`),
 // and a kept one is answered with `theirs: {field: {value, age: seconds | null, locked?}}`. null: no person's time is known. locked: it would undo a Send.
@@ -21,10 +21,14 @@ const same = (a, b) => JSON.stringify(sorted(a ?? '')) === JSON.stringify(sorted
 const sent = async (store, table, id, {any = false} = {}) => table === 'applications' && ![...(any ? [] : ['not_sent']), 'failed_before_send', null].includes(await store.sendState(id));
 
 /** Why this op may not be kept: 'not for the phone', 'not kept' or null. A delete keeps nothing, so it always may. */
+export const POSTING_MAX = 20000;
+const isPosting = (table, data) => table === 'sections' && String(data?.name).startsWith('posting:');
 function barred(op) {
   if (op.table === 'files') return 'file route';   // a file's record and its sealed object change together (shared/store/account-files.js)
   if (op.delete) return null;
   if (op.table === 'lists' && !listItem(op.id, op.set)) return 'not for the phone';
+  // A job's posting text (jobadabra lib/store-postings.js) is of a bounded size.
+  if (op.table === 'sections' && String(op.set.name).startsWith('posting:') && String(op.set.text ?? '').length > POSTING_MAX) return 'not kept';
   return op.table === 'texts' && op.id === 'sensitive' ? 'not kept' : null;
 }
 
@@ -34,7 +38,7 @@ async function keepLost(store, op, writer, id, lost) {
 
 async function remove(store, op, writer, held) {
   if (!held) return {status: 'ok'};
-  if (held.rev !== op.base) return {status: 'refused', why: 'newer'};
+  if (held.rev !== op.base) return {status: 'refused', why: 'newer'};   // postings too: a removal sent late never takes away another computer's newer one
   if (await sent(store, op.table, held.id)) return {status: 'refused', why: 'sent'};
   const done = await store.remove(op.table, held.id, {writer, base: held.rev});
   return done.ok ? {status: 'ok', rev: done.rev} : null;   // null: it moved while we looked; read it again
@@ -45,7 +49,7 @@ async function change(store, op, writer, id, held) {
     if (op.table !== 'lists') await keepLost(store, op, writer, id, op.set);   // worked out again by the computer, never something to read back
     return {status: 'gone'};
   }
-  const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs');
+  const whole = op.table === 'lists' || (op.table === 'settings' && op.id === 'prepare_inputs') || isPosting(op.table, op.set);
   const data = whole ? {...op.set} : {...held?.data}, lost = {}, kept = [];
   if (op.table === 'lists') data.rowId = String(op.id).replace(/^\w+:/, '');
   const locked = held && await sent(store, op.table, held.id);
