@@ -10,6 +10,10 @@ on:
         description: "Server store: make one store with made-up data, check it is in the EU, delete it (skips the route comparison)"
         type: boolean
         default: false
+      put_back_check:
+        description: "Server store: one try of putting a made-up account's database back to a moment (needs store_check ticked too)"
+        type: boolean
+        default: false
   workflow_call:   # site.yml, when the repo variable STAGING_GATE is on (plan 2026-11-13-cloud-runners.md 3/3)
 
 permissions:
@@ -80,6 +84,9 @@ jobs:
         run: |
           sleep 20
           node tools/staging-store-check.mjs
+      - name: "Server store: a made-up account's database put back to a moment, and that undone"
+        if: ${{ inputs.store_check && inputs.put_back_check }}
+        run: node tools/staging-put-back-check.mjs
       - name: Ask every route on staging and on production
         if: ${{ !inputs.store_check }}
         run: |
