@@ -1,6 +1,7 @@
 // Focus's three lists for a moved account, as the Mac draws them (jobadabra desktop/renderer/phone-board.js, jobs-view.js): Your move, Waiting on them, Suggestions.
 // Pure: records in, lists out. Words are the Mac's own. Each conversation is in one list only; one with no item of its own is Your move when they wrote last, else Waiting.
 // Guard: test/unit/shared/focus-cases.test.js (the cases the Mac's test reads too).
+import {stepDetail} from './focus-details.js';
 import {BOOKKEEPING, ENDED, SENT, THEIRS, UP_NEXT, YOURS, focusItems} from './focus.js';
 
 const MOST = {yourMove: 20, waiting: 20, suggestions: 30};
@@ -38,15 +39,17 @@ const ON_THE_MAC = {which_job: 'Pick the job', apply: 'Apply', review: 'Intervie
   feedback_wait: 'Add job activity', feedback_review: 'Read feedback'};
 // Rows the phone's older list never carries: it takes their way out from these, and needs to know whether the person applied (Withdraw or Dismiss, as on the Mac).
 const WAYS_BY_APPLIED = ['still', 'nudge'];
-const step = one => {
+const step = (one, detail) => {
   const buttons = opens(one.link, one.button, one.job);
   return {id: `${one.kind}:${one.event_id || one.app}`, app: one.app, kind: one.kind, title: one.title, company: one.company, due: one.due, tone: one.tone,
-    ...(WAYS_BY_APPLIED.includes(one.kind) ? {applied: one.applied} : {}), lines: [one.line].filter(Boolean), buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
+    ...(WAYS_BY_APPLIED.includes(one.kind) ? {applied: one.applied} : {}), lines: [one.line].filter(Boolean), detail, buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
 };
 
-function conversation(row, kind, turn, applied, now, timeZone) {
+function conversation({row, turn, applied, theirs}, kind, mixed, now, timeZone) {
   const wrote = turn ? `${turn.theirs ? 'they' : 'you'} wrote on ${day(turn.time, now, timeZone)}` : '', next = nextStep(row);
-  return {id: `${kind}:${row.id}`, app: String(row.id), kind, title: row.title || 'Role', company: row.company || '', due: row.stage || LEAD, tone: 'info', applied,
+  const title = row.title || 'Role', via = row.via && row.via !== row.company && !title.includes(row.via) ? `via ${row.via}` : '';
+  const detail = [[row.company, via].filter(Boolean).join(' '), wrote, mixed ? (theirs ? 'Inbound' : 'Outbound') : '', next ? `Next: ${next}` : ''].filter(Boolean).join(' · ');
+  return {id: `${kind}:${row.id}`, app: String(row.id), kind, title, company: row.company || '', due: row.stage || LEAD, tone: 'info', applied, detail,
     lines: [wrote, next ? `Next: ${next}` : ''].filter(Boolean), buttons: opens('', '', row.url)};
 }
 
@@ -74,14 +77,16 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
       && !['Backfill', 'Notion edit'].includes(one.source) && !BOOKKEEPING.test(one.note || '')).at(-1);
     const talking = inbound(row, history.map(one => one.kind)) ? !ENDED.includes(row.stage) : UNDER_WAY.includes(row.stage);
     const applied = !!row.applied_on || SENT.includes(row.stage) || history.some(one => SENT.includes(one.kind));
-    return {row, talking, applied, turn: said ? {theirs: THEIRS.includes(said.kind), time: Date.parse(said.at)} : null};
+    return {row, talking, applied, theirs: inbound(row, history.map(one => one.kind)), turn: said ? {theirs: THEIRS.includes(said.kind), time: Date.parse(said.at)} : null};
   }).filter(one => one.talking && !listed.has(String(one.row.id)))
     .sort((a, b) => (b.row.next_step ? 1 : 0) - (a.row.next_step ? 1 : 0) || String(a.row.company || '').localeCompare(String(b.row.company || '')));
+  const mixed = talks.some(one => one.theirs) && !talks.every(one => one.theirs);   // a tag per row only tells something when both kinds are listed
+  const drawn = one => step(one, stepDetail(one, records, {now, timeZone}));
   const suggested = items.filter(one => !UP_NEXT.includes(one.kind));
   suggested.sort((a, b) => (b.kind === 'still' ? 1 : 0) - (a.kind === 'still' ? 1 : 0));   // an old message first, as on the Mac
   return {
-    yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, one.applied, now, timeZone))], MOST.yourMove),
-    waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one.row, 'waiting', one.turn, one.applied, now, timeZone)), MOST.waiting),
-    suggestions: list(suggested.map(step), MOST.suggestions, today),
+    yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(drawn), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one, 'their_turn', mixed, now, timeZone))], MOST.yourMove),
+    waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one, 'waiting', mixed, now, timeZone)), MOST.waiting),
+    suggestions: list(suggested.map(drawn), MOST.suggestions, today),
   };
 }

@@ -42,6 +42,7 @@
      "lines": [
       "Site Reliability Engineer"
      ],
+     "detail": "Site Reliability Engineer · Email · Today · last: they wrote to you",
      "buttons": [
       {
        "does": "link",
@@ -66,6 +67,7 @@
      "lines": [
       "Site Reliability Engineer"
      ],
+     "detail": "Site Reliability Engineer · you wrote Sat 2 Jan · 2 days, no reply",
      "buttons": [
       {
        "does": "link",
@@ -93,6 +95,7 @@
      "due": "Screening",
      "tone": "info",
      "applied": false,
+     "detail": "Northwind · you wrote on 4 Jan · Next: Send the take-home task",
      "lines": [
       "you wrote on 4 Jan",
       "Next: Send the take-home task"
@@ -122,6 +125,7 @@
      "lines": [
       "Site Reliability Engineer"
      ],
+     "detail": "Site Reliability Engineer · Waiting 2 weeks · since 18 Dec · last: they wrote to you",
      "buttons": [
       {
        "does": "link",
@@ -146,6 +150,7 @@
      "lines": [
       "Reply received"
      ],
+     "detail": "Reply received · Yesterday · last: they wrote to you",
      "buttons": [
       {
        "does": "mac",
@@ -164,6 +169,7 @@
      "lines": [
       "Your best: Cedar Works · 0 of 3 today"
      ],
+     "detail": "Your best: Cedar Works · 0 of 3 today",
      "buttons": [
       {
        "does": "mac",

@@ -151,9 +151,11 @@ async function jobOps(store, {job, what, of}, found, at) {
   if (what === 'save' && ['Saved', 'Kit ready', 'Recruiter lead'].includes(stage)) return {ops: []};
   if (what === 'dismiss' && ['Dismissed', 'Closed'].includes(stage)) return {ops: [], was: null};
   if (application) {
-    const decidable = [...UNDECIDED, 'Dismissed'].includes(stage), under = what === 'dismiss' && UNDER_WAY.includes(stage);
+    // A Focus row names the application itself: as on the Mac (desktop_status._mark), anything never sent can be dismissed there, a recruiter's lead with its message and a ready kit too.
+    const row = what === 'dismiss' && application.id === job;
+    const decidable = [...UNDECIDED, 'Dismissed'].includes(stage) || (row && stage === 'Kit ready'), under = what === 'dismiss' && UNDER_WAY.includes(stage);
     if (!decidable && !under) return {error: 'sent'};
-    if (what === 'dismiss' && (sentOne(application.data, await history(store, application.id)) || (!under && prepared(store, application)))) return {error: 'sent'};
+    if (what === 'dismiss' && (sentOne(application.data, await history(store, application.id)) || (!under && !row && prepared(store, application)))) return {error: 'sent'};
     return what === 'save' ? {ops: [set('Saved')]} : {ops: [set(under ? 'Closed' : 'Dismissed')], was: stage};
   }
   const {url, title, company, location, work_mode, fit} = match.data, key = urlKey(url), to = what === 'save' ? 'Saved' : 'Dismissed';

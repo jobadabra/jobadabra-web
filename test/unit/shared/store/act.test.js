@@ -233,3 +233,13 @@ test('Not now and Not true are kept as the Mac keeps them, one answer row to a k
   assert.deepEqual((await store.get('settings', 'search')).data, {role_keywords: ['nurse'], preferences: {remote: 'yes', daily_applications_target: 7}});
   for (const bad of ['0', '201', 'x']) assert.deepEqual(await press(bad, 'daily_target'), {ok: false, error: 'bad body'});
 });
+
+// Why (2 January 2027): every lead from a recruiter keeps the message beside it, so Dismiss on its Focus row was refused and the row came back without a word.
+test('Dismiss on a Focus row ends a recruiter\'s lead that has a section, and a ready kit; a sent one stays', async () => {
+  const store = await make();
+  for (const [id, stage] of [['a1', 'Recruiter lead'], ['a2', 'Kit ready'], ['a3', 'Applied']]) {
+    await add(store, 'applications', id, {url: `https://jobs.example/${id}`, title: 'Engineer', company: 'Example', stage});
+    await add(store, 'sections', `s-${id}`, {app_id: id, section: 'message', text: 'Hello'});
+  }
+  for (const [job, ok] of [['a1', true], ['a2', true], ['a3', false]]) assert.equal((await focus(store, 'dismiss', {job})).ok, ok, job);
+});
