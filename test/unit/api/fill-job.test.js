@@ -302,3 +302,16 @@ test('a run is told a site our container accepts', async () => {
   await fill(w);
   assert.equal(w.sites[0], 'https://www.jobadabra.top');   // ops/hosted/prepare/main.mjs OWN_SITE
 });
+
+test('with the stored CV replaced or gone, documents made from the old one no longer count', async () => {
+  const {keepFile, removeFile} = await load('shared/store/account-files.js');
+  const {AccountStore} = await load('shared/store/account-store.js'), {codecOf} = await load('shared/store/keys.js');
+  for (const change of ['replaced', 'removed']) {
+    const w = await ready(), codec = await codecOf(w.env, 'acc_a'), store = new AccountStore(w.stores.get('acc_a'), codec);
+    assert.equal((await w.documents()).state, 'ready');
+    const held = (await store.list('files')).find(each => each.data.name === 'cv.pdf');
+    if (change === 'removed') await removeFile(w.env, 'acc_a', store, held.id, {writer: 'mac'});
+    else await keepFile(w.env, 'acc_a', codec, store, {name: 'cv.pdf', bytes: new TextEncoder().encode('%PDF another CV')}, {writer: 'mac'});
+    assert.equal((await w.documents()).state, 'none', change);
+  }
+});

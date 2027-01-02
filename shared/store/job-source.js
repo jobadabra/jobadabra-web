@@ -100,7 +100,9 @@ export async function sources(env, account, store, job) {
   // The posting text is a record of its own beside the job, named by its link. None: the job is left ('no-posting'); nothing is guessed and no site is visited.
   const {id: postingId} = await store.place('sections', {data: {app_id: '', name: `posting:${job.data.url}`}});
   const posting = (await store.get('sections', postingId))?.data.text || job.data.description || await foundPosting(env, account, job.data.url);
-  const made = JSON.stringify([{...inputs, madeAt: undefined}, profile, answers, posting.replace(/\s+/g, ' ').trim().slice(0, 12000)]);
+  // The CV file itself, not only what was read from it: replaced or removed, nothing made from the old one stands.
+  const cv = (await store.get('files', (await store.place('files', {data: {app_id: '', name: 'cv.pdf'}})).id))?.data.sha256 ?? '';
+  const made = JSON.stringify([{...inputs, madeAt: undefined}, profile, answers, posting.replace(/\s+/g, ' ').trim().slice(0, 12000), cv]);
   const stamp = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(made))), byte => byte.toString(16).padStart(2, '0')).join('');
   return {inputs, profile, answers, posting, stamp};
 }
