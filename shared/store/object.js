@@ -8,6 +8,7 @@
 // Guard: test/unit/api/store-sync.test.js.
 import {keepFile, readFile, removeFile} from './account-files.js';
 import {AccountStore, BadRecord} from './account-store.js';
+import {computerApply} from './phone-apply.js';
 import {act} from './act.js';
 import {agreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
@@ -52,11 +53,12 @@ export class AccountStoreObject {
     return turn;
   }
 
-  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, move, moveId, runs, where, mayEmpty}) {
+  async answer({account, writer, install, erase, close, ops = [], since = 0, versions, phone, allow, read, known, claim, finish, notSent, held, here, away, file, bytes, takeover: take, acting, applying, move, moveId, runs, where, mayEmpty}) {
     try {
       if (where) return json(200, {ok: true, state: moveOf(this.state.storage).state});
       if (mayEmpty) return json(200, {ok: true, held: keptHere(this.state.storage)});
       if (acting) return await this.press(account, acting, versions);
+      if (applying) return writer?.device ? await this.applying(account, writer.device, applying, versions) : taken();
       if (read) return await this.read(account, read, versions);
       if (claim || finish || notSent || held || here || away) return await this.handover(account, {claim, finish, notSent, held, here, away, known}, versions);
       if (close) return await this.close(account, install);
@@ -146,6 +148,20 @@ export class AccountStoreObject {
 
   // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
   // its next push would not know of the press (the move's state, shared/store/move.js).
+  // A computer's side of the iPhone's Apply (phone-apply.js), for a moved account: one request at a time here, so only one computer can take a press.
+  async applying(account, device, asked, versions) {
+    if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
+    const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
+    if (!key) return json(403, {ok: false, error: 'no consent'});
+    const wait = overLimit(this.state.storage, this.minutes, `device:${device}`);
+    if (wait) return tooMany(wait);
+    const {state} = moveOf(this.state.storage);
+    if (state === 'moving') return json(503, {ok: false, error: 'moving'});
+    if (state !== 'moved') return json(409, {ok: false, error: 'not here'});
+    const done = await computerApply(new AccountStore(this.state.storage, await codecFrom(key)), device, asked);
+    return done ? json(200, done) : json(400, {ok: false, error: 'bad body'});
+  }
+
   async press(account, {phone, opId, job, what, of, when, notes, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);
@@ -176,8 +192,8 @@ export class AccountStoreObject {
       const job = await phoneJob(store, found.job, this.env.STATS);
       return job ? json(200, {ok: true, job}) : json(404, {ok: false, error: 'gone'});
     }
-    const {rev, made, language, items, board} = await phoneLists(store, found, this.clock().getTime(), this.built, this.env.STATS);
-    return json(200, {ok: true, ...(where === 'moved' && {moved: true}), store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items, ...(board && {board})});
+    const {rev, made, language, items, board, canAsk} = await phoneLists(store, found, this.clock().getTime(), this.built, this.env.STATS);
+    return json(200, {ok: true, ...(where === 'moved' && {moved: true}), store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items, ...(board && {board}), ...(canAsk && {canAsk})});
   }
 
   // The yes to the store was taken back (api/store-consent.js, which recorded it): everything goes, whichever of the account's computers asked.

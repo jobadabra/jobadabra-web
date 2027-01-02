@@ -2,6 +2,7 @@
 // Focus, and where each application stands before Send, only the computer can say, and it pushes those into the `lists` table.
 // Invariants: every field of an item is picked by name and is one the owner approved for the phone's locked copy (24 Dec 2026; jobadabra desktop/lib/phone-lists.js), so no
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
+import {phoneAsks} from './phone-apply.js';
 import {phoneFocus} from './phone-focus.js';
 import {asMatched} from './company-names.js';
 import {shownNames} from './shown-names.js';
@@ -131,7 +132,9 @@ export async function phoneLists(store, found = [], now = Date.now(), kept = {},
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
   const seen = {}, names = {seen, cache, now};
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, named, found, db, names), ...await applyingOf(store, named, matches, records, now, db, names)]};
+  const {canAsk, asks} = await phoneAsks(store, now);
+  const jobs = (await jobsOf(store, matches, named, found, db, names)).map(one => (asks.has(one.id) ? {...one, ask: asks.get(one.id)} : one));
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), ...(canAsk && {canAsk: 1}), items: [...focus, ...jobs, ...await applyingOf(store, named, matches, records, now, db, names)]};
   const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
   if (!seen.failed) Object.assign(kept, {key, out: answer});   // names that could not be read are asked again
   return answer;
