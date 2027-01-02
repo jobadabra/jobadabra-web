@@ -19,3 +19,10 @@ test('the computer\'s own cards are shown as it wrote them, its button named as 
   const {suggestions: shown} = focusLists({suggestions, events: [], applications: []}, {now, target: 0});
   assert.deepEqual(shown.items.map(one => [one.app, one.due, one.detail, one.buttons]), [['tune:1', 'Tune', '3 good jobs were skipped', [{does: 'mac', text: 'Tune'}]]]);
 });
+
+test('"did it happen?" with an Open job button names no computer step: the phone has its own Yes', () => {
+  const row = url => ({id: 'a', company: 'Quarry Labs', title: 'Engineer', stage: 'Interview scheduled', next_interview: new Date(now - 86_400_000).toISOString(), url});
+  const shown = url => { const {yourMove, waiting, suggestions} = focusLists({applications: [row(url)], events: []}, {now, target: 0});
+    return [...yourMove.items, ...waiting.items, ...suggestions.items].find(one => one.kind === 'happened').buttons.map(one => one.does); };
+  assert.deepEqual([shown('https://jobs.example/a'), shown('')], [['job'], ['mac']]);
+});
