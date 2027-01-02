@@ -89,6 +89,20 @@ async function jobsOf(store, matches, applications, found, db, names) {
   return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
 
+// The company as the job's match names it, whatever the match's status. Why (2 Jan 2027, seen on a moved account's iPhone): the computer's list takes a job's company from its match (jobadabra
+// src/notion/client.py notion_jobs), so "Perplexity" there stood here as the application's "perplexity". Only the shown rows' matches are read.
+async function matchNames(store, hashes) {
+  const named = new Map();
+  for (let at = 0; at < hashes.length; at += BATCH) {
+    const some = hashes.slice(at, at + BATCH);
+    for (const row of store.rows(`SELECT * FROM matches WHERE deleted = 0 AND url_hash IN (${some.map(() => '?').join()}) ORDER BY rowid`, ...some)) {
+      const {company} = await store.unseal('matches', row);
+      if (company && !named.has(row.url_hash)) named.set(row.url_hash, company);
+    }
+  }
+  return named;
+}
+
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
 // the application with that link, or, before there is one, the open match. A row that joins neither shows nothing.
 async function applyingOf(store, applications, matches, records, now, db, names) {
@@ -103,12 +117,14 @@ async function applyingOf(store, applications, matches, records, now, db, names)
     // Once sent, the record says so and the computer's older step no longer counts.
     const step = gone ? (recent ? 'sent' : '') : STEPS.includes(state?.step) && state.step !== 'sent' ? state.step : '';
     if (!step) continue;
-    rows.push({url: data.url, at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: fits.get(hash) ?? number(data.fit), step,
+    rows.push({url: data.url, hash, at: state?.order ?? LIMITS.applying, item: {id: text(id, 60), role: text(data.title), company: text(data.company), place: text(data.location), fit: fits.get(hash) ?? number(data.fit), step,
       section: gone ? '' : text(state?.section, 20), mark: gone ? '' : text(state?.mark), sent: step === 'sent' ? day(data.applied_on) : '', form: gone ? '' : text(state?.form, 60)}});
   }
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
   // The id is the job's code, as the locked copy gives its sent and not-started applications, so the phone can match the two.
-  const first = rows.slice(0, LIMITS.applying), shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})), names);
+  const first = rows.slice(0, LIMITS.applying), named = await matchNames(store, first.map(row => row.hash).filter(Boolean));
+  for (const row of first) if (named.has(row.hash)) row.item.company = text(named.get(row.hash));
+  const shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})), names);
   return Promise.all(first.map(async (row, order) => ({list: 'applying', order, ...row.item, company: shown(row.item.company, row.url), id: row.url ? await jobCode(row.url) : row.item.id})));
 }
 

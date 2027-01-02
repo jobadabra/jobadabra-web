@@ -385,6 +385,23 @@ test('many matches: the chosen jobs carry their posting, and the list is built a
   assert.equal((await read(env)).items.find(item => item.list === 'jobs').role, 'Newest');
 });
 
+// Why (2 Jan 2027, the owner's iPhone after the move): the computer's Jobs list names a job by its match, so its copy said "Perplexity"; the server took the application's "perplexity".
+test('an Applying row names the company as the job\'s match does, as the computer\'s list does, whatever the match\'s status', async () => {
+  const {env} = await phoneWorld();
+  await yes(env);
+  const urls = ['https://jobs.example/open', 'https://jobs.example/done', 'https://jobs.example/none'];
+  await call(env, {ops: [
+    push('matches', 'm1', {url: urls[0], title: 'Role', company: 'Perplexity', status: 'Open'}, 'k1'),
+    push('matches', 'm2', {url: urls[1], title: 'Role', company: 'Fundamental', status: 'Applied'}, 'k2'),
+    push('applications', 'a1', {url: urls[0], title: 'Role', company: 'perplexity', stage: 'Saved'}, 'k1'),
+    push('applications', 'a2', {url: urls[1], title: 'Role', company: 'fundamental', stage: 'Saved'}, 'k2'),
+    push('applications', 'a3', {url: urls[2], title: 'Role', company: 'herdify', stage: 'Saved'}, 'k3'),
+    ...['k1', 'k2', 'k3'].map((urlKey, order) => push('lists', `applying:s${order}`, {urlKey, step: 'ready', order})),
+  ]});
+  await give(env, true);
+  const {items} = await read(env);
+  assert.deepEqual(items.filter(one => one.list === 'applying').map(one => one.company), ['Perplexity', 'Fundamental', 'herdify']);
+});
 test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {
   const {env} = await phoneWorld();
   await yes(env);
