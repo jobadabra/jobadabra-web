@@ -396,7 +396,7 @@ test('Jobs, Applying, Focus and the board name an application\'s company as its 
     push('applications', 'a1', {url: urls[0], title: 'Role', company: 'perplexity', stage: 'Saved'}, 'k1'),
     push('applications', 'a2', {url: urls[1], title: 'Role', company: 'fundamental', stage: 'Saved'}, 'k2'),
     push('applications', 'a3', {url: urls[2], title: 'Role', company: 'herdify', stage: 'Saved'}, 'k3'),
-    push('applications', 'a4', {url: 'https://jobs.example/talk', title: 'Role', company: 'northwind', stage: 'Interview scheduled', next_interview: new Date(Date.now() + 3_600_000).toISOString()}, 'k4'),
+    push('applications', 'a4', {url: 'https://jobs.example/talk', title: 'Role', company: 'northwind', stage: 'Interview scheduled', next_interview: new Date(Date.now() + 3_600_000).toISOString()}, 'k4'),   // clock: relative to Focus, which reads the real clock
     push('matches', 'm4', {url: 'https://jobs.example/talk', title: 'Role', company: 'Northwind', status: 'Applied'}, 'k4'),
     ...['k1', 'k2', 'k3'].map((urlKey, order) => push('lists', `applying:s${order}`, {urlKey, step: 'ready', order})),
   ]});
