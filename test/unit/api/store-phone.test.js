@@ -297,16 +297,22 @@ test('Save on a job Always on found lands in the database though the computer ha
   [...objects.values()][0].state.storage.db.prepare("INSERT INTO meta (name, value) VALUES ('move', ?)").run(JSON.stringify({state: 'moved'}));
   // Always on's own tables, as far as live() asks them.
   env.HOSTED_ALWAYS_ON = 'on'; env.HOSTED_STATE = {head: async () => null, get: async () => null, list: async () => ({objects: []})};
-  const real = env.STATS, rows = [{id: 'f1', payload: JSON.stringify({title: 'Found role', company: 'Northwind', url: 'https://jobs.example/found', fit: 80}), at: '2026-12-31T09:00:00Z'}];
+  const real = env.STATS, rows = [{id: 'f1', payload: JSON.stringify({title: 'Found role', company: 'Northwind', url: 'https://jobs.example/found', fit: 80,
+    line: 'Fits your platform work.', description: 'What the posting says.', posted: '2026-12-30', salary: 'CHF 120,000', contract: 'Permanent', seniority: 'Senior', languages: 'English'}), at: '2026-12-31T09:00:00Z'}];
   env.STATS = {...real, prepare: text => (/hosted_|pro_accounts|mail_/.test(text)
     ? {bind() { return this; }, first: async () => (/hosted_schedules/.test(text) ? {state: 'on'} : /pro_accounts/.test(text) ? {id: 'acc_a'} : null), all: async () => ({results: /hosted_inbox/.test(text) ? rows : []}), run: async () => ({meta: {}})}
     : real.prepare(text))};
   const answer = await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId: 'press-0001', job: await jobCode('https://jobs.example/found'), what: 'save'})}), env, new Date('2026-12-31T20:00:00Z'), words);
   assert.equal(answer.status, 200);
+  const opened = async () => (await phoneStore(new Request('https://x/api/phone/store?after=', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date('2026-12-31T20:00:00Z'), words).then(said => said.json())).items.find(one => one.list === 'jobs' && one.role === 'Found role');
+  const said = one => [one.saved, one.reason, one.about, one.posted, one.salary, one.contract, one.seniority, one.languages];
+  const detail = ['Fits your platform work.', 'What the posting says.', '2026-12-30', 'CHF 120,000', 'Permanent', 'Senior', 'English'];
+  assert.deepEqual(said(await opened()), [true, ...detail], 'a saved find opens with what Always on read of it');
   const press2 = async (opId, what) => (await phoneStore(new Request('https://x/api/phone/act', {method: 'POST', headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}, body: JSON.stringify({opId, job: await jobCode('https://jobs.example/found'), what})}), env, new Date('2026-12-31T20:00:00Z'), words)).status;
   assert.equal(await press2('press-0009', 'unsave'), 200);
   const listed = (await phoneStore(new Request('https://x/api/phone/store?after=', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date('2026-12-31T20:00:00Z'), words).then(said => said.json())).items;
   assert.ok(listed.some(one => one.list === 'jobs' && one.role === 'Found role' && !one.saved), 'undone Save leaves the find on the list');
+  assert.deepEqual(said(await opened()), [false, ...detail], 'and so does one not saved');
   assert.equal(await press2('press-0010', 'save'), 200);
   // The lookup failing: a job in the records is still written, and an unknown one is kept by the phone to try again.
   env.HOSTED_STATE = {}; env.STATS = {...real, prepare: text => { if (/hosted_/.test(text)) throw new Error('down'); return real.prepare(text); }};
