@@ -158,7 +158,7 @@ function questions(applications, events, now) {
     const row = guess && (!named || (theirs && (theirs.includes(named) || named.includes(theirs)))) ? guess : null;
     const title = row ? `Is this email about ${row.company || row.via || '?'} — ${String(row.title || '').slice(0, 60)}?` : 'Which job is this email about?';
     return {...item('which_job', 1, row || {id: ''}, {title, due: 'Which job?', tone: 'warn', button: '', link: ''}), event_id: String(event.id),
-      line: text([event.kind, String(event.note || '').replace(/\s+/g, ' ').trim().slice(0, 60)].filter(Boolean).join(' · '))};
+      line: text(event.kind)};   // never the e-mail's note: the Mac's phone board sends no mail's words either
   });
 }
 

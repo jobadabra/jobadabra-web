@@ -12,7 +12,7 @@ const asked = (id, more) => ({id, app_id: '', needs_you: true, kind: 'Reply rece
 test('an e-mail with no job asks; a job of another company is never offered', () => {
   const rows = lists({applications: [job], events: [asked('e1'), asked('e2', {changes: {company: 'Other Works'}}), asked('e3', {kind: 'Rejected'})]});
   assert.deepEqual(rows.map(one => [one.id, one.app, one.title]), [['which_job:e1', 'a', 'Is this email about Acme — Engineer?'], ['which_job:e2', '', 'Which job is this email about?']]);
-  assert.deepEqual(rows[0].lines, ['Reply received · Can we talk?']);
+  assert.deepEqual(rows[0].lines, ['Reply received'], 'the kind only: no words of the e-mail leave');
   assert.deepEqual(focusItems({applications: [job], events: [asked('e1')]}, {now}), [], "today's list is as before");
 });
 

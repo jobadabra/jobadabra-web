@@ -235,7 +235,7 @@ test('Focus is worked out from the records, in the person\'s time zone or else t
   assert.equal((await focus()).error, 'not allowed');
   await give(env, true);
   const utc = await focus();
-  assert.deepEqual([Object.keys(utc).sort(), utc.items.map(one => [one.kind, one.app, one.title])], [['items', 'ok', 'rev', 'status'], [['prepare', 'a9', 'Prepare for Example']]]);
+  assert.deepEqual([Object.keys(utc).sort(), utc.items.map(one => [one.kind, one.app, one.title])], [['board', 'items', 'ok', 'rev', 'status'], [['prepare', 'a9', 'Prepare for Example']]]);
   assert.match(utc.rev, /^[0-9a-f]{12}$/);
   assert.equal(utc.items[0].due, 'Interview Fri 23:30');
   assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 08:30', 'no zone of the person yet: the phone\'s');
@@ -243,6 +243,12 @@ test('Focus is worked out from the records, in the person\'s time zone or else t
   await call(env, {ops: [push('settings', 'preferences', {time_zone: 'Europe/Zurich'})]});
   assert.equal((await focus('Asia/Tokyo')).items[0].due, 'Interview Sat 00:30', 'the person\'s own zone wins');
   assert.ok(!/private note/.test(JSON.stringify(utc)));
+  assert.equal(utc.board.yourMove.items[0].title, 'Prepare for Example', 'the three lists reach the phone through the store and the API');
+  await call(env, {ops: [push('events', 'q1', {needs_you: true, kind: 'Reply received', note: 'words from the e-mail', at: '2026-12-31T10:00:00Z'}, 'kq')]});
+  assert.ok(!/words from the e-mail/.test(JSON.stringify(await focus())), 'a which-job row never carries the e-mail');
+  await call(env, {ops: ['b1', 'b2'].map(id => push('applications', id, {url: `https://jobs.example/${id}`, title: 'Role', company: {toString: 1}, stage: 'Interviewing'}, `k${id}`))});
+  const odd = await focus();
+  assert.deepEqual([odd.status, odd.items.length > 0, odd.board], [200, true, undefined], 'lists that cannot be built cost only themselves');
 });
 
 test('a press is written only once the account has moved, and a sent or prepared job is never reopened from the phone', async () => {
