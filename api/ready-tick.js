@@ -9,6 +9,7 @@ import {ENDED, LIVE} from './ready-line.js';
 import {readyOn, reportNight, start} from './ready.js';
 import {mailNight} from './ready-mail.js';
 import {stopAll, stoppedAt} from './ready-stop-all.js';
+import {OFF, offRun} from './ready-off.js';
 
 export const SITE = 'https://www.jobadabra.top', MAX_STARTS = 3;
 
@@ -49,15 +50,18 @@ export async function runNow(env, install, now = new Date(), task = 'fill') {
 // One queued night starts at once: its token and one message on the Queue (the caller checked READY_QUEUE). -> {status, body}
 export async function startBatch(env, id, now = new Date()) {
   const sent = await dispatch(env, id, now);
+  if (sent === 'off') return {status: 503, body: OFF};
   if (sent === 'taken') return {status: 409, body: {ok: false, error: 'already started'}};
   if (sent === 'refused') return {status: 502, body: {ok: false, error: 'the queue refused the night'}};
   return {status: 202, body: {ok: true, batch: id}};
 }
 
 // The night's token, then its one message. A message that cannot be sent must not leave the night "running" with nothing to start it (19 Oct 2026: forms sat on
-// "waiting" for 2 h): it goes back to queued. -> 'sent' | 'taken' (already started) | 'refused' (the Queue threw).
+// "waiting" for 2 h): it goes back to queued. -> 'sent' | 'taken' (already started) | 'off' (Always on is off: taken back) | 'refused' (the Queue threw).
 async function dispatch(env, id, now) {
   if (await stoppedAt(env)) return 'refused';   // everything is stopped: it stays queued, and stopAll ends what was open
+  const off = await offRun(env, await env.STATS.prepare('SELECT * FROM ready_batches WHERE id = ?').bind(id).first(), now);
+  if (off) return off === true ? 'off' : 'refused';   // not read: it stays queued for the next tick
   const token = await start(env, id, now);
   if (!token) return 'taken';
   let hold = false;

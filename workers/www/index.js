@@ -156,6 +156,7 @@ import {redeem as promoRedeem} from '../../shared/promo.js';
 import {view as promoCodesView} from '../../admin/promo-codes.js';
 import {status as trialStatus} from '../../shared/trial.js';
 import * as hosted from '../../shared/hosted.js';
+import {schedule as alwaysOnSchedule} from '../../api/ready-off.js';
 import * as hostedState from '../../api/hosted-state.js';
 import * as hostedExport from '../../api/hosted-export.js';
 import {forgetOld} from '../../shared/address-history.js';
@@ -404,7 +405,7 @@ async function route(request, env, ctx) {
   if (pathname === '/api/notify/email') return accountEmail.notify(request, env);   // a Telegram-style message by e-mail (api/account-email.js)
   if (pathname === '/api/mail/choices') return mailChoices(request, env);   // the person's choice per app mail, read and set by the app (api/mail-choices.js)
   if (pathname === '/api/trial/status') return trialStatus(request, env);   // the free trial, one answer for the app and Always on (shared/trial.js)
-  if (pathname === '/api/hosted/schedule') return hosted.schedule(request, env);   // hosted Always on: the install's schedule (shared/hosted.js; 404 while HOSTED_ALWAYS_ON is off)
+  if (pathname === '/api/hosted/schedule') return alwaysOnSchedule(request, env);   // hosted Always on: the install's schedule (shared/hosted.js; 404 while HOSTED_ALWAYS_ON is off)
   if (pathname === '/api/hosted/result') return hosted.result(request, env);   // a container's one result post (run token)
   if (pathname === '/api/hosted/state') return hostedState.state(request, env);   // the container's state, encrypted in R2 (api/hosted-state.js)
   if (pathname === '/api/hosted/config') return hostedState.config(request, env);   // profile and search the app pushes (no CV); the container reads

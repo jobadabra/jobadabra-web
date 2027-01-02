@@ -1,5 +1,6 @@
 // Hosted Always on, the daily digest e-mail (spec docs/superpowers/specs/2026-10-16-hosted-always-on.md §4c): one mail per run, only when it found new matches, at most one every 4 hours,
 // through the mail module's send() (limits, unsubscribe and footer are its job). A bounce or complaint turns the email channel off for the schedule. Guard: test/unit/shared/hosted/hosted-notify.test.js.
+import {offThere} from './store/off.js';
 import {scoreOf} from './hosted.js';
 import {read} from './hosted-storage.js';
 import {addrOf, mailAllowed, send} from './mail.js';
@@ -22,6 +23,7 @@ export async function digest(env, account, matches, now = new Date()) {
     if (!good.length) return {sent: false, why: matches.length ? 'below_bar' : 'empty'};
     const row = await env.STATS.prepare('SELECT a.email, s.email_channel, s.install FROM hosted_schedules s JOIN pro_accounts a ON a.id = s.account WHERE s.account = ?').bind(account).first();
     if (!row?.email || !row.email_channel) return {sent: false, why: 'no_channel'};
+    if (await offThere(env, account).catch(() => true)) return {sent: false, why: 'off'};   // a search still running as Always on went off mails nothing
     const addr = await addrOf(row.email);
     // Why (#4375): best score first, a job not scored yet after every scored one, and its row with no score (no chip, shared/mail-frame.js jobRows)
     const byFit = [...good].sort((a, b) => (scoreOf(b.fit) ?? -1) - (scoreOf(a.fit) ?? -1)).slice(0, TOP).map(({title, company, fit, url}) => ({title, company, fit: scoreOf(fit), url}));
