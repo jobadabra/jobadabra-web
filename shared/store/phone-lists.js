@@ -79,9 +79,12 @@ async function jobsOf(store, matches, applications, found, db, names) {
   // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
+  // What Always on read of a posting fills what the record lacks, here only: nothing is written. A job saved on the phone has an application with none of it.
+  const read = new Map(found.map(job => [job.link, job.posting]));
+  const filled = (url, data) => ({...read.get(String(url).trim()), ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== '' && value !== null))});
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
   const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
-  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
+  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, filled(row.url, row.from ? await full(store, row.from) : row.data), row.saved)});
   const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
   return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
