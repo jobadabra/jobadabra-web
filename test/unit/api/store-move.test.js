@@ -53,7 +53,7 @@ async function world() {
   const go = (what, moveId, more = {}, who = ONE) => ask(move, who, {method: 'POST', body: JSON.stringify({do: what, moveId, ...more})}, words);
   const call = (body, who = ONE) => ask(sync, who, {method: 'POST', body: JSON.stringify(body)}, words);
   const keep = (name, moveId, who = ONE) => { const form = new FormData(); form.set('name', name); form.set('file', new Blob(['bytes'])); if (moveId) form.set('move', moveId); return ask(file, who, {method: 'POST', body: form}, words); };
-  return {env, clock, go, call, keep};
+  return {env, clock, go, call, keep, objects};
 }
 const none = Object.fromEntries(COUNTED.map(table => [table, 0]));
 const note = (opId, markdown = 'text') => ({opId, table: 'texts', id: 'profile', base: 0, set: {markdown, screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}});
@@ -108,6 +108,15 @@ test('drop: by the beginning device, or as lost after seven quiet days; a finish
   assert.equal((await call({since: 0})).error, 'not here');
   await go('begin', NEXT);
   assert.equal((await go('drop', NEXT)).state, 'mac');
+});
+
+test('a drop need not wait once the beginning device is signed out, and no caller can claim that for it', async () => {
+  const {env, go} = await world();
+  await go('begin', FIRST);
+  assert.equal((await go('drop', FIRST, {lost: true, signedIn: []}, TWO)).why, 'other');
+  env.STATS.db.prepare('DELETE FROM devices WHERE id = ?').run(`dev_${'1'.repeat(32)}`);
+  assert.equal((await go('drop', FIRST, {}, TWO)).why, 'other', 'only when said to be lost');
+  assert.equal((await go('drop', FIRST, {lost: true}, TWO)).state, 'mac');
 });
 
 test('the way back: nothing is emptied, writes by others wait, it is never taken over by time, and after it nobody writes into rows nobody reads', async () => {
@@ -212,4 +221,41 @@ test('a move counts answers when the computer says a number, and finishes for on
     if (uploaded !== 0) await call({move: FIRST, since: 0, ops: [{opId: 'op-answer-1', table: 'answers', id: 'q1', base: 0, set: {question: 'Notice?', value: 'one month', private: false}}]});
     assert.equal((await go('commit', FIRST, {counts})).state, state, JSON.stringify(counts));
   }
+});
+
+// Guard (2 Jan 2027, data loss found before the owner's move): an engine the app left running wrote with its move's id after the move was done and sent the person's texts as empty.
+test('a commit whose answer was lost is said again and stands; after it, nothing carrying the move\'s id is taken, everything without it is', async () => {
+  const {go, call, keep} = await world();
+  await go('begin', FIRST);
+  await call({move: FIRST, ops: [note('op-000001', 'the Profile')]});
+  await go('commit', FIRST, {counts: {...none, texts: 1}});   // its answer never reaches the app
+  assert.deepEqual([(await go('state')).state, (await go('commit', FIRST, {counts: {...none, texts: 1}})).state], ['moved', 'moved']);
+  const got = await call({since: 0});
+  const late = await call({move: FIRST, ops: [{opId: 'op-000002', table: 'texts', id: 'profile', base: got.rev, set: {markdown: '', screen: {v: 1, at: '2027-01-01', flagged: 0, stored: false}}}]});
+  assert.deepEqual([late.status, late.error], [409, 'move over']);
+  assert.equal((await keep('late.pdf', FIRST)).error, 'move over');
+  assert.equal((await call({move: FIRST, since: 0})).error, 'move over', 'not even a read');
+  assert.equal((await call({since: 0})).changes.find(c => c.table === 'texts').data.markdown, 'the Profile');
+  assert.equal((await keep('now.pdf')).status, 200);
+});
+
+// The account that moved before the `answers` table existed (its answers are one text page): the step adds an empty table and touches nothing it holds.
+test('an account already moved, with its text pages: the next read adds an empty answers table and changes nothing else', async () => {
+  const {go, call, objects} = await world();
+  await go('begin', FIRST, {to: 'server'});
+  await call({move: FIRST, since: 0, ops: [note('op-000001', 'the Profile'), {...note('op-000002', 'Notice: one month'), id: 'answers'}]});
+  await go('commit', FIRST, {counts: {...none, texts: 2}});
+  const [object] = [...objects.values()], db = (sql, ...args) => object.state.storage.sql.exec(sql, ...args).toArray();
+  const newest = db('SELECT MAX(version) AS v FROM schema_migrations')[0].v;
+  db('DROP TABLE answers'); db('DELETE FROM schema_migrations WHERE version = ?', newest); object.built = {};   // as the account stands today
+  const pages = () => db('SELECT id, rev, data FROM texts ORDER BY id').map(row => ({...row, data: Buffer.from(row.data).toString('base64')}));
+  const kept = () => db("SELECT name, value FROM meta WHERE name NOT LIKE 'requests%' ORDER BY name");   // each request is counted there
+  const before = pages(), meta = kept();
+  const got = await call({since: 0});
+  assert.equal(db('SELECT MAX(version) AS v FROM schema_migrations')[0].v, newest);
+  assert.equal(db('SELECT COUNT(*) AS n FROM answers')[0].n, 0, 'no answer is made from the page');
+  assert.deepEqual(pages(), before);
+  assert.deepEqual(kept(), meta);
+  assert.deepEqual(got.changes.map(one => [one.table, one.id, one.data.markdown]).sort(), [['texts', 'answers', 'Notice: one month'], ['texts', 'profile', 'the Profile']]);
+  assert.equal((await go('state')).state, 'moved');
 });

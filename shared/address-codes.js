@@ -12,7 +12,7 @@ const dayOf = now => now.toISOString().slice(0, 10);
  * Mails a fresh code to `email`. -> {ok: true}, or {ok: false, reason: 'locked' | 'rate' | the mail's own}.
  * Why (1 Jan 2027, review of #931): the day's place is taken in one statement before the mail, and the tries are never written back from an earlier read, so calls sent at once share both limits.
  */
-export async function issue(env, {addr, email, purpose, install, bound = '', template, data = {}, locale}, now) {
+export async function issue(env, {addr, email, purpose, install, bound = '', template, data = {}, locale, silent = false}, now) {
   const day = dayOf(now);
   const slot = await env.STATS.prepare(`INSERT INTO address_codes (addr, purpose, install, bound, code_hash, expires_at, tries, sent, day) VALUES (?, ?, ?, ?, '', '', 0, 1, ?)
     ON CONFLICT (addr, purpose) DO UPDATE SET sent = CASE WHEN day = excluded.day THEN sent + 1 ELSE 1 END, tries = CASE WHEN day = excluded.day THEN tries ELSE 0 END, day = excluded.day
@@ -22,13 +22,14 @@ export async function issue(env, {addr, email, purpose, install, bound = '', tem
     return {ok: false, reason: row?.tries >= MAX_TRIES ? 'locked' : 'rate'};
   }
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
-  const mailed = await send(env, template, email, {...data, code}, {now, locale});
+  // silent: nothing is mailed and no typed code matches, yet the row counts tries, expires and locks like a real one, so the answers do not tell the two apart.
+  const mailed = silent ? {ok: true} : await send(env, template, email, {...data, code}, {now, locale});
   if (!mailed.ok) {
     await env.STATS.prepare('UPDATE address_codes SET sent = sent - 1 WHERE addr = ? AND purpose = ? AND day = ? AND sent > 0').bind(addr, purpose, day).run();
     return mailed;
   }
   await env.STATS.prepare('UPDATE address_codes SET install = ?, bound = ?, code_hash = ?, expires_at = ? WHERE addr = ? AND purpose = ?')
-    .bind(install, bound, await hashOf(env, addr, code), new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), addr, purpose).run();
+    .bind(install, bound, silent ? 'no code' : await hashOf(env, addr, code), new Date(now.getTime() + CODE_MINUTES * 60000).toISOString(), addr, purpose).run();
   return {ok: true};
 }
 

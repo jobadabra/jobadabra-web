@@ -1,7 +1,7 @@
 // Where an account's data lives, and moving it (agreed with the app's side, 1 Jan 2027: ONE-DATABASE contract "Moving an account").
 // One state per account, kept in the account's own database: 'mac' (not moved), 'moving', 'moved'. `to` says which way a move goes: 'server' fills the database, 'mac' reads it back.
 // Invariants: begin to 'server' empties and marks in one turn of the object, and a repeat with the same id empties nothing; commit changes nothing unless the caller counted what the database holds;
-// commit and drop are the beginning device's, except a drop `lost` after LOST_MS without a word from it; a move to 'mac' is never taken over by time. Guard: test/unit/api/store-move.test.js.
+// commit and drop are the beginning device's, except a drop `lost` once it is signed out or after LOST_MS without a word from it; a move to 'mac' is never taken over by time. Guard: test/unit/api/store-move.test.js.
 import {dropFiles} from './files.js';
 import {jobLimit} from './limits.js';
 import {migrate} from './schema.js';
@@ -23,7 +23,7 @@ const keep = (storage, move) => storage.sql.exec("INSERT INTO meta (name, value)
 
 /**
  * What a sync or file call may do now. `device`: the signed-in device, or undefined for a computer without a token (the older copy). `given`: the move id the call carries.
- * -> null (go on), or a refusal: 503 moving · 409 'not here' (a device, and the data is not here) · 409 'moved' (the older copy, once the account has moved).
+ * -> null (go on), or a refusal: 503 moving · 409 'not here' (a device, and the data is not here) · 409 'moved' (the older copy, once the account has moved) · 409 'move over' (a device still carrying a finished move's id).
  */
 export function gate(storage, {device, given}, now) {
   const move = moveOf(storage);
@@ -32,7 +32,8 @@ export function gate(storage, {device, given}, now) {
     keep(storage, {...move, seen: now.getTime()});
     return null;
   }
-  if (device) return move.state === 'moved' ? null : json(409, {ok: false, error: 'not here'});
+  // Why (2 Jan 2027): an engine its app left running still carries its move's id after the move is done, and sent the person's texts as empty. Nothing else carries an id then.
+  if (device) return move.state !== 'moved' ? json(409, {ok: false, error: 'not here'}) : given ? json(409, {ok: false, error: 'move over'}) : null;
   return move.state === 'moved' ? json(409, {ok: false, error: 'moved'}) : null;
 }
 
@@ -57,9 +58,9 @@ const answer = (storage, store, jobs, extra = {}) => {
 };
 const no = (why, extra = {}) => json(409, {ok: false, error: 'refused', why, ...extra});
 
-/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?, expect?}. `store()` -> the database's id now.
+/** POST /api/store/move {do: 'state'|'begin'|'commit'|'drop', moveId, to?, counts?, lost?, expect?, signedIn?}; `signedIn` (the account's device ids, for a drop) is set by the API from the database, never by the caller. `store()` -> the database's id now.
  *  Every answer says the account's `jobLimit`; a begin that says it brings more jobs (`expect.matches`) is refused before anything is touched (owner, 1 Jan 2027: never stop half way). */
-export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost, expect}, device, store, now) {
+export async function moving(env, storage, account, {do: what, moveId, to = 'server', counts: told, lost, expect, signedIn}, device, store, now) {
   migrate(storage);
   const jobs = await jobLimit(env, account);
   if (what === 'state') return answer(storage, store, jobs);
@@ -88,7 +89,7 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
       keep(storage, {...begun, emptying: true});
       await empty(env, storage, account);
     }
-    keep(storage, begun);   // the wipe takes the mark with it
+    keep(storage, begun);   // written again after the wipe: the mark was set before it (emptying) and is kept through it (KEPT)
     return answer(storage, store, jobs);
   }
 
@@ -105,7 +106,8 @@ export async function moving(env, storage, account, {do: what, moveId, to = 'ser
     keep(storage, {state: move.to === 'server' ? 'moved' : 'mac', since: now.toISOString(), done: moveId});
     return answer(storage, store, jobs);
   }
-  if (move.moveId !== moveId || (!mine && !(lost === true && at - move.seen >= LOST_MS))) return no('other');
+  const gone = Array.isArray(signedIn) && !signedIn.includes(move.by);
+  if (move.moveId !== moveId || (!mine && !(lost === true && (gone || at - move.seen >= LOST_MS)))) return no('other');
   if (move.to === 'server') await empty(env, storage, account);
   keep(storage, {state: move.to === 'server' ? 'mac' : 'moved', since: now.toISOString(), done: move.done});
   return answer(storage, store, jobs);

@@ -13,5 +13,7 @@ export async function move(request, env, versions = VERSIONS) {
   const body = await request.json().catch(() => null);
   if (!body || typeof body.do !== 'string') return json(400, {ok: false, error: 'bad body'});
   if (['begin', 'commit'].includes(body.do) && !(await agreed(env, account.id, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
-  return storeOf(env, account.id).fetch('https://store/move', {method: 'POST', body: JSON.stringify({account: account.id, writer, versions, move: body})});
+  // Why (1 Jan 2027): signing out and in makes this computer another device; a drop need not wait seven days for one that is signed out. The list is ours, never the caller's.
+  const signedIn = body.do === 'drop' ? (await env.STATS.prepare('SELECT id FROM devices WHERE account = ?').bind(account.id).all()).results.map(row => row.id) : undefined;
+  return storeOf(env, account.id).fetch('https://store/move', {method: 'POST', body: JSON.stringify({account: account.id, writer, versions, move: {...body, signedIn}})});
 }

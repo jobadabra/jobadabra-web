@@ -3,6 +3,7 @@
 // Invariants: every field of an item is picked by name and is one the owner approved for the phone's locked copy (24 Dec 2026; jobadabra desktop/lib/phone-lists.js), so no
 // CV, answer, Profile, note or message can ride along; a `lists` record with any other field is refused on the way in. Guard: test/unit/api/store-phone.test.js.
 import {phoneFocus} from './phone-focus.js';
+import {shownNames} from './shown-names.js';
 
 export const LIMITS = {focus: 20, jobs: 100, newJobs: 30, applying: 100, about: 12_000, line: 300, sentDays: 7};
 const PUSHED = {focus: ['kind', 'title', 'company', 'line', 'due', 'tone', 'button', 'link', 'job'], applying: ['urlKey', 'step', 'section', 'mark', 'form'], meta: ['made', 'language', 'version']};
@@ -60,7 +61,7 @@ function chosen(rows) {
   return [...saved.slice(0, first), ...fresh, ...saved.slice(first)];
 }
 
-async function jobsOf(store, matches, applications, found) {
+async function jobsOf(store, matches, applications, found, db, names) {
   const applied = new Map(applications.map(one => [one.hash, one])), matched = new Map(matches.map(one => [one.hash, one]));
   const rows = [];
   const add = (url, data, saved, from = null) => rows.push({url, saved, found: day(data.first_seen), fit: number(data.fit), data, from});
@@ -78,15 +79,19 @@ async function jobsOf(store, matches, applications, found) {
   // Why (PR 952): a find saved then unsaved on the phone has an undecided application and no match yet; it stays listed as Always on's find until the computer syncs the match.
   const known = new Set([...matches, ...applications.filter(one => one.data.stage || matched.has(one.hash))].map(one => String(one.data.url || '').trim()));
   for (const job of found) if (job.link && !known.has(job.link)) add(job.link, {title: job.title, company: job.company, location: job.place, work_mode: job.mode, fit: job.fit, first_seen: job.at}, false);
+  // What Always on read of a posting fills what the record lacks, here only: nothing is written. A job saved on the phone has an application with none of it.
+  const read = new Map(found.map(job => [job.link, job.posting]));
+  const filled = (url, data) => ({...read.get(String(url).trim()), ...Object.fromEntries(Object.entries(data).filter(([, value]) => value !== '' && value !== null))});
   const coded = await Promise.all(rows.filter(row => row.url).map(async row => ({...row, id: await jobCode(row.url)})));
-  const out = [];
-  for (const [order, row] of chosen(coded).entries()) out.push({list: 'jobs', id: row.id, order, ...item(row.url, row.from ? await full(store, row.from) : row.data, row.saved)});
-  return out;
+  const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
+  for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...item(row.url, filled(row.url, row.from ? await full(store, row.from) : row.data), row.saved)});
+  const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
+  return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
 // the application with that link, or, before there is one, the open match. A row that joins neither shows nothing.
-async function applyingOf(store, applications, matches, records, now) {
+async function applyingOf(store, applications, matches, records, now, db, names) {
   const states = new Map(await Promise.all(records.filter(one => one.id.startsWith('applying:') && one.data.urlKey).map(async one => [await store.codec.hash(one.data.urlKey), one.data])));
   const applied = new Set(applications.map(one => one.hash)), fits = new Map(matches.map(one => [one.hash, number(one.data.fit)]));
   const ahead = matches.filter(one => !applied.has(one.hash) && states.has(one.hash)).map(one => ({...one, data: {...one.data, stage: ''}}));
@@ -103,24 +108,27 @@ async function applyingOf(store, applications, matches, records, now) {
   }
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
   // The id is the job's code, as the locked copy gives its sent and not-started applications, so the phone can match the two.
-  return Promise.all(rows.slice(0, LIMITS.applying).map(async (row, order) => ({list: 'applying', order, ...row.item, id: row.url ? await jobCode(row.url) : row.item.id})));
+  const first = rows.slice(0, LIMITS.applying), shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})), names);
+  return Promise.all(first.map(async (row, order) => ({list: 'applying', order, ...row.item, company: shown(row.item.company, row.url), id: row.url ? await jobCode(row.url) : row.item.id})));
 }
 
 /**
  * -> {rev, made, language, items}. `found`: Always on's finds no record may hold yet. `rev` names this exact answer, so an unchanged one is not sent again.
  * `kept`: where the last answer built is held. It stands while the account's revision and store, the finds and the hour are the same (the hour: a sent job leaves Applying after some days).
  */
-export async function phoneLists(store, found = [], now = Date.now(), kept = {}) {
+export async function phoneLists(store, found = [], now = Date.now(), kept = {}, db = null) {   // `db`: the published employer list
   // GET /api/store/focus asks through the same read (api/store-phone.js): Focus alone, worked out here from the records.
-  if (found.focus) return {...await phoneFocus(store, found.focus), made: '', language: ''};
+  const cache = kept.names ||= {};   // the names read, held with the account object's memory
+  if (found.focus) return {...await phoneFocus(store, found.focus, db, cache), made: '', language: ''};
   const key = JSON.stringify([store.storeId(), store.rows("SELECT value FROM meta WHERE name = 'rev'")[0]?.value, Math.floor(now / 3_600_000), found]);
   if (kept.key === key) return kept.out;
   const matches = await held(store, 'matches', ofMatch, " AND status = 'Open'"), applications = await held(store, 'applications', ofApplication), records = await held(store, 'lists');
   const pushed = new Map(records.map(one => [one.id, one.data])), header = pushed.get(META);
   const focus = records.filter(one => one.id.startsWith('focus:')).sort((a, b) => (a.data.order ?? 0) - (b.data.order ?? 0)).slice(0, LIMITS.focus)
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found), ...await applyingOf(store, applications, matches, records, now)]};
+  const seen = {}, names = {seen, cache, now};
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), items: [...focus, ...await jobsOf(store, matches, applications, found, db, names), ...await applyingOf(store, applications, matches, records, now, db, names)]};
   const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
-  Object.assign(kept, {key, out: answer});
+  if (!seen.failed) Object.assign(kept, {key, out: answer});   // names that could not be read are asked again
   return answer;
 }
