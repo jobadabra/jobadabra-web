@@ -63,7 +63,7 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
   const focus = url.pathname === '/api/store/focus';
   let answer, body;
   try {
-    const found = focus ? {focus: {tz: (url.searchParams.get('tz') || '').slice(0, 60), now: now.getTime()}} : (await live(env, row.install, '', now)).jobs ?? [];
+    const found = focus ? {focus: {tz: (url.searchParams.get('tz') || '').slice(0, 60), now: now.getTime()}} : (await live(env, row.install, '', now, {posting: true})).jobs ?? [];
     answer = await ask(env, account.id, {read: {phone: row.id, after: focus ? '' : url.searchParams.get('after') || '', found}, versions});
     body = await answer.json();
     if (focus && body.ok) body = {ok: true, rev: body.rev, items: body.items, ...(body.board && {board: body.board})};
