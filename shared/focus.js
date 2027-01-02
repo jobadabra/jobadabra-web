@@ -177,11 +177,16 @@ function questions(applications, events, now) {
   });
 }
 
+/** Applications sent on the person's today (Today's progress; jobadabra focus.py _applied_today). */
+export const appliedToday = (applications, histories, now, timeZone) => {
+  const today = local(now, timeZone).day;
+  return applications.filter(row => String(row.applied_on || '').slice(0, 10) === today
+    || (histories.get(key(row.id)) || []).some(one => one.kind === 'Applied' && Date.parse(one.at) && local(Date.parse(one.at), timeZone).day === today)).length;
+};
+
 /** "Apply to N more today": the best saved jobs, prepared ones first, then by fit (the order the Mac's Apply takes them). */
 function applyMore(applications, histories, target, now, timeZone) {
-  const today = local(now, timeZone).day;
-  const done = applications.filter(row => String(row.applied_on || '').slice(0, 10) === today
-    || (histories.get(key(row.id)) || []).some(one => one.kind === 'Applied' && one.time !== null && local(one.time, timeZone).day === today)).length;
+  const done = appliedToday(applications, histories, now, timeZone);
   const left = target - done;
   if (left <= 0) return [];
   const prepared = row => (row.stage === 'Kit ready' || /^(📝 Kit ready|⛔ Not eligible)/u.test(String(row.next_step || '')) ? 1 : 0);

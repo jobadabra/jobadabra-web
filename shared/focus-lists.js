@@ -2,7 +2,7 @@
 // Pure: records in, lists out. Words are the Mac's own. Each conversation is in one list only; one with no item of its own is Your move when they wrote last, else Waiting.
 // Guard: test/unit/shared/focus-cases.test.js (the cases the Mac's test reads too).
 import {stepDetail} from './focus-details.js';
-import {BOOKKEEPING, ENDED, SENT, THEIRS, UP_NEXT, YOURS, focusItems} from './focus.js';
+import {BOOKKEEPING, ENDED, SENT, THEIRS, UP_NEXT, YOURS, appliedToday, focusItems} from './focus.js';
 
 const MOST = {yourMove: 20, waiting: 20, suggestions: 30};
 // Which stages count as a conversation under way (the Mac's jobs-view.js); focus.js's own list is for its "move them forward" row and differs.
@@ -61,7 +61,16 @@ function list(rows, most, today = new Set()) {
   return {total: rows.length, items: rows.filter(row => kept.has(row))};
 }
 
-/** -> {yourMove, waiting, suggestions: {total, items}}. */
+// The Mac's funnel line (jobadabra focus_state.funnel): applications you sent that stand at a sent stage, and how many of them a person answered.
+const OUTCOME = [...SENT, 'Screening', 'Interview scheduled', 'Interviewing', 'Offer', 'Rejected', 'Withdrawn', 'No response'];
+const HUMAN = ['Reply received', 'Screening', 'Interview scheduled', 'Interviewing', 'Offer'];
+function funnelLine(applications, histories) {
+  const sent = applications.map(row => ({row, kinds: (histories.get(key(row.id)) || []).map(one => one.kind)}))
+    .filter(({row, kinds}) => OUTCOME.includes(row.stage) && (!inbound(row, kinds) || row.applied_on));
+  return {applied: sent.length, replies: sent.filter(({row, kinds}) => [...kinds, row.stage].some(kind => HUMAN.includes(kind))).length};
+}
+
+/** -> {yourMove, waiting, suggestions: {total, items}, today?: {applied, target}, funnel?}; the last two when a daily target is given. */
 export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   const {applications = [], events = []} = records;
   const items = focusItems(records, {now, timeZone, target, all: true});
@@ -85,6 +94,7 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
   const suggested = items.filter(one => !UP_NEXT.includes(one.kind));
   suggested.sort((a, b) => (b.kind === 'still' ? 1 : 0) - (a.kind === 'still' ? 1 : 0));   // an old message first, as on the Mac
   return {
+    ...(target ? {today: {applied: appliedToday(applications, histories, now, timeZone), target}, funnel: funnelLine(applications, histories)} : {}),
     yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(drawn), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one, 'their_turn', mixed, now, timeZone))], MOST.yourMove),
     waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one, 'waiting', mixed, now, timeZone)), MOST.waiting),
     suggestions: list(suggested.map(drawn), MOST.suggestions, today),
