@@ -5,7 +5,7 @@
 
 export const APPLY_MS = 3 * 86400_000;
 export const READY_MS = 14 * 86400_000;
-export const REFUSALS = ['sent', 'closed', 'dismissed', 'setup', 'old', 'other'];
+export const REFUSALS = ['sent', 'closed', 'dismissed', 'eligible', 'setup', 'old', 'other'];
 const ID = 'phone_apply';
 
 const read = async store => (await store.get('settings', ID))?.data ?? {};

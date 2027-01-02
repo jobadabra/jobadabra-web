@@ -24,3 +24,11 @@ test('a press older than 3 days starts nothing, says "old", and can be pressed a
   s.pass(READY_MS);
   assert.equal((await phoneAsks(s)).canAsk, false);
 });
+
+test('a computer may answer that they are not eligible, and the phone is told that', async () => {
+  const s = store();
+  await pressApply(s, {opId: 'press-0003', job: 'abcd1234', what: 'apply'});
+  const at = s.now().toISOString();
+  assert.deepEqual(await computerApply(s, 'dev_a', {answer: 'abcd1234', at, result: 'eligible'}), {ok: true});
+  assert.deepEqual((await phoneAsks(s)).asks.get('abcd1234'), {state: 'no', why: 'eligible', at});
+});
