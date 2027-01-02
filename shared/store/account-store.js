@@ -50,6 +50,13 @@ export class AccountStore {
     return TABLES[table];
   }
 
+  // How a value stands in its clear column, written or asked for. Why (2 Jan 2027): a name the person typed ("Call (2nd)", an emoji) was refused, so their move failed.
+  // Hashed, not emptied: two such names must still differ (`put`'s person time).
+  async standing(column, value) {
+    const word = cell(value);
+    return !word || (SHAPES[column] || WORD).test(word) ? word : `~${await this.codec.hash(word)}`;
+  }
+
   // The id and the columns of one record, hashed where the column says so.
   async place(table, {id, urlKey, data}) {
     const spec = this.spec(table), columns = {};
@@ -57,8 +64,7 @@ export class AccountStore {
       const word = cell(data?.[column]), shape = SHAPES[column];
       const fits = !word || (shape || WORD).test(word);
       if (!fits && shape) throw new BadRecord(`${table}.${column} is kept readable and takes an id or a time`);
-      // Why (2 Jan 2027): a name the person typed ("Call (2nd)", an emoji) was refused, so their move failed. Hashed, not emptied: two such names must still differ (`put`'s person time).
-      columns[column] = fits ? word : `~${await this.codec.hash(word)}`;
+      columns[column] = await this.standing(column, word);
     }
     for (const [column, field] of Object.entries(spec.hashed)) {
       const value = field === 'urlKey' ? urlKey : data?.[field];
@@ -131,7 +137,7 @@ export class AccountStore {
   async list(table, where = {}) {
     const spec = this.spec(table), names = Object.keys(where);
     if (names.some(n => !spec.clear.includes(n))) throw new Error(`${table} can only be narrowed by ${spec.clear.join(', ') || 'nothing'}`);
-    const rows = this.rows(`SELECT * FROM ${table} WHERE deleted = 0${names.map(n => ` AND ${n} = ?`).join('')} ORDER BY rev`, ...names.map(n => cell(where[n])));
+    const rows = this.rows(`SELECT * FROM ${table} WHERE deleted = 0${names.map(n => ` AND ${n} = ?`).join('')} ORDER BY rev`, ...await Promise.all(names.map(n => this.standing(n, where[n]))));
     return Promise.all(rows.map(row => this.shown(table, row)));
   }
 

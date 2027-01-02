@@ -77,6 +77,7 @@ test('a name the person typed is kept, and stands in its column as nothing anyon
   assert.match(first, /^~/);
   assert.equal(readable(kept.db).includes('Secret'), false);
   assert.equal((await store.get('applications', 'a1')).data.stage, typed[0]);
+  assert.deepEqual((await store.list('applications', {stage: typed[0]})).map(r => r.id), ['a1']);
   await put(typed[1]);
   assert.notEqual(column(), first);
   assert.equal(store.personAt('applications', 'a1'), null, 'another name set without a time is not the person\'s earlier press');
