@@ -238,8 +238,11 @@ test('Not now and Not true are kept as the Mac keeps them, one answer row to a k
 test('Dismiss on a Focus row ends a recruiter\'s lead that has a section, and a ready kit; a sent one stays', async () => {
   const store = await make();
   for (const [id, stage] of [['a1', 'Recruiter lead'], ['a2', 'Kit ready'], ['a3', 'Applied']]) {
-    await add(store, 'applications', id, {url: `https://jobs.example/${id}`, title: 'Engineer', company: 'Example', stage});
+    const url = `https://jobs.example/${id}`;
+    await push(store, [{opId: opId(), table: 'applications', id, urlKey: urlKey(url), base: 0, set: {url, title: 'Engineer', stage}}], {writer: 'mac'});
     await add(store, 'sections', `s-${id}`, {app_id: id, section: 'message', text: 'Hello'});
   }
-  for (const [job, ok] of [['a1', true], ['a2', true], ['a3', false]]) assert.equal((await focus(store, 'dismiss', {job})).ok, ok, job);
+  const said = [];
+  for (const job of ['a1', 'a2', 'a3']) said.push(await focus(store, 'dismiss', {job}));
+  assert.deepEqual(said.map(one => one.error || 'ok'), ['ok', 'ok', 'sent']);
 });
