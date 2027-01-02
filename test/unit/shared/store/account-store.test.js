@@ -166,3 +166,23 @@ test('destroy leaves no table and no row', async () => {
   assert.equal(kept.db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table'").get().n, 0);
   assert.ok(Object.keys(TABLES).length > 0);
 });
+
+// Guard: data — the owner's database is the only whole copy. The step this adds must leave every record readable; and a site rolled back past it refuses the database until it is rolled forward.
+test('a database filled by the schema that is live today (9 steps) moves to this one with every record readable, and the older code then refuses it', async () => {
+  const LIVE = 9, kept = storage(), old = new AccountStore(kept, codec, {migrations: MIGRATIONS.slice(0, LIVE)});
+  const written = [
+    await old.put('applications', {id: 'app-1', ...job}, {writer: 'mac'}),
+    await old.put('matches', {urlKey: 'example.com/jobs/2', data: {status: 'Open', url: 'https://example.com/jobs/2'}}, {writer: 'mac'}),
+    await old.put('texts', {id: 'profile', data: {markdown: 'Made-up profile'}}, {writer: 'mac'}),
+    await old.put('settings', {id: 'search', data: {roles: ['Nurse']}}, {writer: 'mac'}),
+  ];
+  assert.ok(written.every(each => each.ok));
+  const tables = ['applications', 'matches', 'texts', 'settings'], everything = async store => Promise.all(tables.map(table => store.list(table)));
+  const before = await everything(old), revs = (await old.changes(0)).changes.length;
+  const now = new AccountStore(kept, codec);
+  assert.equal(now.version, MIGRATIONS.length);
+  assert.deepEqual(await everything(now), before);
+  assert.equal((await now.changes(0)).changes.length, revs);
+  assert.equal(now.storeId(), old.storeId());
+  assert.throws(() => new AccountStore(kept, codec, {migrations: MIGRATIONS.slice(0, LIVE)}), /this code knows 9/);
+});
