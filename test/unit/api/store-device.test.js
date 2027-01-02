@@ -148,3 +148,21 @@ test('after the move a signed-in device gives a phone the lists, for a phone any
   env.STATS.db.prepare("INSERT INTO phones (id, install, secret, model, pledge, asked_at, ends_at, seen_at, allowed_at) VALUES ('ph_1', '11111111-2222-4333-8444-555555555555', 'x', 'iPhone', 'x', 'x', 'x', 'x', 'x')").run();
   assert.equal((await give('ph_1')).status, 200);
 });
+
+test('a phone is never handed a private answer, nor a value kept of one', async () => {
+  const {ask, call, moved} = await world();
+  words.store = 4;   // the words that cover private answers
+  try {
+    assert.equal((await ask(consent, MAC, {method: 'PUT', body: JSON.stringify({kind: 'store', version: 4})})).status, 200);
+    await moved(MAC);
+    const answer = (opId, id, value, extra = {}) => ({opId, table: 'answers', id, base: 0, set: {question: 'Q', value, private: id === 'health'}, ...extra});
+    const made = (await call(MAC, {ops: [answer('op-ans-01', 'notice', 'one month'), answer('op-ans-02', 'health', 'HEALTH-ONE')]})).results;
+    await call(MAC, {ops: [answer('op-ans-03', 'health', 'HEALTH-TWO')]});   // stale: kept as the losing value
+    assert.deepEqual(made.map(one => one.status), ['ok', 'ok']);
+    const mine = await call(MAC, {since: 0}), seen = await call(PHONE, {since: 0});
+    assert.ok(JSON.stringify(mine.changes).includes('HEALTH-ONE') && JSON.stringify(mine.changes).includes('HEALTH-TWO'));
+    assert.ok(JSON.stringify(seen.changes).includes('one month'));
+    assert.ok(!JSON.stringify(seen.changes).includes('HEALTH'), 'nothing of it on a phone');
+    assert.equal(seen.rev, mine.rev);
+  } finally { words.store = 1; }
+});

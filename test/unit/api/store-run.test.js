@@ -5,6 +5,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {storeRun} from '../../../api/store-run.js';
+import {push} from '../../../shared/store/sync.js';
 import {runToken} from '../../../shared/hosted.js';
 import {AccountStoreObject} from '../../../shared/store/object.js';
 import {codecFrom, createKey} from '../../../shared/store/keys.js';
@@ -193,4 +194,16 @@ test('at the job cap the search\'s save still lands, and says how many finds did
   env.STATS.db.exec("CREATE TABLE IF NOT EXISTS store_job_limits (account TEXT PRIMARY KEY, jobs INTEGER NOT NULL); INSERT INTO store_job_limits VALUES ('acc_a', 20000)");
   const raised = await call({save: 'save-0002', part: 1, parts: 1, ops: [{...one(3), opId: 'op-000009'}], commit: true});
   assert.deepEqual([raised.results[0].status, raised.jobLimit, (await store.list('matches', {status: 'new'})).length], ['ok', undefined, 1]);
+});
+
+test('the search is never handed a private answer, nor a value kept of one', async () => {
+  const {call, store} = await world();
+  const answer = (opId, id, more) => ({opId, table: 'answers', id, base: 0, set: {section: 'work', question: 'Q', value: 'v', ...more}});
+  await push(store, [answer('op-answer-1', 'open', {private: false}), answer('op-answer-2', 'health', {private: true, value: 'secret one'})], {writer: 'mac', privateOk: true});
+  await push(store, [answer('op-answer-3', 'health', {private: true, value: 'secret two'})], {writer: 'mac', privateOk: true});   // stale: kept as the other side
+  assert.equal((await store.list('conflicts')).length, 1);
+  const got = await call({ops: [], since: 0});
+  assert.equal(got.status, 200);
+  assert.deepEqual(got.changes.map(one => [one.table, one.id]), [['answers', 'open']]);
+  assert.ok(!JSON.stringify(got).includes('secret'));
 });

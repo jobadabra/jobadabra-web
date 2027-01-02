@@ -7,7 +7,7 @@ import {tellOwner} from './notice.js';
 import {migrate} from './schema.js';
 
 export const KEPT = {
-  tables: ['applications', 'sections', 'files', 'documents', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'texts', 'settings', 'sends', 'ops', 'meta', 'schema_migrations'],
+  tables: ['applications', 'sections', 'files', 'documents', 'matches', 'interviews', 'insights', 'employers', 'agent_runs', 'cron_runs', 'answers', 'texts', 'settings', 'sends', 'ops', 'meta', 'schema_migrations'],
   texts: ['profile', 'answers', 'knowledge'],
   settings: ['search', 'boards', 'preferences', 'prepare_inputs', 'fill_switches', 'permit_questions', 'unconfirmed_lines', 'forgotten'],
   keys: ['data'],
@@ -35,6 +35,7 @@ export async function takeover(env, storage, {account, writer, install, permit, 
   const store = crypto.randomUUID();
   storage.transactionSync(() => {
     for (const table of [...REMOVED.tables, ...REPLACED.tables]) rows(`DELETE FROM ${table}`);
+    rows("DELETE FROM answers WHERE private = '1'");   // as texts/sensitive: never handed to a computer that only proved the mailbox
     for (const table of ['texts', 'settings']) for (const id of REMOVED[table]) rows(`DELETE FROM ${table} WHERE id = ?`, id);
     rows('INSERT INTO trusted (writer, secret, at) VALUES (?, ?, ?)', writer.id, writer.secret, now.toISOString());
     rows("INSERT INTO meta (name, value) VALUES ('store', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value", store);

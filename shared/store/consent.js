@@ -1,4 +1,5 @@
-// The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store; answers to private form questions are never stored.
+// The server's record of the person's yes to the server store (spec "Consent record"). Owner, 31 Dec 2026 (relayed): one yes, to the store.
+// Answers to private form questions are stored only under words version 4 or later (PRIVATE_VERSION; owner, 1 Jan 2027). Nothing here offers 4 yet (that is jobadabra-web#983), so until then none is taken.
 // Invariants: no current yes = nothing of that kind is kept or done; it is read from and written to RECORDS (the EU database) only, and a database that cannot answer, or is not bound, counts as no; 'sending' stands only on a yes to 'store';
 // a yes is to one version of the words, and only to the current one. Rows are never deleted or rewritten, only stamped as taken back.
 // Guard: test/unit/shared/store/consent.test.js.
@@ -22,6 +23,15 @@ export async function agreed(env, account, kind, versions = VERSIONS) {
     if (!covers(row, one, versions)) return false;
   }
   return true;
+}
+
+/** The words from this version on say that answers about health or a criminal record are kept too (approved 1 Jan 2027). */
+export const PRIVATE_VERSION = 4;
+
+/** Whether the standing yes covers private answers. A database failure counts as no. */
+export async function privateAgreed(env, account) {
+  const row = await Promise.resolve().then(() => latest(env, account, 'store')).catch(() => null);
+  return !!row && !row.withdrawn_at && row.version >= PRIVATE_VERSION;
 }
 
 /** The yes to the store in one read: 'yes' now, 'past' (given once: taken back, or to other words) or 'never'. Throws when the database cannot answer, for a caller where that is "later" and not "no". */

@@ -10,7 +10,7 @@ import {keepFile, readFile, removeFile} from './account-files.js';
 import {AccountStore, BadRecord} from './account-store.js';
 import {computerApply} from './phone-apply.js';
 import {act} from './act.js';
-import {agreed, withdraw} from './consent.js';
+import {agreed, privateAgreed, withdraw} from './consent.js';
 import {eraseStore} from './erase.js';
 import {codecFrom, createKey, loadKey} from './keys.js';
 import {databaseFull, jobRoom, overLimit} from './limits.js';
@@ -21,7 +21,7 @@ import {migrate} from './schema.js';
 import {phoneJob} from './phone-job.js';
 import {phoneLists} from './phone-lists.js';
 import {running} from './run.js';
-import {push} from './sync.js';
+import {noSecrets, push} from './sync.js';
 import {takeover} from './takeover.js';
 
 // Which class of writer a signed-in device is in a row (account-store.js WRITERS): every kind is named, so a new one is placed on purpose.
@@ -100,10 +100,11 @@ export class AccountStoreObject {
       }
       // A move is asked its size before it starts (move.js); the slack is for what came in since. One that did not say is capped all the same.
       const room = jobRoom(this.env, this.state.storage, account, {slack: moveOf(this.state.storage).state === 'moving' ? 0.1 : 0});
-      const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room});
+      const privateOk = ops.some(op => op?.table === 'answers') && await privateAgreed(this.env, account);
+      const results = await push(store, ops, {writer: pusher, full: databaseFull(this.state.storage), room, privateOk});
       // `where`: for the staging check only (STORE_SAYS_WHERE, set by tools/staging-config.mjs). `ctx.id.jurisdiction` is the runtime's own property of this running object, documented since 26 Mar 2026:
       // https://developers.cloudflare.com/durable-objects/api/id/#jurisdiction ("The same value is available inside the Durable Object via ctx.id.jurisdiction").
-      return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...await store.changes(since, PAGE)});
+      return json(200, {ok: true, store: id, ...(this.env.STORE_SAYS_WHERE === 'yes' ? {where: this.state.id?.jurisdiction ?? null} : {}), results, ...(pusher === 'phone' ? noSecrets : got => got)(await store.changes(since, PAGE))});
     } catch (error) {
       console.error(`store not answered: ${error.message}`);
       return json(503, {ok: false, error: 'later'});
