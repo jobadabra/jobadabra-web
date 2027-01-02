@@ -82,3 +82,14 @@ test('application outcomes add up per board, outcome and days; nothing else is s
   assert.deepEqual(e.STATS.db.prepare('PRAGMA table_info(application_outcomes)').all().map(c => c.name), ['day', 'board', 'outcome', 'days', 'n']);   // no company, role, url or install
   assert.deepEqual((await report(e.STATS, 7, day(2))).outcomes.map(o => [o.board, o.outcome, o.n]), [['ashby', 'rejected', 1], ['greenhouse', 'reply', 3], ['lever', 'offer', 1]]);
 });
+
+test('slow and timed-out form asks are counted, also when no ask was answered; an older app sends neither', async () => {
+  const e = env();
+  for (const file of ['0046_form_answers.sql', '0206_form_answer_slow.sql']) e.STATS.db.exec(readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8'));
+  await send(e, 'install-aaaa-1111', {answers: [{engine: 'antigravity', timeouts: 2}]});
+  await send(e, 'install-bbbb-2222', {answers: [{engine: 'codex', calls: 2, over_160: 1, over_320: 1, ms: [0, 0, 0, 0, 0, 2]}]});
+  await send(e, 'install-cccc-3333', {answers: [{engine: 'cli', calls: 1, ms: [1]}]});
+  await send(e, 'install-dddd-4444', {answers: [{engine: 'cli'}]});   // nothing happened: no row
+  assert.deepEqual(e.STATS.db.prepare('SELECT ai_family, calls, over_160, over_320, timeouts FROM form_answers ORDER BY ai_family').all().map(row => ({...row})), [
+    {ai_family: 'claude', calls: 1, over_160: 0, over_320: 0, timeouts: 0}, {ai_family: 'openai', calls: 2, over_160: 1, over_320: 1, timeouts: 0}, {ai_family: 'unknown', calls: 0, over_160: 0, over_320: 0, timeouts: 2}]);
+});
