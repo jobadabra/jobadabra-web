@@ -90,7 +90,7 @@ async function jobsOf(store, matches, applications, found, db, names) {
   const out = [], urls = [];   // the stored link, http or https: the name goes by it, as in Applying and Focus
   for (const [order, row] of chosen(coded).entries()) urls.push(row.url), out.push({list: 'jobs', id: row.id, order, ...jobItem(row.url, {...filled(row.url, row.from ? await full(store, row.from) : row.data), ...(row.data.company ? {company: row.data.company} : {})}, row.saved)});
   const shown = await shownNames(db, out.map((one, n) => ({company: one.company, url: urls[n]})), names);
-  return out.map((one, n) => ({...one, company: shown(one.company, urls[n])}));
+  return out.map((one, n) => [one, shown(one.company, urls[n])]);
 }
 
 // A computer's row names its job by the link key it sends with that job's record (`urlKey`), never by its own id for the row (a browser session, a job code): the record it joins is
@@ -113,7 +113,16 @@ async function applyingOf(store, applications, matches, records, now, db, names)
   rows.sort((a, b) => a.at - b.at || b.item.sent.localeCompare(a.item.sent));
   // The id is the job's code, as the locked copy gives its sent and not-started applications, so the phone can match the two.
   const first = rows.slice(0, LIMITS.applying), shown = await shownNames(db, first.map(row => ({company: row.item.company, url: row.url})), names);
-  return Promise.all(first.map(async (row, order) => ({list: 'applying', order, ...row.item, company: shown(row.item.company, row.url), id: row.url ? await jobCode(row.url) : row.item.id})));
+  return Promise.all(first.map(async (row, order) => [{list: 'applying', order, ...row.item, id: row.url ? await jobCode(row.url) : row.item.id}, shown(row.item.company, row.url)]));
+}
+
+// The iPhone matches a job to its application by title and company (jobadabra-phone lib/copy.mjs), so one title at one stored company is sent under one name, jobs and applications alike: a row at
+// another address of the posting carries no real name. Only where every such row says the same one is it sent; otherwise all keep the stored one, and no row borrows a name. Another title has no say.
+// `pairs`: [row with its stored company, the name its own link gives]. The same rule as the Mac's copy (jobadabra desktop/lib/phone-lists.js).
+function alike(pairs) {
+  const said = new Map(), posting = row => JSON.stringify([row.company, row.role]);
+  for (const [row, name] of pairs) said.set(posting(row), said.has(posting(row)) && said.get(posting(row)) !== name ? row.company : name);
+  return pairs.map(([row]) => ({...row, company: said.get(posting(row))}));
 }
 
 /**
@@ -133,8 +142,8 @@ export async function phoneLists(store, found = [], now = Date.now(), kept = {},
     .map((one, order) => ({list: 'focus', id: one.data.rowId, ...Object.fromEntries(PUSHED.focus.map(field => [field, ['link', 'job'].includes(field) ? web(one.data[field]) : text(one.data[field])])), order}));
   const seen = {}, names = {seen, cache, now};
   const {canAsk, asks} = await phoneAsks(store, now);
-  const jobs = (await jobsOf(store, matches, named, found, db, names)).map(one => (asks.has(one.id) ? {...one, ask: asks.get(one.id)} : one));
-  const out = {made: text(header?.made, 40), language: text(header?.language, 10), ...(canAsk && {canAsk: 1}), items: [...focus, ...jobs, ...await applyingOf(store, named, matches, records, now, db, names)]};
+  const jobs = (await jobsOf(store, matches, named, found, db, names)).map(([one, name]) => [asks.has(one.id) ? {...one, ask: asks.get(one.id)} : one, name]);
+  const out = {made: text(header?.made, 40), language: text(header?.language, 10), ...(canAsk && {canAsk: 1}), items: [...focus, ...alike([...jobs, ...await applyingOf(store, named, matches, records, now, db, names)])]};
   const answer = {rev: (await hex('SHA-256', JSON.stringify(out))).slice(0, 12), ...out};
   if (!seen.failed) Object.assign(kept, {key, out: answer});   // names that could not be read are asked again
   return answer;
