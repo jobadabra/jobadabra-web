@@ -38,7 +38,7 @@ export const ACCOUNT = [
   row('GET', '/api/store/focus', 'phone', 'iphone', "Focus worked out from the account's records, for an allowed iPhone.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'tz?', out: 'rev, items', on: 'STORE and PHONE_COPY',
     shape: {GET: {out: answer({rev: text, items: list(object({kind: text, title: text, company: text, line: text, due: text, tone: text, button: text, link: text, job: text, app: text}))})}}}),
   row('GET', '/api/store/job', 'phone', 'iphone', "One application's page, by its id, for an allowed iPhone.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'app', out: 'job', on: 'STORE and PHONE_COPY',
-    shape: {GET: {out: answer({job: object({id: text, title: text, company: text, stage: text})})}}}),
+    shape: {GET: {out: answer({job: object({id: text, role: text, company: text, stage: text})})}}}),
   row('PUT', '/api/app/phone/store', 'app', 'desktop', "Gives a connected iPhone the account's lists, or takes them back.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'id, allow, store?', out: 'ok', on: 'STORE and PHONE_COPY',
     shape: {PUT: {in: object({id: text, allow: {type: 'boolean'}, store: text}, ['id', 'allow']), out: answer({})}}}),
   row('GET POST', '/api/app/phone/apply', 'app', 'desktop', ["An allowed iPhone's Apply waiting for a computer of a moved account.", {GET: 'Reads what waits.', POST: 'Says this computer can take one, takes one, or says what became of it.'}], {file: 'api/store-phone.js', fn: 'phoneStore', in: 'ready | claim, at | answer, at, result', out: 'asks | mine', on: 'STORE and PHONE_COPY',
