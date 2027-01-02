@@ -1,7 +1,10 @@
-// The advice cards of the Mac's Suggestions that the account's records hold (jobadabra src/suggestions.py): today's insight, Your week and the last rejection's lesson.
-// Invariants: pure; a card the person answered "Not now" or "Not true" is gone, as on the Mac. The other cards are worked out on the computer and are not kept. Guard: test/unit/shared/focus-cards.test.js.
+// The advice cards of the Mac's Suggestions (jobadabra src/suggestions.py): today's insight, Your week and the last rejection's lesson from the records; the rest as the computer wrote them (settings/suggestions).
+// Invariants: pure; a card the person answered "Not now" or "Not true" is gone, as on the Mac. The other cards are only as new as the computer's last look. Guard: test/unit/shared/focus-cards.test.js.
 const DAY = 86_400_000, FRESH_DAYS = 7, WEEKLY = 'Weekly report';
 const CATEGORIES = ['Skills', 'CV', 'Location', 'Salary', 'Seniority', 'Role focus', 'Timing', 'Activity', 'Process'];
+
+// The cards only the computer works out: its badge and colour for each (jobadabra desktop/renderer/suggestions.js LOOK).
+const KEPT = {analyze: ['Analyze', 'info'], tune: ['Tune', 'info'], places: ['Places', 'info'], ideas: ['Roles', 'info'], coverage: ['Role words', 'info'], filters: ['Filters', 'info'], visits: ['Sites', 'warn'], pay: ['Pay', 'info']};
 
 const day = moment => new Date(moment).toISOString().slice(0, 10);
 const extra = (row, name) => String(row.fields?.[name] || '');
@@ -20,8 +23,8 @@ function hidden(insights, now) {
 
 const card = (kind, key, {title, badge, tone, detail}) => ({id: `${kind}:${key}`, app: key, kind, title: String(title), company: '', due: badge, tone, lines: [], detail, buttons: []});
 
-/** -> the cards, strongest first. `insights`, `applications`: the account's records. */
-export function adviceCards({insights = [], applications = []}, {now}) {
+/** -> the cards, strongest first. `insights`, `applications`: the account's records; `suggestions`: the computer's own list. */
+export function adviceCards({insights = [], applications = [], suggestions = []}, {now}) {
   const fresh = insights.filter(row => String(row.day || '').slice(0, 10) >= day(now - FRESH_DAYS * DAY));
   const cards = [];
   const found = fresh.filter(row => CATEGORIES.includes(row.category))
@@ -35,6 +38,12 @@ export function adviceCards({insights = [], applications = []}, {now}) {
   }
   const week = fresh.filter(row => row.category === WEEKLY).sort((a, b) => stamp(b).localeCompare(stamp(a)))[0];
   if (week) cards.push(card('week', `row:${week.id}`, {title: week.title, badge: 'Your week', tone: 'good', detail: extra(week, 'action')}));
+  for (const one of suggestions) {
+    const look = KEPT[one?.kind];
+    if (!look || !one.title || !one.key) continue;
+    const buttons = one.button ? [{does: 'mac', text: String(one.button)}] : [];
+    cards.push({...card(one.kind, String(one.key), {title: one.title, badge: look[0], tone: look[1], detail: String(one.line || '')}), buttons});
+  }
   const gone = hidden(insights, now);
   return cards.filter(one => !gone.has(one.app));
 }
