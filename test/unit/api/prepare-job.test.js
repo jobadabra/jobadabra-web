@@ -13,6 +13,7 @@ const {runPrepare} = await load('hosted/prepare/run.mjs');
 const {inputsFor} = await load('hosted/prepare/sample.mjs');
 const {DAY_JOBS} = await load('shared/store/prepare-run.js');
 const {BATCH} = await load('shared/store/job-source.js');
+const {AccountStore} = await load('shared/store/account-store.js');
 
 test('off unless the switch and a runner are there; a stranger reaches nothing; a job is named by its code', async () => {
   const w = await pressed();
@@ -193,9 +194,11 @@ test('a record the computer marked as applying is the computer\'s, however old t
   assert.deepEqual(await w.route('POST'), [200, 'started']);
 });
 
-test('a job past the first batch is found by its code: the records are read a few at a time', async () => {
+test('a job past the first batch is found by its code: the records are read a few at a time', async t => {
   const w = await pressed();
   const urls = Array.from({length: BATCH + 5}, (_, n) => `https://jobs.example/many${n}`);
   await w.push(urls.map((url, n) => ({opId: `op-many-${n}00`, table: 'matches', urlKey: url, base: 0, set: {url, title: 'Nurse', fit: 80}})));
+  const whole = t.mock.method(AccountStore.prototype, 'list');   // every record of a table at once: what ran the object out of memory
   assert.equal((await w.route('POST', createHash('sha1').update(urls.at(-1)).digest('hex').slice(0, 8)))[1], 'started');
+  assert.deepEqual(whole.mock.calls.map(call => call.arguments[0]).filter(table => ['matches', 'applications', 'lists'].includes(table)), []);
 });
