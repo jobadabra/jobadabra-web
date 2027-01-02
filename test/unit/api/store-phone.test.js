@@ -404,7 +404,7 @@ test('Jobs, Applying, Focus and the board name an application\'s company as its 
   const {items} = await read(env), of = list => items.filter(one => one.list === list).map(one => one.company).sort();
   assert.deepEqual(of('applying'), ['Fundamental', 'Perplexity', 'herdify']);
   assert.deepEqual(of('jobs'), ['Fundamental', 'Perplexity', 'herdify']);
-  const focus = await (await phoneStore(new Request('https://x/api/store/focus', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words)).json();
+  const focus = await (await phoneStore(new Request('https://x/api/store/focus', {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words)).json();   // clock: relative beside give(), which stamps rows with the real clock
   const said = JSON.stringify([focus.items, focus.board]);
   assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
 });
