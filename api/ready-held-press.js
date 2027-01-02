@@ -49,7 +49,7 @@ export async function reservePress(env, row, given, now = new Date(), urlKey = '
   if (!/^[\w.:-]{1,64}$/.test(job) || !/^[0-9a-f-]{36}$/.test(attempt)) return no(400, 'bad job');
   if (await mayNotSend(env)) return no(503, 'reserve failed');   // everything is stopped: nothing went out, and the person may press again later
   // Their own press, so their "not sent" earlier is no bar; the account's copy must hold the job for this attempt before it (api/ready-server-claim.js). A refusal leaves no attempt: they may press again.
-  const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: true}, now);
+  const claim = await claimPress(env, {install: row.install, attempt, urlKey, person: true, job}, now);
   // No key will come for this form: answered as `ceiling`, which the phone and the app already word as "can't be sent from our servers, finish on your computer", not "press again".
   if (!claim.ok && claim.why === 'no_key') { console.error('server send refused: the job came without its link key'); await count(env, 'no_key', now); return no(429, 'ceiling'); }
   if (!claim.ok) return claim.why === 'already' ? no(409, 'already') : no(503, 'reserve failed');

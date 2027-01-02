@@ -6,7 +6,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {ready} from '../../../../api/ready.js';
-import {ME, SITE, keyOf, later, now, trial} from './held-trial.js';
+import {reservePress} from '../../../../api/ready-held-press.js';
+import {ME, SITE, begun, keyOf, later, now, trial} from './held-trial.js';
 
 const TWO = '99999999-2222-4333-8444-555555555555';
 
@@ -176,4 +177,24 @@ test('a Send with no readable time is taken as just started (#951)', async () =>
   w.e.SEND_RECORD = 'on';
   await press(w, ME, {person: true});
   assert.equal((await post(w, ME, {do: 'answer', job: '1a2b3c4d', attempt: live.attempt, sent: false})).error, 'sending');
+});
+
+test('our server\'s press asks the record too: a job a computer pressed is not pressed again, and one our server pressed is not sent from a computer', async () => {
+  const held = async () => {
+    const w = await begun();
+    Object.assign(w.e, {RECORDS: records(), SENT_KEY: 'k'.repeat(32), SEND_RECORD: 'on'});
+    w.e.STATS.db.exec('DELETE FROM pro_devices');
+    w.e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', 'a@example.com', 'pro', 'active', 'x')").run();
+    for (const install of [ME, TWO]) w.e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES (?, 'acc_a', 'x', 'x')").run(install);
+    return w;
+  };
+  const server = w => reservePress(w.e, w.e.STATS.db.prepare('SELECT * FROM ready_batches').get(), {job: 'j1', attempt: randomUUID()}, now);
+
+  const first = await held();
+  assert.equal((await press(first, TWO, {job: 'j1'})).status, 200);
+  assert.equal((await server(first)).body.error, 'already');
+
+  const other = await held();
+  assert.equal((await server(other)).status, 200);
+  assert.equal((await press(other, TWO, {job: 'j1', person: true})).error, 'already');
 });

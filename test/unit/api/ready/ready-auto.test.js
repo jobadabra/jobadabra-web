@@ -3,6 +3,7 @@
 // "Build it now (Recommended)": Pro on Always on, its jobs submitted by the cloud browser while its Mac is off; "~500/day + alert (Recommended)": an abuse ceiling only, the owner told once.
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {test} from 'node:test';
 import {tokenFor} from '../../../../shared/guard.js';
@@ -240,4 +241,17 @@ test('Stop reaches the job in whichever open night holds it; a job already press
   await reserveFor(e, first.bearer, 'j0');
   const late = await call(e, 'POST', 'stop', {job: 'j0'}, await member());
   assert.deepEqual([late.status, (await late.json()).error], [409, 'already pressed: it can no longer be stopped']);
+});
+
+test('with the one Send record on, a night\'s press is asked for and not refused by its own attempt', async () => {
+  const records = new DatabaseSync(':memory:'), folder = new URL('../../../../db/record-migrations/', import.meta.url);
+  for (const file of readdirSync(folder).sort()) records.exec(readFileSync(new URL(file, folder), 'utf8'));
+  const statement = (text, args = []) => ({bind: (...v) => statement(text, v), now: () => ({meta: {changes: Number(records.prepare(text).run(...args).changes)}}), async run() { return this.now(); },
+    first: async () => records.prepare(text).get(...args) ?? null, all: async () => ({results: records.prepare(text).all(...args)})});
+  const e = pro({SEND_RECORD: 'on', SENT_KEY: 'k'.repeat(32), RECORDS: {prepare: text => statement(text), batch: async list => list.map(one => one.now())}});
+  e.STATS.db.prepare("INSERT OR IGNORE INTO pro_accounts (id, email_hash, email, plan, status, created_at) VALUES ('acc_a', 'h', 'a@example.com', 'pro', 'active', 'x')").run();
+  e.STATS.db.prepare("INSERT INTO pro_devices (install, account, added_at, last_seen) VALUES ('member-1', 'acc_a', 'x', 'x')").run();
+  const {bearer} = await started(e);
+  assert.equal((await reserveFor(e, bearer, 'j0')).status, 200);
+  assert.deepEqual(records.prepare('SELECT state, device FROM send_record').all().map(row => ({...row})), [{state: 'open', device: 'server'}]);
 });
