@@ -146,8 +146,6 @@ export class AccountStoreObject {
     return say({ok: true, lastSeen: store.lastSeen(), ...(away ? {computers: store.computersSeen()} : {})});
   }
 
-  // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
-  // its next push would not know of the press (the move's state, shared/store/move.js).
   // A computer's side of the iPhone's Apply (phone-apply.js), for a moved account: one request at a time here, so only one computer can take a press.
   async applying(account, device, asked, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
@@ -162,6 +160,8 @@ export class AccountStoreObject {
     return done ? json(200, done) : json(400, {ok: false, error: 'bad body'});
   }
 
+  // An allowed phone's press (act.js). As its read: no key is made, no computer trusted. Only for an account that has moved to this database: until then the computer holds the data and
+  // its next push would not know of the press (the move's state, shared/store/move.js).
   async press(account, {phone, opId, job, what, of, when, notes, found}, versions) {
     if (!(await agreed(this.env, account, 'store', versions))) return json(403, {ok: false, error: 'no consent'});
     const key = await loadKey(this.env, account, 'data', this.env.STORE_KEK);

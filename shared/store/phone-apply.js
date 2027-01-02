@@ -2,7 +2,7 @@
 // {computers: {<device>: when it last said it can take an Apply}, asks: {<job code>: {at, op, state: 'asked' | 'taken' | 'no' | 'done', why?, by?}}}
 // 'done': it started. The phone is told nothing of it (its Applying row speaks); it is kept so that a late Undo is not answered as taken back.
 // Invariants: every change is made inside the account's object, one request at a time, so only one computer can take a press; the same press again changes nothing;
-// an Apply nobody started within 3 days is over; a press a computer took or started cannot be undone. Guard: test/unit/shared/store/phone-apply.test.js.
+// an Apply nobody started within 3 days is over; a press a computer took or started cannot be undone, and within its 3 days the job is not asked again. Guard: test/unit/shared/store/phone-apply.test.js.
 
 export const APPLY_MS = 3 * 86400_000;
 export const READY_MS = 14 * 86400_000;
@@ -30,7 +30,7 @@ export async function phoneAsks(store, now = store.now().getTime()) {
 export async function pressApply(store, {opId, job, what, of}) {
   const data = await read(store), now = store.now(), ask = data.asks?.[job];
   if (what === 'apply') {
-    if (ask && ask.state !== 'no' && ask.state !== 'done' && fresh(ask, now.getTime())) return {ok: true};   // already waiting or taken
+    if (ask && ask.state !== 'no' && fresh(ask, now.getTime())) return {ok: true};   // already waiting, taken or started: never asked a second time
     if (ask?.op === opId) return {ok: true};   // this press again, after its answer: never asked a second time
     await write(store, {...data, asks: {...data.asks, [job]: {at: now.toISOString(), op: opId, state: 'asked'}}}, 'phone');
     return {ok: true};

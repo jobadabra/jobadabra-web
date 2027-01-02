@@ -43,7 +43,10 @@ test('an Undo that arrives once a computer has the press is answered "taken", an
   await computerApply(s, 'dev_a', {answer: job, at, result: 'done'});
   assert.deepEqual(await undo(), {ok: false, error: 'sent'}, 'a late Cancel is not told it worked');
   assert.deepEqual([(await computerApply(s, 'dev_a', {list: true})).asks, (await phoneAsks(s)).asks.has(job)], [[], false]);
-  await pressApply(s, {opId: 'press-0005', job, what: 'apply'});   // cancelled on the computer, and pressed again
+  await pressApply(s, {opId: 'press-0005', job, what: 'apply'});   // pressed again, by a stale button or a second phone
+  assert.equal((await phoneAsks(s)).asks.has(job), false, 'a started job is not asked a second time');
+  s.pass(APPLY_MS + 1);
+  await pressApply(s, {opId: 'press-0007', job, what: 'apply'});
   assert.equal((await phoneAsks(s)).asks.get(job).state, 'waiting');
 });
 test('an Undo between the look and the claim wins: the computer is not given the press', async () => {
