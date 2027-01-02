@@ -11,6 +11,7 @@ import {agree, agreed, agreedSince, agreedVersion, answered, askedAt, badAge, VE
 import {heldThere} from '../shared/store/only-copy.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
 import {signedIn} from './store-sync.js';
+import {mayUseStore} from '../shared/store/gate.js';
 
 const KINDS = ['store'];   // 'sending' has no words yet
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
@@ -31,7 +32,7 @@ export async function consent(request, env, now = new Date(), versions = VERSION
     try { account = state === 'proven' && await readAccount(env, install); } catch { return json(503, {ok: false, error: 'later'}); }
   }
   if (!account) return json(401, {ok: false, error: 'unauthorized'});
-  const open = env.STORE === 'owner' && account.id === env.STORE_OWNER_ACCOUNT;
+  const open = mayUseStore(env, account.id);
   try {
     if (request.method === 'GET') {
       const out = {};
@@ -39,8 +40,8 @@ export async function consent(request, env, now = new Date(), versions = VERSION
         const shown = open && versions[kind] > 0;
         out[kind] = {open: shown, version: shown ? versions[kind] : 0, agreed: await agreed(env, account.id, kind, versions), agreedAt: (await answered(env, account.id, kind)).since};
       }
-      // Why (PR 983): the words for everything are the owner's account only (`open` is that today), so a wider STORE must decide this again.
-      if (open && account.id === env.STORE_OWNER_ACCOUNT) Object.assign(out.store, {whole: WHOLE, agreedVersion: await agreedVersion(env, account.id, 'store')});
+      // Why (PR 983, then 2 Jan 2027): the words for everything go to whoever the store is open to; adding an account to STORE_ACCOUNTS is the owner's yes for it too.
+      if (open) Object.assign(out.store, {whole: WHOLE, agreedVersion: await agreedVersion(env, account.id, 'store')});
       return json(200, {ok: true, ...out});
     }
     const {kind, version, age} = await request.json().catch(() => ({})) || {};

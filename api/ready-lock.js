@@ -13,6 +13,7 @@ import {claimEnd, claimForComputer, endClaim, handoverOn, here, notSent, othersC
 import {accountRow} from './ready-reserve.js';
 import {giveBack} from './ready-scheduled.js';
 import {confirmed, count, firstTurn, lockOf, until} from './ready-turn.js';
+import {anyStoreHolder, holdsStore} from '../shared/store/gate.js';
 
 export const ENDED = ['confirmed', 'moved_on', 'form_open', 'no_word', 'not_taken'];   // how a Send ended, as its owner tells it: only `not_taken` (the page named what is missing) lets the same attempt go again
 export const ANSWERS = ['person_sent', 'person_not_sent'];   // the person's answer to "Was it sent?"
@@ -224,9 +225,9 @@ async function answeredServer(env, account, job, {sent, urlKey, word}, now) {
 }
 
 // The one Send record (shared/store/send-record.js), asked by account and job beside the lock above. Why (1 Jan 2027, the move's rehearsal): the lock is one per install, so two computers of one account with
-// their own install numbers could both send a job. SEND_RECORD: "off", "owner" (STORE_OWNER_ACCOUNT) or "on". Apps as old as 0.9.112 send only a job code; newer ones also the link key, a second name.
+// their own install numbers could both send a job. SEND_RECORD: "off", "owner" (the accounts shared/store/gate.js holdsStore names: the owner and STORE_ACCOUNTS) or "on". Apps as old as 0.9.112 send only a job code; newer ones also the link key, a second name.
 // Known: one job under two unrelated addresses, with no link key in common, is two jobs. Guard: test/unit/api/ready/ready-lock-record.test.js.
-export const recordOn = (env, account) => !!account && (env.SEND_RECORD === 'on' || (env.SEND_RECORD === 'owner' && account === env.STORE_OWNER_ACCOUNT));
+export const recordOn = (env, account) => !!account && (env.SEND_RECORD === 'on' || (env.SEND_RECORD === 'owner' && holdsStore(env, account)));
 const hexOf = async text => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))].map(byte => byte.toString(16).padStart(2, '0')).join('');
 const namesOf = async (job, urlKey) => [`code:${job}`, ...(urlKey ? [`link:${await hexOf(String(urlKey))}`] : [])];
 const chromePress = job => `chrome-${job}`.replace(/[^\w:-]/g, '_').padEnd(8, '_').slice(0, 80);
@@ -294,10 +295,10 @@ async function recorded(env, install, account, job, given, now) {
  * sees none of the account's records could send a job twice. -> a refusal, or null. Why (1 Jan 2027): 401 / 403, never 409, which apps as old as 0.9.112 read as an answer about the job; this they wait on.
  */
 export async function movedRefusal(env, install, token, now = new Date()) {
-  if (!hasStore(env) || !env.STORE_OWNER_ACCOUNT) return null;
+  if (!hasStore(env) || !anyStoreHolder(env)) return null;
   try {
     const account = await accountIdOf(env, install);
-    if (account !== env.STORE_OWNER_ACCOUNT) return null;   // only this account can move (api/store-move.js)
+    if (!holdsStore(env, account)) return null;   // only such an account can move (api/store-move.js)
     const {state} = await (await storeOf(env, account).fetch('https://store/where', {method: 'POST', body: JSON.stringify({account, where: true})})).json();
     if (state === 'mac') return null;
     if (state !== 'moving' && state !== 'moved') throw new Error(`state not read: ${state}`);

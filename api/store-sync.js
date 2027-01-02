@@ -7,6 +7,7 @@ import {proofOf} from '../shared/install-proof.js';
 import {readAccount} from '../shared/pro.js';
 import {agreed, VERSIONS} from '../shared/store/consent.js';
 import {hasStore, storeOf} from '../shared/store/place.js';
+import {mayUseStore, storeOpen} from '../shared/store/gate.js';
 
 export const BODY_MAX = 4 * 1024 * 1024, OPS_MAX = 200;
 const json = (status, body) => Response.json(body, {status, headers: {'cache-control': 'no-store'}});
@@ -33,17 +34,17 @@ export async function signedIn(request, env) {
   } catch { return {state: 'unknown'}; }
 }
 
-/** The gates a computer's calls into the store share: the switch, a proven computer, the owner's account. -> {account, install, writer} or {refused}.
+/** The gates a computer's calls into the store share: the switch, a proven computer, an account the store is open to (shared/store/gate.js). -> {account, install, writer} or {refused}.
  * With `devices`, a signed-in device's token does instead: its writer is {device, kind} and the one-writer rule does not apply to it. */
 export async function caller(request, env, method = 'POST', {devices = false} = {}) {
   const no = (status, body) => ({refused: json(status, body)});
-  if (env.STORE !== 'owner') return no(404, {ok: false});
+  if (!storeOpen(env)) return no(404, {ok: false});
   if (request.method !== method) return no(405, {ok: false});
   if (!ready(env)) return no(503, {ok: false, error: 'not set up'});
   if (devices && hasToken(request)) {
     const me = await signedIn(request, env);
     if (!me.account) return me.state === 'unknown' ? no(503, {ok: false, error: 'later'}) : no(401, {ok: false, error: 'signed out'});
-    if (!env.STORE_OWNER_ACCOUNT || me.account.id !== env.STORE_OWNER_ACCOUNT) return no(404, {ok: false});
+    if (!mayUseStore(env, me.account.id)) return no(404, {ok: false});
     return {account: me.account, install: me.device, writer: {device: me.device, kind: me.kind}};
   }
   const {install, state} = await proofOf(request, env);
@@ -51,7 +52,7 @@ export async function caller(request, env, method = 'POST', {devices = false} = 
   let account;   // a database that did not answer is not "no account"
   try { account = state === 'proven' && await readAccount(env, install); } catch { return no(503, {ok: false, error: 'later'}); }
   if (!account) return no(401, {ok: false, error: 'unauthorized'});
-  if (!env.STORE_OWNER_ACCOUNT || account.id !== env.STORE_OWNER_ACCOUNT) return no(404, {ok: false});
+  if (!mayUseStore(env, account.id)) return no(404, {ok: false});
   return {account, install, writer: await writerOf(request)};
 }
 
