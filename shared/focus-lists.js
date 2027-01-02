@@ -36,15 +36,17 @@ const opens = (link, label, job) => [...(https(link) && label ? [{does: 'link', 
 // Where there is nothing to open, what the Mac's row offers, in its words: the phone says to finish it on the computer.
 const ON_THE_MAC = {which_job: 'Pick the job', apply: 'Apply', review: 'Interviews', happened: 'Yes, it happened', details: 'Add details', feedback: 'Ask for feedback',
   feedback_wait: 'Add job activity', feedback_review: 'Read feedback'};
+// Rows the phone's older list never carries: it takes their way out from these, and needs to know whether the person applied (Withdraw or Dismiss, as on the Mac).
+const WAYS_BY_APPLIED = ['still', 'nudge'];
 const step = one => {
   const buttons = opens(one.link, one.button, one.job);
   return {id: `${one.kind}:${one.event_id || one.app}`, app: one.app, kind: one.kind, title: one.title, company: one.company, due: one.due, tone: one.tone,
-    lines: [one.line].filter(Boolean), buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
+    ...(WAYS_BY_APPLIED.includes(one.kind) ? {applied: one.applied} : {}), lines: [one.line].filter(Boolean), buttons: buttons.length || !ON_THE_MAC[one.kind] ? buttons : [{does: 'mac', text: ON_THE_MAC[one.kind]}]};
 };
 
-function conversation(row, kind, turn, now, timeZone) {
+function conversation(row, kind, turn, applied, now, timeZone) {
   const wrote = turn ? `${turn.theirs ? 'they' : 'you'} wrote on ${day(turn.time, now, timeZone)}` : '', next = nextStep(row);
-  return {id: `${kind}:${row.id}`, app: String(row.id), kind, title: row.title || 'Role', company: row.company || '', due: row.stage || LEAD, tone: 'info',
+  return {id: `${kind}:${row.id}`, app: String(row.id), kind, title: row.title || 'Role', company: row.company || '', due: row.stage || LEAD, tone: 'info', applied,
     lines: [wrote, next ? `Next: ${next}` : ''].filter(Boolean), buttons: opens('', '', row.url)};
 }
 
@@ -71,14 +73,15 @@ export function focusLists(records, {now, timeZone = 'UTC', target = 0}) {
     const said = history.filter(one => (YOURS.includes(one.kind) || THEIRS.includes(one.kind)) && Number.isFinite(Date.parse(one.at))
       && !['Backfill', 'Notion edit'].includes(one.source) && !BOOKKEEPING.test(one.note || '')).at(-1);
     const talking = inbound(row, history.map(one => one.kind)) ? !ENDED.includes(row.stage) : UNDER_WAY.includes(row.stage);
-    return {row, talking, turn: said ? {theirs: THEIRS.includes(said.kind), time: Date.parse(said.at)} : null};
+    const applied = !!row.applied_on || SENT.includes(row.stage) || history.some(one => SENT.includes(one.kind));
+    return {row, talking, applied, turn: said ? {theirs: THEIRS.includes(said.kind), time: Date.parse(said.at)} : null};
   }).filter(one => one.talking && !listed.has(String(one.row.id)))
     .sort((a, b) => (b.row.next_step ? 1 : 0) - (a.row.next_step ? 1 : 0) || String(a.row.company || '').localeCompare(String(b.row.company || '')));
   const suggested = items.filter(one => !UP_NEXT.includes(one.kind));
   suggested.sort((a, b) => (b.kind === 'still' ? 1 : 0) - (a.kind === 'still' ? 1 : 0));   // an old message first, as on the Mac
   return {
-    yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, now, timeZone))], MOST.yourMove),
-    waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one.row, 'waiting', one.turn, now, timeZone)), MOST.waiting),
+    yourMove: list([...items.filter(one => UP_NEXT.includes(one.kind)).map(step), ...talks.filter(one => one.turn?.theirs).map(one => conversation(one.row, 'their_turn', one.turn, one.applied, now, timeZone))], MOST.yourMove),
+    waiting: list(talks.filter(one => !one.turn?.theirs).map(one => conversation(one.row, 'waiting', one.turn, one.applied, now, timeZone)), MOST.waiting),
     suggestions: list(suggested.map(step), MOST.suggestions, today),
   };
 }
