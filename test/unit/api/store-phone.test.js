@@ -409,6 +409,29 @@ test('Jobs, Applying, Focus and the board name an application\'s company as its 
   assert.ok(/Northwind/.test(JSON.stringify(focus.items)) && !/northwind|perplexity|fundamental/.test(said.replace(/https:[^"]*/g, '')), said);
 });
 
+// Why (2 Jan 2027, the owner's iPhone): "Open job" on a Focus row left the app for Chrome, for an application that is in neither Jobs nor Applying.
+test('one application has its own page: what its match says, its stage, and no more than the lists show', async () => {
+  const {env} = await phoneWorld();
+  const page = async app => {
+    const answer = await phoneStore(new Request(`https://x/api/store/job?app=${app}`, {headers: {authorization: `Bearer JPH1.${PHONE}.${KEY}`}}), env, new Date(), words);   // clock: relative beside give(), which stamps rows with the real clock
+    return {status: answer.status, ...await answer.json()};
+  };
+  assert.equal((await page('a1')).error, 'no consent');
+  await yes(env);
+  await call(env, {ops: [
+    push('matches', 'm1', {url: 'https://jobs.example/1', title: 'Role', company: 'Northwind', status: 'Applied', fit: 80, posting_text: 'What the posting says.', salary: 'CHF 1', notes: 'a private note'}, 'k1'),
+    push('applications', 'a1', {url: 'https://jobs.example/1', title: 'Role', company: 'northwind', stage: 'Interviewing', notes: 'a private note'}, 'k1'),
+    push('applications', 'a2', {url: 'https://mail.google.com/mail/u/0/#inbox/abc', title: 'Recruited', company: 'Harbor', stage: 'Recruiter lead'}, 'k2'),
+  ]});
+  assert.equal((await page('a1')).error, 'not allowed');
+  await give(env, true);
+  const {job} = await page('a1');
+  assert.deepEqual([job.id, job.role, job.company, job.stage, job.about, job.salary, job.fit, job.link], ['a1', 'Role', 'Northwind', 'Interviewing', 'What the posting says.', 'CHF 1', 80, 'https://jobs.example/1']);
+  assert.ok(!/private note/.test(JSON.stringify(job)));
+  assert.equal((await page('a2')).job.link, '', 'a mail is not the job\'s posting');
+  assert.deepEqual([(await page('nothing')).status, (await page('')).status], [404, 400]);
+});
+
 test('a job stored under its board code is shown under the employer\'s real name, and stays stored under the code', async () => {
   const {env} = await phoneWorld();
   await yes(env);

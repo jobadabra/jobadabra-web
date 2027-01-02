@@ -37,6 +37,8 @@ export const ACCOUNT = [
     shape: {POST: {in: object({opId: text, job: text, what: text}), out: answer({rev: number})}}}),
   row('GET', '/api/store/focus', 'phone', 'iphone', "Focus worked out from the account's records, for an allowed iPhone.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'tz?', out: 'rev, items', on: 'STORE and PHONE_COPY',
     shape: {GET: {out: answer({rev: text, items: list(object({kind: text, title: text, company: text, line: text, due: text, tone: text, button: text, link: text, job: text, app: text}))})}}}),
+  row('GET', '/api/store/job', 'phone', 'iphone', "One application's page, by its id, for an allowed iPhone.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'app', out: 'job', on: 'STORE and PHONE_COPY',
+    shape: {GET: {out: answer({job: object({id: text, title: text, company: text, stage: text})})}}}),
   row('PUT', '/api/app/phone/store', 'app', 'desktop', "Gives a connected iPhone the account's lists, or takes them back.", {file: 'api/store-phone.js', fn: 'phoneStore', in: 'id, allow, store?', out: 'ok', on: 'STORE and PHONE_COPY',
     shape: {PUT: {in: object({id: text, allow: {type: 'boolean'}, store: text}, ['id', 'allow']), out: answer({})}}}),
   row('GET PUT DELETE', '/api/store/consent', 'app', 'desktop', ["The person's yes to the account's copy.", {GET: 'Reads which yes stands.', PUT: 'Records a yes to the words shown.', DELETE: 'Takes a yes back and removes what was kept on it.'}], {file: 'api/store-consent.js', fn: 'consent', in: 'kind, version', out: 'store | agreedAt', on: 'STORE (taking back works while off)',

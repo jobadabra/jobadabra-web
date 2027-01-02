@@ -17,6 +17,7 @@ import {tellOwner} from './notice.js';
 import {gate, moveOf, moving} from './move.js';
 import {keptHere} from './only-copy.js';
 import {migrate} from './schema.js';
+import {phoneJob} from './phone-job.js';
 import {phoneLists} from './phone-lists.js';
 import {running} from './run.js';
 import {push} from './sync.js';
@@ -171,6 +172,10 @@ export class AccountStoreObject {
     if (!store.phoneAllowed(phone)) return json(403, {ok: false, error: 'not allowed'});
     const wait = overLimit(this.state.storage, this.minutes, `phone:${phone}`);
     if (wait) return tooMany(wait);
+    if (found.job) {   // one application's own page (api/store-phone.js)
+      const job = await phoneJob(store, found.job, this.env.STATS);
+      return job ? json(200, {ok: true, job}) : json(404, {ok: false, error: 'gone'});
+    }
     const {rev, made, language, items, board} = await phoneLists(store, found, this.clock().getTime(), this.built, this.env.STATS);
     return json(200, {ok: true, ...(where === 'moved' && {moved: true}), store: store.storeId(), rev, full: rev !== after, made, language, items: rev === after ? [] : items, ...(board && {board})});
   }

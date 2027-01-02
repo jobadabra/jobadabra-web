@@ -2,6 +2,7 @@
 // GET /api/phone/store?after=rev (the phone's secret) -> {ok, store, rev, full, made, language, items}. A trusted computer gives or takes that view: PUT /api/app/phone/store {id, allow, store?}.
 // GET /api/store/focus?tz= (the phone's secret) -> {ok, rev, items}: Focus worked out from the account's records, through the same gates (shared/store/phone-focus.js).
 // POST /api/phone/act {opId, job, what, of?, when?, notes?} (the phone's secret) -> {ok, rev}: the presses of shared/store/act.js (`of`: the dismissal an undismiss takes back), only once the account has moved to this database.
+// GET /api/store/job?app= (the phone's secret) -> {ok, job} | 404 'gone': one application's page, for a Focus row's open (shared/store/phone-job.js).
 // A signed-in device's token does as a computer. `store` as in /api/store/sync: another one here is 409 "store changed". Giving a view without it never makes a computer the writer: an old computer could claim a store that was deleted and started again.
 // Invariants: both STORE and PHONE_COPY are needed; only a phone already connected to a computer can be given the account's lists, and only by a trusted computer or a signed-in device of the account;
 // the phone is looked up again after the read, so one disconnected meanwhile gets nothing; the locked copy (phone-copy.js) is not touched. Guard: test/unit/api/store-phone.test.js.
@@ -60,11 +61,12 @@ export async function phoneStore(request, env, now = new Date(), versions = VERS
   if (url.pathname === '/api/phone/act') return press(request, env, now, versions);
   const {row, account, refused} = await phoneCaller(request, env, now, 'GET');
   if (refused) return refused;
-  const focus = url.pathname === '/api/store/focus';
+  const focus = url.pathname === '/api/store/focus', app = url.pathname === '/api/store/job' ? (url.searchParams.get('app') || '').slice(0, 200) : '';
+  if (url.pathname === '/api/store/job' && !app) return json(400, {ok: false, error: 'bad request'});
   let answer, body;
   try {
-    const found = focus ? {focus: {tz: (url.searchParams.get('tz') || '').slice(0, 60), now: now.getTime()}} : (await live(env, row.install, '', now, {posting: true})).jobs ?? [];
-    answer = await ask(env, account.id, {read: {phone: row.id, after: focus ? '' : url.searchParams.get('after') || '', found}, versions});
+    const found = app ? {job: app} : focus ? {focus: {tz: (url.searchParams.get('tz') || '').slice(0, 60), now: now.getTime()}} : (await live(env, row.install, '', now, {posting: true})).jobs ?? [];
+    answer = await ask(env, account.id, {read: {phone: row.id, after: focus || app ? '' : url.searchParams.get('after') || '', found}, versions});
     body = await answer.json();
     if (focus && body.ok) body = {ok: true, rev: body.rev, items: body.items, ...(body.board && {board: body.board})};
   } catch (error) {
