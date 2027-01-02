@@ -17,5 +17,5 @@ test('a listed account is let in only with STORE "list", and stays protected wha
 test('no route compares with the owner\'s id itself: each asks the gate', () => {
   const root = new URL('../../../', import.meta.url), allowed = ['shared/store/gate.js', 'api/ready-handover.js', 'api/device.js'];
   const files = ['api', 'shared'].flatMap(folder => readdirSync(new URL(`${folder}/`, root), {recursive: true}).filter(name => name.endsWith('.js')).map(name => `${folder}/${name}`));
-  assert.deepEqual(files.filter(file => !allowed.includes(file) && /[!=]==? *env\.STORE_OWNER_ACCOUNT|env\.STORE *[!=]==?/.test(readFileSync(new URL(file, root), 'utf8'))), []);
+  assert.deepEqual(files.filter(file => !allowed.includes(file) && /[!=]==? *env\.STORE_OWNER_ACCOUNT|env\.STORE_OWNER_ACCOUNT *[!=]==?|env\.STORE *[!=]==?/.test(readFileSync(new URL(file, root), 'utf8'))), []);
 });
